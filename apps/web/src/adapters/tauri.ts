@@ -236,6 +236,29 @@ function toCandidate(envelope: StoredStateEnvelope): StateCandidate {
 /** Prefix of the error string Rust returns when its checked save finds a newer revision. */
 const NATIVE_CONFLICT_MARKER = "storage_conflict";
 
+const savesInFlight = new Set<Promise<void>>();
+let restoreInFlight: Promise<void> | null = null;
+
+/**
+ * Runs a restore while no save is running. A save writes the native document first and its
+ * webview mirror second; a restore between the two would leave a mirror that looks newer than the
+ * restored state, and the next load would bring the replaced state back.
+ */
+async function withSavesPaused<T>(restore: () => Promise<T>): Promise<T> {
+  while (restoreInFlight) await restoreInFlight;
+  let done = (): void => undefined;
+  restoreInFlight = new Promise((resolve) => {
+    done = resolve;
+  });
+  try {
+    await Promise.allSettled([...savesInFlight]);
+    return await restore();
+  } finally {
+    restoreInFlight = null;
+    done();
+  }
+}
+
 export class TauriStoragePort implements StoragePort {
   private readonly getInvoke: () => Promise<TauriInvoke>;
   private readonly fallback: StoragePort;
@@ -342,6 +365,17 @@ export class TauriStoragePort implements StoragePort {
   }
 
   async saveState(state: AsterismState): Promise<void> {
+    while (restoreInFlight) await restoreInFlight;
+    const save = this.commitState(state);
+    savesInFlight.add(save);
+    try {
+      await save;
+    } finally {
+      savesInFlight.delete(save);
+    }
+  }
+
+  private async commitState(state: AsterismState): Promise<void> {
     this.lastRevision += 1;
     this.lastSavedAt = Math.max(Date.now(), this.lastSavedAt + 1);
     const envelope = {
@@ -566,6 +600,102 @@ export async function setDesktopGlobalShortcut(
     const [, code, message] = /^(shortcut_[a-z_]+): ([\s\S]*)$/.exec(raw) ?? [];
     return code ? { ok: false, code, message } : { ok: false, code: "shortcut_failed", message: raw };
   }
+}
+
+/** A local snapshot of the saved state; mirrors `BackupEntry` in `backup.rs`. */
+export interface DesktopStateBackup {
+  id: string;
+  sizeBytes: number;
+  createdUnixMs: number;
+}
+
+/**
+ * `code` is one of the `backup_*` codes of `backup.rs`: outside the desktop shell
+ * `backup_unavailable`, and `backup_failed` for an error without a code.
+ */
+export interface DesktopBackupFailure {
+  ok: false;
+  code: string;
+  message: string;
+}
+
+export type DesktopBackupResult = { ok: true; backup: DesktopStateBackup } | DesktopBackupFailure;
+
+export type DesktopRestoreResult =
+  | {
+      ok: true;
+      /** Snapshot of the replaced state, which undoes the restore; null if there was none. */
+      undo: DesktopStateBackup | null;
+      /** Revision of the restored state. */
+      revision: number;
+    }
+  | DesktopBackupFailure;
+
+function parseStateBackup(raw: unknown): DesktopStateBackup | null {
+  if (!raw || typeof raw !== "object") return null;
+  const { id, sizeBytes, createdUnixMs } = raw as Record<string, unknown>;
+  if (typeof id !== "string" || typeof sizeBytes !== "number" || typeof createdUnixMs !== "number") {
+    return null;
+  }
+  return { id, sizeBytes, createdUnixMs };
+}
+
+async function runBackupCommand<T extends { ok: true }>(
+  run: (invoke: TauriInvoke) => Promise<T>,
+  source?: InvokeSource,
+): Promise<T | DesktopBackupFailure> {
+  if (!source && !isTauriRuntime()) {
+    return { ok: false, code: "backup_unavailable", message: "State backups need the desktop app." };
+  }
+  try {
+    return await run(await makeInvoker(source)());
+  } catch (err) {
+    const raw = errorMessage(err);
+    const [, code, message] = /^(backup_[a-z_]+): ([\s\S]*)$/.exec(raw) ?? [];
+    return code ? { ok: false, code, message } : { ok: false, code: "backup_failed", message: raw };
+  }
+}
+
+/**
+ * Lists the local state snapshots, newest first. Resolves to null outside the desktop shell and
+ * on failure; it never rejects.
+ */
+export async function listDesktopStateBackups(
+  source?: InvokeSource,
+): Promise<DesktopStateBackup[] | null> {
+  const raw = await readShellCommand<unknown>("list_state_backups", source);
+  return Array.isArray(raw) ? raw.map(parseStateBackup).filter((entry) => entry !== null) : null;
+}
+
+/** Snapshots the saved state now. Only the newest five snapshots are kept. It never rejects. */
+export async function createDesktopStateBackup(source?: InvokeSource): Promise<DesktopBackupResult> {
+  return runBackupCommand(async (invoke) => {
+    const backup = parseStateBackup(await invoke<unknown>("create_state_backup"));
+    if (!backup) throw new Error("Unexpected answer from the desktop shell.");
+    return { ok: true as const, backup };
+  }, source);
+}
+
+/**
+ * Replaces the saved state with a snapshot; the current state is snapshotted first. Reload the
+ * page after a success: the running UI still holds the replaced state, and its saves are refused
+ * with a `storage_conflict` until it loads the restored one. It never rejects.
+ */
+export async function restoreDesktopStateBackup(
+  id: string,
+  source?: InvokeSource,
+): Promise<DesktopRestoreResult> {
+  return withSavesPaused(() =>
+    runBackupCommand(async (invoke) => {
+      const raw = await invoke<{ undo?: unknown; revision?: unknown } | null>("restore_state_backup", {
+        id,
+      });
+      if (typeof raw?.revision !== "number") {
+        throw new Error("Unexpected answer from the desktop shell.");
+      }
+      return { ok: true as const, undo: parseStateBackup(raw.undo), revision: raw.revision };
+    }, source),
+  );
 }
 
 /** Mirrors `DesktopRuntimeInfo` in `diagnostics.rs`. Safe to paste into a public issue. */

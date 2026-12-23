@@ -3,6 +3,7 @@
 //! Layout (`<app_data_dir>/`):
 //! - `state.json`            — the persisted `AsterismState`
 //! - `state.corrupt.json`    — the last unreadable `state.json`, kept for manual recovery
+//! - `backups/`              — rotating snapshots of `state.json` (see [`crate::backup`])
 //! - `cache/<fnv64>.json`    — one `{ key, entry }` document per HTTP cache key
 //!
 //! The cache is bounded by entry count, total size and entry size ([`CacheLimits`]); the least
@@ -12,6 +13,11 @@
 //! Every write goes to a sibling temp file, is fsynced, then atomically renamed over the
 //! target, so a crash never leaves a half-written document. A process-wide mutex serialises
 //! writers. Pure Rust, no C/SQLite toolchain needed on Windows.
+//!
+//! A save first snapshots the state it replaces when the last snapshot is a day old, or when the
+//! new state is less than half the size. A restore gets a higher revision than any state seen in
+//! this session, so a webview that still holds older data runs into a conflict instead of saving
+//! over it.
 
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -20,11 +26,24 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use serde::Serialize;
 use serde_json::Value;
+
+use crate::backup::{self, BackupEntry, BackupError};
 
 const STATE_FILE: &str = "state.json";
 const CORRUPT_STATE_FILE: &str = "state.corrupt.json";
 const CACHE_DIR: &str = "cache";
+const BACKUP_DIR: &str = "backups";
+/// A save snapshots the previous state when the newest snapshot is at least this old.
+const AUTO_BACKUP_INTERVAL_MS: u64 = 24 * 60 * 60 * 1000;
+/// A save that drops most of the state only waits this long, so that switching back and forth
+/// between a large and a small state cannot rotate out all older snapshots at once.
+const SHRINK_BACKUP_INTERVAL_MS: u64 = 60 * 1000;
+/// Smaller states are not worth protecting from shrinking.
+const SHRINK_MIN_BYTES: u64 = 4096;
+/// Largest integer the webview can count with exactly (`Number.MAX_SAFE_INTEGER`).
+const MAX_REVISION: u64 = (1 << 53) - 1;
 /// Envelope marker written by the webview storage port (mirrors `STATE_ENVELOPE_VERSION`).
 pub const STATE_ENVELOPE_VERSION: i64 = 1;
 /// Key holding the envelope marker inside a stored state document.
@@ -76,6 +95,36 @@ struct Inner {
     /// Read from disk on first use, then kept in sync.
     cache: Option<CacheIndex>,
     swept_state_temps: bool,
+    /// Highest revision and save time read or written so far. The webview may still hold them
+    /// after `state.json` was damaged or deleted.
+    seen: Version,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Version {
+    revision: u64,
+    saved_at: u64,
+}
+
+impl Inner {
+    fn observe(&mut self, doc: &Value) {
+        // Not `unwrap_state`, which copies the whole state.
+        if !is_envelope(doc) {
+            return;
+        }
+        self.seen.revision = self.seen.revision.max(as_u64(doc.get("revision")));
+        self.seen.saved_at = self.seen.saved_at.max(as_u64(doc.get("savedAt")));
+    }
+}
+
+/// Result of a restore.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoredState {
+    /// Snapshot of the replaced state, which undoes the restore. `None` if there was none.
+    pub undo: Option<BackupEntry>,
+    /// Revision given to the restored state.
+    pub revision: u64,
 }
 
 struct CachedFile {
@@ -243,10 +292,29 @@ fn as_u64(value: Option<&Value>) -> u64 {
         .unwrap_or(0)
 }
 
+fn is_envelope(doc: &Value) -> bool {
+    doc.get(STATE_ENVELOPE_KEY).and_then(Value::as_i64) == Some(STATE_ENVELOPE_VERSION)
+}
+
+/// Gives a snapshot a new version, wrapping a legacy raw state in an envelope.
+fn with_version(mut doc: Value, version: Version) -> Result<Value, BackupError> {
+    let Some(fields) = doc.as_object_mut() else { return Err(BackupError::InvalidJson) };
+    if !fields.contains_key(STATE_ENVELOPE_KEY) {
+        return Ok(state_envelope(&doc, version.revision, version.saved_at));
+    }
+    fields.insert("revision".to_string(), version.revision.into());
+    fields.insert("savedAt".to_string(), version.saved_at.into());
+    // Wrapping an unknown envelope in another one would bury the state inside it.
+    if !is_envelope(&doc) || !doc.get("state").is_some_and(Value::is_object) {
+        return Err(BackupError::UnsupportedState);
+    }
+    Ok(doc)
+}
+
 /// Reads a stored document, accepting both the revision envelope and legacy raw state.
 pub fn unwrap_state(doc: &Value) -> Option<StoredState> {
     let obj = doc.as_object()?;
-    if obj.get(STATE_ENVELOPE_KEY).and_then(Value::as_i64) == Some(STATE_ENVELOPE_VERSION) {
+    if is_envelope(doc) {
         let state = obj.get("state")?.clone();
         if !state.is_object() {
             return None;
@@ -334,7 +402,8 @@ impl JsonStore {
         self.inner.lock().unwrap_or_else(|poisoned| {
             self.inner.clear_poison();
             let mut inner = poisoned.into_inner();
-            *inner = Inner::default();
+            // Forgetting the versions could let a stale webview save over a restored state.
+            *inner = Inner { seen: inner.seen, ..Inner::default() };
             inner
         })
     }
@@ -372,10 +441,13 @@ impl JsonStore {
 
     /// Reads `state.json`. An unreadable document counts as missing rather than bricking
     /// startup, and is set aside so the next save does not destroy it. The caller holds the lock.
-    fn read_state_locked(&self) -> Result<Option<Value>, String> {
+    fn read_state_locked(&self, inner: &mut Inner) -> Result<Option<Value>, String> {
         let path = self.root.join(STATE_FILE);
         match Self::read_document(&path, MAX_DOCUMENT_BYTES)? {
-            Document::Valid(v) if v.is_object() => Ok(Some(v)),
+            Document::Valid(v) if v.is_object() => {
+                inner.observe(&v);
+                Ok(Some(v))
+            }
             Document::Missing => Ok(None),
             _ => {
                 if let Err(e) = fs::rename(&path, self.root.join(CORRUPT_STATE_FILE)) {
@@ -400,9 +472,86 @@ impl JsonStore {
         if !std::mem::replace(&mut inner.swept_state_temps, true) {
             self.sweep_state_temps();
         }
-        let current = self.read_state_locked()?;
+        let current = self.read_state_locked(&mut inner)?;
         check(current.as_ref())?;
-        atomic_write(&self.root.join(STATE_FILE), &bytes).map_err(|e| format!("storage write failed: {e}"))
+        if let Some(current) = &current {
+            // The user's save matters more than a snapshot of the state before it.
+            if let Err(e) = self.auto_backup(current, bytes.len() as u64, now_ms()) {
+                crate::log_warning(format_args!("automatic state backup failed: {e}"));
+            }
+        }
+        atomic_write(&self.root.join(STATE_FILE), &bytes).map_err(|e| format!("storage write failed: {e}"))?;
+        inner.observe(value);
+        Ok(())
+    }
+
+    fn backup_dir(&self) -> PathBuf {
+        self.root.join(BACKUP_DIR)
+    }
+
+    /// Snapshots `current` before a save of `new_len` bytes replaces it, if one is due. The
+    /// caller holds the lock.
+    fn auto_backup(&self, current: &Value, new_len: u64, now: u64) -> Result<(), BackupError> {
+        // Snapshots from the future (the clock was wrong) say nothing about the last one.
+        let last = backup::list_backups(&self.backup_dir())?
+            .into_iter()
+            .map(|entry| entry.created_unix_ms)
+            .find(|&created| created <= now);
+        let age = last.map_or(u64::MAX, |created| now.saturating_sub(created));
+        if age < SHRINK_BACKUP_INTERVAL_MS {
+            return Ok(());
+        }
+        if age < AUTO_BACKUP_INTERVAL_MS {
+            let old_len = fs::metadata(self.root.join(STATE_FILE))?.len();
+            if old_len < SHRINK_MIN_BYTES || new_len >= old_len / 2 {
+                return Ok(());
+            }
+        }
+        self.backup_document(current, now).map(|_| ())
+    }
+
+    fn backup_document(&self, doc: &Value, now: u64) -> Result<BackupEntry, BackupError> {
+        let bytes = serde_json::to_vec(doc).map_err(|_| BackupError::InvalidJson)?;
+        backup::create_backup(&self.backup_dir(), &bytes, now)
+    }
+
+    /// Lists the state snapshots, newest first.
+    pub fn list_backups(&self) -> Result<Vec<BackupEntry>, BackupError> {
+        let _guard = self.lock();
+        backup::list_backups(&self.backup_dir())
+    }
+
+    /// Snapshots the saved state now.
+    pub fn create_backup(&self) -> Result<BackupEntry, BackupError> {
+        let mut inner = self.lock();
+        let current = self.read_state_locked(&mut inner).map_err(BackupError::Io)?;
+        self.backup_document(&current.ok_or(BackupError::NoState)?, now_ms())
+    }
+
+    /// Replaces the saved state with a snapshot, after a snapshot of the current one. The
+    /// restored state gets a higher revision and a later save time than any state seen before:
+    /// the revision makes saves based on older data conflict, and the save time makes the next
+    /// load prefer it to the webview's mirror. Any error leaves a readable state as it was.
+    pub fn restore_backup(&self, id: &str) -> Result<RestoredState, BackupError> {
+        backup::validate_backup_id(id)?;
+        let mut inner = self.lock();
+        // Records the current version. A damaged state is set aside rather than overwritten.
+        self.read_state_locked(&mut inner).map_err(BackupError::Io)?;
+        let (seen, now) = (inner.seen, now_ms());
+        let mut version = Version { revision: 0, saved_at: now.max(seen.saved_at.saturating_add(1)) };
+        let prepare = |_, doc: Value| {
+            let restored = if is_envelope(&doc) { as_u64(doc.get("revision")) } else { 0 };
+            version.revision = seen.revision.max(restored).saturating_add(1);
+            if version.revision > MAX_REVISION {
+                // The webview could not count on from here, which would disable its checks.
+                return Err(BackupError::UnsupportedState);
+            }
+            serde_json::to_vec(&with_version(doc, version)?).map_err(|_| BackupError::InvalidJson)
+        };
+        let state_file = self.root.join(STATE_FILE);
+        let undo = backup::restore_backup_with(&self.backup_dir(), &state_file, id, now, prepare)?;
+        inner.seen = version;
+        Ok(RestoredState { undo, revision: version.revision })
     }
 
     /// Every crash leaves a temp file under a new process id, each as large as the state.
@@ -451,8 +600,7 @@ impl JsonStore {
     }
 
     pub fn load_state(&self) -> Result<Option<Value>, String> {
-        let _guard = self.lock();
-        self.read_state_locked()
+        self.read_state_locked(&mut self.lock())
     }
 
     /// Loads the persisted state together with its revision metadata.
@@ -1078,5 +1226,327 @@ mod tests {
         assert!(on_disk.0 <= 8 && on_disk.1 <= 4_000, "{on_disk:?}");
         let tracked = store.lock().cache.as_ref().map(|i| (i.files.len(), i.total_bytes));
         assert_eq!(tracked, Some(on_disk));
+    }
+
+    // --- Snapshots and restore ---
+
+    const DAY: u64 = AUTO_BACKUP_INTERVAL_MS;
+
+    fn store_in(dir: &tempfile::TempDir) -> JsonStore {
+        JsonStore::new(dir.path().to_path_buf())
+    }
+
+    fn versioned(name: &str, revision: u64) -> Value {
+        state_envelope(&json!({ "version": 2, "me": name }), revision, revision * 10)
+    }
+
+    /// Plants a snapshot that looks as if it was made `age` milliseconds ago.
+    fn plant_backup(dir: &Path, doc: &Value, age: u64) -> String {
+        let bytes = serde_json::to_vec(doc).unwrap();
+        backup::create_backup(&dir.join(BACKUP_DIR), &bytes, now_ms() - age).unwrap().id
+    }
+
+    fn backup_doc(dir: &Path, id: &str) -> Value {
+        serde_json::from_slice(&backup::read_backup(&dir.join(BACKUP_DIR), id).unwrap()).unwrap()
+    }
+
+    fn stored(store: &JsonStore) -> StoredState {
+        store.load_stored_state().unwrap().unwrap()
+    }
+
+    #[test]
+    fn a_requested_backup_holds_the_saved_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        assert_eq!(store.create_backup(), Err(BackupError::NoState));
+        assert!(!dir.path().join(BACKUP_DIR).exists());
+        store.save_state(&versioned("a", 3)).unwrap();
+        let entry = store.create_backup().unwrap();
+        assert_eq!(store.list_backups().unwrap(), std::slice::from_ref(&entry));
+        assert_eq!(backup_doc(dir.path(), &entry.id), versioned("a", 3));
+    }
+
+    #[test]
+    fn a_damaged_state_is_set_aside_not_backed_up() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(STATE_FILE), "{broken").unwrap();
+        assert_eq!(store_in(&dir).create_backup(), Err(BackupError::NoState));
+        assert_eq!(fs::read_to_string(dir.path().join(CORRUPT_STATE_FILE)).unwrap(), "{broken");
+    }
+
+    #[test]
+    fn frequent_saves_make_one_automatic_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        store.save_state(&versioned("s1", 1)).unwrap();
+        assert!(store.list_backups().unwrap().is_empty(), "there was nothing to keep yet");
+        for i in 2..20 {
+            store.save_state(&versioned(&format!("s{i}"), i)).unwrap();
+        }
+        let backups = store.list_backups().unwrap();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(backup_doc(dir.path(), &backups[0].id), versioned("s1", 1));
+    }
+
+    #[test]
+    fn a_save_backs_up_the_previous_state_once_a_day() {
+        for (age, expected) in [(DAY - 60_000, 1), (DAY, 2)] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = store_in(&dir);
+            fs::write(dir.path().join(STATE_FILE), versioned("previous", 1).to_string()).unwrap();
+            plant_backup(dir.path(), &versioned("old", 1), age);
+            store.save_state_checked(&versioned("new", 2), Some(1)).unwrap();
+            let backups = store.list_backups().unwrap();
+            assert_eq!(backups.len(), expected, "{age}");
+            if expected == 2 {
+                assert_eq!(backup_doc(dir.path(), &backups[0].id), versioned("previous", 1));
+            }
+        }
+    }
+
+    #[test]
+    fn losing_most_of_the_state_is_backed_up_early() {
+        let big = json!({ "version": 2, "notes": "x".repeat(10_000) });
+        let slightly_smaller = json!({ "version": 2, "notes": "x".repeat(6_000) });
+        let wiped = json!({ "version": 2 });
+        let hour = 60 * 60 * 1000;
+        for (new, age, expected) in [(&wiped, hour, 2), (&slightly_smaller, hour, 1), (&wiped, 0, 1)] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = store_in(&dir);
+            fs::write(dir.path().join(STATE_FILE), big.to_string()).unwrap();
+            plant_backup(dir.path(), &json!({ "n": 1 }), age);
+            store.save_state(new).unwrap();
+            let backups = store.list_backups().unwrap();
+            assert_eq!(backups.len(), expected);
+            if expected == 2 {
+                assert_eq!(backup_doc(dir.path(), &backups[0].id), big);
+            }
+        }
+    }
+
+    #[test]
+    fn a_backup_from_the_future_does_not_cause_a_backup_per_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        let backups = dir.path().join(BACKUP_DIR);
+        let future = backup::create_backup(&backups, b"{}", now_ms() + 30 * DAY).unwrap();
+        for i in 1..10 {
+            store.save_state(&versioned("a", i)).unwrap();
+        }
+        let ids: Vec<_> = store.list_backups().unwrap().into_iter().map(|e| e.id).collect();
+        assert_eq!(ids.len(), 2);
+        assert_eq!(ids[0], future.id);
+    }
+
+    #[test]
+    fn a_refused_save_makes_no_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        store.save_state(&versioned("a", 5)).unwrap();
+        assert!(store.save_state_checked(&versioned("b", 5), Some(4)).is_err());
+        assert!(store.list_backups().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_failing_backup_does_not_block_saving() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        fs::write(dir.path().join(BACKUP_DIR), "not a folder").unwrap();
+        store.save_state(&versioned("a", 1)).unwrap();
+        store.save_state(&versioned("b", 2)).unwrap();
+        assert_eq!(stored(&store).state["me"], "b");
+        assert!(matches!(store.create_backup(), Err(BackupError::Io(_))));
+    }
+
+    #[test]
+    fn a_restore_brings_the_state_back_and_can_be_undone() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        store.save_state(&versioned("good", 1)).unwrap();
+        let good = store.create_backup().unwrap();
+        store.save_state(&versioned("bad", 2)).unwrap();
+
+        let restored = store.restore_backup(&good.id).unwrap();
+        assert_eq!((stored(&store).state["me"].as_str(), stored(&store).revision), (Some("good"), 3));
+        let undo = restored.undo.unwrap();
+        assert_eq!(backup_doc(dir.path(), &undo.id), versioned("bad", 2));
+
+        // A new store reads the same files, as after a restart.
+        let restarted = store_in(&dir);
+        assert_eq!(restarted.restore_backup(&undo.id).unwrap().revision, 4);
+        assert_eq!(stored(&restarted).state["me"], "bad");
+    }
+
+    #[test]
+    fn the_restored_revision_exceeds_both_revisions() {
+        for (current, snapshot, expected) in [(7, 3, 8), (3, 7, 8), (5, 5, 6)] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = store_in(&dir);
+            store.save_state(&versioned("current", current)).unwrap();
+            let id = plant_backup(dir.path(), &versioned("snapshot", snapshot), 1000);
+            assert_eq!(store.restore_backup(&id).unwrap().revision, expected);
+            assert_eq!(stored(&store).revision, expected);
+        }
+    }
+
+    #[test]
+    fn a_stale_webview_cannot_save_over_a_restored_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        store.save_state_checked(&versioned("old", 1), Some(0)).unwrap();
+        let id = store.create_backup().unwrap().id;
+        store.save_state_checked(&versioned("webview", 2), Some(1)).unwrap();
+        let revision = store.restore_backup(&id).unwrap().revision;
+
+        let err = store.save_state_checked(&versioned("webview", 3), Some(2)).unwrap_err();
+        assert!(err.starts_with(STORAGE_CONFLICT_PREFIX), "{err}");
+        assert_eq!(stored(&store).state["me"], "old");
+        // Once it has loaded the restored state it can save again.
+        store.save_state_checked(&versioned("next", revision + 1), Some(revision)).unwrap();
+        assert_eq!(stored(&store).state["me"], "next");
+    }
+
+    #[test]
+    fn a_stale_webview_is_refused_even_if_the_state_was_damaged_or_deleted() {
+        for damage in [None, Some("{broken")] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = std::sync::Arc::new(store_in(&dir));
+            let id = plant_backup(dir.path(), &versioned("snapshot", 4), 1000);
+            store.save_state(&versioned("webview", 50)).unwrap();
+            let state_file = dir.path().join(STATE_FILE);
+            match damage {
+                Some(text) => fs::write(&state_file, text).unwrap(),
+                None => fs::remove_file(&state_file).unwrap(),
+            }
+            // A panic elsewhere must not make the store forget the revision either.
+            let other = store.clone();
+            let panicked = std::thread::spawn(move || {
+                let _guard = other.inner.lock().unwrap();
+                panic!("poison the lock");
+            });
+            assert!(panicked.join().is_err());
+
+            let restored = store.restore_backup(&id).unwrap();
+            assert_eq!(restored, RestoredState { undo: None, revision: 51 });
+            assert!(store.save_state_checked(&versioned("webview", 51), Some(50)).is_err());
+            assert_eq!(stored(&store).state["me"], "snapshot");
+            assert_eq!(dir.path().join(CORRUPT_STATE_FILE).exists(), damage.is_some());
+        }
+    }
+
+    #[test]
+    fn a_restored_state_is_newer_than_every_older_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        let id = plant_backup(dir.path(), &versioned("snapshot", 1), 1000);
+        // Saved while the clock was ahead.
+        let ahead = state_envelope(&json!({ "version": 2 }), 9, now_ms() + DAY);
+        store.save_state(&ahead).unwrap();
+        store.restore_backup(&id).unwrap();
+        assert!(is_newer(&stored(&store), &unwrap_state(&ahead).unwrap()));
+    }
+
+    #[test]
+    fn a_legacy_backup_is_restored_into_an_envelope() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        // A `revision` in a raw state is application data, not metadata.
+        let legacy = json!({ "version": 2, "repos": {}, "revision": 900 });
+        let id = plant_backup(dir.path(), &legacy, 1000);
+        store.save_state(&versioned("current", 6)).unwrap();
+        assert_eq!(store.restore_backup(&id).unwrap().revision, 7);
+        let restored = stored(&store);
+        assert!(restored.enveloped);
+        assert_eq!(restored.state, legacy);
+    }
+
+    #[test]
+    fn a_failed_restore_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        store.save_state(&versioned("current", 6)).unwrap();
+        let mut future_format = versioned("x", 1);
+        future_format[STATE_ENVELOPE_KEY] = json!(2);
+        let cases = [
+            (plant_backup(dir.path(), &future_format, 5000), BackupError::UnsupportedState),
+            (
+                plant_backup(dir.path(), &json!({ STATE_ENVELOPE_KEY: 1, "state": 7 }), 4000),
+                BackupError::UnsupportedState,
+            ),
+            (plant_backup(dir.path(), &versioned("x", MAX_REVISION), 3000), BackupError::UnsupportedState),
+            ("state-backup-1700000000000.json".to_string(), BackupError::NotFound),
+            ("../state.json".to_string(), BackupError::InvalidId),
+        ];
+        let damaged = plant_backup(dir.path(), &json!({}), 2000);
+        fs::write(dir.path().join(BACKUP_DIR).join(&damaged), "{\"token\":").unwrap();
+        let before = store.list_backups().unwrap();
+        for (id, expected) in cases.into_iter().chain([(damaged, BackupError::InvalidJson)]) {
+            assert_eq!(store.restore_backup(&id), Err(expected), "{id}");
+        }
+        assert_eq!(store.load_state().unwrap(), Some(versioned("current", 6)));
+        assert_eq!(store.list_backups().unwrap(), before);
+        // The failures did not use up a revision.
+        store.save_state_checked(&versioned("next", 7), Some(6)).unwrap();
+    }
+
+    #[test]
+    fn a_restore_waits_for_the_store_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        store.save_state(&versioned("current", 1)).unwrap();
+        let id = plant_backup(dir.path(), &versioned("snapshot", 1), 1000);
+        std::thread::scope(|scope| {
+            let guard = store.lock();
+            let restore = scope.spawn(|| store.restore_backup(&id));
+            std::thread::sleep(Duration::from_millis(100));
+            assert!(!restore.is_finished());
+            let on_disk = fs::read_to_string(dir.path().join(STATE_FILE)).unwrap();
+            assert_eq!(on_disk, versioned("current", 1).to_string());
+            drop(guard);
+            assert_eq!(restore.join().unwrap().unwrap().revision, 2);
+        });
+    }
+
+    #[test]
+    fn concurrent_saves_and_restores_never_lower_the_revision() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        store.save_state(&versioned("start", 1)).unwrap();
+        std::thread::scope(|scope| {
+            for t in 0..3 {
+                let store = &store;
+                scope.spawn(move || {
+                    for _ in 0..15 {
+                        let base = stored(store).revision;
+                        // A conflict is fine: another thread was faster.
+                        let _ = store.save_state_checked(&versioned(&format!("w{t}"), base + 1), Some(base));
+                        assert!(stored(store).revision >= base);
+                    }
+                });
+            }
+            scope.spawn(|| {
+                for _ in 0..10 {
+                    let before = stored(&store).revision;
+                    let id = store.create_backup().unwrap().id;
+                    let restored = store.restore_backup(&id).unwrap();
+                    assert!(restored.revision > before);
+                    assert!(stored(&store).revision >= restored.revision);
+                }
+            });
+        });
+        assert_eq!(store.list_backups().unwrap().len(), backup::MAX_BACKUPS);
+    }
+
+    #[test]
+    fn a_restore_serializes_in_camel_case_without_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        store.save_state(&versioned("a", 1)).unwrap();
+        let id = store.create_backup().unwrap().id;
+        let restored = serde_json::to_value(store.restore_backup(&id).unwrap()).unwrap();
+        assert_eq!(restored["revision"], 2);
+        assert!(restored["undo"]["createdUnixMs"].is_u64());
+        let user_dir = dir.path().file_name().unwrap().to_str().unwrap();
+        assert!(!restored.to_string().contains(user_dir));
     }
 }

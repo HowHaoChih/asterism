@@ -12,7 +12,10 @@
 //! `desktop_set_window_theme` for the title bar theme ([`theme`]), the system tray and its
 //! `desktop_set_tray_summary` tooltip ([`tray`]), the optional `desktop_set_global_shortcut`
 //! ([`shortcut`]), `desktop_open_data_dir` and `desktop_runtime_info` for local diagnostics
-//! ([`diagnostics`]), and main window geometry persistence ([`window_state`]). Only one instance runs at a time; a second launch shows the first one.
+//! ([`diagnostics`]), and main window geometry persistence ([`window_state`]).
+//! `list_state_backups`, `create_state_backup` and `restore_state_backup` manage the rotating
+//! state snapshots ([`backup`]). Only one instance runs at a time; a second launch shows the
+//! first one.
 
 // Release builds abort on panic, so one unchecked shortcut would take down the whole app.
 #![cfg_attr(
@@ -30,6 +33,7 @@
     )
 )]
 
+pub mod backup;
 pub mod badge;
 pub mod diagnostics;
 pub mod follow_config;
@@ -54,9 +58,10 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{Manager, State};
 
+use backup::{BackupEntry, BackupError};
 use follow_config::{FollowConfigSummary, ParsedFollowConfig};
 use secrets::{KeyringBackend, SecretBackend};
-use storage::JsonStore;
+use storage::{JsonStore, RestoredState};
 
 const OLLAMA_TAGS_TIMEOUT: Duration = Duration::from_millis(800);
 const MAX_REQUEST_ID_BYTES: usize = 128;
@@ -307,6 +312,30 @@ async fn storage_set_cache(state: State<'_, AppState>, key: String, entry: Value
     state.store.set_cache(&key, &entry)
 }
 
+/// `<code>: <message>`, like the shortcut errors.
+fn describe_backup_error(error: BackupError) -> String {
+    format!("{}: {error}", error.code())
+}
+
+/// Lists the local state snapshots, newest first.
+#[tauri::command]
+async fn list_state_backups(state: State<'_, AppState>) -> Result<Vec<BackupEntry>, String> {
+    state.store.list_backups().map_err(describe_backup_error)
+}
+
+/// Snapshots the saved state now.
+#[tauri::command]
+async fn create_state_backup(state: State<'_, AppState>) -> Result<BackupEntry, String> {
+    state.store.create_backup().map_err(describe_backup_error)
+}
+
+/// Replaces the saved state with a snapshot. The webview must load the state again afterwards;
+/// until then its saves are refused as conflicts.
+#[tauri::command]
+async fn restore_state_backup(state: State<'_, AppState>, id: String) -> Result<RestoredState, String> {
+    state.store.restore_backup(&id).map_err(describe_backup_error)
+}
+
 #[tauri::command]
 async fn secret_get(state: State<'_, AppState>, key: String) -> Result<String, String> {
     secrets::get_secret(state.secrets.as_ref(), &key)
@@ -400,6 +429,9 @@ pub fn run() {
             storage_save_state,
             storage_get_cache,
             storage_set_cache,
+            list_state_backups,
+            create_state_backup,
+            restore_state_backup,
             secret_get,
             secret_set,
             secret_clear,
@@ -518,6 +550,18 @@ mod tests {
         assert!(state.inflight.is_poisoned());
         let (_task, _entry) = start_request(&state, "after".to_string(), hanging_task).unwrap();
         assert!(cancel_request(&state, "after"));
+    }
+
+    #[test]
+    fn backup_errors_carry_a_code_but_no_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        let error = describe_backup_error(state.store.restore_backup("../x").unwrap_err());
+        assert_eq!(error, "backup_invalid_id: invalid backup id");
+        std::fs::write(dir.path().join("backups"), "not a folder").unwrap();
+        let error = describe_backup_error(state.store.list_backups().unwrap_err());
+        assert!(error.starts_with("backup_io: "), "{error}");
+        assert!(!error.contains(dir.path().file_name().unwrap().to_str().unwrap()), "{error}");
     }
 
     #[test]
