@@ -509,11 +509,13 @@ export function ExploreView({
     onRetryStarSyncRef.current?.(repo);
   }, []);
 
+  // A new selection supersedes any pending shortcut notice; a refresh of the same row does not.
+  const selectedRepo = displayedRows[selectedIndex]?.repoFullName;
+  useEffect(() => setShortcutNotice(""), [selectedRepo]);
+
   // Screen readers announce the keyboard selection (position + total) through this region.
   useEffect(() => {
     const row = displayedRows[selectedIndex];
-    // A new selection supersedes any pending shortcut notice.
-    setShortcutNotice("");
     if (!row) {
       setLiveMessage("");
       return;
