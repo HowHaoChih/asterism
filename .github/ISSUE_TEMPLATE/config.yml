@@ -2,7 +2,10 @@ blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability
     url: https://github.com/HowHaoChih/asterism/security/advisories/new
-    about: Report vulnerabilities privately. Please do not open a public issue for them.
+    about: Use GitHub Private Vulnerability Reporting. Never open a public issue for a vulnerability.
   - name: Read the security policy
     url: https://github.com/HowHaoChih/asterism/blob/main/SECURITY.md
     about: See supported versions, trust boundaries, and what to include in a report.
+  - name: Read the contributing guide
+    url: https://github.com/HowHaoChih/asterism/blob/main/CONTRIBUTING.md
+    about: See how to report issues, prepare a pull request, and remove private data first.

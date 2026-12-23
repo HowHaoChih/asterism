@@ -6,26 +6,48 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting a bug! Please never paste API keys, GitHub tokens, `.env` contents, or private `config/follow.json` data in issues.
+        Thanks for reporting a bug! English and Chinese are both welcome.
 
-  - type: textarea
-    id: description
-    attributes:
-      label: What happened?
-      description: A clear and concise description of the bug.
-    validations:
-      required: true
+        **This issue will be public.** Never paste a real GitHub token, LLM API key, private Gist ID or link, `.env` contents or `config/follow.json` data. Remove your account name from local paths too.
+
+        **Found a vulnerability?** Do not continue here. [Report it privately](https://github.com/HowHaoChih/asterism/security/advisories/new).
 
   - type: dropdown
     id: runtime_mode
     attributes:
-      label: Runtime mode
+      label: Where does it happen?
       options:
-        - Local bridge (`pnpm dev`)
-        - Local preview (`pnpm start`)
-        - Static browser build (`apps/web/dist`)
-        - Desktop App (Tauri)
-        - Core package / tests (`@asterism/core`)
+        - "Web: local bridge (`pnpm dev`)"
+        - "Web: local preview (`pnpm start`)"
+        - "Web: static build (`apps/web/dist`)"
+        - "Desktop app (Tauri)"
+        - "Core package or tests (`@asterism/core`)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - iOS or Android
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Versions
+      description: Fill in the lines that apply. Use a commit SHA if you run from source.
+      value: |
+        - Asterism version or commit:
+        - OS version:
+        - Browser and version (web):
+        - Node.js and pnpm (from source):
     validations:
       required: true
 
@@ -33,10 +55,10 @@ body:
     id: steps
     attributes:
       label: Steps to reproduce
-      description: Minimal steps to reproduce the issue.
+      description: Give the shortest steps that show the problem. Say whether it also happens in demo mode.
       placeholder: |
         1. Start with `pnpm dev`
-        2. Navigate to ...
+        2. Open ...
         3. Click ...
     validations:
       required: true
@@ -45,27 +67,32 @@ body:
     id: expected
     attributes:
       label: Expected behavior
-      description: What you expected to happen instead.
+      description: What should have happened?
     validations:
       required: true
 
   - type: textarea
-    id: environment
+    id: description
     attributes:
-      label: Environment
-      description: OS, Node.js version, pnpm version, and browser version. For the desktop app, give the app version instead of the browser.
-      placeholder: |
-        - OS:
-        - Node.js:
-        - pnpm:
-        - Browser / desktop app version:
+      label: Actual behavior
+      description: What happened instead? Include the exact error message if there is one.
     validations:
-      required: false
+      required: true
 
   - type: textarea
     id: logs
     attributes:
-      label: Relevant logs or screenshots
-      description: Console errors, stack traces, or screenshots (redact any secrets).
+      label: Logs or screenshots
+      description: Check every line and image for tokens, keys, private Gist IDs and account names before you attach it.
     validations:
       required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the existing issues and did not find this bug.
+          required: true
+        - label: I removed all tokens, API keys, private Gist IDs and personal paths.
+          required: true
