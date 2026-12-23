@@ -196,10 +196,13 @@ export function filterVisibleRows(
   language: string,
   query: string,
   onlyNewKeys?: Set<string> | null,
+  curator = "",
 ): UnifiedRow[] {
+  const who = curator.toLowerCase();
   const q = query.trim().toLowerCase();
   return rows.filter((row) => {
     if (language && row.repo.language !== language) return false;
+    if (who && !row.starredBy.some((star) => star.login.toLowerCase() === who)) return false;
     if (onlyNewKeys && !onlyNewKeys.has(row.repoFullName.toLowerCase())) return false;
     if (!q) return true;
     const hay =

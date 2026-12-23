@@ -93,6 +93,8 @@ export interface AvatarStackProps {
   /** Diameter in px. */
   size?: number;
   className?: string;
+  /** Off where something better than a native tooltip names the people. */
+  tooltip?: boolean;
 }
 
 /**
@@ -100,7 +102,13 @@ export interface AvatarStackProps {
  * Earlier faces lie on top, and the overlap stays clear of the next monogram.
  * The cut-out ring is `--surface`; set `--avatar-cut` when the stack sits on another colour.
  */
-export function AvatarStack({ items, max = 3, size = 20, className = "" }: AvatarStackProps) {
+export function AvatarStack({
+  items,
+  max = 3,
+  size = 20,
+  className = "",
+  tooltip = true,
+}: AvatarStackProps) {
   if (items.length === 0) return null;
   const shown = items.slice(0, Math.max(1, max));
   const rest = items.length - shown.length;
@@ -111,7 +119,7 @@ export function AvatarStack({ items, max = 3, size = 20, className = "" }: Avata
     <span
       role="img"
       aria-label={names}
-      title={names}
+      title={tooltip ? names : undefined}
       className={`isolate inline-flex shrink-0 items-center -space-x-1 ${className}`}
     >
       {shown.map((item, i) => (
@@ -127,6 +135,7 @@ export function AvatarStack({ items, max = 3, size = 20, className = "" }: Avata
       {rest > 0 && (
         <span
           aria-hidden="true"
+          data-avatar-rest={items[shown.length].login}
           className={`avatar tabular ${ring}`}
           style={{
             minWidth: size,

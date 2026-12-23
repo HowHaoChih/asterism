@@ -30,6 +30,7 @@ import {
 import { ExploreDemoBanner } from "./explore/ExploreDemoBanner";
 import { ExploreEmptyState } from "./explore/ExploreEmptyState";
 import { ExploreFilterBar } from "./explore/ExploreFilterBar";
+import { ExploreFilterPresets, type ExploreFilters } from "./explore/ExploreFilterPresets";
 import { ExploreHeader } from "./explore/ExploreHeader";
 import { ExploreSyncBanner } from "./explore/ExploreSyncBanner";
 import { ExploreThresholds } from "./explore/ExploreThresholds";
@@ -111,6 +112,9 @@ export function ExploreView({
   onDismissSyncError,
   starSyncStatus,
   onRetryStarSync,
+  getCuratorPreview,
+  curatorRequest,
+  onCuratorRequestHandled,
   drawerOpen,
   drawerRepoName = null,
   registerDrawerNavigator,
@@ -139,6 +143,8 @@ export function ExploreView({
   const [language, setLanguage] = useState<string>("");
   const [query, setQuery] = useState("");
   const [onlyNew, setOnlyNew] = useState(false);
+  /** Login of the one curator whose signals are shown; empty for everybody. */
+  const [curator, setCurator] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [scrollTick, setScrollTick] = useState(0);
@@ -186,7 +192,7 @@ export function ExploreView({
 
   useEffect(() => {
     rootRef.current?.closest("main")?.scrollTo({ top: 0 });
-  }, [subTab]);
+  }, [subTab, curator]);
 
   // Shared signals + active-tab rows are computed once in App (same memo the
   // sidebar badge and People view read), so Explore only filters/mounts rows.
@@ -231,8 +237,9 @@ export function ExploreView({
         language,
         deferredQuery,
         onlyNew && newSignalCount > 0 ? newRepoKeySet : null,
+        curator,
       ),
-    [activeRawRows, language, deferredQuery, onlyNew, newSignalCount, newRepoKeySet],
+    [activeRawRows, language, deferredQuery, onlyNew, newSignalCount, newRepoKeySet, curator],
   );
 
   // Headlines, badge density and the trending scale are captured when the list is entered or
@@ -247,6 +254,7 @@ export function ExploreView({
     minTastemakers,
     maxGemStars,
     onlyNew,
+    curator,
   ]);
   const dataKey = `${state.config.lastSyncedAt ?? ""}|${state.trending?.updatedAt ?? ""}`;
   const scope = useSignalScope(`${scopeKey}|${dataKey}`, visibleRows, subTab, newRepoKeySet);
@@ -264,7 +272,7 @@ export function ExploreView({
     const kept = session.filter((decision) => decision.decision === "keep").length;
     if (session.length > 0) triaged = { kept, skipped: session.length - kept };
   }
-  const triageDone = triaged !== null && !language && !deferredQuery && !onlyNew;
+  const triageDone = triaged !== null && !language && !deferredQuery && !onlyNew && !curator;
   const nextSignals = triageDone
     ? findNextSignals(workspace.counts, subTab, trendingScope)
     : null;
@@ -291,7 +299,7 @@ export function ExploreView({
     selectedIndexRef.current = 0;
     setSelectedIndex(0);
     setChecked(EMPTY_SELECTION);
-  }, [subTab, trendingScope, language, deferredQuery, sinceDays, windowDays, minTastemakers, maxGemStars, onlyNew]);
+  }, [subTab, trendingScope, language, deferredQuery, sinceDays, windowDays, minTastemakers, maxGemStars, onlyNew, curator]);
 
   // Latest values for stable callbacks / the drawer navigator (no re-subscribing per render).
   selectedIndexRef.current = selectedIndex;
@@ -369,6 +377,19 @@ export function ExploreView({
     list.dataset.quietFocus = "true";
     list.focus({ preventScroll: true });
   }, []);
+
+  const filterByCurator = useCallback(
+    (login: string) => {
+      setCurator(login);
+      focusListQuietly();
+    },
+    [focusListQuietly],
+  );
+  useEffect(() => {
+    if (!curatorRequest) return;
+    filterByCurator(curatorRequest);
+    onCuratorRequestHandled?.();
+  }, [curatorRequest, filterByCurator, onCuratorRequestHandled]);
 
   /** Keyboard-driven selection: scroll into view, mount the page it lives on, shield from hover. */
   const moveSelection = useCallback((next: number) => {
@@ -673,6 +694,16 @@ export function ExploreView({
     setSelectedIndex(0);
   };
 
+  const applyFilters = (next: ExploreFilters) => {
+    setLanguage(next.language);
+    handleQueryChange(next.query);
+    setOnlyNew(next.onlyNew);
+    setCurator(next.curator);
+    if (next.minTastemakers !== minTastemakers) {
+      onSettingsChange({ minTastemakers: next.minTastemakers });
+    }
+  };
+
   /** The brief also names repos outside the current list, so the stars come from the events. */
   const handleOpenDigestRepo = (repoFullName: string) => {
     const me = state.config.me.toLowerCase();
@@ -688,6 +719,7 @@ export function ExploreView({
     setLanguage("");
     setQuery("");
     setOnlyNew(false);
+    setCurator("");
   };
 
   return (
@@ -845,13 +877,19 @@ export function ExploreView({
         {...tabPanelProps("explore", subTab)}
         className={`page-shell ${checked.size > 0 ? "pb-24" : "pb-16"}`}
       >
+        <ExploreFilterPresets
+          locale={locale}
+          filters={{ language, query, minTastemakers, onlyNew, curator }}
+          hasNewSignals={newSignalCount > 0}
+          onApply={applyFilters}
+        />
         {visibleRows.length === 0 ? (
           <ExploreEmptyState
             locale={locale}
             subTab={subTab}
             trendingScope={trendingScope}
             language={language}
-            query={deferredQuery}
+            query={deferredQuery || curator}
             eventsCount={state.events.length}
             liveMode={state.config.mode === "live"}
             hasGithubToken={hasGithubToken}
@@ -925,6 +963,8 @@ export function ExploreView({
                     isChecked={checked.has(row.repoFullName)}
                     onToggleChecked={handleToggleChecked}
                     avatarUrls={avatarUrls}
+                    getCuratorPreview={getCuratorPreview}
+                    onFilterByCurator={filterByCurator}
                     starSync={
                       state.decisions[row.repoFullName]?.decision === "keep"
                         ? starSyncStatus?.[row.repoFullName]

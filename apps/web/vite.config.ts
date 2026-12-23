@@ -67,6 +67,13 @@ export default defineConfig({
               test: /[\\/]src[\\/](?:store|lib|adapters|hooks|i18n[\\/](?!locales[\\/](?!zh-TW)))/,
               priority: 10,
             },
+            // The curator card and the Explore filters import no other component, so they split
+            // off the app entry without a cycle either.
+            {
+              name: "explore-tools",
+              test: /[\\/]src[\\/](?:components[\\/]Curator(?:HoverCard|PreviewTrigger)|views[\\/]explore[\\/]Explore(?:FilterPresets|FilterBar|Thresholds))\./,
+              priority: 5,
+            },
           ],
         },
       },

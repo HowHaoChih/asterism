@@ -8,6 +8,7 @@
   SupportedLocale,
 } from "@asterism/core";
 import type { ListDensity } from "../../components/ListDensityToggle";
+import type { CuratorPreviewLookup } from "../../lib/curatorPreview";
 import type { StarSyncStatus } from "../../store/githubStarSync";
 
 export type ExploreSubTab = "consensus" | "gems" | "for_you" | "trending";
@@ -118,6 +119,11 @@ export interface ExploreViewProps {
   /** GitHub star sync record per repo (`useAsterism().starSyncStatus`); shown on kept repos. */
   starSyncStatus?: Record<string, StarSyncStatus>;
   onRetryStarSync?: (repoFullName: string) => void;
+  /** Must be referentially stable. Without it the curators of a row have no preview card. */
+  getCuratorPreview?: CuratorPreviewLookup;
+  /** Asks for the signals of one curator only (from the drawer); reported back once applied. */
+  curatorRequest?: string | null;
+  onCuratorRequestHandled?: () => void;
   drawerOpen: boolean;
   /** Repo currently shown in the triage drawer (if any). */
   drawerRepoName?: string | null;

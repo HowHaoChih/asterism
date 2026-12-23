@@ -343,9 +343,9 @@ test.describe("Asterism web smoke", () => {
     await expect(keepButtons.nth(1)).toHaveAttribute("tabindex", "0");
 
     // The number of tab stops never grows with the number of rows: exactly one row
-    // (checkbox, slug, GitHub link, why, brief, keep, skip) contributes focusable controls.
+    // (checkbox, slug, GitHub link, why, brief, keep, skip, curators) contributes focusable controls.
     const tabbable = await page.locator('[data-testid="repo-row"] [tabindex="0"]').count();
-    expect(tabbable).toBe(7);
+    expect(tabbable).toBe(8);
   });
 
   test("Explore: the arrow keys scroll instead of hijacking a focused control", async ({ page }) => {

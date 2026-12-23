@@ -80,7 +80,13 @@ test.describe("command palette", () => {
     await expect(palette(page)).toHaveCount(0);
     const drawer = page.getByTestId("triage-drawer");
     await expect(drawer).toHaveAttribute("data-repo", target);
-    await expect(drawer.locator('a[href^="https://github.com/"]', { hasText: "@" }).first()).toBeVisible();
+    // Each starrer opens a card, which holds the link to their GitHub profile.
+    await drawer.getByTestId("drawer-starred-by").getByRole("button", { name: /@/ }).first().focus();
+    await expect(
+      drawer.getByTestId("curator-card").locator('a[href^="https://github.com/"]'),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(drawer.getByTestId("curator-card")).toHaveCount(0);
 
     // No palette on top of another modal.
     await page.keyboard.press(CHORD);

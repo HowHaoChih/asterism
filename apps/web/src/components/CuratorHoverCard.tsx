@@ -1,4 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { formatStars, languageColor } from "../lib/format";
 
 /* ============================================================================
@@ -30,8 +39,13 @@ export interface CuratorPreviewInfo {
 }
 
 export interface CuratorHoverCardProps {
-  curator: CuratorPreviewInfo;
+  /** A function is only called while the card is open, so closed cards cost nothing. */
+  curator: CuratorPreviewInfo | (() => CuratorPreviewInfo);
   locale?: string;
+  /** Roving tab index of the trigger. Defaults to 0. */
+  tabIndex?: 0 | -1;
+  /** Extra controls at the end of the card's header. */
+  pager?: ReactNode;
   /** Hover-intent delay before the card expands. Defaults to 180ms. */
   hoverDelayMs?: number;
   /** Grace period before the card collapses. Defaults to 140ms. */
@@ -107,26 +121,26 @@ export const CURATOR_CARD_MESSAGES: Record<
     "card.noAffinity": "Affinity not measured yet",
   },
   ja: {
-    "card.title": "キュレーター速写",
+    "card.title": "キュレーターのプロフィール",
     "card.affinity": "味の相性",
     "card.languages": "主な言語",
     "card.sharedStars": "最近の共同スター",
     "card.recentSignals": "最近のシグナル",
     "card.filterAction": "このキュレーターのおすすめだけ表示",
     "card.githubAction": "GitHub プロフィールを開く",
-    "card.triggerTitle": "キュレーター速写を見る",
+    "card.triggerTitle": "キュレーターのプロフィールを見る",
     "card.noLanguages": "言語タグはまだありません",
     "card.noAffinity": "相性はまだ計算されていません",
   },
   ko: {
-    "card.title": "큐레이터速写",
+    "card.title": "큐레이터 프로필",
     "card.affinity": "취향 궁합",
     "card.languages": "주요 사용 언어",
     "card.sharedStars": "최근 공동 스타",
     "card.recentSignals": "최근 시그널",
     "card.filterAction": "이 큐레이터 추천만 보기",
     "card.githubAction": "GitHub 프로필 열기",
-    "card.triggerTitle": "큐레이터速写 보기",
+    "card.triggerTitle": "큐레이터 프로필 보기",
     "card.noLanguages": "아직 등록된 언어가 없습니다",
     "card.noAffinity": "취향 궁합을 아직 계산하지 않았습니다",
   },
@@ -390,7 +404,8 @@ export function createCuratorTriggerHandlers(
         machine.openNow();
         return;
       }
-      if (event.key === "Escape") {
+      // A closed card leaves Escape to whatever is around it, such as the drawer.
+      if (event.key === "Escape" && machine.isOpen()) {
         event.preventDefault?.();
         machine.closeNow();
       }
@@ -432,7 +447,101 @@ export function createCuratorFilterHandler(
 /* -------------------------------------------------------------------------- */
 
 const MAX_LANGUAGES = 3;
+const CARD_WIDTH = 288;
+const CARD_GAP = 8;
 
+interface Edges {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * Where the card goes, relative to its trigger: below and left-aligned by default, moved
+ * sideways to stay inside `bounds`, and above when only that side has room.
+ */
+export function placeCuratorCard(anchor: Edges, bounds: Edges, height: number): CSSProperties {
+  const width = Math.min(CARD_WIDTH, bounds.right - bounds.left - CARD_GAP * 2);
+  const left = Math.max(
+    bounds.left + CARD_GAP,
+    Math.min(anchor.left, bounds.right - CARD_GAP - width),
+  );
+  const below = bounds.bottom - anchor.bottom - CARD_GAP * 2;
+  const above = anchor.top - bounds.top - CARD_GAP * 2;
+  const offset = `calc(100% + ${CARD_GAP}px)`;
+  return {
+    width,
+    left: left - anchor.left,
+    ...(height > below && above > below
+      ? { top: "auto", bottom: offset }
+      : { top: offset, bottom: "auto" }),
+  };
+}
+
+/** The visible part of the nearest scroll container: anything beyond it would be cut off. */
+function visibleBounds(element: Element): Edges {
+  const view = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    if (!/auto|scroll|hidden|clip/.test(getComputedStyle(node).overflowY)) continue;
+    const box = node.getBoundingClientRect();
+    return {
+      left: Math.max(view.left, box.left),
+      top: Math.max(view.top, box.top),
+      right: Math.min(view.right, box.left + node.clientLeft + node.clientWidth),
+      bottom: Math.min(view.bottom, box.bottom),
+    };
+  }
+  return view;
+}
+
+/** The picture, or the initials when there is none or it does not load. */
+function CardAvatar({ src, initials }: { src: string | null; initials: string }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (src && failed !== src) {
+    return (
+      <img
+        src={src}
+        alt=""
+        width={36}
+        height={36}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(src)}
+        style={{
+          width: 36,
+          height: 36,
+          flexShrink: 0,
+          borderRadius: "50%",
+          objectFit: "cover",
+          border: "1px solid var(--border-strong)",
+          backgroundColor: "var(--surface-subtle)",
+        }}
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        width: 36,
+        height: 36,
+        flexShrink: 0,
+        borderRadius: "50%",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: "var(--accent-soft)",
+        color: "var(--accent)",
+        border: "1px solid var(--border)",
+        fontSize: 12,
+        fontWeight: 600,
+        letterSpacing: "0.02em",
+      }}
+    >
+      {initials}
+    </span>
+  );
+}
 
 export interface CuratorHoverCardPanelProps {
   curator: CuratorPreviewInfo;
@@ -442,6 +551,10 @@ export interface CuratorHoverCardPanelProps {
   onClose?: () => void;
   /** Interaction handlers (hover intent / keyboard) attached to the surface. */
   handlers?: CuratorCardHandlers;
+  pager?: ReactNode;
+  /** Position measured by the trigger. */
+  placement?: CSSProperties;
+  panelRef?: Ref<HTMLDivElement>;
 }
 
 /**
@@ -454,6 +567,9 @@ export function CuratorHoverCardPanel({
   onFilterByCurator,
   onClose,
   handlers,
+  pager,
+  placement,
+  panelRef,
 }: CuratorHoverCardPanelProps) {
   const t = (key: CuratorCardMessageKey) => translateCuratorCard(locale, key);
 
@@ -484,8 +600,13 @@ export function CuratorHoverCardPanel({
 
   return (
     <div
+      ref={panelRef}
       role="dialog"
-      aria-label={t("card.title")}
+      // A click on plain text keeps the focus, and so the card, in here.
+      tabIndex={-1}
+      data-testid="curator-card"
+      className="modal-enter"
+      aria-label={`${t("card.title")} @${displayLogin}`}
       onMouseEnter={handlers?.onMouseEnter}
       onMouseLeave={handlers?.onMouseLeave}
       onFocus={handlers?.onFocus}
@@ -501,7 +622,8 @@ export function CuratorHoverCardPanel({
         top: "calc(100% + 8px)",
         left: 0,
         zIndex: 60,
-        width: 288,
+        width: CARD_WIDTH,
+        boxSizing: "border-box",
         padding: 12,
         borderRadius: "var(--radius-lg)",
         border: "1px solid var(--border-strong)",
@@ -512,6 +634,10 @@ export function CuratorHoverCardPanel({
         fontSize: 12.5,
         lineHeight: 1.5,
         textAlign: "left",
+        // The trigger may sit in a one-line row.
+        whiteSpace: "normal",
+        cursor: "auto",
+        ...placement,
       }}
     >
       <div
@@ -522,42 +648,7 @@ export function CuratorHoverCardPanel({
           marginBottom: 8,
         }}
       >
-        {avatarSrc ? (
-          <img
-            src={avatarSrc}
-            alt=""
-            width={36}
-            height={36}
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: "50%",
-              objectFit: "cover",
-              border: "1px solid var(--border-strong)",
-              backgroundColor: "var(--surface-subtle)",
-            }}
-          />
-        ) : (
-          <span
-            aria-hidden="true"
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: "50%",
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: "var(--accent-soft)",
-              color: "var(--accent)",
-              border: "1px solid var(--border)",
-              fontSize: 12,
-              fontWeight: 600,
-              letterSpacing: "0.02em",
-            }}
-          >
-            {initials}
-          </span>
-        )}
+        <CardAvatar src={avatarSrc} initials={initials} />
 
         <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
           <span
@@ -568,18 +659,18 @@ export function CuratorHoverCardPanel({
               whiteSpace: "nowrap",
               overflow: "hidden",
               textOverflow: "ellipsis",
-              maxWidth: 190,
             }}
           >
             {displayName}
           </span>
           <span
             className="font-mono-code"
-            style={{ fontSize: 11.5, color: "var(--ink-muted)" }}
+            style={{ fontSize: 11.5, color: "var(--ink-muted)", overflowWrap: "anywhere" }}
           >
             @{displayLogin}
           </span>
         </span>
+        {pager}
       </div>
 
       {curator.bio?.trim() ? (
@@ -621,7 +712,7 @@ export function CuratorHoverCardPanel({
               fontWeight: 500,
             }}
           >
-            <span aria-hidden="true">{affinity}%</span>
+            <span className="tabular">{affinity}%</span>
             {t("card.affinity")}
           </span>
         ) : (
@@ -723,7 +814,7 @@ export function CuratorHoverCardPanel({
         </div>
       )}
 
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <button
           type="button"
           className="btn-primary"
@@ -731,7 +822,7 @@ export function CuratorHoverCardPanel({
             onClose?.();
             filterHandler();
           }}
-          style={{ flex: 1, justifyContent: "center" }}
+          style={{ flex: "1 1 auto", padding: "7px 10px", fontSize: 12.5 }}
         >
           {t("card.filterAction")}
         </button>
@@ -741,7 +832,7 @@ export function CuratorHoverCardPanel({
             href={githubUrl}
             target="_blank"
             rel="noopener noreferrer"
-            style={{ flex: 1, justifyContent: "center" }}
+            style={{ flex: "1 1 auto", padding: "7px 10px", fontSize: 12.5 }}
           >
             {t("card.githubAction")}
           </a>
@@ -757,6 +848,8 @@ export function CuratorHoverCard({
   hoverDelayMs = DEFAULT_CURATOR_HOVER_DELAY_MS,
   closeDelayMs = DEFAULT_CURATOR_CLOSE_DELAY_MS,
   onFilterByCurator,
+  tabIndex = 0,
+  pager,
   children,
 }: CuratorHoverCardProps) {
   const machine = useMemo(
@@ -764,7 +857,14 @@ export function CuratorHoverCard({
     [hoverDelayMs, closeDelayMs],
   );
   const [open, setOpen] = useState(false);
+  const [placement, setPlacement] = useState<CSSProperties>();
+  const rootRef = useRef<HTMLSpanElement | null>(null);
   const triggerRef = useRef<HTMLSpanElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  /** The pointer is over the trigger and has already asked for the card. */
+  const hoveringRef = useRef(false);
+  /** Set while focus goes back to the trigger, which must not open the card again. */
+  const returningRef = useRef(false);
 
   useEffect(() => {
     setOpen(machine.isOpen());
@@ -781,31 +881,95 @@ export function CuratorHoverCard({
   const cardHandlers = useMemo(
     () =>
       createCuratorCardHandlers(machine, {
-        onEscape: () => triggerRef.current?.focus(),
+        onEscape: () => {
+          returningRef.current = true;
+          triggerRef.current?.focus();
+          returningRef.current = false;
+        },
       }),
     [machine],
   );
+
+  /** In a list driven by the keyboard, rows scroll under a resting pointer: that is no hover. */
+  const handlePointer = () => {
+    if (hoveringRef.current) return;
+    if (rootRef.current?.closest('[data-input="keyboard"]')) return;
+    hoveringRef.current = true;
+    triggerHandlers.onMouseEnter();
+  };
+
+  const preview = open ? (typeof curator === "function" ? curator() : curator) : null;
+
+  // Before paint, and again when another person makes the card taller or shorter.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const panel = panelRef.current;
+    if (!open || !root || !panel) return;
+    setPlacement(
+      placeCuratorCard(root.getBoundingClientRect(), visibleBounds(root), panel.offsetHeight),
+    );
+  }, [open, preview?.login]);
+
+  useEffect(() => {
+    if (!open) return;
+    const isInside = (target: EventTarget | null) =>
+      target instanceof Node && Boolean(rootRef.current?.contains(target));
+    // Capture phase: Escape closes the card alone, not the drawer around it as well.
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        if (ev.defaultPrevented) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (panelRef.current?.contains(document.activeElement)) {
+          cardHandlers.onKeyDown({ key: "Escape" });
+        } else {
+          machine.closeNow();
+        }
+      } else if (!isInside(ev.target) && !["Shift", "Control", "Alt", "Meta"].includes(ev.key)) {
+        // Working on with the keyboard: a hovered card would only cover the list.
+        machine.closeNow();
+      }
+    };
+    const onPointerDown = (ev: PointerEvent) => {
+      if (!isInside(ev.target)) machine.closeNow();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("pointerdown", onPointerDown, true);
+    };
+  }, [open, machine, cardHandlers]);
 
   const t = (key: CuratorCardMessageKey) => translateCuratorCard(locale, key);
 
   return (
     <span
+      ref={rootRef}
       style={{
         position: "relative",
         display: "inline-flex",
         alignItems: "center",
+        maxWidth: "100%",
       }}
     >
       <span
         ref={triggerRef}
         role="button"
-        tabIndex={0}
+        tabIndex={tabIndex}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={t("card.triggerTitle")}
-        onMouseEnter={triggerHandlers.onMouseEnter}
-        onMouseLeave={triggerHandlers.onMouseLeave}
-        onFocus={triggerHandlers.onFocus}
+        // The native tooltip would lie on top of the card.
+        title={open ? undefined : t("card.triggerTitle")}
+        onMouseEnter={handlePointer}
+        onMouseMove={handlePointer}
+        onMouseLeave={() => {
+          hoveringRef.current = false;
+          triggerHandlers.onMouseLeave();
+        }}
+        onFocus={() => {
+          if (!returningRef.current) triggerHandlers.onFocus();
+        }}
         onBlur={triggerHandlers.onBlur}
         onClick={triggerHandlers.onClick}
         onKeyDown={(event) =>
@@ -818,16 +982,20 @@ export function CuratorHoverCard({
           display: "inline-flex",
           alignItems: "center",
           gap: 6,
-          cursor: "default",
+          minWidth: 0,
+          cursor: "pointer",
           borderRadius: "var(--radius-sm)",
         }}
       >
         {children}
       </span>
 
-      {open ? (
+      {preview ? (
         <CuratorHoverCardPanel
-          curator={curator}
+          panelRef={panelRef}
+          placement={placement}
+          pager={pager}
+          curator={preview}
           locale={locale}
           onFilterByCurator={onFilterByCurator}
           onClose={() => machine.closeNow()}
