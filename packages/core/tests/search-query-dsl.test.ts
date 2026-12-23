@@ -356,6 +356,12 @@ describe("removeSearchChip", () => {
     const parsed = parseSearchQueryToChips(raw);
     expect(removeSearchChip(raw, parsed.chips[0]!.id)).toBe("some words");
   });
+
+  it("keeps the order and the spelling of the rest", () => {
+    const raw = 'fast "local first" lang:rust Stars:>5 language:Rust cli';
+    const parsed = parseSearchQueryToChips(raw);
+    expect(removeSearchChip(raw, parsed.chips[0]!.id)).toBe('fast "local first" Stars:>5 cli');
+  });
 });
 describe("suggestQueryCompletions — operators", () => {
   it("suggests every operator for an empty query", () => {

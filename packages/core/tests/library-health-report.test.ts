@@ -1,5 +1,6 @@
 
 import { describe, expect, it } from "vitest";
+import { normalizeLocale } from "../src/i18n.ts";
 import {
   computeLibraryHealthReport,
   formatLibraryHealthMarkdown,
@@ -732,5 +733,17 @@ describe("computeLibraryHealthReport - performance", () => {
         runs.map((run) => run.toFixed(2)).join(", ") +
         ")",
     );
+  });
+});
+
+describe("locale resolution matches the app", () => {
+  it.each(["zh", "zh-HK", "zh-MO", "zh_TW", "zh-Hant-HK", "zh-SG", "zh-Hans-CN", "en-GB", "ja-JP", "ko-KR", "fr", ""])(
+    "%s",
+    (tag) => {
+      expect(resolveLibraryHealthLocale(tag)).toBe(normalizeLocale(tag, "en"));
+    },
+  );
+  it("reads a bare zh as Simplified Chinese", () => {
+    expect(resolveLibraryHealthLocale("zh")).toBe("zh-CN");
   });
 });

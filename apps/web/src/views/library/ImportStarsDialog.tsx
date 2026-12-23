@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useRef, useState } from "react";
-import { UploadSimple } from "@phosphor-icons/react";
+import { BookmarkSimple, UploadSimple } from "@phosphor-icons/react";
 import {
   DEFAULT_STAR_IMPORT_MAX_BYTES,
   STAR_IMPORT_ERROR_CODES,
@@ -24,6 +24,14 @@ const EMPTY_FILE: Record<SupportedLocale, string> = {
   ko: "빈 파일이라 가져올 내용이 없습니다. 다시 내보낸 뒤 시도해 주세요.",
 };
 
+const BOOKMARKS_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "匯入瀏覽器書籤 (.html)",
+  "zh-CN": "导入浏览器书签 (.html)",
+  en: "Import browser bookmarks (.html)",
+  ja: "ブラウザのブックマークをインポート (.html)",
+  ko: "브라우저 북마크 가져오기 (.html)",
+};
+
 function errorText(tr: Translate, code: string): string {
   return tr(ERROR_KEYS[code] ?? "library.import.error.unknownFormat");
 }
@@ -41,11 +49,19 @@ interface ImportStarsDialogProps {
   tr: Translate;
   locale: SupportedLocale;
   starManager: StarManagerActions;
+  /** Opens the dialog for browser bookmarks in place of this one. */
+  onImportBookmarks?: () => void;
   onClose: () => void;
 }
 
 /** Paste or upload an export of another tool, check what it would add, then merge it. */
-export function ImportStarsDialog({ tr, locale, starManager, onClose }: ImportStarsDialogProps) {
+export function ImportStarsDialog({
+  tr,
+  locale,
+  starManager,
+  onImportBookmarks,
+  onClose,
+}: ImportStarsDialogProps) {
   const [text, setText] = useState("");
   // File contents stay out of the text field, which would choke on a few megabytes.
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
@@ -137,7 +153,7 @@ export function ImportStarsDialog({ tr, locale, starManager, onClose }: ImportSt
       <p className="m-0 mb-3 leading-relaxed text-[var(--ink-secondary)]">
         {tr("library.import.intro")}
       </p>
-      <div className="mb-3 flex min-w-0 items-center gap-3">
+      <div className="mb-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
         <input
           ref={inputRef}
           type="file"
@@ -158,6 +174,18 @@ export function ImportStarsDialog({ tr, locale, starManager, onClose }: ImportSt
           <UploadSimple size={14} weight="regular" />
           {tr("library.import.chooseFile")}
         </button>
+        {onImportBookmarks && (
+          <button
+            type="button"
+            data-testid="library-import-bookmarks"
+            aria-haspopup="dialog"
+            onClick={onImportBookmarks}
+            className="btn-secondary min-w-0"
+          >
+            <BookmarkSimple size={14} weight="regular" aria-hidden="true" className="shrink-0" />
+            <span className="truncate">{BOOKMARKS_LABEL[locale]}</span>
+          </button>
+        )}
         {file && (
           <span className="min-w-0 truncate text-[12.5px] text-[var(--ink-secondary)]">
             {file.name}

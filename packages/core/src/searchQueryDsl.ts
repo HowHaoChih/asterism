@@ -1,7 +1,7 @@
 /**
  * searchQueryDsl.ts
  *
- * P25-FEAT-SEARCH-QUERY-DSL-OMP — 視覺化搜尋語法晶片解析、反序列化與智慧自動補全引擎。
+ * 視覺化搜尋語法晶片解析、反序列化與智慧自動補全引擎。
  *
  * 特性：
  *  - 零外部依賴、純函式、純本地、確定性：同一輸入永遠得到同一輸出。
@@ -722,14 +722,14 @@ export function upsertSearchChip(
 /**
  * 依晶片 id 移除一顆晶片。
  *
- * 找不到對應 id 時原樣返回輸入，不做任何更動。
+ * 其餘 token 保持原本的順序與寫法。找不到對應 id 時原樣返回輸入，不做任何更動。
  */
 export function removeSearchChip(rawQuery: string, chipId: string): string {
-  const parsed = parseSearchQueryToChips(rawQuery);
   if (typeof chipId !== "string" || !chipId) return rawQuery;
-  const next = parsed.chips.filter((chip) => chip.id !== chipId);
-  if (next.length === parsed.chips.length) return rawQuery;
-  return serializeSearchChips({ chips: next, freeText: parsed.freeText });
+  const tokens = scanTokens(clampQuery(rawQuery));
+  const kept = tokens.filter((token) => toChip(token)?.id !== chipId);
+  if (kept.length === tokens.length) return rawQuery;
+  return kept.map((token) => token.raw).join(" ");
 }
 
 /** 詞彙表對應的晶片種類。 */

@@ -18,6 +18,8 @@
  *   languages, no matter how large the library is.
  */
 
+import { normalizeLocale } from "./i18n.ts";
+
 export type LibraryHealthGrade = "A+" | "A" | "B" | "C" | "D";
 
 export type HealthActionPriority = "high" | "medium" | "low";
@@ -176,21 +178,11 @@ export type LibraryHealthLocale = "zh-TW" | "zh-CN" | "en" | "ja" | "ko";
 /* -------------------------------------------------------------------------- */
 
 /**
- * Maps a BCP 47 tag onto a supported locale. Unknown tags fall back to
- * English, because an English document is still correct.
+ * Maps a BCP 47 tag onto a supported locale, by the same rules as the rest of the app.
+ * Unknown tags fall back to English, because an English document is still correct.
  */
 export function resolveLibraryHealthLocale(locale?: string | null): LibraryHealthLocale {
-  const raw = typeof locale === "string" ? locale.trim().toLowerCase().replace(/_/g, "-") : "";
-  if (!raw) return "en";
-  if (raw === "zh-tw" || raw.startsWith("zh-hant")) return "zh-TW";
-  if (raw === "zh-cn" || raw.startsWith("zh-hans") || raw === "zh-sg" || raw === "zh-my") {
-    return "zh-CN";
-  }
-  if (raw === "zh") return "zh-TW";
-  if (raw === "en" || raw.startsWith("en-")) return "en";
-  if (raw === "ja" || raw.startsWith("ja-")) return "ja";
-  if (raw === "ko" || raw.startsWith("ko-")) return "ko";
-  return "en";
+  return normalizeLocale(locale, "en");
 }
 
 /* -------------------------------------------------------------------------- */

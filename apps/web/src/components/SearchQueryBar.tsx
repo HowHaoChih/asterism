@@ -6,6 +6,7 @@ import {
   useState,
   type ChangeEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
   type SyntheticEvent,
 } from "react";
 import { MagnifyingGlass, X } from "@phosphor-icons/react";
@@ -185,31 +186,32 @@ function completesTyping(value: string, suggestion: SearchBarSuggestion): boolea
 
 const NO_SUGGESTIONS: readonly SearchBarSuggestion[] = [];
 
-export function SearchQueryBar({
-  value,
-  chips,
-  suggestions = NO_SUGGESTIONS,
-  placeholder,
-  locale,
-  ariaLabel,
-  onChange,
-  onRemoveChip,
-  onClearAll,
-  className,
-}: SearchQueryBarProps) {
-  const copy = SEARCH_BAR_COPY[resolveSearchBarLocale(locale)];
-  const hint = placeholder ?? copy.placeholder;
-  const listId = useId();
+export interface SearchCompletionOptions {
+  value: string;
+  suggestions?: readonly SearchBarSuggestion[];
+  onChange: SearchQueryBarProps["onChange"];
+  inputRef: RefObject<HTMLInputElement | null>;
+}
 
+/**
+ * The completion behaviour of a query field: which row is active, the keys that move and apply
+ * it, and where the caret goes afterwards. The field and the list around it are the caller's:
+ * spread `inputProps` on the input and hand `listProps` to `SearchSuggestionList`. `fieldRef`
+ * goes on the element holding both; a press outside it closes the list.
+ */
+export function useSearchCompletions({
+  value,
+  suggestions = NO_SUGGESTIONS,
+  onChange,
+  inputRef,
+}: SearchCompletionOptions) {
+  const listId = useId();
   const fieldRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const chipsRef = useRef<HTMLUListElement>(null);
   const reported = useRef<{ value: string; cursor: number } | null>(null);
   const pendingCaret = useRef<{ value: string; cursor: number } | null>(null);
   /** The key press that applied a completion; React may raise `select` from it as well. */
   const appliedBy = useRef<Event | null>(null);
-  const pendingRemoval = useRef<{ index: number; count: number } | null>(null);
 
   const [open, setOpen] = useState(false);
   /** The row picked with the arrows or the pointer; null leaves the choice to `typing`. */
@@ -231,17 +233,7 @@ export function SearchQueryBar({
     if (!pending || pending.value !== value) return;
     pendingCaret.current = null;
     inputRef.current?.setSelectionRange(pending.cursor, pending.cursor);
-  }, [value]);
-
-  // Removing a chip unmounts the focused button; hand focus to its neighbour, then the field.
-  useLayoutEffect(() => {
-    const removal = pendingRemoval.current;
-    if (!removal || chips.length >= removal.count) return;
-    pendingRemoval.current = null;
-    const buttons = chipsRef.current?.querySelectorAll("button");
-    const next = buttons?.[Math.min(removal.index, buttons.length - 1)];
-    (next ?? inputRef.current)?.focus();
-  }, [chips]);
+  }, [inputRef, value]);
 
   useEffect(() => {
     if (active < 0) return;
@@ -331,9 +323,135 @@ export function SearchQueryBar({
     }
   };
 
+  return {
+    fieldRef,
+    expanded,
+    activeId: active >= 0 ? optionId(active) : undefined,
+    listId,
+    /** Opens the list for a query that was changed by something other than typing. */
+    show: () => show(null, true),
+    /** Closes the list and forgets a caret that was still to be placed. */
+    dismiss: () => {
+      pendingCaret.current = null;
+      setOpen(false);
+    },
+    report,
+    inputProps: {
+      onChange: onInputChange,
+      onSelect,
+      onKeyDown,
+      onClick: () => {
+        if (!expanded) show(null, false);
+      },
+      onBlur: () => {
+        setOpen(false);
+        reported.current = null;
+      },
+    },
+    listProps: {
+      listRef,
+      id: listId,
+      suggestions,
+      active,
+      optionId,
+      onPick: (index: number) => setPicked(index),
+      onApply: apply,
+    },
+  };
+}
+
+type SearchSuggestionListProps = ReturnType<typeof useSearchCompletions>["listProps"] & {
+  label: string;
+};
+
+/** The completions below the field. Render it only while the list is expanded. */
+export function SearchSuggestionList({
+  listRef,
+  id,
+  label,
+  suggestions,
+  active,
+  optionId,
+  onPick,
+  onApply,
+}: SearchSuggestionListProps) {
+  return (
+    <div
+      ref={listRef}
+      id={id}
+      role="listbox"
+      aria-label={label}
+      // Keeps focus, and the caret, in the field.
+      onMouseDown={(ev) => ev.preventDefault()}
+      className="dialog-surface absolute inset-x-0 top-full z-30 mt-1.5 max-h-[min(340px,50vh)] overflow-y-auto overscroll-contain p-1"
+    >
+      {suggestions.map((suggestion, index) => (
+        <div
+          key={`${index}:${suggestion.insertText}`}
+          id={optionId(index)}
+          role="option"
+          aria-selected={index === active}
+          data-category={suggestion.category}
+          // mousemove, not mouseenter: scrolling under a resting pointer must not pick a row.
+          onMouseMove={() => {
+            if (index !== active) onPick(index);
+          }}
+          onClick={() => onApply(suggestion)}
+          className={`flex min-h-8 cursor-pointer flex-col justify-center gap-x-3 px-2.5 py-1.5 sm:flex-row sm:items-center sm:justify-between pointer-coarse:min-h-11 ${
+            index === active ? "row-selected" : ""
+          }`}
+          style={{ borderRadius: "var(--radius-sm)" }}
+        >
+          <span
+            className="font-mono-code min-w-0 max-w-full truncate text-[12.5px]"
+            style={{ color: "var(--ink)" }}
+          >
+            {suggestion.displayLabel}
+          </span>{" "}
+          <span
+            className="min-w-0 max-w-full truncate text-[12px]"
+            style={{ color: "var(--ink-muted)" }}
+          >
+            {suggestion.description}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function SearchQueryBar({
+  value,
+  chips,
+  suggestions = NO_SUGGESTIONS,
+  placeholder,
+  locale,
+  ariaLabel,
+  onChange,
+  onRemoveChip,
+  onClearAll,
+  className,
+}: SearchQueryBarProps) {
+  const copy = SEARCH_BAR_COPY[resolveSearchBarLocale(locale)];
+  const hint = placeholder ?? copy.placeholder;
+  const inputRef = useRef<HTMLInputElement>(null);
+  const chipsRef = useRef<HTMLUListElement>(null);
+  const pendingRemoval = useRef<{ index: number; count: number } | null>(null);
+  const { fieldRef, expanded, activeId, listId, dismiss, report, inputProps, listProps } =
+    useSearchCompletions({ value, suggestions, onChange, inputRef });
+
+  // Removing a chip unmounts the focused button; hand focus to its neighbour, then the field.
+  useLayoutEffect(() => {
+    const removal = pendingRemoval.current;
+    if (!removal || chips.length >= removal.count) return;
+    pendingRemoval.current = null;
+    const buttons = chipsRef.current?.querySelectorAll("button");
+    const next = buttons?.[Math.min(removal.index, buttons.length - 1)];
+    (next ?? inputRef.current)?.focus();
+  }, [chips]);
+
   const clear = () => {
-    pendingCaret.current = null;
-    setOpen(false);
+    dismiss();
     inputRef.current?.focus();
     if (onClearAll) onClearAll();
     else report("", 0);
@@ -355,7 +473,7 @@ export function SearchQueryBar({
             role="combobox"
             aria-expanded={expanded}
             aria-controls={listId}
-            aria-activedescendant={active >= 0 ? optionId(active) : undefined}
+            aria-activedescendant={activeId}
             aria-autocomplete="list"
             aria-haspopup="listbox"
             aria-label={ariaLabel ?? hint}
@@ -366,16 +484,7 @@ export function SearchQueryBar({
             spellCheck={false}
             enterKeyHint="search"
             value={value}
-            onChange={onInputChange}
-            onSelect={onSelect}
-            onKeyDown={onKeyDown}
-            onClick={() => {
-              if (!expanded) show(null, false);
-            }}
-            onBlur={() => {
-              setOpen(false);
-              reported.current = null;
-            }}
+            {...inputProps}
             // 16px on touch screens, or iOS zooms the page when the field takes focus.
             className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-[13.5px] text-ellipsis placeholder:text-[var(--ink-muted)] pointer-coarse:text-[16px]"
             style={{ color: "var(--ink)", outline: "none" }}
@@ -393,49 +502,7 @@ export function SearchQueryBar({
           ) : null}
         </div>
 
-        {expanded ? (
-          <div
-            ref={listRef}
-            id={listId}
-            role="listbox"
-            aria-label={copy.suggestions}
-            // Keeps focus, and the caret, in the field.
-            onMouseDown={(ev) => ev.preventDefault()}
-            className="dialog-surface absolute inset-x-0 top-full z-30 mt-1.5 max-h-[min(300px,50vh)] overflow-y-auto overscroll-contain p-1"
-          >
-            {suggestions.map((suggestion, index) => (
-              <div
-                key={`${index}:${suggestion.insertText}`}
-                id={optionId(index)}
-                role="option"
-                aria-selected={index === active}
-                data-category={suggestion.category}
-                // mousemove, not mouseenter: scrolling under a resting pointer must not pick a row.
-                onMouseMove={() => {
-                  if (index !== active) setPicked(index);
-                }}
-                onClick={() => apply(suggestion)}
-                className={`flex min-h-8 cursor-pointer flex-col justify-center gap-x-3 px-2.5 py-1.5 sm:flex-row sm:items-center sm:justify-between pointer-coarse:min-h-11 ${
-                  index === active ? "row-selected" : ""
-                }`}
-                style={{ borderRadius: "var(--radius-sm)" }}
-              >
-                <span
-                  className="font-mono-code min-w-0 max-w-full truncate text-[12.5px]"
-                  style={{ color: "var(--ink)" }}
-                >
-                  {suggestion.displayLabel}
-                </span>{" "}
-                <span
-                  className="min-w-0 max-w-full truncate text-[12px]"
-                  style={{ color: "var(--ink-muted)" }}
-                >
-                  {suggestion.description}
-                </span>
-              </div>
-            ))}
-          </div>
-        ) : null}
+        {expanded ? <SearchSuggestionList {...listProps} label={copy.suggestions} /> : null}
       </div>
 
       <div role="status" className="sr-only">
