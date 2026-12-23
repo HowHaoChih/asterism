@@ -8,6 +8,7 @@ const COMMANDS: &[&str] = &[
     "storage_get_cache",
     "storage_set_cache",
     "list_state_backups",
+    "read_state_backup",
     "create_state_backup",
     "restore_state_backup",
     "compact_storage",

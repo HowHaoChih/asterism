@@ -56,6 +56,7 @@ import {
   resolveSyncTastemakers,
 } from "./discovery";
 import { hasMatchingLocalEnvKey, pickBestLocalLlmConfig } from "./localLlm";
+import { formatBackupRestored, registerAutosave, takeRestoredFlag } from "./backupRestoreFlow";
 import { planResetToDemo } from "./dataSafety";
 import { requestSafetyConfirm } from "./safetyDialog";
 import {
@@ -671,6 +672,18 @@ export function useAsterism() {
     }
   }, [showErrorToast, showToast]);
 
+  useEffect(
+    () =>
+      registerAutosave({
+        flush: flushPersist,
+        // Same as after a conflict: this window holds outdated data until it reloads.
+        stop: () => {
+          storageConflictRef.current = true;
+        },
+      }),
+    [flushPersist],
+  );
+
   // Hydrate persisted state, local secrets, and probe Local Bridge on mount
   useEffect(() => {
     let active = true;
@@ -797,6 +810,9 @@ export function useAsterism() {
         }
       } catch {
         // recovery listing is best effort
+      }
+      if (active && takeRestoredFlag()) {
+        showToast(formatBackupRestored(normalizeLocale(nextState.config.uiLanguage, "zh-TW")));
       }
     })();
     return () => {

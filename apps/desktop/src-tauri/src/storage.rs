@@ -136,6 +136,9 @@ pub struct RestoredState {
 pub struct StorageHealthReport {
     pub state_exists: bool,
     pub state_bytes: u64,
+    /// Revision of the saved state. `None` until the state was read or saved in this session, and
+    /// for a state without one.
+    pub state_revision: Option<u64>,
     /// An unreadable state was set aside earlier. The current state may be fine.
     pub has_corrupt_state: bool,
     /// Snapshots that can be listed for a restore, and their size.
@@ -648,6 +651,12 @@ impl JsonStore {
         backup::list_backups(&self.backup_dir())
     }
 
+    /// Reads a snapshot without changing anything, so a restore can be previewed.
+    pub fn read_backup(&self, id: &str) -> Result<Value, BackupError> {
+        let _guard = self.lock();
+        backup::read_backup_document(&self.backup_dir(), id)
+    }
+
     /// Snapshots the saved state now.
     pub fn create_backup(&self) -> Result<BackupEntry, BackupError> {
         let mut inner = self.lock();
@@ -683,9 +692,14 @@ impl JsonStore {
 
     /// Measures the stored files. The lock keeps a running write from counting as a leftover.
     pub fn health(&self) -> Result<StorageHealthReport, String> {
-        let _guard = self.lock();
+        let inner = self.lock();
         // `BackupError` carries only the kind of an I/O error, never a path.
-        storage_health(&self.root, &self.limits).map_err(|e| format!("storage health check failed: {e}"))
+        let mut report = storage_health(&self.root, &self.limits)
+            .map_err(|e| format!("storage health check failed: {e}"))?;
+        // Already known, so the state (up to 64 MB) is not parsed again just for this number.
+        report.state_revision =
+            (report.state_exists && inner.seen.revision > 0).then_some(inner.seen.revision);
+        Ok(report)
     }
 
     /// Frees disk space, see [`compaction`]. The lock keeps running writes safe.
@@ -1760,6 +1774,52 @@ mod tests {
     }
 
     #[test]
+    fn health_reports_the_revision_of_a_state_seen_in_this_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        assert_eq!(store.health().unwrap().state_revision, None);
+        store.save_state_envelope(&json!({ "n": 1 }), 7, 1).unwrap();
+        assert_eq!(store.health().unwrap().state_revision, Some(7));
+
+        let reopened = store_in(&dir);
+        assert_eq!(reopened.health().unwrap().state_revision, None);
+        reopened.load_state().unwrap();
+        assert_eq!(reopened.health().unwrap().state_revision, Some(7));
+
+        let id = reopened.create_backup().unwrap().id;
+        let restored = reopened.restore_backup(&id).unwrap();
+        assert_eq!(reopened.health().unwrap().state_revision, Some(restored.revision));
+
+        fs::remove_file(dir.path().join(STATE_FILE)).unwrap();
+        assert_eq!(reopened.health().unwrap().state_revision, None);
+    }
+
+    #[test]
+    fn reading_a_snapshot_returns_it_as_saved_and_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        store.save_state_envelope(&json!({ "n": 1 }), 3, 5).unwrap();
+        let id = store.create_backup().unwrap().id;
+        store.save_state_envelope(&json!({ "n": 2 }), 4, 6).unwrap();
+        let (health, backups) = (store.health(), store.list_backups());
+
+        assert_eq!(store.read_backup(&id), Ok(state_envelope(&json!({ "n": 1 }), 3, 5)));
+        assert_eq!(store.load_state(), Ok(Some(state_envelope(&json!({ "n": 2 }), 4, 6))));
+        assert_eq!((store.health(), store.list_backups()), (health, backups));
+    }
+
+    #[test]
+    fn reading_a_snapshot_refuses_bad_ids_and_damaged_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        store.save_state(&json!({ "n": 1 })).unwrap();
+        assert_eq!(store.read_backup("../state.json"), Err(BackupError::InvalidId));
+        assert_eq!(store.read_backup(SNAPSHOT), Err(BackupError::NotFound));
+        plant(&dir, &format!("backups/{SNAPSHOT}"), 9);
+        assert_eq!(store.read_backup(SNAPSHOT), Err(BackupError::InvalidJson));
+    }
+
+    #[test]
     fn health_reports_an_empty_state_file_as_existing() {
         let dir = tempfile::tempdir().unwrap();
         plant(&dir, STATE_FILE, 0);
@@ -1997,6 +2057,7 @@ mod tests {
             serde_json::to_value(health(&dir)).unwrap(),
             json!({
                 "stateExists": true,
+                "stateRevision": null,
                 "stateBytes": 10,
                 "hasCorruptState": true,
                 "backupCount": 1,
