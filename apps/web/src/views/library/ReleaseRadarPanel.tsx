@@ -1,11 +1,13 @@
-import { useMemo, useState } from "react";
-import { ArrowRight, ArrowUpRight, Broadcast } from "@phosphor-icons/react";
+import { Suspense, useMemo, useState } from "react";
+import { ArrowRight, ArrowUpRight, Broadcast, Pulse } from "@phosphor-icons/react";
 import type { ReleaseRadarItem, ReleaseRadarState, SupportedLocale } from "@asterism/core";
 import { formatRelativeTime } from "../../lib/format";
+import { lazyView } from "../../lib/lazyView";
 import type { ReleaseScanOutcome } from "../../store/useStarManager";
 import { LibraryEmpty } from "./LibraryEmpty";
 import { EditorialText } from "../../components/EditorialText";
 import { StarChartEmpty } from "../../components/StarChartEmpty";
+import { releaseReport } from "./releaseReport";
 import {
   filterReleases,
   RELEASE_FILTERS,
@@ -16,6 +18,18 @@ import {
 } from "./model";
 
 const PAGE_SIZE = 40;
+
+const ReleaseImpactModal = lazyView(() =>
+  import("../../components/ReleaseImpactModal").then((m) => m.ReleaseImpactModal),
+);
+
+const IMPACT_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "影響分析",
+  "zh-CN": "影响分析",
+  en: "Impact",
+  ja: "影響分析",
+  ko: "영향 분석",
+};
 
 function ImpactBadge({ tr, tier }: { tr: Translate; tier: ReleaseTier }) {
   const className =
@@ -36,12 +50,16 @@ function ImpactBadge({ tr, tier }: { tr: Translate; tier: ReleaseTier }) {
 
 function ReleaseCard({
   tr,
+  locale,
   item,
   onOpen,
+  onImpact,
 }: {
   tr: Translate;
+  locale: SupportedLocale;
   item: ReleaseRadarItem;
   onOpen: () => void;
+  onImpact: () => void;
 }) {
   const [owner, name] = item.fullName.split("/", 2);
   const tier = releaseTier(item);
@@ -81,10 +99,22 @@ function ReleaseCard({
           <ImpactBadge tr={tr} tier={tier} />
           {tier === "breaking" && item.impact === "major" && <ImpactBadge tr={tr} tier="major" />}
           {item.isNewSinceLastCheck && <span className="badge-subtle">{tr("library.radar.new")}</span>}
-          <span className="ml-auto inline-flex items-center gap-2">
+          <span className="ml-auto inline-flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
             <time dateTime={item.publishedAt} className="text-[12px] tabular text-[var(--ink-muted)]">
               {item.publishedAt.slice(0, 10)}
             </time>
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={onImpact}
+              className="btn-ghost"
+              style={{ height: 26, padding: "0 8px", fontSize: 12 }}
+              // Starts with the visible text (WCAG 2.5.3).
+              aria-label={`${IMPACT_LABEL[locale]}: ${item.fullName} ${item.tagName}`}
+            >
+              <Pulse size={12} weight="regular" aria-hidden="true" />
+              {IMPACT_LABEL[locale]}
+            </button>
             <a
               href={item.url}
               target="_blank"
@@ -134,6 +164,8 @@ export function ReleaseRadarPanel({
 }: ReleaseRadarPanelProps) {
   const [filter, setFilter] = useState<ReleaseFilter>("all");
   const [limit, setLimit] = useState(PAGE_SIZE);
+  const [impact, setImpact] = useState<ReleaseRadarItem | null>(null);
+  const impactReport = useMemo(() => impact && releaseReport(impact), [impact]);
   const shown = useMemo(() => filterReleases(items, filter), [items, filter]);
   const outcome = report === "failed" ? null : report;
   const checked = Object.keys(radar?.seen ?? {}).length;
@@ -249,8 +281,10 @@ export function ReleaseRadarPanel({
             <ReleaseCard
               key={`${item.fullName}@${item.tagName}`}
               tr={tr}
+              locale={locale}
               item={item}
               onOpen={() => onOpen(item.fullName)}
+              onImpact={() => setImpact(item)}
             />
           ))}
         </ul>
@@ -266,6 +300,18 @@ export function ReleaseRadarPanel({
             {tr("library.showMore", { count: Math.min(PAGE_SIZE, shown.length - limit) })}
           </button>
         </div>
+      )}
+      {impact && (
+        <Suspense fallback={null}>
+          <ReleaseImpactModal
+            open
+            report={impactReport}
+            previousTagName={impact.previousTag}
+            locale={locale}
+            excerptOnly={impact.excerpt !== ""}
+            onClose={() => setImpact(null)}
+          />
+        </Suspense>
       )}
     </div>
   );

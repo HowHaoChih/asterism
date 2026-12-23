@@ -167,7 +167,7 @@ describe("readAppearancePreferences / writeAppearancePreferences", () => {
 
   it("keeps the valid fields next to an unknown one and drops extra keys", () => {
     const raw = JSON.stringify({ ...CUSTOM, accent: "neon", extra: "<script>" });
-    expect(readAppearancePreferences(storageWith(raw))).toEqual({ ...CUSTOM, accent: "amber" });
+    expect(readAppearancePreferences(storageWith(raw))).toEqual({ ...CUSTOM, accent: "ink" });
   });
 
   it("survives storage that throws or is missing", () => {
@@ -198,7 +198,7 @@ describe("readAppearancePreferences / writeAppearancePreferences", () => {
 
   it("hands out a fresh object, so callers cannot edit the defaults", () => {
     readAppearancePreferences(storageWith("{")).accent = "rose";
-    expect(DEFAULT_APPEARANCE_PREFERENCES.accent).toBe("amber");
+    expect(DEFAULT_APPEARANCE_PREFERENCES.accent).toBe("ink");
   });
 });
 
@@ -232,6 +232,30 @@ describe("applyAppearancePreferences", () => {
     }
   });
 
+  it("adds no inline style for the defaults, and takes back what another choice set", () => {
+    const root = document.createElement("div");
+    applyAppearancePreferences(DEFAULT_APPEARANCE_PREFERENCES, root, "dark");
+    expect(root.style).toHaveLength(0);
+    applyAppearancePreferences(CUSTOM, root, "dark");
+    expect(root.style.length).toBeGreaterThan(0);
+    applyAppearancePreferences(DEFAULT_APPEARANCE_PREFERENCES, root, "dark");
+    expect(root.style).toHaveLength(0);
+  });
+
+  it.each(THEMES)("repeats the %s action colours of app.css for ink", (theme) => {
+    const start = css.indexOf(`[data-theme="${theme}"] {`);
+    const block = css.slice(start, css.indexOf("\n}", start));
+    const { accent, accentHover, accentSoft, onAccent } = ACCENT_PALETTES.ink[theme];
+    for (const line of [
+      `--accent: ${accent};`,
+      `--accent-hover: ${accentHover};`,
+      `--accent-soft: ${accentSoft};`,
+      `--accent-ink: ${onAccent};`,
+    ]) {
+      expect(block).toContain(line);
+    }
+  });
+
   it("shortens the app's durations for reduced motion and gives them back", () => {
     const root = document.createElement("div");
     const names = [...new Set(css.match(/--dur-[a-z]+(?=:)/g))];
@@ -246,8 +270,8 @@ describe("applyAppearancePreferences", () => {
     const root = document.createElement("div");
     const hostile = { accent: "__proto__", fontScale: "9;color:red", motion: "x" };
     applyAppearancePreferences(hostile as unknown as AppearancePreferences, root, "dark");
-    expect(root.dataset).toMatchObject({ accent: "amber", fontScale: "default", motion: "system" });
-    expect(root.style.getPropertyValue("--accent")).toBe(ACCENT_PALETTES.amber.dark.accent);
+    expect(root.dataset).toMatchObject({ accent: "ink", fontScale: "default", motion: "system" });
+    expect(root.style.getPropertyValue("--accent")).toBe("");
   });
 
   it("does nothing for a null root", () => {
@@ -281,7 +305,7 @@ const radio = (name: string) => screen.getByRole("radio", { name });
 describe("AppearanceStudioPanel", () => {
   it("has three named groups, each with one checked radio and one tab stop", () => {
     setup();
-    for (const [name, count] of [[EN.accent, 4], [EN.fontScale, 3], [EN.motion, 2]] as const) {
+    for (const [name, count] of [[EN.accent, 5], [EN.fontScale, 3], [EN.motion, 2]] as const) {
       const radios = within(screen.getByRole("radiogroup", { name })).getAllByRole("radio");
       expect(radios).toHaveLength(count);
       expect(radios.filter((el) => el.getAttribute("aria-checked") === "true")).toHaveLength(1);
@@ -301,22 +325,22 @@ describe("AppearanceStudioPanel", () => {
 
   it("stays quiet when the current choice is clicked again", () => {
     const { onChange } = setup();
-    fireEvent.click(radio(EN.accents.amber));
+    fireEvent.click(radio(EN.accents.ink));
     expect(onChange).not.toHaveBeenCalled();
   });
 
   it("moves selection and focus through the accents with the arrow keys, wrapping", () => {
     const { onChange } = setup();
-    radio(EN.accents.amber).focus();
+    radio(EN.accents.ink).focus();
     const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
     press("ArrowRight");
-    expect(document.activeElement).toBe(radio(EN.accents.cobalt));
+    expect(document.activeElement).toBe(radio(EN.accents.amber));
     press("ArrowLeft");
     press("ArrowLeft");
     expect(document.activeElement).toBe(radio(EN.accents.rose));
     press("ArrowRight");
-    expect(document.activeElement).toBe(radio(EN.accents.amber));
-    expect(onChange.mock.calls.map(([next]) => next.accent)).toEqual(["cobalt", "amber", "rose", "amber"]);
+    expect(document.activeElement).toBe(radio(EN.accents.ink));
+    expect(onChange.mock.calls.map(([next]) => next.accent)).toEqual(["amber", "ink", "rose", "ink"]);
   });
 
   it("supports vertical arrows, Home and End in the reading size group", () => {
@@ -342,10 +366,10 @@ describe("AppearanceStudioPanel", () => {
 
   it("leaves other keys and browser shortcuts alone", () => {
     const { onChange } = setup();
-    const amber = radio(EN.accents.amber);
-    expect(fireEvent.keyDown(amber, { key: "j" })).toBe(true);
-    expect(fireEvent.keyDown(amber, { key: "ArrowLeft", altKey: true })).toBe(true);
-    expect(fireEvent.keyDown(amber, { key: "ArrowRight" })).toBe(false);
+    const ink = radio(EN.accents.ink);
+    expect(fireEvent.keyDown(ink, { key: "j" })).toBe(true);
+    expect(fireEvent.keyDown(ink, { key: "ArrowLeft", altKey: true })).toBe(true);
+    expect(fireEvent.keyDown(ink, { key: "ArrowRight" })).toBe(false);
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
@@ -397,7 +421,7 @@ describe("AppearanceStudioPanel", () => {
     const { onChange } = setup({ value: CUSTOM });
     fireEvent.click(screen.getByRole("button", { name: EN.reset }));
     expect(onChange).toHaveBeenCalledExactlyOnceWith(DEFAULT_APPEARANCE_PREFERENCES);
-    expect(radio(EN.accents.amber).getAttribute("aria-checked")).toBe("true");
+    expect(radio(EN.accents.ink).getAttribute("aria-checked")).toBe("true");
   });
 
   it("is controlled: it neither stores nor applies anything itself", () => {

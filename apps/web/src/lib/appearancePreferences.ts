@@ -6,7 +6,7 @@
  * so call it again whenever the theme changes, not only when a preference does.
  */
 
-export type AccentPaletteId = "amber" | "cobalt" | "emerald" | "rose";
+export type AccentPaletteId = "ink" | "amber" | "cobalt" | "emerald" | "rose";
 export type FontScalePreset = "compact" | "default" | "comfortable";
 export type MotionPreference = "system" | "reduce";
 export type AppearanceTheme = "dark" | "light";
@@ -20,16 +20,22 @@ export interface AppearancePreferences {
 export const APPEARANCE_STORAGE_KEY = "asterism:appearance-preferences";
 
 export const DEFAULT_APPEARANCE_PREFERENCES: AppearancePreferences = {
-  accent: "amber",
+  accent: "ink",
   fontScale: "default",
   motion: "system",
 };
 
-export const ACCENT_PALETTE_ORDER: readonly AccentPaletteId[] = ["amber", "cobalt", "emerald", "rose"];
+export const ACCENT_PALETTE_ORDER: readonly AccentPaletteId[] = [
+  "ink",
+  "amber",
+  "cobalt",
+  "emerald",
+  "rose",
+];
 export const FONT_SCALE_ORDER: readonly FontScalePreset[] = ["compact", "default", "comfortable"];
 export const MOTION_ORDER: readonly MotionPreference[] = ["system", "reduce"];
 
-/** Multiplier for reading text, published as `--font-scale`. */
+/** Multiplier for text, published as `--font-scale` and used by build/fontScale.ts. */
 export const FONT_SCALE_VALUES: Record<FontScalePreset, number> = {
   compact: 0.925,
   default: 1,
@@ -53,6 +59,22 @@ export interface AccentPaletteTokens {
 
 /** Every pairing is held to WCAG AA by tests/appearance-studio.test.tsx. */
 export const ACCENT_PALETTES: Record<AccentPaletteId, AccentPaletteTokens> = {
+  /** The design system's own accent. These repeat app.css, for the swatch and the preview. */
+  ink: {
+    id: "ink",
+    dark: {
+      accent: "#f4f3ee",
+      accentHover: "#ffffff",
+      accentSoft: "rgba(244, 243, 238, 0.1)",
+      onAccent: "#111216",
+    },
+    light: {
+      accent: "#18181b",
+      accentHover: "#2b2b30",
+      accentSoft: "rgba(24, 24, 27, 0.07)",
+      onAccent: "#fafaf9",
+    },
+  },
   amber: {
     id: "amber",
     dark: {
@@ -243,9 +265,12 @@ export function applyAppearancePreferences(
   target.setAttribute("data-motion", motion);
 
   for (const [name, value] of Object.entries(accentCssVariables(accent, theme))) {
-    target.style.setProperty(name, value);
+    // Ink is what app.css already says, so the stylesheet stays in charge.
+    if (accent === "ink") target.style.removeProperty(name);
+    else target.style.setProperty(name, value);
   }
-  target.style.setProperty("--font-scale", String(FONT_SCALE_VALUES[fontScale]));
+  if (fontScale === "default") target.style.removeProperty("--font-scale");
+  else target.style.setProperty("--font-scale", String(FONT_SCALE_VALUES[fontScale]));
   for (const name of DURATION_VARIABLES) {
     if (motion === "reduce") target.style.setProperty(name, REDUCED_DURATION);
     else target.style.removeProperty(name);

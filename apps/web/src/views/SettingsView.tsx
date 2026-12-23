@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useMemo, useState, type ReactNode } from "react";
 import { resolveLlmProtocol } from "@asterism/core";
 import { isTauriRuntime } from "../adapters/tauri";
 import { createTranslator } from "../i18n";
+import { lazyView } from "../lib/lazyView";
 import { DataSection } from "./settings/DataSection";
 import { DesktopSection } from "./settings/DesktopSection";
 import { GistSyncSection } from "./settings/GistSyncSection";
@@ -21,9 +22,18 @@ import "./settings/settings.css";
 
 export type { SettingsViewProps } from "./settings/types";
 
+const AppearanceStudioPanel = lazyView(() =>
+  import("../components/AppearanceStudioPanel").then((m) => m.AppearanceStudioPanel),
+);
+// This view is itself fetched ahead of time, so the panel is normally here before it opens.
+AppearanceStudioPanel.preload().catch(() => {});
+
 export function SettingsView({
   state,
   locale,
+  theme,
+  appearance,
+  onAppearanceChange,
   githubToken,
   llmApiKey,
   llmEnabled,
@@ -103,6 +113,18 @@ export function SettingsView({
           <div className="settings-sections">
             <SettingsAnchor id="general">
               <LanguageBand locale={locale} llmEnabled={llmEnabled} onSetUiLanguage={onSetUiLanguage} />
+              {appearance && onAppearanceChange && (
+                <div className="card-surface mt-4 p-4 sm:p-5">
+                  <Suspense fallback={<div aria-hidden className="min-h-[560px]" />}>
+                    <AppearanceStudioPanel
+                      value={appearance}
+                      resolvedTheme={theme}
+                      locale={locale}
+                      onChange={onAppearanceChange}
+                    />
+                  </Suspense>
+                </div>
+              )}
             </SettingsAnchor>
             <SettingsAnchor id="github">
               <GitHubSection

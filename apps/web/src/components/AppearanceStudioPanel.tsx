@@ -60,7 +60,7 @@ export const APPEARANCE_STUDIO_COPY: Record<SupportedLocale, AppearanceStudioCop
     title: "外觀",
     description: "選擇強調色、閱讀字級與動態效果。",
     accent: "強調色",
-    accents: { amber: "琥珀天文台", cobalt: "深空鈷藍", emerald: "森系翠綠", rose: "編輯部玫瑰" },
+    accents: { ink: "靜謐墨色", amber: "琥珀天文台", cobalt: "深空鈷藍", emerald: "森系翠綠", rose: "編輯部玫瑰" },
     fontScale: "閱讀字級",
     fontScales: { compact: "緊湊", default: "標準", comfortable: "舒適" },
     motion: "動態效果",
@@ -79,7 +79,7 @@ export const APPEARANCE_STUDIO_COPY: Record<SupportedLocale, AppearanceStudioCop
     title: "外观",
     description: "选择强调色、阅读字号与动态效果。",
     accent: "强调色",
-    accents: { amber: "琥珀天文台", cobalt: "深空钴蓝", emerald: "森系翠绿", rose: "编辑部玫瑰" },
+    accents: { ink: "静谧墨色", amber: "琥珀天文台", cobalt: "深空钴蓝", emerald: "森系翠绿", rose: "编辑部玫瑰" },
     fontScale: "阅读字号",
     fontScales: { compact: "紧凑", default: "标准", comfortable: "舒适" },
     motion: "动态效果",
@@ -99,6 +99,7 @@ export const APPEARANCE_STUDIO_COPY: Record<SupportedLocale, AppearanceStudioCop
     description: "Choose an accent colour, a reading size and how much moves.",
     accent: "Accent colour",
     accents: {
+      ink: "Quiet ink",
       amber: "Observatory amber",
       cobalt: "Deep-space cobalt",
       emerald: "Forest emerald",
@@ -123,6 +124,7 @@ export const APPEARANCE_STUDIO_COPY: Record<SupportedLocale, AppearanceStudioCop
     description: "アクセントカラー、文字サイズ、動きの量を選べます。",
     accent: "アクセントカラー",
     accents: {
+      ink: "静かなインク",
       amber: "天文台アンバー",
       cobalt: "深宇宙コバルト",
       emerald: "森のエメラルド",
@@ -147,6 +149,7 @@ export const APPEARANCE_STUDIO_COPY: Record<SupportedLocale, AppearanceStudioCop
     description: "강조 색상, 글자 크기, 움직임 정도를 선택하세요.",
     accent: "강조 색상",
     accents: {
+      ink: "차분한 잉크",
       amber: "천문대 앰버",
       cobalt: "심우주 코발트",
       emerald: "숲속 에메랄드",
@@ -400,7 +403,7 @@ export function AppearanceStudioPanel({
           options={ACCENT_PALETTE_ORDER}
           value={current.accent}
           onSelect={(accent) => onChange({ ...current, accent })}
-          gridClassName="grid-cols-2 lg:grid-cols-4"
+          gridClassName="grid-cols-2 sm:grid-cols-3"
           renderOption={(accent) => (
             <>
               <AccentSwatch accent={accent} />

@@ -24,7 +24,7 @@ import type {
   ReleaseHighlightCategory,
   ReleaseImpactLevel,
   ReleaseImpactReport,
-} from "../../../../packages/core/src/releaseImpact.ts";
+} from "@asterism/core";
 import { useDialogFocus } from "../hooks/useDialogFocus";
 
 export interface ReleaseImpactModalProps {
@@ -33,6 +33,8 @@ export interface ReleaseImpactModalProps {
   previousTagName?: string | null;
   /** Unknown locales fall back to English. */
   locale?: string;
+  /** The report covers only an excerpt of the notes; the dialog says so. */
+  excerptOnly?: boolean;
   onClose: () => void;
 }
 
@@ -68,6 +70,8 @@ export interface ReleaseImpactStrings {
   empty: string;
   /** Major version whose notes list no breaking change. */
   silentMajor: string;
+  /** Says that only an excerpt was read. */
+  excerptOnly: string;
   hidden: (count: number) => string;
   moreAdvisories: (count: number) => string;
   copy: string;
@@ -109,6 +113,7 @@ export const RELEASE_IMPACT_STRINGS: Record<ReleaseImpactLocale, ReleaseImpactSt
     migration: "遷移提示",
     empty: "版本說明中沒有可辨識的重點，請查看完整的 GitHub Release。",
     silentMajor: "這是主版本更新，但版本說明未列出破壞性變更，升級前請先確認。",
+    excerptOnly: "依版本說明摘錄分析，完整內容請看 GitHub Release。",
     hidden: (n) => `另有 ${n} 項重要變更未列出，請查看完整的 GitHub Release。`,
     moreAdvisories: (n) => `另有 ${n} 項公告`,
     copy: "複製升級摘要（Markdown）",
@@ -148,6 +153,7 @@ export const RELEASE_IMPACT_STRINGS: Record<ReleaseImpactLocale, ReleaseImpactSt
     migration: "迁移提示",
     empty: "版本说明中没有可识别的重点，请查看完整的 GitHub Release。",
     silentMajor: "这是主版本更新，但版本说明未列出破坏性变更，升级前请先确认。",
+    excerptOnly: "依据版本说明摘录分析，完整内容请看 GitHub Release。",
     hidden: (n) => `另有 ${n} 项重要变更未列出，请查看完整的 GitHub Release。`,
     moreAdvisories: (n) => `另有 ${n} 项公告`,
     copy: "复制升级摘要（Markdown）",
@@ -187,6 +193,7 @@ export const RELEASE_IMPACT_STRINGS: Record<ReleaseImpactLocale, ReleaseImpactSt
     migration: "Migration hints",
     empty: "Nothing recognizable in the release notes. Read the full release on GitHub.",
     silentMajor: "This is a major version, but its notes list no breaking change. Check before you upgrade.",
+    excerptOnly: "Based on an excerpt of the release notes. The full text is on GitHub.",
     hidden: (n) => `${n} more important ${n === 1 ? "change is" : "changes are"} not listed. Read the full release on GitHub.`,
     moreAdvisories: (n) => `${n} more`,
     copy: "Copy upgrade summary (Markdown)",
@@ -226,6 +233,7 @@ export const RELEASE_IMPACT_STRINGS: Record<ReleaseImpactLocale, ReleaseImpactSt
     migration: "移行のヒント",
     empty: "リリースノートから要点を読み取れませんでした。GitHub で全文を確認してください。",
     silentMajor: "メジャー更新ですが、破壊的変更の記載がありません。更新前に確認してください。",
+    excerptOnly: "リリースノートの抜粋をもとにした分析です。全文は GitHub で確認できます。",
     hidden: (n) => `ほかに重要な変更が ${n} 件あります。GitHub で全文を確認してください。`,
     moreAdvisories: (n) => `ほか ${n} 件`,
     copy: "概要をコピー（Markdown）",
@@ -265,6 +273,7 @@ export const RELEASE_IMPACT_STRINGS: Record<ReleaseImpactLocale, ReleaseImpactSt
     migration: "마이그레이션 힌트",
     empty: "릴리스 노트에서 요점을 찾지 못했습니다. GitHub에서 전체 내용을 확인하세요.",
     silentMajor: "메이저 버전이지만 호환성 변경이 적혀 있지 않습니다. 업그레이드 전에 확인하세요.",
+    excerptOnly: "릴리스 노트 일부를 바탕으로 한 분석입니다. 전체 내용은 GitHub에서 확인하세요.",
     hidden: (n) => `중요한 변경이 ${n}개 더 있습니다. GitHub에서 전체 내용을 확인하세요.`,
     moreAdvisories: (n) => `외 ${n}개`,
     copy: "요약 복사(Markdown)",
@@ -388,6 +397,7 @@ function ReleaseImpactPanel({
   report,
   previousTagName,
   locale,
+  excerptOnly,
   onClose,
 }: Omit<ReleaseImpactModalProps, "open" | "report"> & { report: ReleaseImpactReport }) {
   const activeLocale = resolveReleaseImpactLocale(locale);
@@ -488,6 +498,11 @@ function ReleaseImpactPanel({
           <p id={`${id}-advice`} className="m-0 mt-2.5 text-[13px] leading-[1.6] text-[var(--ink-secondary)]">
             {t.advice[report.impactLevel]}
           </p>
+          {excerptOnly && (
+            <p data-testid="release-impact-excerpt" className="m-0 mt-1 text-[12.5px] leading-[1.6] text-[var(--ink-muted)]">
+              {t.excerptOnly}
+            </p>
+          )}
           {report.impactLevel === "breaking" && report.breakingCount === 0 && (
             <p data-testid="release-impact-silent-major" className="m-0 mt-1 text-[12.5px] leading-[1.6] text-[var(--ink-muted)]">
               {t.silentMajor}

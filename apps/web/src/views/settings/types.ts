@@ -7,6 +7,7 @@ import type {
 } from "@asterism/core";
 import type { LocalBridgeState } from "../../adapters/bridge";
 import type { DesktopRuntimeInfo } from "../../adapters/tauri";
+import type { AppearancePreferences, AppearanceTheme } from "../../lib/appearancePreferences";
 import type { createTranslator } from "../../i18n";
 import type { GistSyncActionResult } from "../../store/useStarManager";
 
@@ -18,6 +19,11 @@ export type SettingsHealth = "ok" | "off" | "error";
 export interface SettingsViewProps {
   state: AsterismState;
   locale: SupportedLocale;
+  /** The theme in use. */
+  theme?: AppearanceTheme;
+  /** The appearance studio renders only when both are provided. */
+  appearance?: AppearancePreferences;
+  onAppearanceChange?: (next: AppearancePreferences) => void;
   githubToken: string;
   llmApiKey: string;
   llmEnabled: boolean;

@@ -45,6 +45,8 @@ const GHOST_INHERITED_STYLES = [
 
 export function prefersReducedMotion(): boolean {
   if (typeof window === "undefined") return false;
+  // The choice made in Settings (lib/appearancePreferences) adds to the system's, never undoes it.
+  if (document.documentElement.getAttribute("data-motion") === "reduce") return true;
   return window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
 }
 
