@@ -11,8 +11,8 @@
 //! `desktop_notify_signals` for native notifications ([`notifications`]),
 //! `desktop_set_window_theme` for the title bar theme ([`theme`]), the system tray and its
 //! `desktop_set_tray_summary` tooltip ([`tray`]), the optional `desktop_set_global_shortcut`
-//! ([`shortcut`]), `desktop_open_data_dir` and `desktop_runtime_info` for local diagnostics
-//! ([`diagnostics`]), and main window geometry persistence ([`window_state`]).
+//! ([`shortcut`]), `desktop_open_data_dir`, `desktop_runtime_info` and `get_storage_health` for
+//! local diagnostics ([`diagnostics`]), and main window geometry persistence ([`window_state`]).
 //! `list_state_backups`, `create_state_backup` and `restore_state_backup` manage the rotating
 //! state snapshots ([`backup`]). Only one instance runs at a time; a second launch shows the
 //! first one.
@@ -432,6 +432,7 @@ pub fn run() {
             list_state_backups,
             create_state_backup,
             restore_state_backup,
+            diagnostics::get_storage_health,
             secret_get,
             secret_set,
             secret_clear,
@@ -562,6 +563,42 @@ mod tests {
         let error = describe_backup_error(state.store.list_backups().unwrap_err());
         assert!(error.starts_with("backup_io: "), "{error}");
         assert!(!error.contains(dir.path().file_name().unwrap().to_str().unwrap()), "{error}");
+    }
+
+    /// The quoted names in the `COMMANDS` list of `build.rs`.
+    fn declared_commands() -> Vec<&'static str> {
+        let (_, rest) = include_str!("../build.rs").split_once("&[&str] = &[").unwrap();
+        let (list, _) = rest.split_once("];").unwrap();
+        list.split('"').skip(1).step_by(2).collect()
+    }
+
+    #[test]
+    fn every_declared_command_is_granted_and_nothing_else() {
+        let capability: Value = serde_json::from_str(include_str!("../capabilities/main.json")).unwrap();
+        let mut granted: Vec<&str> =
+            capability["permissions"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
+        let mut expected: Vec<String> =
+            declared_commands().iter().map(|name| format!("allow-{}", name.replace('_', "-"))).collect();
+        assert_eq!(expected.len(), 23, "update the command lists in the documentation too");
+        expected.extend(["core:event:allow-listen", "core:event:allow-unlisten"].map(String::from));
+        granted.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(granted, expected);
+    }
+
+    #[test]
+    fn the_documentation_lists_every_command() {
+        let docs = [
+            ("SECURITY.md", include_str!("../../../../SECURITY.md")),
+            ("architecture.md", include_str!("../../../../docs/architecture.md")),
+            ("README.md", include_str!("../../README.md")),
+        ];
+        for (file, text) in docs {
+            assert!(text.contains("23 native commands"), "{file}");
+            for name in declared_commands() {
+                assert!(text.contains(&format!("`{name}")), "{file} does not mention {name}");
+            }
+        }
     }
 
     #[test]

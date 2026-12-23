@@ -70,7 +70,16 @@ Two things this allowlist does not do:
 - **Tray text**: control and bidirectional override characters are removed from the tray status, which is cut to 120 characters. The whole tooltip is cut to 120 UTF-16 units, always between Unicode characters and never inside a surrogate pair, so it fits the Windows buffer.
 - **Diagnostics**: the data folder in `desktop_runtime_info` is shown with the home folder shortened to `~`, and the account name in another user's profile becomes `<user>`, so the result can be pasted into a public issue.
 - **Native HTTP cache**: cached responses on disk are bounded to 2,000 entries, 128 MiB in total and 4 MiB per entry. The least recently used entries are evicted first.
-- The webview can call only the nineteen native commands granted in `capabilities/main.json`, plus subscribe to tray menu events. It has no Tauri filesystem, shell or window APIs.
+- **State backups**: `backups/` holds the five newest snapshots of `state.json`. They are not encrypted and, like the state itself, contain your notes, tags and decisions, but no API keys or tokens.
+  - The webview passes a snapshot id, never a path. Only names the app generates are accepted, and symbolic links and junctions are refused. Errors contain no paths or file content.
+  - Snapshots and restores are written to a temp file, synced to disk and renamed, so a crash leaves either the old file or the new one. Older snapshots are removed only after the new one is in place.
+  - A restore snapshots the current state first. The restored state always gets a higher revision than any state seen in the session, so a window with older data is refused with a conflict instead of saving over it.
+- **Storage health**: `get_storage_health` only reads. It returns counts, sizes and flags, never paths, file names or content, and does not follow links inside the data folder.
+- The webview can call only the 23 native commands granted in `capabilities/main.json`, plus subscribe to tray menu events. It has no Tauri filesystem, shell or window APIs. The commands are:
+  - HTTP and startup: `desktop_bootstrap`, `desktop_ollama_models`, `desktop_http_request`, `desktop_http_cancel`
+  - Storage: `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache`, `list_state_backups`, `create_state_backup`, `restore_state_backup`, `get_storage_health`
+  - Secrets: `secret_get`, `secret_set`, `secret_clear`
+  - Window and system: `desktop_set_window_badge`, `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_set_global_shortcut`, `desktop_notify_signals`, `desktop_open_external_url`, `desktop_open_data_dir`, `desktop_runtime_info`
 - `desktop_open_data_dir` takes no path and can open only the app's own data folder. `desktop_set_global_shortcut` registers nothing until a shortcut is chosen and refuses reserved combinations. `desktop_runtime_info` returns no environment variables, tokens or keys.
 - Manually entered secrets are stored in the OS keychain, with webview `localStorage` as the fallback if a keychain command fails.
 

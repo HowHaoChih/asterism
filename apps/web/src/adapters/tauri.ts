@@ -719,6 +719,33 @@ export async function getDesktopRuntimeInfo(
   return readShellCommand<DesktopRuntimeInfo>("desktop_runtime_info", source);
 }
 
+/**
+ * Size and condition of the stored files; mirrors `StorageHealthReport` in `storage.rs`. Only
+ * numbers and flags, so it is safe to paste into a public issue.
+ */
+export interface DesktopStorageHealth {
+  stateExists: boolean;
+  stateBytes: number;
+  /** An unreadable state was set aside earlier. The current state may be fine. */
+  hasCorruptState: boolean;
+  backupCount: number;
+  backupTotalBytes: number;
+  maxBackups: number;
+  cacheEntryCount: number;
+  cacheTotalBytes: number;
+  cacheMaxEntries: number;
+  cacheMaxBytes: number;
+  /** Temp files left behind by interrupted writes. */
+  tempFileCount: number;
+}
+
+/** Resolves to null outside the desktop shell and on failure; it never rejects. */
+export async function getDesktopStorageHealth(
+  source?: InvokeSource,
+): Promise<DesktopStorageHealth | null> {
+  return readShellCommand<DesktopStorageHealth>("get_storage_health", source);
+}
+
 const TRAY_ACTION_EVENT = "asterism:tray-action";
 const TRAY_VIEWS = ["explore", "library", "people"] as const;
 

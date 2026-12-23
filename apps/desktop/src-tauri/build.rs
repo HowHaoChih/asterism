@@ -10,6 +10,7 @@ const COMMANDS: &[&str] = &[
     "list_state_backups",
     "create_state_backup",
     "restore_state_backup",
+    "get_storage_health",
     "secret_get",
     "secret_set",
     "secret_clear",

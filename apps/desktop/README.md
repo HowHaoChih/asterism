@@ -8,6 +8,7 @@ Vite `local-bridge` dev server.
 | --- | --- | --- |
 | `HttpPort` | `desktop_http_request`: reqwest, no CORS limits, request and response headers (ETag) passed through; `desktop_http_cancel` aborts an in-flight request by id | `src-tauri/src/http.rs`, `security.rs`, `lib.rs` |
 | `StoragePort` | `storage_load_state` / `storage_save_state` / `storage_get_cache` / `storage_set_cache`: JSON documents in the OS app data dir (`state.json` with a revision envelope, `cache/<fnv1a64>.json`), written atomically (temp file, fsync, rename) under a write lock; `storage_save_state` takes `expected_revision` for compare-and-swap | `src-tauri/src/storage.rs` |
+| State backups | `list_state_backups`, `create_state_backup`, `restore_state_backup`: rotating snapshots of `state.json` in `backups/`, addressed by id and never by path | `src-tauri/src/backup.rs`, `storage.rs` |
 | `SecretPort` | `secret_get` / `secret_set` / `secret_clear`: OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service) via `keyring`; the webview `localStorage` copy is a fallback only if the keychain command fails | `src-tauri/src/secrets.rs` |
 | Window | `desktop_set_window_badge`: shows the unread signal count in the window title (`Asterism (5 new)`); window geometry is saved to `window-state.json` in the app data dir | `src-tauri/src/badge.rs`, `window_state.rs` |
 | Window theme | `desktop_set_window_theme`: `"dark"`, `"light"` or `"system"` for the native title bar and window frame | `src-tauri/src/theme.rs` |
@@ -16,7 +17,7 @@ Vite `local-bridge` dev server.
 | Notifications | `desktop_notify_signals`: native OS notifications for new signals; the title and body are sanitized (control characters and bidi overrides stripped, length capped) before the OS sees them | `src-tauri/src/notifications.rs` |
 | Links | `desktop_open_external_url`: opens `http`/`https` links in the default browser through `tauri-plugin-opener`; a click handler and `window.open` wrapper in `adapters/tauri.ts` route links there | `src-tauri/src/opener.rs` |
 | Global shortcut | `desktop_set_global_shortcut`: optional system-wide shortcut that toggles the main window; none is registered by default | `src-tauri/src/shortcut.rs` |
-| Diagnostics | `desktop_open_data_dir`: opens the app data dir in the system file manager; `desktop_runtime_info`: read-only version, platform, and tray facts | `src-tauri/src/diagnostics.rs` |
+| Diagnostics | `desktop_open_data_dir`: opens the app data dir in the system file manager; `desktop_runtime_info`: read-only version, platform, and tray facts; `get_storage_health`: read-only counts and sizes of the stored files | `src-tauri/src/diagnostics.rs`, `storage.rs` |
 | Bootstrap | `desktop_bootstrap`, `desktop_ollama_models`: env var names/booleans, `follow.json`, local Ollama models, `dataDir`, version/runtime metadata | `src-tauri/src/lib.rs`, `follow_config.rs` |
 
 The web app picks the adapter in `apps/web/src/adapters/index.ts`. When
@@ -44,9 +45,10 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   caller-supplied key (Settings, manual mode) always takes precedence, and nothing is injected
   alongside it.
 - **Least-privilege IPC.** `build.rs` declares an app manifest, so each custom command is opt-in.
-  `capabilities/main.json` grants only the nineteen native commands to the `main` window
+  `capabilities/main.json` grants only the 23 native commands to the `main` window
   (`desktop_bootstrap`, `desktop_ollama_models`, `desktop_http_request`, `desktop_http_cancel`,
   `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache`,
+  `list_state_backups`, `create_state_backup`, `restore_state_backup`, `get_storage_health`,
   `secret_get`, `secret_set`, `secret_clear`, `desktop_set_window_badge`, `desktop_open_external_url`,
   `desktop_notify_signals`, `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_open_data_dir`,
   `desktop_set_global_shortcut`, `desktop_runtime_info`), plus
@@ -63,6 +65,9 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   permission (such as opening local paths) exists for the webview.
 - **Data folder.** `desktop_open_data_dir` takes no arguments. It can only open the app's own data
   dir, so the webview cannot pass it a path.
+- **State backups.** The webview passes a snapshot id, never a path. Only names the app generates
+  are accepted, symbolic links and junctions are refused, and errors contain no paths or file
+  content. See "State backups" below.
 - **CSP.** `connect-src` is limited to `'self'` and IPC, so all network traffic goes through the
   native port. `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, and
   `frame-ancestors 'none'` are also set.
@@ -114,7 +119,7 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   `Asterism · 12 unread signals`, `Asterism · 12 unread signals — <status>`,
   `Asterism — <status>`, or `Asterism — All caught up` when nothing is unread and no status is
   given. Control characters and bidi overrides are stripped from the status, which is capped at
-  120 characters; the whole tooltip is cut to 127 UTF-16 units, the Windows limit. Without a tray
+  120 characters; the whole tooltip is cut to 120 UTF-16 units, which fits the Windows buffer. Without a tray
   the command succeeds and does nothing. `desktop_set_window_badge` also updates the tooltip, but
   only when the count changed, so it does not wipe a status sent with the same count.
 - **Single instance.** `tauri-plugin-single-instance` is registered first and Rust-side only.
@@ -210,6 +215,35 @@ interface DesktopRuntimeInfo {
 }
 ```
 
+## Storage health
+
+`get_storage_health()` measures the files in the app data dir without changing them. The report
+holds only numbers and flags, with no paths, file names or content, so it can be pasted into a
+public issue.
+
+```ts
+interface DesktopStorageHealth {
+  stateExists: boolean;
+  stateBytes: number;
+  hasCorruptState: boolean;  // state.corrupt.json exists: an unreadable state was set aside
+  backupCount: number;       // snapshots that list_state_backups shows
+  backupTotalBytes: number;
+  maxBackups: number;        // 5
+  cacheEntryCount: number;
+  cacheTotalBytes: number;
+  cacheMaxEntries: number;   // 2000
+  cacheMaxBytes: number;     // 134217728 (128 MiB)
+  tempFileCount: number;     // temp files left behind by interrupted writes
+}
+```
+
+- Missing files and folders count as empty. A folder that cannot be read is an error, because zeros
+  would look like an empty store.
+- Symbolic links and junctions inside the data dir are skipped, so a linked `backups/` or `cache/`
+  counts as empty. Files that Asterism did not name are not counted.
+- `getDesktopStorageHealth` in `apps/web/src/adapters/tauri.ts` wraps the command. No screen shows
+  the report yet.
+
 ## Window theme
 
 The main window starts with the dark native theme, matching its `#0E1016` background, so a cold
@@ -240,6 +274,26 @@ does, the media query reports the dark startup theme, not the OS setting.
   `storage_conflict` error, nothing is overwritten, autosave pauses, the unsaved snapshot is kept
   as a recovery backup (in IndexedDB, listed under Settings → Local Data, never merged
   automatically), and the UI asks the user to reload or export the unsaved data.
+
+## State backups
+
+`<app data dir>/backups/` holds the five newest snapshots of `state.json`, named
+`state-backup-<unix ms>.json`.
+
+- **When.** A save first snapshots the state it replaces if the newest snapshot is at least a day
+  old, or at least a minute old when the new state is less than half the size of the old one. A
+  failed automatic snapshot is logged and does not block the save. `create_state_backup` makes one
+  on demand.
+- **Atomic rotation.** A snapshot is written to a temp file, `fsync`ed and renamed. The oldest ones
+  are removed only after that, and only files with names the app generates.
+- **Restore.** `restore_state_backup(id)` holds the store lock from start to finish. It checks the
+  snapshot, snapshots the current state so the restore can be undone, then replaces `state.json`
+  atomically. If it fails, a readable state stays as it was.
+- **Revisions only go up.** The restored state gets a revision one above both the snapshot's and the
+  highest one seen in this session. A window that still holds older data gets a `storage_conflict`
+  instead of saving over the restored state, so the UI has to reload after a restore.
+
+Errors are strings of the form `backup_<code>: <message>`.
 
 ## Prerequisites
 

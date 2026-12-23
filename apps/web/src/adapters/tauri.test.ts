@@ -19,6 +19,8 @@ import {
   createDesktopStateBackup,
   fetchTauriBootstrap,
   getDesktopRuntimeInfo,
+  getDesktopStorageHealth,
+  type DesktopStorageHealth,
   installTauriExternalLinkHandler,
   isTauriRuntime,
   listDesktopStateBackups,
@@ -751,6 +753,41 @@ describe("data folder, global shortcut and runtime info", () => {
       code: "shortcut_failed",
       message: "ipc: closed",
     });
+  });
+});
+
+describe("storage health", () => {
+  const report: DesktopStorageHealth = {
+    stateExists: true,
+    stateBytes: 2048,
+    hasCorruptState: false,
+    backupCount: 2,
+    backupTotalBytes: 4096,
+    maxBackups: 5,
+    cacheEntryCount: 3,
+    cacheTotalBytes: 900,
+    cacheMaxEntries: 2000,
+    cacheMaxBytes: 134_217_728,
+    tempFileCount: 0,
+  };
+
+  it("calls nothing outside the Tauri runtime", async () => {
+    invokeMock.mockReset();
+    expect(await getDesktopStorageHealth()).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("returns the native report and passes no arguments", async () => {
+    const { fn, calls } = fakeInvoke({ get_storage_health: () => report });
+    expect(await getDesktopStorageHealth(fn)).toEqual(report);
+    expect(calls).toEqual([{ cmd: "get_storage_health", args: undefined }]);
+  });
+
+  it("resolves to null when the command fails or answers nothing", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await getDesktopStorageHealth(fakeInvoke({}).fn)).toBeNull();
+    expect(await getDesktopStorageHealth(fakeInvoke({ get_storage_health: () => null }).fn)).toBeNull();
+    warnSpy.mockRestore();
   });
 });
 

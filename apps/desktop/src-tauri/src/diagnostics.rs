@@ -1,12 +1,14 @@
-//! Local diagnostics: opening the data folder (`desktop_open_data_dir`) and the runtime facts
-//! shown in Settings and pasted into bug reports (`desktop_runtime_info`).
+//! Local diagnostics: opening the data folder (`desktop_open_data_dir`), the runtime facts shown
+//! in Settings and pasted into bug reports (`desktop_runtime_info`), and the size and condition of
+//! the stored files (`get_storage_health`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, State};
 
+use crate::storage::StorageHealthReport;
 use crate::{shortcut, tray, AppState};
 
 /// Read-only facts about the running app. Meant to be shared in public issues: no environment
@@ -187,6 +189,12 @@ pub async fn desktop_runtime_info(app: AppHandle) -> DesktopRuntimeInfo {
         .unwrap_or_default();
     let home = app.path().home_dir().ok();
     runtime_info(&data_dir, home.as_deref(), tray::is_available(), shortcut::current(&app))
+}
+
+/// Returns file counts and sizes of the local storage. Reads only, and never file content.
+#[tauri::command]
+pub async fn get_storage_health(state: State<'_, AppState>) -> Result<StorageHealthReport, String> {
+    state.store.health()
 }
 
 #[cfg(test)]
