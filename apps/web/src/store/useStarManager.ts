@@ -54,6 +54,7 @@ import {
   type CurationAddition,
   type CurationRun,
 } from "./curationBatch";
+import { applyBookmarkImport, type BookmarkImportEntry } from "./bookmarkImport";
 import { isDemoSession } from "./demoCleanup";
 import { applyQuickCapture, blankRepo, isBlankRepo, type QuickCaptureInput } from "./quickCapture";
 import { recordRemovedRow, rememberGistContent } from "./gistSyncMeta";
@@ -444,6 +445,17 @@ export function useStarManager(deps: StarManagerDeps) {
       const { stats } = applyStarImport(stateRef.current, result, now, ids);
       setState((prev) => applyStarImport(prev, result, now, ids).state);
       return { ok: true, format: result.format, ...stats };
+    },
+    [setState, stateRef],
+  );
+
+  /** Saves the bookmarks the user picked. Local only, in one state write. */
+  const importBookmarks = useCallback(
+    (entries: readonly BookmarkImportEntry[]): StarImportStats => {
+      const now = new Date().toISOString();
+      const { stats } = applyBookmarkImport(stateRef.current, entries, now);
+      setState((prev) => applyBookmarkImport(prev, entries, now).state);
+      return stats;
     },
     [setState, stateRef],
   );
@@ -853,6 +865,7 @@ export function useStarManager(deps: StarManagerDeps) {
     undoCuration,
     previewExternalStars,
     importExternalStars,
+    importBookmarks,
     quickCapture,
     autoTagReposInstant,
     autoTagReposWithAi,

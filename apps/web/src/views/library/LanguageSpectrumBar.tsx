@@ -64,7 +64,7 @@ function withoutLangFilters(query: string): string {
   return chip ? withoutLangFilters(chip.rest) : query.trim();
 }
 
-const langToken = (language: string) =>
+export const langToken = (language: string) =>
   /\s/.test(language) ? `lang:"${language}"` : `lang:${language}`;
 
 /** True while the query shows this share of the library and no other language. */

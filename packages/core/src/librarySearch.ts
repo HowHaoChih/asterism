@@ -5,7 +5,7 @@
  *
  * Query semantics:
  * - Free words and "quoted phrases" must all match (AND), in any field.
- * - Filters must all match (AND), except that several `lang:` or several
+ * - Filters must all match (AND), except that several `lang:`, `license:` or
  *   `status:` filters are alternatives (OR): a repo has only one of each.
  * - A leading `-` excludes, for filters, words and phrases alike.
  * - Anything unrecognized is searched as plain text; parsing never throws.
@@ -21,11 +21,12 @@ import {
   type SemanticCorpus,
   type SemanticFeatures,
 } from "./embeddings.ts";
+import { LIBRARY_HEALTH_ACTIVE_DAYS } from "./libraryHealthReport.ts";
 import type { TriageBrief } from "./types.ts";
 
 const LIBRARY_STATUSES = ["using", "want-to-try", "reference", "inbox"] as const;
-const IS_VALUES = ["archived", "stale", "untagged", "kept", "starred"] as const;
-const HAS_VALUES = ["note", "brief"] as const;
+const IS_VALUES = ["archived", "active", "stale", "untagged", "kept", "starred"] as const;
+const HAS_VALUES = ["note", "tags", "brief", "list", "license"] as const;
 
 export type LibraryStatus = (typeof LIBRARY_STATUSES)[number];
 
@@ -38,6 +39,8 @@ export interface LibrarySearchItem {
   topics?: readonly string[];
   pushedAt?: string;
   archived?: boolean;
+  /** SPDX license id; absent when unknown. */
+  license?: string;
   /** The reader's own note. */
   note?: string;
   /** The reader's own tags. */
@@ -57,7 +60,7 @@ export interface LibrarySearchItem {
 }
 
 export type LibraryFilter = { negated: boolean } & (
-  | { kind: "lang" | "tag" | "list" | "curator"; value: string }
+  | { kind: "lang" | "tag" | "topic" | "list" | "curator" | "license"; value: string }
   /** Inclusive bounds. */
   | { kind: "stars"; min?: number; max?: number }
   | { kind: "is"; value: (typeof IS_VALUES)[number] }
@@ -188,8 +191,10 @@ function parseFilter(key: string, value: string, negated: boolean): LibraryFilte
       const tag = value.replace(/^#/, "");
       return tag ? { kind: "tag", value: tag, negated } : null;
     }
+    case "topic":
     case "list":
-      return { kind: "list", value, negated };
+    case "license":
+      return { kind: key, value, negated };
     case "curator":
     case "@": {
       const login = value.replace(/^@/, "");
@@ -251,16 +256,25 @@ function includesFolded(values: readonly string[] | undefined, wanted: string): 
   return values?.some((value) => fold(value) === wanted) ?? false;
 }
 
+function hasTags(item: LibrarySearchItem): boolean {
+  return item.tags?.some((tag) => tag.trim()) ?? false;
+}
+
 function matchesFilter(
   item: LibrarySearchItem,
   filter: LibraryFilter,
   staleBefore: number,
+  activeSince: number,
 ): boolean {
   switch (filter.kind) {
     case "lang":
       return fold(item.language ?? "") === filter.value;
     case "tag":
       return includesFolded(item.tags, filter.value);
+    case "topic":
+      return includesFolded(item.topics, filter.value);
+    case "license":
+      return fold(item.license ?? "") === filter.value;
     case "list":
       return includesFolded(item.lists, filter.value);
     case "curator":
@@ -274,16 +288,30 @@ function matchesFilter(
     case "status":
       return (item.status ?? "inbox") === filter.value;
     case "has":
-      return filter.value === "note" ? Boolean(item.note?.trim()) : item.brief != null;
+      switch (filter.value) {
+        case "note":
+          return Boolean(item.note?.trim());
+        case "tags":
+          return hasTags(item);
+        case "brief":
+          return item.brief != null;
+        case "list":
+          return Boolean(item.lists?.length);
+        case "license":
+          return Boolean(item.license);
+      }
     case "is":
       switch (filter.value) {
         case "archived":
           return item.archived === true;
+        case "active":
+          // Same rule as the library health report.
+          return !item.archived && Date.parse(item.pushedAt ?? "") > activeSince;
         case "stale":
           // Same rule as computeLibraryHealth: archived repos are not also stale.
           return !item.archived && Date.parse(item.pushedAt ?? "") <= staleBefore;
         case "untagged":
-          return !item.tags?.some((tag) => tag.trim());
+          return !hasTags(item);
         case "kept":
           return item.kept === true;
         case "starred":
@@ -486,6 +514,9 @@ export function searchLibraryItems<T extends LibrarySearchItem>(
     .map((term) => term.value);
   /** Positions of items that pass the filters but not the free text. */
   const missed: number[] = [];
+  // The report counts whole days, so day 180 lasts until day 181 begins.
+  const activeSince =
+    (opts.now ?? new Date()).getTime() - (LIBRARY_HEALTH_ACTIVE_DAYS + 1) * MS_PER_DAY;
   const staleBefore =
     (opts.now ?? new Date()).getTime() - (opts.staleDays ?? 365) * MS_PER_DAY;
   const words = terms.filter((term) => !term.negated).map((term) => term.value);
@@ -493,7 +524,7 @@ export function searchLibraryItems<T extends LibrarySearchItem>(
   const alternatives = new Map<string, LibraryFilter[]>();
   const required: LibraryFilter[] = [];
   for (const filter of filters) {
-    if (!filter.negated && (filter.kind === "lang" || filter.kind === "status")) {
+    if (!filter.negated && (filter.kind === "lang" || filter.kind === "license" || filter.kind === "status")) {
       const group = alternatives.get(filter.kind);
       if (group) group.push(filter);
       else alternatives.set(filter.kind, [filter]);
@@ -506,8 +537,8 @@ export function searchLibraryItems<T extends LibrarySearchItem>(
   const results: LibrarySearchResult<T>[] = [];
   for (const [position, item] of items.entries()) {
     const passes =
-      required.every((f) => matchesFilter(item, f, staleBefore) !== f.negated) &&
-      groups.every((group) => group.some((f) => matchesFilter(item, f, staleBefore)));
+      required.every((f) => matchesFilter(item, f, staleBefore, activeSince) !== f.negated) &&
+      groups.every((group) => group.some((f) => matchesFilter(item, f, staleBefore, activeSince)));
     if (!passes) continue;
     if (terms.length === 0) {
       results.push({ item, score: 0, matchedFields: [], ...exact });

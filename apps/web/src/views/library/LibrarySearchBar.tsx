@@ -1,9 +1,21 @@
-import { useRef, useState, type RefObject } from "react";
+import { useMemo, useRef, useState, type RefObject } from "react";
 import { BookmarkSimple, MagnifyingGlass, Question, X } from "@phosphor-icons/react";
+import {
+  parseSearchQueryToChips,
+  removeSearchChip,
+  type LibrarySearchItem,
+  type SupportedLocale,
+} from "@asterism/core";
+import {
+  SEARCH_BAR_COPY,
+  SearchSuggestionList,
+  useSearchCompletions,
+} from "../../components/SearchQueryBar";
 import type { MessageKey } from "../../i18n";
 import { CollectionNameForm } from "./CollectionMenu";
 import { appendToQuery, queryChips, type Translate } from "./model";
 import { MENU_ITEM_CLASS, Popover } from "./Popover";
+import { librarySuggestions, searchVocabulary } from "./searchSuggestions";
 
 /** Snippets ending in ":" or a prefix are completed by the user. */
 const HINTS: ReadonlyArray<[snippet: string, key: MessageKey]> = [
@@ -26,8 +38,12 @@ interface SearchProps {
   onChange: (query: string) => void;
 }
 
+const NO_ITEMS: readonly LibrarySearchItem[] = [];
+
 export function LibrarySearchBar({
   tr,
+  locale,
+  items,
   query,
   onChange,
   ariaLabel,
@@ -35,6 +51,9 @@ export function LibrarySearchBar({
   onLeave,
   onSave,
 }: SearchProps & {
+  locale: SupportedLocale;
+  /** What the search runs over; the completions offer its languages, tags and so on. */
+  items: readonly LibrarySearchItem[];
   ariaLabel: string;
   /** Lets the `/` shortcut focus the field. */
   inputRef?: RefObject<HTMLInputElement | null>;
@@ -50,9 +69,30 @@ export function LibrarySearchBar({
   const inputRef = givenRef ?? ownRef;
   /** For screen readers; others see the view open in the rail. */
   const [savedName, setSavedName] = useState("");
+  const [cursor, setCursor] = useState(0);
+  // Thousands of rows are only read once there is an operator to complete.
+  const source = query.includes(":") ? items : NO_ITEMS;
+  const vocabulary = useMemo(() => searchVocabulary(source), [source]);
+  const suggestions = useMemo(
+    () => librarySuggestions(query, cursor, vocabulary, locale),
+    [cursor, locale, query, vocabulary],
+  );
+  const completions = useSearchCompletions({
+    value: query,
+    suggestions,
+    inputRef,
+    onChange: (next, offset) => {
+      setCursor(offset);
+      if (next !== query) onChange(next);
+    },
+  });
+  const copy = SEARCH_BAR_COPY[locale];
 
   return (
-    <div className="library-search relative min-w-0 flex-1 sm:max-w-[400px]">
+    <div
+      ref={completions.fieldRef}
+      className="library-search relative min-w-0 flex-1 sm:max-w-[400px]"
+    >
       <MagnifyingGlass
         size={14}
         weight="regular"
@@ -64,8 +104,14 @@ export function LibrarySearchBar({
         type="text"
         role="searchbox"
         value={query}
-        onChange={(event) => onChange(event.target.value)}
+        // No aria-expanded: a searchbox does not support it. The list is announced below.
+        aria-autocomplete="list"
+        aria-controls={completions.expanded ? completions.listId : undefined}
+        aria-activedescendant={completions.activeId}
+        {...completions.inputProps}
         onKeyDown={(event) => {
+          completions.inputProps.onKeyDown(event);
+          if (event.defaultPrevented) return;
           // An input method uses Escape to drop its candidates.
           if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
           event.preventDefault();
@@ -81,6 +127,12 @@ export function LibrarySearchBar({
         spellCheck={false}
         className={`field-input h-8 py-0 pl-8 text-[13px] ${onSave ? "pr-[60px] sm:pr-[86px]" : "pr-[62px]"}`}
       />
+      {completions.expanded && (
+        <SearchSuggestionList {...completions.listProps} label={copy.suggestions} />
+      )}
+      <span aria-live="polite" className="sr-only" data-testid="library-search-count">
+        {completions.expanded ? copy.count(suggestions.length) : ""}
+      </span>
       <span role="status" className="sr-only" data-testid="library-view-status">
         {savedName && tr("library.savedViews.saved", { name: savedName })}
       </span>
@@ -154,9 +206,13 @@ export function LibrarySearchBar({
                   type="button"
                   className={MENU_ITEM_CLASS}
                   onClick={() => {
-                    onChange(appendToQuery(query, snippet));
+                    const next = appendToQuery(query, snippet);
+                    onChange(next);
                     close();
                     inputRef.current?.focus();
+                    // `lang:` goes on with the languages of the library.
+                    setCursor(next.length);
+                    completions.show();
                   }}
                 >
                   <code className="font-mono-code text-[12px]">{snippet}</code>
@@ -173,7 +229,17 @@ export function LibrarySearchBar({
 
 /** The structured filters of the query, each removable with one click. */
 export function QueryChips({ tr, query, onChange }: SearchProps) {
-  const chips = queryChips(query);
+  const seen = new Set<string>();
+  const chips = queryChips(query).flatMap(({ label, rest }) => {
+    // Filters without a chip of their own in the query language, like `list:`, use the plain text.
+    const parsed = parseSearchQueryToChips(label).chips[0];
+    if (!parsed) return [{ label, rest, negated: /^[-\uff0d]/.test(label) }];
+    // The same filter typed twice is one filter, and goes away as one.
+    if (seen.has(parsed.id)) return [];
+    seen.add(parsed.id);
+    const without = removeSearchChip(query, parsed.id);
+    return [{ label, rest: without === query ? rest : without, negated: parsed.negated }];
+  });
   if (chips.length === 0) return null;
   return (
     <div
@@ -187,7 +253,12 @@ export function QueryChips({ tr, query, onChange }: SearchProps) {
           type="button"
           onClick={() => onChange(chip.rest)}
           aria-label={tr("library.search.removeFilter", { filter: chip.label })}
-          className="btn-press inline-flex h-6 max-w-full cursor-pointer items-center gap-1.5 rounded-[var(--radius-xs)] border-0 bg-[var(--accent-soft)] px-2 font-mono-code text-[12px] text-[var(--ink)]"
+          data-negated={chip.negated}
+          className={`btn-press inline-flex h-6 max-w-full cursor-pointer items-center gap-1.5 rounded-[var(--radius-xs)] border px-2 font-mono-code text-[12px] text-[var(--ink)] ${
+            chip.negated
+              ? "border-dashed border-[var(--ink-muted)] bg-transparent"
+              : "border-solid border-transparent bg-[var(--accent-soft)]"
+          }`}
         >
           <span className="truncate">{chip.label}</span>
           <X size={10} weight="bold" className="shrink-0" />

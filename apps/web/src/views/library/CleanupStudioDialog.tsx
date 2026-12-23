@@ -17,6 +17,7 @@ import {
   type SupportedLocale,
   type Tastemaker,
 } from "@asterism/core";
+import { TabList, tabPanelProps } from "../../components/TabList";
 import { compactAge, formatStars, languageColor } from "../../lib/format";
 import { lazyView } from "../../lib/lazyView";
 import type { CurationRun } from "../../store/curationBatch";
@@ -28,6 +29,10 @@ import { auditLibrary, type LibraryEntry, type StarManagerActions, type Translat
 
 const OverlapClustersPanel = lazyView(() =>
   import("../../components/OverlapClustersPanel").then((m) => m.OverlapClustersPanel),
+);
+
+const LibraryHealthTab = lazyView(() =>
+  import("./LibraryHealthTab").then((m) => m.LibraryHealthTab),
 );
 
 /** Not localized: the same tag whatever the language of the interface. */
@@ -47,9 +52,11 @@ const SCAN_SLICE_MS = 12;
 // ---------------------------------------------------------------------------
 
 type Category = "archived" | "stale" | "duplicate";
+type View = "suggestions" | "report";
 type RemovalKind = "library" | "github" | "both";
 
 interface Copy {
+  view: Record<View, string>;
   overlap: string;
   overlapScanning: string;
   dismissed: string;
@@ -81,6 +88,7 @@ interface Copy {
 
 const COPY: Record<SupportedLocale, Copy> = {
   en: {
+    view: { suggestions: "Suggestions", report: "Health check" },
     overlap: "Overlapping",
     overlapScanning: "Looking for overlapping groups…",
     dismissed: "Dismissed the group",
@@ -126,6 +134,7 @@ const COPY: Record<SupportedLocale, Copy> = {
     needsToken: "Add a GitHub token that may change stars in Settings.",
   },
   "zh-TW": {
+    view: { suggestions: "清理建議", report: "健康體檢" },
     overlap: "同質重疊",
     overlapScanning: "正在尋找同質重疊的群組…",
     dismissed: "已忽略群組",
@@ -171,6 +180,7 @@ const COPY: Record<SupportedLocale, Copy> = {
     needsToken: "請先在設定中加入可變更星標的 GitHub 權杖。",
   },
   "zh-CN": {
+    view: { suggestions: "清理建议", report: "健康体检" },
     overlap: "同质重叠",
     overlapScanning: "正在查找同质重叠的分组…",
     dismissed: "已忽略分组",
@@ -216,6 +226,7 @@ const COPY: Record<SupportedLocale, Copy> = {
     needsToken: "请先在设置中添加可更改星标的 GitHub 令牌。",
   },
   ja: {
+    view: { suggestions: "整理候補", report: "健全度チェック" },
     overlap: "重複グループ",
     overlapScanning: "重複グループを検索中…",
     dismissed: "グループを無視しました",
@@ -261,6 +272,7 @@ const COPY: Record<SupportedLocale, Copy> = {
     needsToken: "スターを変更できる GitHub トークンを設定で追加してください。",
   },
   ko: {
+    view: { suggestions: "정리 제안", report: "건강 진단" },
     overlap: "중복 묶음",
     overlapScanning: "중복 묶음을 찾는 중…",
     dismissed: "묶음을 무시했습니다",
@@ -448,6 +460,8 @@ const CATEGORIES = [
   { id: "duplicate", icon: CopyIcon, color: "var(--signal-accent)" },
 ] as const satisfies ReadonlyArray<{ id: Category; icon: unknown; color: string }>;
 
+const VIEWS = ["suggestions", "report"] as const satisfies readonly View[];
+
 const ACTION = { height: 28, padding: "0 9px", fontSize: 12 } as const;
 const ACTION_CLASS = "[@media(hover:none)]:min-h-10";
 
@@ -467,6 +481,8 @@ export interface CleanupStudioDialogProps {
   getTastemakers: () => readonly Tastemaker[];
   /** Opens the details of a repository, in place of this dialog. */
   onOpen: (fullName: string) => void;
+  /** Closes this dialog and lists the matches of a search. */
+  onShowInLibrary: (query: string) => void;
   starManager: StarManagerActions;
   /** Takes a repository out of Asterism. */
   onRemove: (fullName: string) => void;
@@ -484,6 +500,7 @@ export function CleanupStudioDialog({
   events,
   getTastemakers,
   onOpen,
+  onShowInLibrary,
   starManager,
   onRemove,
   onUnstarFromGithub,
@@ -496,6 +513,7 @@ export function CleanupStudioDialog({
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [chosen, setChosen] = useState<Category | "overlap" | null>(null);
   const [shown, setShown] = useState(PAGE_SIZE);
+  const [view, setView] = useState<View>("suggestions");
   /** `suggestion id + repository` of the open confirmation. */
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
@@ -672,6 +690,27 @@ export function CleanupStudioDialog({
     statusRef.current?.focus();
   };
 
+  /** Archived repositories are decided on right here; the other findings are lists to work on. */
+  const runHealthAction = (actionId: string, query: string) => {
+    if (actionId !== "review-archived" || suggestions.archived.length === 0) {
+      onShowInLibrary(query);
+      return;
+    }
+    focusCategory.current = true;
+    setChosen("archived");
+    setShown(PAGE_SIZE);
+    setConfirming(null);
+    setView("suggestions");
+  };
+  /** The button that was pressed is gone with its tab. */
+  const focusCategory = useRef(false);
+  const archivedRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (view !== "suggestions" || !focusCategory.current) return;
+    focusCategory.current = false;
+    archivedRef.current?.focus();
+  }, [view]);
+
   const repoRow = (suggestion: Suggestion, entry: LibraryEntry) => {
     const { fullName, star } = entry;
     const confirmId = `${suggestion.id} ${fullName}`;
@@ -841,200 +880,219 @@ export function CleanupStudioDialog({
         </>
       }
     >
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
-        <p
-          data-testid="cleanup-health"
-          title={copy.forecast}
-          className="m-0 flex flex-wrap items-baseline gap-x-2 tabular"
-        >
-          <span className="text-[12.5px] text-[var(--ink-secondary)]">{copy.health}</span>
-          <strong className="text-[26px] font-semibold leading-none">{health.healthScore}</strong>
-          {forecast > health.healthScore && (
-            <>
-              <ArrowRight size={14} weight="bold" aria-label="→" className="self-center text-[var(--ink-muted)]" />
-              <strong
-                data-testid="cleanup-forecast"
-                className="text-[26px] font-semibold leading-none text-[var(--status-ok)]"
-              >
-                {forecast}
-              </strong>
-            </>
-          )}
-          {health.healthScore > startScore && (
-            <span className="text-[12.5px] text-[var(--status-ok)]">
-              {copy.gained(number(health.healthScore - startScore))}
-            </span>
-          )}
-        </p>
-        <span data-testid="cleanup-progress" className="text-[12.5px] tabular text-[var(--ink-secondary)]">
-          {progressText}
-        </span>
-      </div>
-      {forecast > health.healthScore && (
-        <p className="m-0 mt-1 text-[12px] leading-[1.5] text-[var(--ink-muted)]">{copy.forecast}</p>
-      )}
-      <div
-        role="progressbar"
-        aria-label={title}
-        aria-valuemin={0}
-        aria-valuemax={Math.max(1, total)}
-        aria-valuenow={total === 0 ? 1 : reviewed}
-        aria-valuetext={progressText}
-        className="mt-2.5 h-1 overflow-hidden rounded-full bg-[var(--surface-active)]"
-      >
-        <div
-          className="h-full origin-left rounded-full bg-[var(--status-ok)]"
-          style={{
-            transform: `scaleX(${total === 0 ? 1 : reviewed / total})`,
-            transition: "transform 200ms var(--ease-out)",
-          }}
-        />
-      </div>
-
-      <div role="group" aria-label={copy.categories} className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {CATEGORIES.map(({ id, icon: Icon, color }) => {
-          const active = !overlapping && id === category;
-          return (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={active}
-              data-testid={`cleanup-category-${id}`}
-              onClick={() => {
-                setChosen(id);
-                setShown(PAGE_SIZE);
-                setConfirming(null);
-              }}
-              className="btn-press flex min-w-0 cursor-pointer flex-col items-start gap-1 rounded-[var(--radius-md)] border-0 px-3 py-2.5 text-left"
-              style={{
-                background: active ? "var(--surface-active)" : "transparent",
-                boxShadow: `inset 0 0 0 1px ${active ? "var(--ink-muted)" : "var(--border)"}`,
-                color: "var(--ink)",
-              }}
-            >
-              <span className="flex items-center gap-2">
-                <Icon size={16} weight="regular" color={color} aria-hidden="true" />
-                <span className="text-[18px] font-semibold leading-none tabular">
-                  {number(suggestions[id].length)}
-                </span>
-              </span>
-              <span className="text-[12px] leading-[1.35] text-[var(--ink-secondary)]">
-                {copy.category[id]}
-              </span>
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          aria-pressed={overlapping}
-          data-testid="cleanup-category-overlap"
-          onClick={() => {
-            setChosen("overlap");
-            setConfirming(null);
-          }}
-          className="btn-press flex min-w-0 cursor-pointer flex-col items-start gap-1 rounded-[var(--radius-md)] border-0 px-3 py-2.5 text-left"
-          style={{
-            background: overlapping ? "var(--surface-active)" : "transparent",
-            boxShadow: `inset 0 0 0 1px ${overlapping ? "var(--ink-muted)" : "var(--border)"}`,
-            color: "var(--ink)",
-          }}
-        >
-          <span className="flex min-h-[18px] items-center gap-2">
-            <Intersect size={16} weight="regular" color="var(--starlight-ink)" aria-hidden="true" />
-            {overlaps && (
-              <span className="text-[18px] font-semibold leading-none tabular">
-                {number(overlaps.length)}
-              </span>
-            )}
-          </span>
-          <span className="text-[12px] leading-[1.35] text-[var(--ink-secondary)]">
-            {copy.overlap}
-          </span>
-        </button>
-      </div>
-
-      {overlapping &&
-        (overlaps ? (
+      <TabList
+        ariaLabel={title}
+        activeId={view}
+        onSelect={setView}
+        panelIdPrefix="cleanup"
+        className="mb-4 flex gap-4 border-0 border-b border-solid border-[var(--divider)]"
+        items={VIEWS.map((id) => ({ id, label: copy.view[id] }))}
+      />
+      <div {...tabPanelProps("cleanup", view)}>
+        {view === "report" ? (
           <Suspense fallback={null}>
-            <OverlapClustersPanel
-              className="mt-4"
-              locale={locale}
-              clusters={overlaps}
-              onCompareCluster={compare}
-              onSelectRepo={(fullName) => {
-                onClose();
-                onOpen(fullName);
-              }}
-              onDismissCluster={dismiss}
-            />
+            <LibraryHealthTab entries={entries} locale={locale} onRunAction={runHealthAction} />
           </Suspense>
         ) : (
-          <p role="status" className="m-0 py-8 text-center text-[var(--ink-muted)]">
-            {copy.overlapScanning}
-          </p>
-        ))}
-      {comparing && (
-        <CompareDialog tr={tr} events={events} {...comparing} onClose={() => setComparing(null)} />
-      )}
-      {!overlapping && category === "duplicate" && scanning && (
-        <p data-testid="cleanup-scanning" className="m-0 mt-3 text-[12px] tabular text-[var(--ink-muted)]">
-          {copy.scanning(
-            scanned.toLocaleString(locale, { style: "percent", maximumFractionDigits: 0 }),
-          )}
-        </p>
-      )}
-      {overlapping ? null : list.length > 0 ? (
-        <>
-          <p className="m-0 mt-3 text-[12.5px] leading-[1.5] text-[var(--ink-secondary)]">
-            {copy.hint[category]}
-          </p>
-          <ul ref={listRef} aria-label={copy.category[category]} className="m-0 mt-1 list-none p-0">
-            {list.slice(0, shown).map((suggestion) => (
-              <li
-                key={suggestion.id}
-                data-testid="cleanup-suggestion"
-                className="border-0 border-b border-solid border-[var(--divider)] py-1 last:border-b-0"
+          <>
+            <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+              <p
+                data-testid="cleanup-health"
+                title={copy.forecast}
+                className="m-0 flex flex-wrap items-baseline gap-x-2 tabular"
               >
-                {suggestion.entries.map((entry) => repoRow(suggestion, entry))}
-                {suggestion.entries.length > 1 && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
-                    <span className="min-w-0 text-[12px] text-[var(--ink-muted)] [overflow-wrap:anywhere]">
-                      {copy.shared}: {suggestion.concepts?.join(", ")}
+                <span className="text-[12.5px] text-[var(--ink-secondary)]">{copy.health}</span>
+                <strong className="text-[26px] font-semibold leading-none">{health.healthScore}</strong>
+                {forecast > health.healthScore && (
+                  <>
+                    <ArrowRight size={14} weight="bold" aria-label="→" className="self-center text-[var(--ink-muted)]" />
+                    <strong
+                      data-testid="cleanup-forecast"
+                      className="text-[26px] font-semibold leading-none text-[var(--status-ok)]"
+                    >
+                      {forecast}
+                    </strong>
+                  </>
+                )}
+                {health.healthScore > startScore && (
+                  <span className="text-[12.5px] text-[var(--status-ok)]">
+                    {copy.gained(number(health.healthScore - startScore))}
+                  </span>
+                )}
+              </p>
+              <span data-testid="cleanup-progress" className="text-[12.5px] tabular text-[var(--ink-secondary)]">
+                {progressText}
+              </span>
+            </div>
+            {forecast > health.healthScore && (
+              <p className="m-0 mt-1 text-[12px] leading-[1.5] text-[var(--ink-muted)]">{copy.forecast}</p>
+            )}
+            <div
+              role="progressbar"
+              aria-label={title}
+              aria-valuemin={0}
+              aria-valuemax={Math.max(1, total)}
+              aria-valuenow={total === 0 ? 1 : reviewed}
+              aria-valuetext={progressText}
+              className="mt-2.5 h-1 overflow-hidden rounded-full bg-[var(--surface-active)]"
+            >
+              <div
+                className="h-full origin-left rounded-full bg-[var(--status-ok)]"
+                style={{
+                  transform: `scaleX(${total === 0 ? 1 : reviewed / total})`,
+                  transition: "transform 200ms var(--ease-out)",
+                }}
+              />
+            </div>
+
+            <div role="group" aria-label={copy.categories} className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {CATEGORIES.map(({ id, icon: Icon, color }) => {
+                const active = !overlapping && id === category;
+                return (
+                  <button
+                    key={id}
+                    ref={id === "archived" ? archivedRef : undefined}
+                    type="button"
+                    aria-pressed={active}
+                    data-testid={`cleanup-category-${id}`}
+                    onClick={() => {
+                      setChosen(id);
+                      setShown(PAGE_SIZE);
+                      setConfirming(null);
+                    }}
+                    className="btn-press flex min-w-0 cursor-pointer flex-col items-start gap-1 rounded-[var(--radius-md)] border-0 px-3 py-2.5 text-left"
+                    style={{
+                      background: active ? "var(--surface-active)" : "transparent",
+                      boxShadow: `inset 0 0 0 1px ${active ? "var(--ink-muted)" : "var(--border)"}`,
+                      color: "var(--ink)",
+                    }}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Icon size={16} weight="regular" color={color} aria-hidden="true" />
+                      <span className="text-[18px] font-semibold leading-none tabular">
+                        {number(suggestions[id].length)}
+                      </span>
                     </span>
+                    <span className="text-[12px] leading-[1.35] text-[var(--ink-secondary)]">
+                      {copy.category[id]}
+                    </span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                aria-pressed={overlapping}
+                data-testid="cleanup-category-overlap"
+                onClick={() => {
+                  setChosen("overlap");
+                  setConfirming(null);
+                }}
+                className="btn-press flex min-w-0 cursor-pointer flex-col items-start gap-1 rounded-[var(--radius-md)] border-0 px-3 py-2.5 text-left"
+                style={{
+                  background: overlapping ? "var(--surface-active)" : "transparent",
+                  boxShadow: `inset 0 0 0 1px ${overlapping ? "var(--ink-muted)" : "var(--border)"}`,
+                  color: "var(--ink)",
+                }}
+              >
+                <span className="flex min-h-[18px] items-center gap-2">
+                  <Intersect size={16} weight="regular" color="var(--starlight-ink)" aria-hidden="true" />
+                  {overlaps && (
+                    <span className="text-[18px] font-semibold leading-none tabular">
+                      {number(overlaps.length)}
+                    </span>
+                  )}
+                </span>
+                <span className="text-[12px] leading-[1.35] text-[var(--ink-secondary)]">
+                  {copy.overlap}
+                </span>
+              </button>
+            </div>
+
+            {overlapping &&
+              (overlaps ? (
+                <Suspense fallback={null}>
+                  <OverlapClustersPanel
+                    className="mt-4"
+                    locale={locale}
+                    clusters={overlaps}
+                    onCompareCluster={compare}
+                    onSelectRepo={(fullName) => {
+                      onClose();
+                      onOpen(fullName);
+                    }}
+                    onDismissCluster={dismiss}
+                  />
+                </Suspense>
+              ) : (
+                <p role="status" className="m-0 py-8 text-center text-[var(--ink-muted)]">
+                  {copy.overlapScanning}
+                </p>
+              ))}
+            {comparing && (
+              <CompareDialog tr={tr} events={events} {...comparing} onClose={() => setComparing(null)} />
+            )}
+            {!overlapping && category === "duplicate" && scanning && (
+              <p data-testid="cleanup-scanning" className="m-0 mt-3 text-[12px] tabular text-[var(--ink-muted)]">
+                {copy.scanning(
+                  scanned.toLocaleString(locale, { style: "percent", maximumFractionDigits: 0 }),
+                )}
+              </p>
+            )}
+            {overlapping ? null : list.length > 0 ? (
+              <>
+                <p className="m-0 mt-3 text-[12.5px] leading-[1.5] text-[var(--ink-secondary)]">
+                  {copy.hint[category]}
+                </p>
+                <ul ref={listRef} aria-label={copy.category[category]} className="m-0 mt-1 list-none p-0">
+                  {list.slice(0, shown).map((suggestion) => (
+                    <li
+                      key={suggestion.id}
+                      data-testid="cleanup-suggestion"
+                      className="border-0 border-b border-solid border-[var(--divider)] py-1 last:border-b-0"
+                    >
+                      {suggestion.entries.map((entry) => repoRow(suggestion, entry))}
+                      {suggestion.entries.length > 1 && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
+                          <span className="min-w-0 text-[12px] text-[var(--ink-muted)] [overflow-wrap:anywhere]">
+                            {copy.shared}: {suggestion.concepts?.join(", ")}
+                          </span>
+                          <button
+                            type="button"
+                            title={copy.keepTitle}
+                            disabled={suggestion.entries.some(({ fullName }) => busy.has(fullName))}
+                            aria-label={`${copy.keepBoth}: ${suggestion.entries.map((e) => e.fullName).join(" + ")}`}
+                            onClick={() => keep(suggestion)}
+                            className={`btn-ghost ${ACTION_CLASS}`}
+                            style={ACTION}
+                          >
+                            {copy.keepBoth}
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {list.length > shown && (
+                  <div className="mt-3 text-center">
                     <button
                       type="button"
-                      title={copy.keepTitle}
-                      disabled={suggestion.entries.some(({ fullName }) => busy.has(fullName))}
-                      aria-label={`${copy.keepBoth}: ${suggestion.entries.map((e) => e.fullName).join(" + ")}`}
-                      onClick={() => keep(suggestion)}
-                      className={`btn-ghost ${ACTION_CLASS}`}
+                      onClick={() => setShown(shown + PAGE_SIZE)}
+                      className="btn-secondary"
                       style={ACTION}
                     >
-                      {copy.keepBoth}
+                      {tr("library.showMore", { count: Math.min(PAGE_SIZE, list.length - shown) })}
                     </button>
                   </div>
                 )}
-              </li>
-            ))}
-          </ul>
-          {list.length > shown && (
-            <div className="mt-3 text-center">
-              <button
-                type="button"
-                onClick={() => setShown(shown + PAGE_SIZE)}
-                className="btn-secondary"
-                style={ACTION}
-              >
-                {tr("library.showMore", { count: Math.min(PAGE_SIZE, list.length - shown) })}
-              </button>
-            </div>
-          )}
-        </>
-      ) : (
-        !(category === "duplicate" && scanning) && (
-          <p className="m-0 py-8 text-center text-[var(--ink-muted)]">{copy.empty[category]}</p>
-        )
-      )}
+              </>
+            ) : (
+              !(category === "duplicate" && scanning) && (
+                <p className="m-0 py-8 text-center text-[var(--ink-muted)]">{copy.empty[category]}</p>
+              )
+            )}
+          </>
+        )}
+      </div>
     </LibraryDialog>
   );
 }

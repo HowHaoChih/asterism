@@ -65,6 +65,10 @@ const CleanupStudioDialog = lazyView(() =>
   import("./library/CleanupStudioDialog").then((m) => m.CleanupStudioDialog),
 );
 
+const BookmarkImportHost = lazyView(() =>
+  import("./library/BookmarkImportHost").then((m) => m.BookmarkImportHost),
+);
+
 /** The other texts of the dialogs load with them. */
 const CLEANUP_TITLE: Record<SupportedLocale, string> = {
   en: "Cleanup Studio",
@@ -131,6 +135,8 @@ export interface LibraryViewProps {
   onUnstarFromGithub?: (fullName: string) => void | Promise<StarSyncResult>;
   /** Opens the Collection Pack studio for these repositories. */
   onOpenPack?: (fullNames: string[]) => void;
+  /** Shows a toast. */
+  onNotify?: (text: string) => void;
 }
 
 function LibraryViewInner({
@@ -154,6 +160,7 @@ function LibraryViewInner({
   listsStatus,
   onUnstarFromGithub,
   onOpenPack,
+  onNotify,
 }: LibraryViewProps) {
   const tr = useMemo(() => createTranslator(locale), [locale]);
   const { decisions, events, repos, summaries, briefs, me } = slice;
@@ -171,6 +178,7 @@ function LibraryViewInner({
   const [skippedTagChoice, setSkippedTag] = useState<string | null>(null);
   const [sort, setSort] = useState<LibrarySortKey>("recent");
   const [importing, setImporting] = useState(false);
+  const [importingBookmarks, setImportingBookmarks] = useState(false);
   const [curating, setCurating] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   /** The last Apply; kept here, so Undo is still there when the dialog reopens. */
@@ -189,7 +197,7 @@ function LibraryViewInner({
           repoUsageStatus,
           config: { me },
         }),
-        { summaries: activeSummaries, briefs: activeBriefs },
+        { summaries: activeSummaries, briefs: activeBriefs, repos },
       ),
     [
       activeBriefs,
@@ -361,6 +369,15 @@ function LibraryViewInner({
     rootRef.current?.closest("main")?.scrollTo({ top: 0 });
   };
 
+  /** Leaves the Cleanup Studio for the rows one of its findings is about. */
+  const showInLibrary = (nextQuery: string) => {
+    setCleaning(false);
+    setScope(ALL_SCOPE);
+    setTag(null);
+    setQuery(nextQuery);
+    selectTab("saved");
+  };
+
   /** Beside the language legend: the header keeps its width, and the search with it. */
   const cleanupAction = useMemo(
     () => (
@@ -399,6 +416,8 @@ function LibraryViewInner({
             <div className="library-header-tools flex min-w-0 flex-1 items-center justify-end gap-2">
               <LibrarySearchBar
                 tr={tr}
+                locale={locale}
+                items={subTab === "skipped" ? skipped : entries}
                 query={queryInput}
                 onChange={setQuery}
                 inputRef={searchRef}
@@ -605,8 +624,26 @@ function LibraryViewInner({
           tr={tr}
           locale={locale}
           starManager={starManager}
+          onImportBookmarks={
+            starManager.importBookmarks &&
+            (() => {
+              setImporting(false);
+              setImportingBookmarks(true);
+            })
+          }
           onClose={() => setImporting(false)}
         />
+      )}
+      {importingBookmarks && starManager?.importBookmarks && (
+        <Suspense fallback={null}>
+          <BookmarkImportHost
+            locale={locale}
+            entries={entries}
+            onImport={starManager.importBookmarks}
+            onNotify={onNotify}
+            onClose={() => setImportingBookmarks(false)}
+          />
+        </Suspense>
       )}
       {cleaning && starManager && (
         <Suspense fallback={null}>
@@ -619,6 +656,7 @@ function LibraryViewInner({
             events={events}
             getTastemakers={() => slice.getConfig?.().tastemakers ?? []}
             onOpen={openRepo}
+            onShowInLibrary={showInLibrary}
             starManager={starManager}
             onRemove={removeRepo}
             onUnstarFromGithub={onUnstarFromGithub}
