@@ -57,14 +57,12 @@ import { buildCurationActivity, buildPassportData, latestActivityDate } from "./
 import { TasteTimeline } from "./people/TasteTimeline";
 import { buildTastePeriods, TasteTimelineChart } from "./people/TasteTimelineChart";
 import { listShortcutKey, useKeyboardList, useWindowKeydown } from "./library/useKeyboardList";
+import { TopicTrendPanel } from "./people/TopicTrendPanel";
 import "./people/people.css";
 
 /** `React.lazy`: the card generator is only fetched once somebody opens it. */
 const TastePassportDialog = lazyView(() =>
   import("../components/TastePassportDialog").then((m) => m.TastePassportDialog),
-);
-const TopicTrendPanel = lazyView(() =>
-  import("./people/TopicTrendPanel").then((m) => m.TopicTrendPanel),
 );
 
 const PASSPORT_LABEL: Record<SupportedLocale, string> = {
@@ -499,12 +497,13 @@ function PeopleViewInner({
                   type="button"
                   data-testid="open-taste-passport"
                   aria-haspopup="dialog"
+                  title={PASSPORT_LABEL[locale]}
                   onClick={() => setPassportOpen(true)}
                   className="btn-secondary h-[30px] shrink-0"
                   style={{ padding: "0 10px", fontSize: 12.5 }}
                 >
                   <IdentificationCard size={15} weight="regular" aria-hidden="true" />
-                  <span className="max-[359px]:sr-only">{PASSPORT_LABEL[locale]}</span>
+                  <span className="max-sm:sr-only">{PASSPORT_LABEL[locale]}</span>
                 </button>
               </div>
             )}
@@ -994,16 +993,15 @@ function PeopleViewInner({
             />
             <div className="mt-10 min-w-0 border-t pt-8" style={{ borderColor: "var(--divider)" }}>
               <AppErrorBoundary locale={locale}>
-                <Suspense fallback={<div aria-hidden="true" className="min-h-[520px]" />}>
-                  <TopicTrendPanel
-                    locale={locale}
-                    events={events}
-                    tastemakers={tastemakers}
-                    repos={repos}
-                    isDemo={isDemo}
-                    onSelectTopic={onSelectTopic}
-                  />
-                </Suspense>
+                {/* Part of this chunk: loading it later would push the sections below down. */}
+                <TopicTrendPanel
+                  locale={locale}
+                  events={events}
+                  tastemakers={tastemakers}
+                  repos={repos}
+                  isDemo={isDemo}
+                  onSelectTopic={onSelectTopic}
+                />
               </AppErrorBoundary>
             </div>
             <div
