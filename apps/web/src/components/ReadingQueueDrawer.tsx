@@ -8,7 +8,7 @@
  * ship in five languages without touching the shared dictionaries.
  */
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { BookmarkSimple, CaretDown, CaretUp, Check, X } from "@phosphor-icons/react";
 import { useDialogFocus } from "../hooks/useDialogFocus";
 import { formatStars } from "../lib/format";
@@ -24,6 +24,9 @@ export interface ReadingQueueRepoMeta {
   language?: string | null;
   stars?: number;
 }
+
+/** Why a project could not be added. */
+export type ReadingQueueAddError = "invalid" | "exists" | "full";
 
 export interface ReadingQueueDrawerProps {
   /** The drawer is a pure projection of this flag. */
@@ -42,6 +45,10 @@ export interface ReadingQueueDrawerProps {
   onUpdateGoalNote?: (fullName: string, goalNote: string) => void;
   /** Moves a project one slot up or down. */
   onReorder: (fullName: string, direction: "up" | "down") => void;
+  /** Adds what the reader typed; returns the reason when it cannot. Without it the form is hidden. */
+  onAdd?: (input: string) => ReadingQueueAddError | null;
+  /** `owner/repo` names offered while typing. */
+  addSuggestions?: readonly string[];
   /** Drops a project from the queue. */
   onRemove: (fullName: string) => void;
   /** Empties the queue of finished projects. */
@@ -83,6 +90,10 @@ export interface ReadingQueueStrings {
   goalNoteLabel: string;
   goalNotePlaceholder: string;
   clearCompleted: string;
+  addLabel: string;
+  addPlaceholder: string;
+  addButton: string;
+  addErrors: Record<ReadingQueueAddError, string>;
 }
 
 export const READING_QUEUE_STRINGS: Record<ReadingQueueLocale, ReadingQueueStrings> = {
@@ -105,6 +116,14 @@ export const READING_QUEUE_STRINGS: Record<ReadingQueueLocale, ReadingQueueStrin
     goalNoteLabel: "研讀目標",
     goalNotePlaceholder: "例如：看它的 SQLite FTS 實作",
     clearCompleted: "清除已完成",
+    addLabel: "加入專案",
+    addPlaceholder: "owner/repo 或 GitHub 網址",
+    addButton: "加入",
+    addErrors: {
+      invalid: "請輸入 owner/repo 或 GitHub 專案網址。",
+      exists: "這個專案已在研讀清單中。",
+      full: "清單已滿。請先完成或移除一個專案。",
+    },
   },
   "zh-CN": {
     title: "研读清单",
@@ -125,6 +144,14 @@ export const READING_QUEUE_STRINGS: Record<ReadingQueueLocale, ReadingQueueStrin
     goalNoteLabel: "研读目标",
     goalNotePlaceholder: "例如：看它的 SQLite FTS 实现",
     clearCompleted: "清除已完成",
+    addLabel: "加入项目",
+    addPlaceholder: "owner/repo 或 GitHub 网址",
+    addButton: "加入",
+    addErrors: {
+      invalid: "请输入 owner/repo 或 GitHub 项目网址。",
+      exists: "这个项目已在研读清单中。",
+      full: "清单已满。请先完成或移除一个项目。",
+    },
   },
   en: {
     title: "Reading queue",
@@ -145,6 +172,14 @@ export const READING_QUEUE_STRINGS: Record<ReadingQueueLocale, ReadingQueueStrin
     goalNoteLabel: "Research goal",
     goalNotePlaceholder: "e.g. read its SQLite FTS implementation",
     clearCompleted: "Clear completed",
+    addLabel: "Add a project",
+    addPlaceholder: "owner/repo or GitHub URL",
+    addButton: "Add",
+    addErrors: {
+      invalid: "Enter owner/repo or the URL of a GitHub repository.",
+      exists: "This project is already in the queue.",
+      full: "The queue is full. Finish or remove a project first.",
+    },
   },
   ja: {
     title: "読書キュー",
@@ -165,6 +200,14 @@ export const READING_QUEUE_STRINGS: Record<ReadingQueueLocale, ReadingQueueStrin
     goalNoteLabel: "読書の目的",
     goalNotePlaceholder: "例：SQLite FTS の実装を読む",
     clearCompleted: "完了分を消去",
+    addLabel: "プロジェクトを追加",
+    addPlaceholder: "owner/repo または GitHub の URL",
+    addButton: "追加",
+    addErrors: {
+      invalid: "owner/repo または GitHub リポジトリの URL を入力してください。",
+      exists: "このプロジェクトはすでにキューにあります。",
+      full: "キューがいっぱいです。先にプロジェクトを完了するか削除してください。",
+    },
   },
   ko: {
     title: "독서 큐",
@@ -185,6 +228,14 @@ export const READING_QUEUE_STRINGS: Record<ReadingQueueLocale, ReadingQueueStrin
     goalNoteLabel: "독서 목표",
     goalNotePlaceholder: "예: SQLite FTS 구현 읽기",
     clearCompleted: "완료 항목 지우기",
+    addLabel: "프로젝트 추가",
+    addPlaceholder: "owner/repo 또는 GitHub URL",
+    addButton: "추가",
+    addErrors: {
+      invalid: "owner/repo 또는 GitHub 저장소 URL을 입력하세요.",
+      exists: "이미 큐에 있는 프로젝트입니다.",
+      full: "큐가 가득 찼습니다. 먼저 프로젝트를 완료하거나 제거하세요.",
+    },
   },
 };
 
@@ -242,6 +293,8 @@ export function ReadingQueueDrawer({
   onSetStatus,
   onUpdateGoalNote,
   onReorder,
+  onAdd,
+  addSuggestions = [],
   onRemove,
   onClearCompleted,
   onClose,
@@ -250,6 +303,20 @@ export function ReadingQueueDrawer({
   const [filter, setFilter] = useState<ReadingQueueFilter>("all");
   /** Edited goal notes, kept locally until the app confirms them. */
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+
+  const [addInput, setAddInput] = useState("");
+  const [addError, setAddError] = useState<ReadingQueueAddError | null>(null);
+
+  const submitAdd = (event: FormEvent) => {
+    event.preventDefault();
+    if (!onAdd || !addInput.trim()) return;
+    const failure = onAdd(addInput);
+    setAddError(failure);
+    if (failure) return;
+    setAddInput("");
+    // A new project is "to read"; another filter would hide it.
+    setFilter("all");
+  };
 
   const panelRef = useDialogFocus<HTMLDivElement>(open, { onClose });
 
@@ -384,6 +451,56 @@ export function ReadingQueueDrawer({
             })}
           </div>
         </div>
+
+        {onAdd && (
+          <form
+            onSubmit={submitAdd}
+            data-testid="reading-queue-add"
+            className="shrink-0 border-b px-4 py-3 sm:px-5"
+            style={{ borderColor: "var(--divider)" }}
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <input
+                type="text"
+                value={addInput}
+                onChange={(event) => {
+                  setAddInput(event.target.value);
+                  setAddError(null);
+                }}
+                aria-label={strings.addLabel}
+                aria-invalid={addError !== null}
+                aria-describedby={addError ? "reading-queue-add-error" : undefined}
+                placeholder={strings.addPlaceholder}
+                list="reading-queue-suggestions"
+                autoComplete="off"
+                spellCheck={false}
+                className="field-input h-8 min-w-0 flex-1 text-[12.5px]"
+              />
+              <datalist id="reading-queue-suggestions">
+                {addSuggestions.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+              <button
+                type="submit"
+                disabled={!addInput.trim()}
+                className="btn-secondary h-8 shrink-0 px-3 text-[12.5px]"
+              >
+                {strings.addButton}
+              </button>
+            </div>
+            {addError && (
+              <p
+                id="reading-queue-add-error"
+                role="alert"
+                className="m-0 mt-1.5 text-[12px]"
+                style={{ color: "var(--status-danger)" }}
+              >
+                {strings.addErrors[addError]}
+              </p>
+            )}
+          </form>
+        )}
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5">
           {items.length === 0 ? (

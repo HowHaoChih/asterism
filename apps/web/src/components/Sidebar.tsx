@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowsClockwise,
+  BookOpen,
   BookmarkSimple,
   CaretUpDown,
   CircleNotch,
@@ -22,6 +23,7 @@ import {
   type SyncProgress,
 } from "@asterism/core";
 import { t, type MessageKey } from "../i18n";
+import { READING_QUEUE_LABEL } from "../lib/curationLabels";
 import { formatRelativeTime } from "../lib/format";
 import { AsterismLogo } from "./AsterismLogo";
 import { isApplePlatform, paletteShortcutLabel } from "./CommandPalette";
@@ -73,6 +75,10 @@ interface SidebarProps {
   onOpenSearch: () => void;
   /** Opens Quick Capture. Without it the + button is left out. */
   onQuickCapture?: () => void;
+  /** Opens the reading queue. Without it the entry is left out. */
+  onOpenReadingQueue?: () => void;
+  /** Projects in the reading queue that are not finished yet. */
+  readingQueueCount?: number;
   locale: SupportedLocale;
   onSetUiLanguage: (lang: SupportedLocale) => void;
 }
@@ -165,6 +171,8 @@ export function Sidebar({
   onOpenShortcuts,
   onOpenSearch,
   onQuickCapture,
+  onOpenReadingQueue,
+  readingQueueCount = 0,
   locale,
   onSetUiLanguage,
 }: SidebarProps) {
@@ -307,6 +315,26 @@ export function Sidebar({
               );
             })}
           </nav>
+
+          {onOpenReadingQueue && (
+            <button
+              type="button"
+              data-testid="open-reading-queue"
+              aria-haspopup="dialog"
+              onClick={onOpenReadingQueue}
+              className="btn-press nav-item row-interactive mt-3 flex h-8 w-full cursor-pointer items-center gap-2.5 px-2.5 text-left text-[13px] [@media(hover:none)]:h-10"
+            >
+              <BookOpen
+                size={17}
+                weight="regular"
+                aria-hidden="true"
+                className="shrink-0"
+                style={{ color: "var(--ink-muted)" }}
+              />
+              <span className="min-w-0 flex-1 truncate">{READING_QUEUE_LABEL[locale]}</span>
+              <NavCount value={readingQueueCount} flashOnIncrease />
+            </button>
+          )}
         </div>
 
         {/* Sync and tools: two 32px rows under a single hairline, 80px at most */}

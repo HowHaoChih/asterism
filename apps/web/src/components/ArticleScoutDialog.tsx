@@ -39,12 +39,15 @@ export interface ScoutExtractOutput {
   };
 }
 
+export type ScoutSubmitResult = number | void;
+
 export interface ArticleScoutDialogProps {
   open: boolean;
   locale?: string;
   onExtract: (rawText: string) => ScoutExtractOutput;
-  onAddRepos?: (fullNames: string[]) => void | Promise<void>;
-  onFollowCurators?: (logins: string[]) => void | Promise<void>;
+  /** May return how many were really new; otherwise every selected one counts. */
+  onAddRepos?: (fullNames: string[]) => ScoutSubmitResult | Promise<ScoutSubmitResult>;
+  onFollowCurators?: (logins: string[]) => ScoutSubmitResult | Promise<ScoutSubmitResult>;
   onClose: () => void;
 }
 
@@ -430,8 +433,7 @@ function ArticleScoutPanel({
     setBusy(true);
     setStatus(null);
     try {
-      await handler(names);
-      setStatus(copy.addDone(names.length));
+      setStatus(copy.addDone((await handler(names)) ?? names.length));
     } catch {
       setStatus(copy.extractError);
     } finally {
@@ -447,8 +449,7 @@ function ArticleScoutPanel({
     setBusy(true);
     setStatus(null);
     try {
-      await handler(logins);
-      setStatus(copy.followDone(logins.length));
+      setStatus(copy.followDone((await handler(logins)) ?? logins.length));
     } catch {
       setStatus(copy.extractError);
     } finally {

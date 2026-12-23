@@ -9,6 +9,8 @@ import {
 import { AvatarStack } from "../../components/UserAvatar";
 import type { MessageKey } from "../../i18n";
 import { formatStars } from "../../lib/format";
+import { isBlankRepo } from "../../store/quickCapture";
+import { CompareExportBar } from "./CompareExportBar";
 import { LibraryDialog } from "./LibraryDialog";
 import type { Translate } from "./model";
 
@@ -54,6 +56,24 @@ export function CompareDialog({
     [tastemakers],
   );
   const { rows, commonTopics } = matrix;
+  const exportRepos = useMemo(() => {
+    const byName = new Map(repos.map((repo) => [repo.fullName, repo]));
+    return matrix.rows.map((row) => {
+      const repo = byName.get(row.fullName);
+      return {
+        fullName: row.fullName,
+        url: repo?.htmlUrl,
+        description: repo?.description,
+        language: row.language,
+        license: row.license,
+        stars: repo && isBlankRepo(repo) ? undefined : row.stars,
+        pushedAt: repo?.pushedAt,
+        archived: repo?.archived,
+        topics: row.topics,
+        curators: row.endorsedBy.map((login) => people.get(login)?.login ?? login),
+      };
+    });
+  }, [matrix, people, repos]);
 
   const dimensions: Dimension[] = [
     {
@@ -140,6 +160,11 @@ export function CompareDialog({
       maxWidth={Math.max(560, 200 + rows.length * 160)}
       onClose={onClose}
     >
+      <CompareExportBar
+        tr={tr}
+        title={tr("library.compare.title", { name: title })}
+        repos={exportRepos}
+      />
       {(commonTopics.length > 0 || repos.length > rows.length) && (
         <p className="m-0 mb-3 text-[12.5px] text-[var(--ink-muted)]">
           {[
