@@ -13,6 +13,7 @@ export * from "./http.ts";
 export * from "./smartLists.ts";
 export * from "./autoTagger.ts";
 export * from "./releaseRadar.ts";
+export * from "./releaseImpact.ts";
 export * from "./librarySearch.ts";
 export * from "./savedViews.ts";
 export * from "./awesomeExport.ts";

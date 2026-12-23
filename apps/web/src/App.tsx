@@ -44,6 +44,7 @@ import { Sidebar, type NavTab } from "./components/Sidebar";
 import { useDialogFocus } from "./hooks/useDialogFocus";
 import { useCuratorPreview } from "./hooks/useCuratorPreview";
 import { useStableCallback } from "./hooks/useStableCallback";
+import { useAppearance } from "./hooks/useAppearance";
 import { useReadingQueue } from "./hooks/useReadingQueue";
 import { createTranslator, t, type MessageKey } from "./i18n";
 import { lazyView, preloadLazyViews } from "./lib/lazyView";
@@ -550,6 +551,7 @@ function AppShell() {
     [exploreSettingsInput, app.state.config.gems.maxStars],
   );
   const [theme, setTheme] = useState<Theme>(() => readStoredTheme() ?? systemTheme());
+  const [appearance, changeAppearance] = useAppearance(theme);
   // Until the user picks a theme explicitly we follow the OS preference (and keep following it).
   const [themeExplicit, setThemeExplicit] = useState(() => readStoredTheme() !== null);
   const [drawerState, setDrawerState] = useState<{
@@ -1458,6 +1460,9 @@ function AppShell() {
                 <SettingsView
                   state={app.state}
                   locale={locale}
+                  theme={theme}
+                  appearance={appearance}
+                  onAppearanceChange={changeAppearance}
                   githubToken={app.githubToken}
                   llmApiKey={app.llmApiKey}
                   llmEnabled={app.llmEnabled}

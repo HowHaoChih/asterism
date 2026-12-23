@@ -3,6 +3,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { localBridgePlugin } from "./server/local-bridge.ts";
+import { fontScalePlugin } from "./src/build/fontScale.ts";
 import { phosphorWeightsPlugin } from "./src/build/phosphorWeights.ts";
 
 const coreSource = (path: string) =>
@@ -12,6 +13,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    fontScalePlugin(),
     localBridgePlugin(),
     // Keep only the Phosphor weights the UI actually renders (regular/bold/fill).
     phosphorWeightsPlugin(),

@@ -1206,6 +1206,23 @@ main:focus,
   }
 }
 
+/* "Reduce motion" in Settings. Near zero rather than none, so end events still fire. */
+[data-motion="reduce"],
+[data-motion="reduce"] *,
+[data-motion="reduce"] *::before,
+[data-motion="reduce"] *::after {
+  animation-delay: 0s !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  transition-delay: 0s !important;
+  transition-duration: 0.01ms !important;
+}
+
+[data-motion="reduce"] :is(.btn-press, .btn-primary, .btn-secondary, .btn-ghost, .card-interactive, .row-interactive:hover) {
+  transform: none !important;
+}
+
 @media (prefers-reduced-transparency: reduce) {
   .sticky-chrome,
   .page-chrome {

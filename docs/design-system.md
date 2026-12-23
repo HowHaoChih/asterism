@@ -187,7 +187,8 @@ Each tab strip draws one `2px` underline, tied to the selected tab with CSS anch
   - `captureFlipRects` and `playFlip` slide at most 16 visible rows into place (`180ms`) after a pointer decision. Keyboard decisions stay instant.
   - `.count-flash`, `.count-tick` and `.sync-pop` play once per mount. Change the element's `key` to play one again.
   - Overlays enter with keyframes: drawer `320ms`, dialog `200ms`, toast `240ms`. The drawer settles without overshoot, since a bounce would open a gap at the screen edge.
-  - `prefers-reduced-motion` and `prefers-reduced-transparency` are both honoured.
+  - `prefers-reduced-motion` and `prefers-reduced-transparency` are both honoured. "Reduce motion" in Settings sets `data-motion="reduce"` on the root and does the same for CSS and `prefersReducedMotion()`.
+- **Appearance preferences (`lib/appearancePreferences.ts`):** ink is the default and adds no inline style, so `app.css` stays in charge. Amber, cobalt, emerald and rose replace only the `--accent` family. Reading size sets `--font-scale`; the build multiplies every pixel `font-size` in the CSS by it (`src/build/fontScale.ts`), while inline sizes on compact controls and all spacing keep theirs.
 
 ---
 
