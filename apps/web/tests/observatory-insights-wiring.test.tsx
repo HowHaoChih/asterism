@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** Topic trends, recap, velocity, license tiers and the checklist, reached through the real App. */
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AsterismState, Repo } from "@asterism/core";
 import { createDemoState } from "@asterism/core/demo";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,6 +39,8 @@ const { resolveTopicFilter } = await import("../src/lib/topicFilter");
 const { buildTopicSignals } = await import("../src/views/people/TopicTrendPanel");
 const onboarding = await import("../src/lib/onboarding");
 await preloadLazyViews();
+// Results are awaited, not assumed: a busy machine may need more than the default second.
+configure({ asyncUtilTimeout: 5_000 });
 
 const { ONBOARDING_STORAGE_KEY, readOnboardingState } = onboarding;
 const demo = () => store.state as AsterismState;
@@ -209,13 +211,16 @@ describe("drawer", () => {
       ),
     };
     await openApp();
-    fireEvent.keyDown(window, { key: "Enter" });
-    return screen.findByRole("dialog");
+    // The rows can be on screen a moment before the window listens for keys.
+    return waitFor(() => {
+      if (!screen.queryByRole("dialog")) fireEvent.keyDown(window, { key: "Enter" });
+      return screen.getByRole("dialog");
+    });
   }
 
   it("shows the license tier and the velocity card from two recorded days on", async () => {
     const drawer = await openFirst([{ d: "2026-01-01", s: 100 }, { d: "2026-01-03", s: 120 }], "GPL-3.0");
-    expect(within(drawer).getByTestId("license-badge").dataset.tier).toBe("strong_copyleft");
+    expect((await within(drawer).findByTestId("license-badge")).dataset.tier).toBe("strong_copyleft");
     const velocity = await within(drawer).findByTestId("repo-velocity-card");
     expect(velocity.dataset.phase).not.toBe("insufficient");
     expect(within(velocity).getAllByTestId("velocity-node")).toHaveLength(2);
@@ -231,19 +236,19 @@ describe("drawer", () => {
 describe("onboarding checklist", () => {
   it("starts folded, opens with the focus kept and stays open after a reload", async () => {
     await openApp();
-    expect(card()!.dataset.collapsed).toBe("true");
-    fireEvent.click(screen.getByTestId("onboarding-toggle-collapse"));
-    expect(card()!.dataset.collapsed).toBe("false");
+    await waitFor(() => expect(card()?.dataset.collapsed).toBe("true"));
+    fireEvent.click(await screen.findByTestId("onboarding-toggle-collapse"));
+    await waitFor(() => expect(card()?.dataset.collapsed).toBe("false"));
     expect(document.activeElement).toBe(screen.getByTestId("onboarding-toggle-collapse"));
     cleanup();
     await openApp();
-    expect(card()!.dataset.collapsed).toBe("false");
+    await waitFor(() => expect(card()?.dataset.collapsed).toBe("false"));
   });
 
   it("hides for good", async () => {
     await openApp();
-    fireEvent.click(screen.getByTestId("onboarding-dismiss"));
-    expect(card()).toBeNull();
+    fireEvent.click(await screen.findByTestId("onboarding-dismiss"));
+    await waitFor(() => expect(card()).toBeNull());
     expect(document.activeElement?.tagName).toBe("MAIN");
     cleanup();
     await openApp();
@@ -252,11 +257,12 @@ describe("onboarding checklist", () => {
 
   it("leads to each step and records what was done", async () => {
     await openApp();
-    const act = (step: string) => fireEvent.click(screen.getByTestId(`onboarding-action-${step}`));
-    fireEvent.click(screen.getByTestId("onboarding-toggle-collapse"));
-    act("try_command_search");
+    const act = async (step: string) =>
+      fireEvent.click(await screen.findByTestId(`onboarding-action-${step}`));
+    fireEvent.click(await screen.findByTestId("onboarding-toggle-collapse"));
+    await act("try_command_search");
     fireEvent.keyDown(await screen.findByTestId("command-palette"), { key: "Escape" });
-    act("try_zen_triage");
+    await act("try_zen_triage");
     expect(readOnboardingState().completedSteps).toMatchObject({
       connect_github: false,
       follow_curators: false,
@@ -264,17 +270,21 @@ describe("onboarding checklist", () => {
       try_zen_triage: true,
       create_passport_or_backup: false,
     });
-    expect(screen.getByTestId("onboarding-step-try_zen_triage").dataset.completed).toBe("true");
-    act("create_passport_or_backup");
+    await waitFor(() =>
+      expect(screen.getByTestId("onboarding-step-try_zen_triage").dataset.completed).toBe("true"),
+    );
+    await act("create_passport_or_backup");
     await screen.findByTestId("topic-trend-matrix");
     expect(readOnboardingState().completedSteps.create_passport_or_backup).toBe(true);
   });
 
   it("opens the settings to connect GitHub", async () => {
     await openApp();
-    fireEvent.click(screen.getByTestId("onboarding-toggle-collapse"));
-    fireEvent.click(screen.getByTestId("onboarding-action-connect_github"));
-    expect(screen.getByTestId("nav-settings").getAttribute("aria-current")).toBe("page");
+    fireEvent.click(await screen.findByTestId("onboarding-toggle-collapse"));
+    fireEvent.click(await screen.findByTestId("onboarding-action-connect_github"));
+    await waitFor(() =>
+      expect(screen.getByTestId("nav-settings").getAttribute("aria-current")).toBe("page"),
+    );
   });
 
   it("is not pushed on somebody who already follows curators, but stays once used", async () => {
@@ -285,7 +295,7 @@ describe("onboarding checklist", () => {
     cleanup();
     onboarding.completeOnboardingStep("try_zen_triage");
     await openApp();
-    expect(card()).not.toBeNull();
+    await waitFor(() => expect(card()).not.toBeNull());
     expect(localStorage.getItem(ONBOARDING_STORAGE_KEY)).toContain("try_zen_triage");
   });
 
@@ -294,7 +304,7 @@ describe("onboarding checklist", () => {
       throw new DOMException("full", "QuotaExceededError");
     });
     await openApp();
-    fireEvent.click(screen.getByTestId("onboarding-dismiss"));
-    expect(card()).toBeNull();
+    fireEvent.click(await screen.findByTestId("onboarding-dismiss"));
+    await waitFor(() => expect(card()).toBeNull());
   });
 });
