@@ -48,6 +48,7 @@ import { AddPersonPopover } from "./people/AddPersonPopover";
 import { ConstellationGraph } from "./people/ConstellationGraph";
 import { CuratorInsightsCard } from "./people/CuratorInsightsCard";
 import { ExportMenu } from "./people/ExportMenu";
+import { ObservatorySignalsSection } from "./people/ObservatorySignalsSection";
 import { RosterTable } from "./people/RosterTable";
 import { Select } from "./people/Select";
 import { SuggestionCard } from "./people/SuggestionCard";
@@ -1246,6 +1247,18 @@ function PeopleViewInner({
                 </div>
               </aside>
             </div>
+            <ObservatorySignalsSection
+              locale={locale}
+              me={me}
+              isDemo={isDemo}
+              tastemakers={tastemakers}
+              events={events}
+              decisions={decisions}
+              repos={repos}
+              excludeCuratedLists={excludeCuratedLists}
+              onOpenRepo={onOpenRepo}
+              onSelectCurator={showCurator}
+            />
           </div>
         )}
       </div>

@@ -18,9 +18,9 @@ interface OwnActivity {
 }
 
 const dayOf = (iso: string) => iso.slice(0, 10);
-const nameKey = (name: string) => name.trim().toLowerCase();
+export const nameKey = (name: string) => name.trim().toLowerCase();
 
-function ownStars({ me, events }: Pick<OwnActivity, "me" | "events">): StarEvent[] {
+export function ownStars({ me, events }: Pick<OwnActivity, "me" | "events">): StarEvent[] {
   const login = nameKey(me);
   return login ? events.filter((event) => nameKey(event.login) === login) : [];
 }
