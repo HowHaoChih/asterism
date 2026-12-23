@@ -653,3 +653,24 @@ describe("buildComparisonExport boundaries", () => {
     expect(out.markdown).toContain("Yes");
   });
 });
+
+describe("unknown counts", () => {
+  const unknown = { fullName: "acme/fresh", license: "MIT" };
+
+  it("leaves out a count nobody knows instead of reporting zero", () => {
+    const out = buildComparisonExport([{ ...unknown, stars: 3 }], { locale: "en" });
+    expect(out.markdown).toContain("| Stars | 3 |");
+    expect(out.markdown).not.toMatch(/Forks|Open issues/);
+    expect(JSON.parse(out.json).repos[0]).toMatchObject({ stars: 3, forks: null, openIssues: null });
+    expect(out.csv.split("\r\n")[1]).toContain(",MIT,3,,,");
+  });
+
+  it("keeps a known zero, and a blank cell next to a known count", () => {
+    const out = buildComparisonExport([{ fullName: "acme/known", stars: 0, forks: 0 }, unknown], {
+      locale: "en",
+    });
+    expect(out.markdown).toContain("| Stars | 0 |  |");
+    expect(out.markdown).toContain("| Forks | 0 |  |");
+    expect(JSON.parse(out.json).summary).toMatchObject({ totalStars: 0, mostStarred: "acme/known" });
+  });
+});

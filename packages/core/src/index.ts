@@ -36,3 +36,6 @@ export * from "./collectionBundle.ts";
 export * from "./overlapClusters.ts";
 export * from "./fuzzyRank.ts";
 export * from "./newsletterDigest.ts";
+export * from "./licenseAdvisor.ts";
+export * from "./curatorDiscoveryParser.ts";
+export * from "./comparisonExport.ts";

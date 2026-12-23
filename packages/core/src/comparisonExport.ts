@@ -35,6 +35,7 @@ export interface ComparisonExportRepo {
   language?: string | null;
   /** SPDX license id. */
   license?: string | null;
+  /** Leave a count out when it is unknown: it is then exported as unknown, never as zero. */
   stars?: number;
   forks?: number;
   openIssues?: number;
@@ -353,10 +354,16 @@ function cleanList(values: unknown, limit: number, maxLength: number): string[] 
 }
 
 /** Untrusted counts are never NaN, never negative and never fractional. */
-function safeCount(value: unknown): number {
+function safeCount(value: unknown): number | null {
+  if (value === undefined || value === null) return null;
   if (typeof value !== "number" || !Number.isFinite(value)) return 0;
   if (value <= 0) return 0;
   return Math.floor(Math.min(value, Number.MAX_SAFE_INTEGER));
+}
+
+/** An unknown count stays blank. */
+function countText(value: number | null): string {
+  return value === null ? "" : String(value);
 }
 
 /** The date part of a parseable timestamp, or an empty string. */
@@ -443,9 +450,10 @@ interface ComparisonRow {
   description: string;
   language: string;
   license: string;
-  stars: number;
-  forks: number;
-  openIssues: number;
+  /** Null when the caller does not know the count. */
+  stars: number | null;
+  forks: number | null;
+  openIssues: number | null;
   lastPush: string;
   archived: boolean;
   topics: string[];
@@ -502,6 +510,11 @@ function normalizeRepos(
  * Renderers
  * ------------------------------------------------------------------ */
 
+/** A criterion that is unknown for every repository is left out of the table. */
+function countRow(label: string, counts: readonly (number | null)[]): string[][] {
+  return counts.every((count) => count === null) ? [] : [[label, ...counts.map(countText)]];
+}
+
 function renderMarkdown(
   rows: readonly ComparisonRow[],
   labels: ComparisonExportLabels,
@@ -528,9 +541,9 @@ function renderMarkdown(
     [labels.description].concat(rows.map((row) => row.description)),
     [labels.language].concat(rows.map((row) => row.language)),
     [labels.license].concat(rows.map((row) => row.license)),
-    [labels.stars].concat(rows.map((row) => String(row.stars))),
-    [labels.forks].concat(rows.map((row) => String(row.forks))),
-    [labels.openIssues].concat(rows.map((row) => String(row.openIssues))),
+    ...countRow(labels.stars, rows.map((row) => row.stars)),
+    ...countRow(labels.forks, rows.map((row) => row.forks)),
+    ...countRow(labels.openIssues, rows.map((row) => row.openIssues)),
     [labels.lastPush].concat(rows.map((row) => row.lastPush)),
     [labels.archived].concat(rows.map((row) => (row.archived ? labels.yes : labels.no))),
     [labels.topics].concat(rows.map((row) => row.topics.join(", "))),
@@ -574,9 +587,9 @@ function renderCsv(rows: readonly ComparisonRow[]): string {
       row.description,
       row.language,
       row.license,
-      String(row.stars),
-      String(row.forks),
-      String(row.openIssues),
+      countText(row.stars),
+      countText(row.forks),
+      countText(row.openIssues),
       row.lastPush,
       row.archived ? "true" : "false",
       row.topics.join("; "),
@@ -600,11 +613,11 @@ function renderJson(
   const licenses = Array.from(new Set(rows.map((row) => row.license).filter(Boolean))).sort();
   let totalStars = 0;
   let mostStarred: string | null = null;
-  for (const row of rows) totalStars += row.stars;
+  for (const row of rows) totalStars += row.stars ?? 0;
   // The winner is the first repository with the highest star count.
   let best = -1;
   for (const row of rows) {
-    if (row.stars > best) {
+    if (row.stars !== null && row.stars > best) {
       best = row.stars;
       mostStarred = row.fullName;
     }
