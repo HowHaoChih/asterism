@@ -338,3 +338,26 @@ describe("performance", () => {
     expect(cold).toBeLessThan(2000);
   });
 });
+
+describe("filters shared with the query completion and the health report", () => {
+  const day = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
+  const items: LibrarySearchItem[] = [
+    { fullName: "a/full", topics: ["LLM"], license: "MIT", tags: ["x"], lists: ["Box"], pushedAt: day(180) },
+    { fullName: "a/late", topics: ["cli"], license: "Apache-2.0", tags: [" "], lists: [], pushedAt: day(182) },
+    { fullName: "a/bare", pushedAt: "" },
+    { fullName: "a/gone", archived: true, pushedAt: day(1) },
+  ];
+  it.each([
+    ["topic:llm", ["full"]],
+    ["-topic:llm", ["late", "bare", "gone"]],
+    ["license:mit", ["full"]],
+    ["license:mit license:apache-2.0", ["full", "late"]],
+    ["has:license", ["full", "late"]],
+    ["has:tags", ["full"]],
+    ["has:list", ["full"]],
+    ["is:active", ["full"]],
+    ["-is:active -is:stale -is:archived", ["late", "bare"]],
+  ])("%s", (query, expected) => {
+    expect(names(query, items)).toEqual(expected);
+  });
+});

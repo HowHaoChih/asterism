@@ -1233,6 +1233,7 @@ function AppShell() {
     scanningReleases,
     previewExternalStars,
     importExternalStars,
+    importBookmarks,
     createSavedLibraryView,
     updateSavedLibraryView,
     deleteSavedLibraryView,
@@ -1256,6 +1257,7 @@ function AppShell() {
       scanningReleases,
       previewExternalStars,
       importExternalStars,
+      importBookmarks,
       createSavedLibraryView,
       updateSavedLibraryView,
       deleteSavedLibraryView,
@@ -1278,6 +1280,7 @@ function AppShell() {
       scanningReleases,
       previewExternalStars,
       importExternalStars,
+      importBookmarks,
       createSavedLibraryView,
       updateSavedLibraryView,
       deleteSavedLibraryView,
@@ -1454,6 +1457,7 @@ function AppShell() {
                   listsStatus={listsStatus}
                   onUnstarFromGithub={stableUnstarFromGithub}
                   onOpenPack={handleOpenPack}
+                  onNotify={app.showToast}
                 />
               )}
               {activeTab === "people" && (

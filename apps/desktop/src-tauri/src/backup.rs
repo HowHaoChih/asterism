@@ -282,14 +282,47 @@ fn remove_temp_files(dir: &Path, is_ours: impl Fn(&str) -> bool) -> std::io::Res
     Ok(())
 }
 
+/// The oldest of `backups` (newest first) beyond [`MAX_BACKUPS`]. `keep_id` is never among them.
+fn beyond_limit(backups: Vec<BackupEntry>, keep_id: &str) -> impl Iterator<Item = BackupEntry> + '_ {
+    backups.into_iter().filter(move |entry| entry.id != keep_id).skip(MAX_BACKUPS - 1)
+}
+
 /// Removes the oldest snapshots beyond [`MAX_BACKUPS`]. `newest_id` always stays: after the clock
 /// was set back, the snapshot just written can carry the oldest timestamp.
 fn rotate(backup_dir: &Path, newest_id: &str) -> Result<(), BackupError> {
-    let others = list_backups(backup_dir)?.into_iter().filter(|entry| entry.id != newest_id);
-    for entry in others.skip(MAX_BACKUPS - 1) {
+    for entry in beyond_limit(list_backups(backup_dir)?, newest_id) {
         remove_if_present(&backup_dir.join(&entry.id))?;
     }
     remove_temp_files(backup_dir, |target| parse_backup_id(target).is_some())?;
+    Ok(())
+}
+
+/// Passes the path and size of each snapshot beyond [`MAX_BACKUPS`] to `remove`. There are some
+/// only if an earlier rotation failed or files were copied into the folder.
+///
+/// The newest snapshot that can be restored always stays, even behind damaged ones or ones from
+/// the future (the clock was wrong). If none can be restored, nothing is removed.
+pub(crate) fn prune_backups(
+    backup_dir: &Path,
+    now_unix_ms: u64,
+    mut remove: impl FnMut(&Path, u64),
+) -> Result<(), BackupError> {
+    let _writer = lock_writer();
+    let backups = list_backups(backup_dir)?;
+    if backups.len() <= MAX_BACKUPS {
+        return Ok(());
+    }
+    let is_usable = |entry: &&BackupEntry| {
+        read_backup(backup_dir, &entry.id).is_ok_and(|bytes| check_payload(&bytes).is_ok())
+    };
+    let (past, future): (Vec<_>, Vec<_>) =
+        backups.iter().partition(|entry| entry.created_unix_ms <= now_unix_ms);
+    let Some(keep_id) = past.into_iter().chain(future).find(is_usable).map(|entry| entry.id.clone()) else {
+        return Ok(());
+    };
+    for entry in beyond_limit(backups, &keep_id) {
+        remove(&backup_dir.join(&entry.id), entry.size_bytes);
+    }
     Ok(())
 }
 

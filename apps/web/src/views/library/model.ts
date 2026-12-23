@@ -33,7 +33,7 @@ export type LibrarySlice = LibraryViewSlice & {
 
 type StarManager = ReturnType<typeof useStarManager>;
 
-/** The part of `useStarManager` this view calls. Without the optional actions, saved views are read-only. */
+/** The part of `useStarManager` this view calls. Without the optional actions, saved views are read-only and bookmarks have no import of their own. */
 export type StarManagerActions = Pick<
   StarManager,
   | "createStarCollection"
@@ -55,7 +55,13 @@ export type StarManagerActions = Pick<
   | "undoCuration"
 > &
   Partial<
-    Pick<StarManager, "createSavedLibraryView" | "updateSavedLibraryView" | "deleteSavedLibraryView">
+    Pick<
+      StarManager,
+      | "importBookmarks"
+      | "createSavedLibraryView"
+      | "updateSavedLibraryView"
+      | "deleteSavedLibraryView"
+    >
   >;
 
 const MS_PER_DAY = 86_400_000;
@@ -76,11 +82,13 @@ export interface SkippedEntry extends LibrarySearchItem {
 interface SummarySources {
   summaries: Record<string, string>;
   briefs: Record<string, TriageBrief>;
+  /** Adds what the star list does not carry: the license. */
+  repos?: Record<string, Repo | undefined>;
 }
 
 export function toLibraryEntries(
   items: readonly UnifiedStarItem[],
-  { summaries, briefs }: SummarySources,
+  { summaries, briefs, repos }: SummarySources,
 ): LibraryEntry[] {
   return items.map((star) => ({
     star,
@@ -91,6 +99,7 @@ export function toLibraryEntries(
     topics: star.topics,
     pushedAt: star.pushedAt,
     archived: star.archived,
+    license: repos?.[star.fullName]?.license,
     note: star.note,
     tags: star.tags,
     lists: star.collections.map((collection) => collection.name),
@@ -119,6 +128,7 @@ export function toSkippedEntries(
       topics: repo?.topics,
       pushedAt: repo?.pushedAt,
       archived: repo?.archived,
+      license: repo?.license,
       note: decision.note,
       tags: decision.tags,
       summary: summaries[decision.repo],
