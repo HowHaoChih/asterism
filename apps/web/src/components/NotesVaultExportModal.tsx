@@ -52,6 +52,8 @@ export interface NotesVaultExportModalProps {
   /** Synchronous and pure; called again whenever an option or its identity changes. */
   onBuildVault: (options: {
     vaultTitle: string;
+    /** Off until the reader asks for it: notes are private. */
+    includeNotes: boolean;
     includeUnannotated: boolean;
     redactSecrets: boolean;
     locale: string;
@@ -76,6 +78,10 @@ export interface NotesVaultStrings {
   close: string;
   vaultTitleLabel: string;
   defaultVaultTitle: string;
+  includeNotes: string;
+  includeNotesHint: string;
+  notesOffHint: string;
+  notesOffEmptyHint: string;
   includeUnannotated: string;
   includeUnannotatedHint: string;
   redactSecrets: string;
@@ -91,6 +97,7 @@ export interface NotesVaultStrings {
   emptyHint: string;
   buildFailed: string;
   copyFile: string;
+  copyAll: string;
   copied: string;
   copyFailed: string;
   downloadAll: string;
@@ -106,6 +113,10 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     close: "關閉",
     vaultTitleLabel: "知識庫標題",
     defaultVaultTitle: "Asterism 知識庫",
+    includeNotes: "納入私人筆記",
+    includeNotesHint: "把你寫的筆記放進匯出檔。",
+    notesOffHint: "私人筆記不會匯出。",
+    notesOffEmptyHint: "可以開啟「納入私人筆記」或「納入未寫筆記的星標」。",
     includeUnannotated: "納入未寫筆記的星標",
     includeUnannotatedHint: "也為還沒有筆記的專案建立頁面。",
     redactSecrets: "自動遮罩疑似金鑰",
@@ -121,6 +132,7 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     emptyHint: "先為星標寫下筆記，或開啟「納入未寫筆記的星標」。",
     buildFailed: "無法建立知識庫，請調整選項後再試一次。",
     copyFile: "複製此檔案",
+    copyAll: "複製全部（合併）",
     copied: "已複製",
     copyFailed: "無法複製，請在預覽中手動選取文字。",
     downloadAll: "下載整包知識庫",
@@ -134,6 +146,10 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     close: "关闭",
     vaultTitleLabel: "知识库标题",
     defaultVaultTitle: "Asterism 知识库",
+    includeNotes: "包含私人笔记",
+    includeNotesHint: "把你写的笔记放进导出文件。",
+    notesOffHint: "私人笔记不会导出。",
+    notesOffEmptyHint: "可以开启“包含私人笔记”或“包含未写笔记的星标”。",
     includeUnannotated: "包含未写笔记的星标",
     includeUnannotatedHint: "也为还没有笔记的项目创建页面。",
     redactSecrets: "自动遮盖疑似密钥",
@@ -149,6 +165,7 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     emptyHint: "先为星标写下笔记，或开启“包含未写笔记的星标”。",
     buildFailed: "无法创建知识库，请调整选项后重试。",
     copyFile: "复制此文件",
+    copyAll: "复制全部（合并）",
     copied: "已复制",
     copyFailed: "无法复制，请在预览中手动选择文字。",
     downloadAll: "下载整个知识库",
@@ -162,6 +179,10 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     close: "Close",
     vaultTitleLabel: "Vault title",
     defaultVaultTitle: "Asterism vault",
+    includeNotes: "Include private notes",
+    includeNotesHint: "The notes you wrote are part of the export.",
+    notesOffHint: "Your private notes stay out of the export.",
+    notesOffEmptyHint: "Turn on “Include private notes” or “Include stars without notes”.",
     includeUnannotated: "Include stars without notes",
     includeUnannotatedHint: "Also create pages for projects you have not written about.",
     redactSecrets: "Mask suspected secrets",
@@ -177,6 +198,7 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     emptyHint: "Write a note on a star, or turn on “Include stars without notes”.",
     buildFailed: "The vault could not be built. Change an option and try again.",
     copyFile: "Copy this file",
+    copyAll: "Copy all as one file",
     copied: "Copied",
     copyFailed: "Could not copy. Select the text in the preview instead.",
     downloadAll: "Download whole vault",
@@ -190,6 +212,10 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     close: "閉じる",
     vaultTitleLabel: "保管庫のタイトル",
     defaultVaultTitle: "Asterism 保管庫",
+    includeNotes: "個人メモを含める",
+    includeNotesHint: "自分で書いたメモも書き出します。",
+    notesOffHint: "個人メモは書き出されません。",
+    notesOffEmptyHint: "「個人メモを含める」または「ノートのないスターも含める」をオンにしてください。",
     includeUnannotated: "ノートのないスターも含める",
     includeUnannotatedHint: "まだノートを書いていないプロジェクトのページも作成します。",
     redactSecrets: "秘密情報らしき文字列を伏せる",
@@ -205,6 +231,7 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     emptyHint: "スターにノートを書くか、「ノートのないスターも含める」をオンにしてください。",
     buildFailed: "保管庫を作成できませんでした。設定を変えてもう一度お試しください。",
     copyFile: "このファイルをコピー",
+    copyAll: "すべてを 1 つにまとめてコピー",
     copied: "コピーしました",
     copyFailed: "コピーできませんでした。プレビューの文字を選択してください。",
     downloadAll: "保管庫をまとめてダウンロード",
@@ -218,6 +245,10 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     close: "닫기",
     vaultTitleLabel: "보관함 제목",
     defaultVaultTitle: "Asterism 보관함",
+    includeNotes: "개인 메모 포함",
+    includeNotesHint: "직접 쓴 메모도 함께 내보냅니다.",
+    notesOffHint: "개인 메모는 내보내지 않습니다.",
+    notesOffEmptyHint: "‘개인 메모 포함’ 또는 ‘노트가 없는 스타 포함’을 켜세요.",
     includeUnannotated: "노트가 없는 스타 포함",
     includeUnannotatedHint: "아직 노트를 쓰지 않은 프로젝트의 페이지도 만듭니다.",
     redactSecrets: "비밀 정보로 보이는 텍스트 가리기",
@@ -233,6 +264,7 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     emptyHint: "스타에 노트를 쓰거나 ‘노트가 없는 스타 포함’을 켜세요.",
     buildFailed: "보관함을 만들지 못했습니다. 옵션을 바꾼 뒤 다시 시도하세요.",
     copyFile: "이 파일 복사",
+    copyAll: "모두 하나로 복사",
     copied: "복사됨",
     copyFailed: "복사하지 못했습니다. 미리보기에서 텍스트를 직접 선택하세요.",
     downloadAll: "보관함 전체 다운로드",
@@ -277,8 +309,9 @@ export function notesVaultFilename(vaultTitle: string): string {
 export function mergeVaultFiles(files: readonly VaultPreviewFile[]): string {
   return files
     .map(({ relativePath, content }) => {
-      // A path must not be able to end the comment or start a new line.
-      const path = relativePath.replace(/[\p{Cc}<>]/gu, " ").replace(/-{2,}/g, "-");
+      // A path must not be able to end the comment or start a new line. Dashes are harmless
+      // without the ">", and the core engine writes "owner--repo.md".
+      const path = relativePath.replace(/[\p{Cc}<>]/gu, " ");
       return `<!-- file: ${path} -->\n\n${content.trimEnd()}\n`;
     })
     .join("\n");
@@ -462,7 +495,7 @@ const ACTION_CLASS = "h-9 max-sm:w-full [@media(hover:none)]:h-11";
 type Status = "copied" | "copyFailed" | "downloaded" | "downloadFailed";
 
 export function NotesVaultExportModal({ open, ...props }: NotesVaultExportModalProps) {
-  // Mounting per opening restores the safe defaults (masking on) every time.
+  // Mounting per opening restores the safe defaults (no notes, masking on) every time.
   return open ? <NotesVaultDialog {...props} /> : null;
 }
 
@@ -479,6 +512,7 @@ function NotesVaultDialog({
   const panelRef = useDialogFocus<HTMLDivElement>(true, { onClose });
 
   const [titleInput, setTitleInput] = useState(defaultVaultTitle ?? copy.defaultVaultTitle);
+  const [includeNotes, setIncludeNotes] = useState(false);
   const [includeUnannotated, setIncludeUnannotated] = useState(false);
   const [redactSecrets, setRedactSecrets] = useState(true);
   const [selection, setSelection] = useState({ index: 0, path: "" });
@@ -495,6 +529,7 @@ function NotesVaultDialog({
     try {
       const built = onBuildVault({
         vaultTitle,
+        includeNotes,
         includeUnannotated,
         redactSecrets,
         locale: activeLocale,
@@ -503,7 +538,7 @@ function NotesVaultDialog({
     } catch {
       return { result: EMPTY_RESULT, failed: true };
     }
-  }, [onBuildVault, vaultTitle, includeUnannotated, redactSecrets, activeLocale]);
+  }, [onBuildVault, vaultTitle, includeNotes, includeUnannotated, redactSecrets, activeLocale]);
 
   const tree = useMemo(() => buildTree(result.files), [result.files]);
   const isEmpty = tree.files.length === 0;
@@ -526,12 +561,11 @@ function NotesVaultDialog({
     return () => window.clearTimeout(timer);
   }, [status]);
 
-  const copySelectedFile = async () => {
-    if (!selectedFile) return;
+  const copyText = async (text: string) => {
     const version = previewVersion.current;
     let outcome: Status = "copied";
     try {
-      await navigator.clipboard.writeText(selectedFile.content);
+      await navigator.clipboard.writeText(text);
     } catch {
       outcome = "copyFailed";
     }
@@ -567,6 +601,14 @@ function NotesVaultDialog({
   if (result.stats.skippedCount > 0) stats.push([copy.statSkipped, result.stats.skippedCount]);
 
   const toggles = [
+    {
+      key: "notes",
+      label: copy.includeNotes,
+      hint: includeNotes ? copy.includeNotesHint : copy.notesOffHint,
+      checked: includeNotes,
+      onChange: setIncludeNotes,
+      warn: false,
+    },
     {
       key: "unannotated",
       label: copy.includeUnannotated,
@@ -641,7 +683,7 @@ function NotesVaultDialog({
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {toggles.map((toggle) => (
               <div key={toggle.key} className="flex min-w-0 items-start gap-2.5">
                 <input
@@ -745,7 +787,11 @@ function NotesVaultDialog({
                   <p className="m-0 font-medium" style={{ color: "var(--ink)" }}>
                     {copy.empty}
                   </p>
-                  {!includeUnannotated && <p className="m-0 mt-1">{copy.emptyHint}</p>}
+                  {!includeUnannotated && (
+                    <p className="m-0 mt-1">
+                      {includeNotes ? copy.emptyHint : copy.notesOffEmptyHint}
+                    </p>
+                  )}
                 </>
               )}
             </div>
@@ -756,7 +802,7 @@ function NotesVaultDialog({
           <div className="flex flex-col gap-2 sm:flex-row">
             <button
               type="button"
-              onClick={() => void copySelectedFile()}
+              onClick={() => selectedFile && void copyText(selectedFile.content)}
               disabled={isEmpty}
               className={`btn-secondary ${ACTION_CLASS}`}
             >
@@ -766,6 +812,15 @@ function NotesVaultDialog({
                 <Copy size={15} aria-hidden="true" />
               )}
               {status === "copied" ? copy.copied : copy.copyFile}
+            </button>
+            <button
+              type="button"
+              onClick={() => void copyText(mergeVaultFiles(tree.files))}
+              disabled={isEmpty}
+              className={`btn-secondary ${ACTION_CLASS}`}
+            >
+              <Copy size={15} aria-hidden="true" />
+              {copy.copyAll}
             </button>
             <button
               type="button"

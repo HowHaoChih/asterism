@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildNotesVaultExport,
+  MAX_VAULT_RELATED_REPOS,
   escapeYamlString,
   isSafeVaultSlug,
   notesVaultLabels,
@@ -746,5 +747,39 @@ describe("buildNotesVaultExport boundaries", () => {
   it("turns an unusable star count into zero", () => {
     const out = build([repo("acme/odd", { stars: Number.NaN })]);
     expect(frontmatter(contentOf(out, "repos/acme--odd.md")).stars).toBe("0");
+  });
+});
+
+describe("large libraries", () => {
+  const shared = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      fullName: "acme/repo-" + String(i).padStart(4, "0"),
+      topics: i < 3 ? ["common", "rare"] : ["common"],
+      personalNote: "note",
+    }));
+  const relatedIn = (content: string) => content.match(/\[\[repos\//g) ?? [];
+
+  it("links the closest projects and never more than the limit", () => {
+    const out = buildNotesVaultExport(shared(60), { locale: "en" });
+    const page = out.files.find((file) => file.relativePath === "repos/acme--repo-0002.md")!.content;
+    const links = page.match(/acme\/repo-\d+(?=\]\])/g) ?? [];
+    expect(links).toHaveLength(MAX_VAULT_RELATED_REPOS);
+    // The two that share both topics come first.
+    expect(links.slice(0, 2)).toEqual(["acme/repo-0000", "acme/repo-0001"]);
+    const topic = out.files.find((file) => file.relativePath === "topics/common.md")!.content;
+    expect(relatedIn(topic)).toHaveLength(60);
+  });
+
+  it("grows with the number of projects, not with its square", () => {
+    const out = buildNotesVaultExport(shared(2000), { locale: "en", maxRepos: 2000 });
+    expect(out.stats.repoPageCount).toBe(2000);
+    expect(out.files.reduce((sum, file) => sum + file.content.length, 0)).toBeLessThan(6_000_000);
+  });
+
+  it("marks a page without a note, tag or verdict as not annotated", () => {
+    const out = buildNotesVaultExport([{ fullName: "acme/bare" }], { includeUnannotated: true });
+    expect(out.files.find((file) => file.relativePath.startsWith("repos/"))!.content).toContain(
+      "annotated: false",
+    );
   });
 });

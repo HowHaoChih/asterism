@@ -1,10 +1,7 @@
-export interface DownloadTextFileOptions {
+export interface DownloadBlobOptions {
   /** File name proposed to the browser. */
   filename: string;
-  /** UTF-8 text payload. */
-  content: string;
-  /** Blob MIME type; defaults to plain text. */
-  mimeType?: string;
+  blob: Blob;
   /** Injectable document (defaults to the ambient one). */
   doc?: Pick<Document, "createElement" | "body">;
   /** Injectable object-URL factory (defaults to the ambient `URL`). */
@@ -15,14 +12,29 @@ export interface DownloadTextFileOptions {
   revokeDelayMs?: number;
 }
 
+export interface DownloadTextFileOptions extends Omit<DownloadBlobOptions, "blob"> {
+  /** UTF-8 text payload. */
+  content: string;
+  /** Blob MIME type; defaults to plain text. */
+  mimeType?: string;
+}
+
+/** Trigger a client-side text download. */
+export function downloadTextFile({ content, mimeType, ...options }: DownloadTextFileOptions): void {
+  downloadBlob({
+    ...options,
+    blob: new Blob([content], { type: mimeType ?? "text/plain;charset=utf-8" }),
+  });
+}
+
 /**
- * Trigger a client-side text download.
+ * Trigger a client-side download.
  *
  * The anchor is mounted in the DOM before it is clicked (Firefox/Safari need this
  * for programmatic clicks to start the download) and the object URL is revoked
  * only after a delay, so the browser has time to pick up the blob.
  */
-export function downloadTextFile(options: DownloadTextFileOptions): void {
+export function downloadBlob(options: DownloadBlobOptions): void {
   const doc =
     options.doc ?? (typeof document === "undefined" ? undefined : (document as Document));
   if (!doc) return;
@@ -34,10 +46,7 @@ export function downloadTextFile(options: DownloadTextFileOptions): void {
   const schedule =
     options.schedule ?? ((fn: () => void, ms: number) => setTimeout(fn, ms) as unknown);
   const revokeDelayMs = options.revokeDelayMs ?? 1000;
-  const blob = new Blob([options.content], {
-    type: options.mimeType ?? "text/plain;charset=utf-8",
-  });
-  const url = urlApi.createObjectURL(blob);
+  const url = urlApi.createObjectURL(options.blob);
 
   const link = doc.createElement("a");
   link.href = url;

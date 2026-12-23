@@ -11,7 +11,7 @@
  * - Injection-proof. Text is escaped before it reaches the file, so a newline inside a
  *   goal note can never start a new iCalendar property, and every content line is folded
  *   to 75 UTF-8 octets without splitting a multi-byte character.
- * - Private by default. Goal notes stay out unless they are asked for, and
+ * - Careful with private text. The caller decides whether goal notes are written, and
  *   credential-shaped text is masked in every field.
  */
 

@@ -50,6 +50,8 @@ export type RuleLintIssueCode =
 export interface RuleLintIssueView {
   /** The rule the issue belongs to. */
   ruleId: string;
+  /** What the user calls the rule; the id is shown without it. */
+  ruleName?: string;
   code: RuleLintIssueCode;
   severity: RuleLintSeverity;
   /** Localized, human readable explanation. */
@@ -641,13 +643,13 @@ function RulePackPickerPanelInner({
                     {onFocusRule ? (
                       <button
                         type="button"
-                        aria-label={`${copy.lintFocus}: ${issue.ruleId}`}
+                        aria-label={`${copy.lintFocus}: ${issue.ruleName ?? issue.ruleId}`}
                         onClick={() => onFocusRule(issue.ruleId)}
-                        className="btn-ghost shrink-0 font-mono-code text-[11.5px]"
+                        className="btn-ghost min-w-0 max-w-full text-[11.5px]"
                         style={{ padding: "4px 8px" }}
                         data-testid="rule-pack-lint-focus"
                       >
-                        {issue.ruleId}
+                        <span className="min-w-0 truncate">{issue.ruleName ?? issue.ruleId}</span>
                       </button>
                     ) : (
                       <span
@@ -655,7 +657,7 @@ function RulePackPickerPanelInner({
                         style={{ color: "var(--ink-faint)" }}
                         data-testid="rule-pack-lint-rule"
                       >
-                        {issue.ruleId}
+                        {issue.ruleName ?? issue.ruleId}
                       </span>
                     )}
                   </li>

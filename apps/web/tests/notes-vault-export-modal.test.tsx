@@ -155,6 +155,7 @@ describe("options and live rebuild", () => {
     expect(onBuildVault).toHaveBeenCalledTimes(1);
     expect(onBuildVault).toHaveBeenCalledWith({
       vaultTitle: "My brain",
+      includeNotes: false,
       includeUnannotated: false,
       redactSecrets: true,
       locale: "en",
@@ -357,6 +358,14 @@ describe("copy", () => {
     expect(statusText()).toBe(en.copied);
   });
 
+  it("copies every file as one Markdown document", async () => {
+    const writeText = stubClipboard(async () => undefined);
+    renderModal();
+    await click(button(en.copyAll));
+    expect(writeText).toHaveBeenCalledWith(mergeVaultFiles(FILES));
+    expect(statusText()).toBe(en.copied);
+  });
+
   it("clears the confirmation after a moment", async () => {
     vi.useFakeTimers();
     stubClipboard(async () => undefined);
@@ -462,6 +471,14 @@ describe("empty and failed builds", () => {
     expect(button(en.downloadAll).disabled).toBe(true);
   });
 
+  it("asks for private notes only when the reader turns them on", () => {
+    const { onBuildVault } = renderModal();
+    expect(checkbox(en.includeNotes).checked).toBe(false);
+    expect(onBuildVault.mock.lastCall?.[0].includeNotes).toBe(false);
+    fireEvent.click(checkbox(en.includeNotes));
+    expect(onBuildVault.mock.lastCall?.[0].includeNotes).toBe(true);
+  });
+
   it("recovers from an empty vault when an option adds files", () => {
     renderModal({
       onBuildVault: ({ includeUnannotated }) => makeResult(includeUnannotated ? FILES : []),
@@ -539,7 +556,7 @@ describe("safety and accessibility", () => {
   it("gives every button an explicit type", () => {
     renderModal();
     const buttons = screen.getAllByRole("button");
-    expect(buttons).toHaveLength(3);
+    expect(buttons).toHaveLength(4);
     for (const element of buttons) expect(element.getAttribute("type")).toBe("button");
   });
 

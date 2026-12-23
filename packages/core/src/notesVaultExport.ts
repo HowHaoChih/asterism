@@ -14,8 +14,7 @@
  * - Zero YAML injection. Every string that reaches a frontmatter field goes
  *   through escapeYamlString, so a value can never open a second document.
  *
- * The module is standalone on purpose: it is imported by its own path, so it
- * never needs a change to the package barrel.
+ * The module is standalone: it depends on no other part of the package.
  */
 
 /* ------------------------------------------------------------------ *
@@ -103,6 +102,13 @@ export const MAX_VAULT_REPOS = 5000;
 
 /** Hard ceiling for the number of map-of-content pages. */
 export const MAX_VAULT_TOPIC_PAGES = 200;
+
+/**
+ * Related projects linked from one note, closest first. Without a limit, one topic shared by the
+ * whole library links every note to every other one, and 2,000 notes grow to 140 MB. The topic
+ * pages still list every project.
+ */
+export const MAX_VAULT_RELATED_REPOS = 12;
 
 const MAX_TITLE_LENGTH = 120;
 const MAX_DESCRIPTION_LENGTH = 400;
@@ -600,7 +606,7 @@ function renderRepoPage(
     "stars: " + String(repo.stars),
     "topics: " + yamlList(repo.topics),
     "tags: " + yamlList(repo.tags),
-    "annotated: true",
+    "annotated: " + String(Boolean(repo.note || repo.verdict || repo.tags.length > 0)),
     "decided_at: " + escapeYamlString(repo.decidedAt),
     "generated_at: " + escapeYamlString(generatedAt),
   ];
@@ -918,16 +924,34 @@ export function buildNotesVaultExport(
     return left < right ? -1 : left > right ? 1 : 0;
   });
 
+  /* The repositories of every topic, as positions in orderedRepos. */
+  const positionsOfTopic = new Map<string, number[]>();
+  orderedRepos.forEach((repo, position) => {
+    for (const key of topicKeysOfRepo.get(repo.slug) ?? []) {
+      const positions = positionsOfTopic.get(key);
+      if (positions) positions.push(position);
+      else positionsOfTopic.set(key, [position]);
+    }
+  });
+  const relatedOf = (repo: VaultRepo, keys: readonly string[]): VaultRepo[] => {
+    const shared = new Map<number, number>();
+    for (const key of keys) {
+      for (const position of positionsOfTopic.get(key) ?? []) {
+        if (orderedRepos[position] !== repo) shared.set(position, (shared.get(position) ?? 0) + 1);
+      }
+    }
+    return Array.from(shared)
+      .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+      .slice(0, MAX_VAULT_RELATED_REPOS)
+      .map(([position]) => orderedRepos[position]!);
+  };
+
   for (const repo of orderedRepos) {
     const keys = topicKeysOfRepo.get(repo.slug) ?? [];
     const topicLinks = topics
       .filter((topic) => keys.includes(topic.key))
       .map((topic) => ({ label: topic.label, target: topic.linkTarget }));
-    const related = orderedRepos.filter((other) => {
-      if (other.slug === repo.slug) return false;
-      const otherKeys = topicKeysOfRepo.get(other.slug) ?? [];
-      return otherKeys.some((key) => keys.includes(key));
-    });
+    const related = relatedOf(repo, keys);
     addFile({
       relativePath: repo.pagePath,
       content: renderRepoPage(repo, labels, generatedAt, topicLinks, related),
@@ -935,13 +959,7 @@ export function buildNotesVaultExport(
   }
 
   for (const topic of topics) {
-    const members = topic.repos
-      .filter((repo) => accepted.some((entry) => entry.slug === repo.slug))
-      .sort((a, b) => {
-        const left = a.fullName.toLowerCase();
-        const right = b.fullName.toLowerCase();
-        return left < right ? -1 : left > right ? 1 : 0;
-      });
+    const members = (positionsOfTopic.get(topic.key) ?? []).map((position) => orderedRepos[position]!);
     addFile({
       relativePath: topic.pagePath,
       content: renderTopicPage({ ...topic, repos: members }, labels, generatedAt),
