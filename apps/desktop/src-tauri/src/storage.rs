@@ -30,12 +30,13 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::backup::{self, BackupEntry, BackupError};
+use crate::compaction::{self, StorageCompactionReport};
 use crate::window_state::STATE_FILE as WINDOW_STATE_FILE;
 
-const STATE_FILE: &str = "state.json";
+pub(crate) const STATE_FILE: &str = "state.json";
 const CORRUPT_STATE_FILE: &str = "state.corrupt.json";
-const CACHE_DIR: &str = "cache";
-const BACKUP_DIR: &str = "backups";
+pub(crate) const CACHE_DIR: &str = "cache";
+pub(crate) const BACKUP_DIR: &str = "backups";
 /// A save snapshots the previous state when the newest snapshot is at least this old.
 const AUTO_BACKUP_INTERVAL_MS: u64 = 24 * 60 * 60 * 1000;
 /// A save that drops most of the state only waits this long, so that switching back and forth
@@ -61,7 +62,7 @@ pub const MAX_CACHE_ENTRY_BYTES: usize = 4 * 1024 * 1024;
 /// A cache hit rewrites the file's modification time at most this often.
 const CACHE_TOUCH_INTERVAL_MS: u64 = 60_000;
 /// Temp files older than this were left by a crash; younger ones may still be in use.
-const STALE_TEMP_AGE: Duration = Duration::from_secs(60 * 60);
+pub(crate) const STALE_TEMP_AGE: Duration = Duration::from_secs(60 * 60);
 /// Prefix of the error string returned when a checked save finds a newer stored revision.
 /// The webview maps it to a machine-readable `storage_conflict` code.
 pub const STORAGE_CONFLICT_PREFIX: &str = "storage_conflict";
@@ -182,7 +183,7 @@ fn visit_files(dir: &Path, mut visit: impl FnMut(&str, u64)) -> std::io::Result<
 }
 
 /// Whether `path` itself is a folder, not a link to one.
-fn is_plain_dir(path: &Path) -> std::io::Result<bool> {
+pub(crate) fn is_plain_dir(path: &Path) -> std::io::Result<bool> {
     match fs::symlink_metadata(path) {
         Ok(meta) => Ok(meta.is_dir()),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
@@ -249,7 +250,7 @@ struct CachedFile {
 }
 
 #[derive(Default)]
-struct CacheIndex {
+pub(crate) struct CacheIndex {
     files: HashMap<String, CachedFile>,
     total_bytes: u64,
     last_tick: u64,
@@ -295,7 +296,12 @@ impl CacheIndex {
         self.files.insert(name, CachedFile { size, used, persisted: used });
     }
 
-    fn remove(&mut self, name: &str) {
+    /// Milliseconds since the epoch; 0 when it is unknown.
+    pub(crate) fn last_used(&self, name: &str) -> Option<u64> {
+        self.files.get(name).map(|file| file.used)
+    }
+
+    pub(crate) fn remove(&mut self, name: &str) {
         if let Some(old) = self.files.remove(name) {
             self.total_bytes = self.total_bytes.saturating_sub(old.size);
         }
@@ -339,7 +345,7 @@ impl CacheIndex {
     }
 }
 
-fn epoch_ms(time: SystemTime) -> u64 {
+pub(crate) fn epoch_ms(time: SystemTime) -> u64 {
     time.duration_since(UNIX_EPOCH)
         .ok()
         .and_then(|d| u64::try_from(d.as_millis()).ok())
@@ -350,14 +356,14 @@ pub(crate) fn now_ms() -> u64 {
     epoch_ms(SystemTime::now())
 }
 
-fn is_cache_file_name(name: &str) -> bool {
+pub(crate) fn is_cache_file_name(name: &str) -> bool {
     name.strip_suffix(".json").is_some_and(|stem| {
         stem.len() == 16 && stem.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
     })
 }
 
 /// The document a temp file of [`atomic_write`] (`.{name}.{pid}.tmp`) was written for.
-fn temp_target(name: &str) -> Option<&str> {
+pub(crate) fn temp_target(name: &str) -> Option<&str> {
     let (target, pid) = name.strip_prefix('.')?.strip_suffix(".tmp")?.rsplit_once('.')?;
     (!pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit())).then_some(target)
 }
@@ -680,6 +686,13 @@ impl JsonStore {
         let _guard = self.lock();
         // `BackupError` carries only the kind of an I/O error, never a path.
         storage_health(&self.root, &self.limits).map_err(|e| format!("storage health check failed: {e}"))
+    }
+
+    /// Frees disk space, see [`compaction`]. The lock keeps running writes safe.
+    pub fn compact(&self, max_age_days: Option<u32>) -> Result<StorageCompactionReport, String> {
+        let mut inner = self.lock();
+        compaction::compact(&self.root, max_age_days, SystemTime::now(), inner.cache.as_mut())
+            .map_err(|e| format!("storage compaction failed: {e}"))
     }
 
     /// Every crash leaves a temp file under a new process id, each as large as the state.

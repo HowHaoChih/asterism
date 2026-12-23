@@ -510,11 +510,15 @@ async function runShellCommand(
 }
 
 /** Runs a native command without arguments; null outside the shell and on (logged) failure. */
-async function readShellCommand<T>(cmd: string, source?: InvokeSource): Promise<T | null> {
+async function readShellCommand<T>(
+  cmd: string,
+  source?: InvokeSource,
+  args?: Record<string, unknown>,
+): Promise<T | null> {
   if (!source && !isTauriRuntime()) return null;
   try {
     const invoke = await makeInvoker(source)();
-    return (await invoke<T | null>(cmd)) ?? null;
+    return (await (args ? invoke<T | null>(cmd, args) : invoke<T | null>(cmd))) ?? null;
   } catch (err) {
     if (typeof console !== "undefined") {
       console.warn(`[asterism:tauri] ${cmd} failed: ${errorMessage(err)}`);
@@ -744,6 +748,38 @@ export async function getDesktopStorageHealth(
   source?: InvokeSource,
 ): Promise<DesktopStorageHealth | null> {
   return readShellCommand<DesktopStorageHealth>("get_storage_health", source);
+}
+
+/**
+ * What a compaction removed and what is left; mirrors `StorageCompactionReport` in
+ * `compaction.rs`. Only numbers, so it is safe to paste into a public issue.
+ */
+export interface StorageCompactionReport {
+  /** The age limit in use, after clamping. */
+  maxAgeDays: number;
+  removedCacheFiles: number;
+  removedTempFiles: number;
+  prunedBackupFiles: number;
+  /** Size of all removed files. */
+  freedBytes: number;
+  remainingCacheBytes: number;
+  remainingBackupCount: number;
+}
+
+/**
+ * Removes cached responses unused for more than `maxAgeDays` (1 to 365, 30 by default), temp files
+ * left by interrupted writes, and surplus state snapshots. The saved state is not touched.
+ * Resolves to null outside the desktop shell and on failure; it never rejects.
+ */
+export async function compactStorage(
+  maxAgeDays?: number,
+  source?: InvokeSource,
+): Promise<StorageCompactionReport | null> {
+  const days =
+    maxAgeDays === undefined || Number.isNaN(maxAgeDays)
+      ? null
+      : Math.min(Math.max(Math.trunc(maxAgeDays), 1), 365);
+  return readShellCommand<StorageCompactionReport>("compact_storage", source, { maxAgeDays: days });
 }
 
 /** A native failure; mirrors `DiagnosticEvent` in `diagnostics.rs`. */

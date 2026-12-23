@@ -15,7 +15,7 @@
 //! and `export_diagnostics_report` for local diagnostics ([`diagnostics`]), and main window geometry
 //! persistence ([`window_state`]).
 //! `list_state_backups`, `create_state_backup` and `restore_state_backup` manage the rotating
-//! state snapshots ([`backup`]). Only one instance runs at a time; a second launch shows the
+//! state snapshots ([`backup`]), and `compact_storage` frees disk space ([`compaction`]). Only one instance runs at a time; a second launch shows the
 //! first one.
 
 // Release builds abort on panic, so one unchecked shortcut would take down the whole app.
@@ -36,6 +36,7 @@
 
 pub mod backup;
 pub mod badge;
+pub mod compaction;
 pub mod diagnostics;
 pub mod follow_config;
 pub mod graphql_allowlist;
@@ -60,6 +61,7 @@ use serde_json::Value;
 use tauri::{Manager, State};
 
 use backup::{BackupEntry, BackupError};
+use compaction::StorageCompactionReport;
 use diagnostics::track;
 use follow_config::{FollowConfigSummary, ParsedFollowConfig};
 use secrets::{KeyringBackend, SecretBackend};
@@ -347,6 +349,20 @@ async fn storage_set_cache(state: State<'_, AppState>, key: String, entry: Value
     track("storage", "cache_write_failed", state.store.set_cache(&key, &entry))
 }
 
+/// Removes cached responses unused for `max_age_days` (30 by default, 1 to 365), leftover temp
+/// files and surplus snapshots. The saved state is not touched.
+#[tauri::command]
+async fn compact_storage(
+    state: State<'_, AppState>,
+    max_age_days: Option<u32>,
+) -> Result<StorageCompactionReport, String> {
+    run_compaction(&state, max_age_days)
+}
+
+fn run_compaction(state: &AppState, max_age_days: Option<u32>) -> Result<StorageCompactionReport, String> {
+    track("storage", "storage_compaction_failed", state.store.compact(max_age_days))
+}
+
 /// Records the error and returns it as `<code>: <message>`, like the shortcut errors.
 fn describe_backup_error(error: BackupError) -> String {
     diagnostics::record_error("backup", error.code(), &error.to_string());
@@ -473,6 +489,7 @@ pub fn run() {
             list_state_backups,
             create_state_backup,
             restore_state_backup,
+            compact_storage,
             diagnostics::get_storage_health,
             diagnostics::export_diagnostics_report,
             secret_get,
@@ -607,6 +624,21 @@ mod tests {
         assert!(!error.contains(dir.path().file_name().unwrap().to_str().unwrap()), "{error}");
     }
 
+    #[test]
+    fn a_failed_compaction_is_reported_without_a_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("ghp_secret_folder");
+        std::fs::write(&root, "not a folder").unwrap();
+        let error = run_compaction(&test_state(&root), None).unwrap_err();
+        assert!(error.starts_with("storage compaction failed: "), "{error}");
+        let events = diagnostics::recent_errors();
+        let event = events.iter().find(|event| event.code == "storage_compaction_failed").unwrap();
+        for text in [&error, &event.message] {
+            assert!(!text.contains("ghp_"), "{text}");
+            assert!(!text.contains(dir.path().file_name().unwrap().to_str().unwrap()), "{text}");
+        }
+    }
+
     /// The quoted names in the `COMMANDS` list of `build.rs`.
     fn declared_commands() -> Vec<&'static str> {
         let (_, rest) = include_str!("../build.rs").split_once("&[&str] = &[").unwrap();
@@ -621,7 +653,7 @@ mod tests {
             capability["permissions"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
         let mut expected: Vec<String> =
             declared_commands().iter().map(|name| format!("allow-{}", name.replace('_', "-"))).collect();
-        assert_eq!(expected.len(), 24, "update the command lists in the documentation too");
+        assert_eq!(expected.len(), 25, "update the command lists in the documentation too");
         expected.extend(["core:event:allow-listen", "core:event:allow-unlisten"].map(String::from));
         granted.sort_unstable();
         expected.sort_unstable();
@@ -636,7 +668,7 @@ mod tests {
             ("README.md", include_str!("../../README.md")),
         ];
         for (file, text) in docs {
-            assert!(text.contains("24 native commands"), "{file}");
+            assert!(text.contains("25 native commands"), "{file}");
             for name in declared_commands() {
                 assert!(text.contains(&format!("`{name}")), "{file} does not mention {name}");
             }

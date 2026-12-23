@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Least-privilege capability for the Asterism main window: only the native bootstrap, HTTP, storage, local state backup, read-only storage health, redacted diagnostics report, secret, window-title badge, http(s)-only external link, sanitized signal notification, native window theme, tray summary, open-own-data-folder, validated global shortcut, and read-only runtime info commands, plus subscribing to events for the tray menu actions. No other Tauri core, plugin, or JS window APIs are exposed to the webview.",
+  "description": "Least-privilege capability for the Asterism main window: only the native bootstrap, HTTP, storage, local state backup, storage compaction, read-only storage health, redacted diagnostics report, secret, window-title badge, http(s)-only external link, sanitized signal notification, native window theme, tray summary, open-own-data-folder, validated global shortcut, and read-only runtime info commands, plus subscribing to events for the tray menu actions. No other Tauri core, plugin, or JS window APIs are exposed to the webview.",
   "windows": ["main"],
   "permissions": [
     "allow-desktop-bootstrap",
@@ -15,6 +15,7 @@
     "allow-list-state-backups",
     "allow-create-state-backup",
     "allow-restore-state-backup",
+    "allow-compact-storage",
     "allow-get-storage-health",
     "allow-export-diagnostics-report",
     "allow-secret-get",

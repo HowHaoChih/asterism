@@ -9,6 +9,7 @@ Vite `local-bridge` dev server.
 | `HttpPort` | `desktop_http_request`: reqwest, no CORS limits, request and response headers (ETag) passed through; `desktop_http_cancel` aborts an in-flight request by id | `src-tauri/src/http.rs`, `security.rs`, `lib.rs` |
 | `StoragePort` | `storage_load_state` / `storage_save_state` / `storage_get_cache` / `storage_set_cache`: JSON documents in the OS app data dir (`state.json` with a revision envelope, `cache/<fnv1a64>.json`), written atomically (temp file, fsync, rename) under a write lock; `storage_save_state` takes `expected_revision` for compare-and-swap | `src-tauri/src/storage.rs` |
 | State backups | `list_state_backups`, `create_state_backup`, `restore_state_backup`: rotating snapshots of `state.json` in `backups/`, addressed by id and never by path | `src-tauri/src/backup.rs`, `storage.rs` |
+| Storage compaction | `compact_storage`: removes expired cache files, orphaned temp files and surplus snapshots on request | `src-tauri/src/compaction.rs`, `storage.rs` |
 | `SecretPort` | `secret_get` / `secret_set` / `secret_clear`: OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service) via `keyring`; the webview `localStorage` copy is a fallback only if the keychain command fails | `src-tauri/src/secrets.rs` |
 | Window | `desktop_set_window_badge`: shows the unread signal count in the window title (`Asterism (5 new)`); window geometry is saved to `window-state.json` in the app data dir | `src-tauri/src/badge.rs`, `window_state.rs` |
 | Window theme | `desktop_set_window_theme`: `"dark"`, `"light"` or `"system"` for the native title bar and window frame | `src-tauri/src/theme.rs` |
@@ -45,10 +46,11 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   caller-supplied key (Settings, manual mode) always takes precedence, and nothing is injected
   alongside it.
 - **Least-privilege IPC.** `build.rs` declares an app manifest, so each custom command is opt-in.
-  `capabilities/main.json` grants only the 24 native commands to the `main` window
+  `capabilities/main.json` grants only the 25 native commands to the `main` window
   (`desktop_bootstrap`, `desktop_ollama_models`, `desktop_http_request`, `desktop_http_cancel`,
   `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache`,
-  `list_state_backups`, `create_state_backup`, `restore_state_backup`, `get_storage_health`,
+  `list_state_backups`, `create_state_backup`, `restore_state_backup`, `compact_storage`,
+  `get_storage_health`,
   `secret_get`, `secret_set`, `secret_clear`, `desktop_set_window_badge`, `desktop_open_external_url`,
   `desktop_notify_signals`, `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_open_data_dir`,
   `desktop_set_global_shortcut`, `desktop_runtime_info`, `export_diagnostics_report`), plus
@@ -243,6 +245,34 @@ interface DesktopStorageHealth {
   counts as empty. Files that Asterism did not name are not counted.
 - `getDesktopStorageHealth` in `apps/web/src/adapters/tauri.ts` wraps the command. No screen shows
   the report yet.
+
+## Storage compaction
+
+`compact_storage(max_age_days)` frees disk space without touching the saved state. The age is
+optional: 30 days by default, and any other value is limited to 1 to 365.
+
+```ts
+interface StorageCompactionReport {
+  maxAgeDays: number;           // the age limit in use
+  removedCacheFiles: number;
+  removedTempFiles: number;
+  prunedBackupFiles: number;
+  freedBytes: number;           // size of all removed files
+  remainingCacheBytes: number;
+  remainingBackupCount: number; // snapshots that list_state_backups shows
+}
+```
+
+- **Cache.** Responses unused for longer than the limit are removed.
+- **Temp files.** Leftovers of interrupted writes are removed once they are an hour old. Younger ones
+  may still be in use.
+- **Snapshots.** Those beyond the newest five are removed. The newest one that can be restored always
+  stays, and if none can be restored, nothing is removed.
+- Links and junctions inside the data dir, files Asterism did not name, and files dated in the future
+  are left alone. Missing folders count as empty.
+- A file that another program holds open stays and does not stop the rest. It is recorded in the
+  diagnostics report as `storage_compaction_incomplete`.
+- `compactStorage` in `apps/web/src/adapters/tauri.ts` wraps the command. No screen uses it yet.
 
 ## Diagnostics report
 
