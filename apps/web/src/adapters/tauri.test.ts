@@ -1,0 +1,874 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  type AsterismState,
+  MemorySecretPort,
+  MemoryStoragePort,
+  type HttpPort,
+  type HttpRequest,
+  type HttpResponse,
+  type StoragePort,
+} from "@asterism/core";
+import { createDemoState } from "@asterism/core/demo";
+import { Window as HappyWindow } from "happy-dom";
+
+const { invokeMock, listenMock } = vi.hoisted(() => ({ invokeMock: vi.fn(), listenMock: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: listenMock }));
+
+import {
+  fetchTauriBootstrap,
+  getDesktopRuntimeInfo,
+  installTauriExternalLinkHandler,
+  isTauriRuntime,
+  listenDesktopTrayActions,
+  notifyDesktopSignals,
+  openDesktopDataDir,
+  openExternalUrl,
+  setDesktopGlobalShortcut,
+  setDesktopTraySummary,
+  setDesktopUnreadBadge,
+  setDesktopWindowTheme,
+  TauriHttpPort,
+  TauriSecretPort,
+  TauriStoragePort,
+  type TauriInvoke,
+} from "./tauri";
+import { createRuntimeAdapters } from "./index";
+import { BridgeHttpPort } from "./bridge";
+import { BrowserStoragePort } from "./browser";
+import type { LocalBridgeState } from "./bridge";
+
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+
+function bridgeState(overrides: Partial<LocalBridgeState> = {}): LocalBridgeState {
+  return {
+    checked: true,
+    available: true,
+    detectedEnvVars: [],
+    hasGithubToken: false,
+    followConfig: null,
+    ollamaModels: [],
+    ...overrides,
+  };
+}
+
+/** Builds an invoke double backed by a command table. */
+function fakeInvoke(handlers: Record<string, (args?: Record<string, unknown>) => unknown>) {
+  const calls: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
+  const fn = (async (cmd: string, args?: Record<string, unknown>) => {
+    calls.push({ cmd, args });
+    const h = handlers[cmd];
+    if (!h) throw `command ${cmd} not allowed`;
+    return h(args);
+  }) as TauriInvoke;
+  return { fn, calls };
+}
+
+class RecordingHttp implements HttpPort {
+  calls: HttpRequest[] = [];
+  async request(req: HttpRequest): Promise<HttpResponse> {
+    this.calls.push(req);
+    return { status: 200, headers: {}, text: "fallback" };
+  }
+}
+
+beforeEach(() => {
+  invokeMock.mockReset();
+  listenMock.mockReset();
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("isTauriRuntime", () => {
+  it("detects the Tauri v2 internals global only", () => {
+    expect(isTauriRuntime({ __TAURI_INTERNALS__: { invoke() {} } })).toBe(true);
+    expect(isTauriRuntime({ __TAURI__: {} })).toBe(false);
+    expect(isTauriRuntime({})).toBe(false);
+    expect(isTauriRuntime(undefined)).toBe(false);
+    expect(isTauriRuntime(null)).toBe(false);
+  });
+
+  it("defaults to the global window", () => {
+    vi.stubGlobal("window", {});
+    expect(isTauriRuntime()).toBe(false);
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    expect(isTauriRuntime()).toBe(true);
+  });
+});
+
+describe("createRuntimeAdapters", () => {
+  it("keeps browser + local-bridge adapters outside Tauri", () => {
+    vi.stubGlobal("window", { setTimeout: realSetTimeout, clearTimeout: realClearTimeout });
+    const rt = createRuntimeAdapters();
+    expect(rt.mode).toBe("web");
+    expect(rt.http).toBeInstanceOf(BridgeHttpPort);
+    expect(rt.storage).toBeInstanceOf(BrowserStoragePort);
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("switches to native ports inside Tauri and bootstraps through invoke", async () => {
+    const dataset: Record<string, string> = {};
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    vi.stubGlobal("document", { documentElement: { dataset } });
+    invokeMock.mockResolvedValue({
+      available: true,
+      runtime: "desktop-native",
+      detectedEnvVars: ["OPENAI_API_KEY"],
+      hasGithubToken: true,
+      followConfig: null,
+      ollamaModels: ["qwen3"],
+    });
+    const rt = createRuntimeAdapters();
+    expect(rt.mode).toBe("desktop-native");
+    expect(dataset.runtime).toBe("desktop-native");
+    expect(rt.http).toBeInstanceOf(TauriHttpPort);
+    expect(rt.storage).toBeInstanceOf(TauriStoragePort);
+    expect(rt.secrets).toBeInstanceOf(TauriSecretPort);
+
+    const state = await rt.bootstrap();
+    expect(invokeMock).toHaveBeenCalledWith("desktop_bootstrap");
+    expect(state).toEqual(
+      bridgeState({ detectedEnvVars: ["OPENAI_API_KEY"], hasGithubToken: true, ollamaModels: ["qwen3"] }),
+    );
+  });
+});
+
+describe("fetchTauriBootstrap", () => {
+  it("normalizes payload fields and never exposes extra metadata", async () => {
+    invokeMock.mockResolvedValue({
+      available: true,
+      detectedEnvVars: ["ANTHROPIC_API_KEY", 7],
+      hasGithubToken: 1,
+      followConfig: { me: "octo", tastemakers: [], excluded: {}, llmProfiles: {}, defaultLlmProfile: null },
+      ollamaModels: "nope",
+      dataDir: "C:/Users/x/AppData/Roaming/dev.asterism.desktop",
+    });
+    const state = await fetchTauriBootstrap();
+    expect(state).toEqual({
+      checked: true,
+      available: true,
+      detectedEnvVars: ["ANTHROPIC_API_KEY", "7"],
+      hasGithubToken: true,
+      followConfig: { me: "octo", tastemakers: [], excluded: {}, llmProfiles: {}, defaultLlmProfile: null },
+      ollamaModels: [],
+    });
+  });
+
+  it("degrades to an unavailable state when the command fails or reports unavailable", async () => {
+    invokeMock.mockRejectedValueOnce("command desktop_bootstrap not allowed");
+    expect((await fetchTauriBootstrap()).available).toBe(false);
+    invokeMock.mockResolvedValueOnce({ available: false });
+    expect((await fetchTauriBootstrap()).available).toBe(false);
+  });
+
+  it("accepts an injected invoke", async () => {
+    const { fn, calls } = fakeInvoke({ desktop_bootstrap: () => ({ available: true }) });
+    const state = await fetchTauriBootstrap(fn);
+    expect(state.available).toBe(true);
+    expect(calls[0].cmd).toBe("desktop_bootstrap");
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("TauriHttpPort", () => {
+  const ok = { status: 200, headers: { etag: 'W/"abc"' }, text: "{}" };
+
+  it("forwards requests natively, preserving ETag headers both ways", async () => {
+    const { fn, calls } = fakeInvoke({ desktop_http_request: () => ok });
+    const http = new TauriHttpPort(fn);
+    const res = await http.request({
+      url: "https://api.github.com/users/octo/starred",
+      headers: { "If-None-Match": 'W/"abc"' },
+    });
+    expect(res).toEqual(ok);
+    expect(calls[0].args?.req).toEqual({
+      url: "https://api.github.com/users/octo/starred",
+      method: "GET",
+      headers: { "If-None-Match": 'W/"abc"' },
+      body: undefined,
+      timeoutMs: 45_000,
+      auth: undefined,
+    });
+    expect(typeof (calls[0].args?.requestId as string)).toBe("string");
+  });
+
+  it("cancels the in-flight native request when the caller aborts", async () => {
+    let rejectNative: ((err: unknown) => void) | null = null;
+    const nativeRequest = new Promise((_resolve, reject) => {
+      rejectNative = reject;
+    });
+    const { fn, calls } = fakeInvoke({
+      desktop_http_request: () => nativeRequest,
+      desktop_http_cancel: () => {
+        rejectNative?.("Request cancelled.");
+        return true;
+      },
+    });
+    const http = new TauriHttpPort(fn);
+    const controller = new AbortController();
+    const pending = http.request({ url: "https://example.com/", signal: controller.signal });
+    // Let the request reach the native invoke before aborting.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    controller.abort();
+    await expect(pending).rejects.toThrow(/aborted/i);
+    const cancel = calls.find((c) => c.cmd === "desktop_http_cancel");
+    expect(cancel).toBeDefined();
+    expect(cancel?.args?.requestId).toBe(calls[0].args?.requestId as string);
+  });
+
+  it("rejects immediately when the signal is already aborted", async () => {
+    const { fn, calls } = fakeInvoke({ desktop_http_request: () => ok });
+    const http = new TauriHttpPort(fn);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      http.request({ url: "https://example.com/", signal: controller.signal }),
+    ).rejects.toThrow(/aborted/i);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("requests native GitHub token injection only when the env token exists and no manual token is set", async () => {
+    const { fn, calls } = fakeInvoke({ desktop_http_request: () => ok });
+    const http = new TauriHttpPort(fn);
+    http.setBridgeState(bridgeState({ hasGithubToken: true }));
+
+    await http.request({ url: "https://api.github.com/user" });
+    expect((calls[0].args?.req as { auth?: unknown }).auth).toEqual({ kind: "github" });
+
+    await http.request({ url: "https://api.github.com/user", headers: { Authorization: "Bearer manual" } });
+    expect((calls[1].args?.req as { auth?: unknown }).auth).toBeUndefined();
+
+    await http.request({ url: "https://example.com/api.github.com/" });
+    expect((calls[2].args?.req as { auth?: unknown }).auth).toBeUndefined();
+  });
+
+  it("passes LLM auth hints unless the caller supplied a key", async () => {
+    const { fn, calls } = fakeInvoke({ desktop_http_request: () => ok });
+    const http = new TauriHttpPort(fn);
+    const auth = { kind: "llm" as const, envVar: "ANTHROPIC_API_KEY", headerStyle: "x-api-key" as const };
+
+    await http.request({ url: "https://api.anthropic.com/v1/messages", method: "POST", body: "{}", auth });
+    expect((calls[0].args?.req as { auth?: unknown }).auth).toEqual(auth);
+
+    await http.request({
+      url: "https://api.anthropic.com/v1/messages",
+      method: "POST",
+      headers: { "x-api-key": "manual" },
+      auth,
+    });
+    expect((calls[1].args?.req as { auth?: unknown }).auth).toBeUndefined();
+  });
+
+  it("detects auth headers case-insensitively and ignores blank values", async () => {
+    const { fn, calls } = fakeInvoke({ desktop_http_request: () => ok });
+    const http = new TauriHttpPort(fn);
+    http.setBridgeState(bridgeState({ hasGithubToken: true }));
+    const auth = { kind: "llm" as const, envVar: "ANTHROPIC_API_KEY", headerStyle: "x-api-key" as const };
+
+    await http.request({ url: "https://api.github.com/user", headers: { authorization: "Bearer manual" } });
+    expect((calls[0].args?.req as { auth?: unknown }).auth).toBeUndefined();
+
+    await http.request({ url: "https://api.github.com/user", headers: { Authorization: "   " } });
+    expect((calls[1].args?.req as { auth?: unknown }).auth).toEqual({ kind: "github" });
+
+    await http.request({
+      url: "https://api.anthropic.com/v1/messages",
+      method: "POST",
+      headers: { "X-API-KEY": "manual" },
+      auth,
+    });
+    expect((calls[2].args?.req as { auth?: unknown }).auth).toBeUndefined();
+
+    await http.request({
+      url: "https://api.anthropic.com/v1/messages",
+      method: "POST",
+      headers: { "x-goog-api-key": "  " },
+      auth,
+    });
+    expect((calls[3].args?.req as { auth?: unknown }).auth).toEqual(auth);
+  });
+
+  it("surfaces native policy rejections instead of silently falling back", async () => {
+    const fallback = new RecordingHttp();
+    const { fn } = fakeInvoke({
+      desktop_http_request: () => {
+        throw "Target host is a blocked private, loopback, or metadata address.";
+      },
+    });
+    const http = new TauriHttpPort(fn, fallback);
+    await expect(http.request({ url: "http://169.254.169.254/latest" })).rejects.toThrow(/blocked private/);
+    expect(fallback.calls).toHaveLength(0);
+  });
+
+  it("falls back to fetch only when the Tauri IPC module cannot be loaded", async () => {
+    const fallback = new RecordingHttp();
+    const http = new TauriHttpPort(undefined, fallback);
+    // Simulate the default loader failing by making the mocked module's invoke unusable.
+    const failing = new TauriHttpPort(undefined, fallback);
+    (failing as unknown as { getInvoke: () => Promise<never> }).getInvoke = () =>
+      Promise.reject(new Error("no ipc"));
+    const res = await failing.request({ url: "https://example.com/" });
+    expect(res.text).toBe("fallback");
+    expect(fallback.calls).toHaveLength(1);
+
+    invokeMock.mockResolvedValue(ok);
+    await expect(http.request({ url: "https://example.com/" })).resolves.toEqual(ok);
+  });
+
+  it("normalizes malformed native responses", async () => {
+    const { fn } = fakeInvoke({ desktop_http_request: () => ({}) });
+    const res = await new TauriHttpPort(fn).request({ url: "https://example.com/" });
+    expect(res).toEqual({ status: 502, headers: {}, text: "" });
+  });
+});
+
+describe("TauriStoragePort", () => {
+  it("round-trips state and cache through native commands", async () => {
+    const docs = new Map<string, unknown>();
+    const { fn, calls } = fakeInvoke({
+      storage_load_state: () => docs.get("state") ?? null,
+      storage_save_state: (a) => void docs.set("state", a?.value),
+      storage_get_cache: (a) => docs.get(`cache:${a?.key}`) ?? null,
+      storage_set_cache: (a) => void docs.set(`cache:${a?.key}`, a?.entry),
+    });
+    const storage = new TauriStoragePort(fn, new MemoryStoragePort());
+    const state = createDemoState();
+    await storage.saveState(state);
+    expect(await storage.loadState()).toEqual(state);
+
+    const entry = { etag: 'W/"x"', body: [1, 2], savedAt: "2026-01-01T00:00:00Z" };
+    expect(await storage.getCache("k")).toBeNull();
+    await storage.setCache("k", entry);
+    expect(await storage.getCache("k")).toEqual(entry);
+    expect(calls.map((c) => c.cmd)).toContain("storage_set_cache");
+  });
+
+  it("migrates pre-existing webview state into native storage on first launch", async () => {
+    const legacy = new MemoryStoragePort();
+    const state = createDemoState();
+    await legacy.saveState(state);
+    const saved: unknown[] = [];
+    const { fn } = fakeInvoke({
+      storage_load_state: () => null,
+      storage_save_state: (a) => void saved.push(a?.value),
+    });
+    const storage = new TauriStoragePort(fn, legacy);
+    expect(await storage.loadState()).toEqual(state);
+    expect(saved).toEqual([
+      { __asterismEnvelope: 1, revision: 0, savedAt: 0, state },
+    ]);
+  });
+
+  it("stores the revision envelope and keeps the newer of the native and webview copies", async () => {
+    const nativeDocs = new Map<string, unknown>();
+    const { fn, calls } = fakeInvoke({
+      storage_load_state: () => nativeDocs.get("state") ?? null,
+      storage_save_state: (a) => void nativeDocs.set("state", a?.value),
+    });
+
+    // A stale native copy must not win over a newer webview copy.
+    const state = createDemoState();
+    nativeDocs.set("state", {
+      __asterismEnvelope: 1,
+      revision: 1,
+      savedAt: 1,
+      state: { ...state, config: { ...state.config, me: "stale" } },
+    });
+    const webview = {
+      loadState: async () => state,
+      loadStateEnvelope: async () => ({
+        state,
+        revision: 9,
+        savedAt: 9_000_000_000,
+        enveloped: true,
+      }),
+      saveState: async () => undefined,
+      getCache: async () => null,
+      setCache: async () => undefined,
+    } as unknown as StoragePort;
+
+    const storage = new TauriStoragePort(fn, webview);
+    const loaded = await storage.loadState();
+    expect(loaded?.config.me).not.toBe("stale");
+
+    await storage.saveState(state);
+    const stored = nativeDocs.get("state") as {
+      __asterismEnvelope: number;
+      revision: number;
+      savedAt: number;
+      state: unknown;
+    };
+    expect(stored.__asterismEnvelope).toBe(1);
+    expect(stored.revision).toBeGreaterThan(0);
+    expect(stored.savedAt).toBeGreaterThan(0);
+    expect(stored.state).toEqual(state);
+    expect(calls.map((c) => c.cmd)).toContain("storage_save_state");
+  });
+
+  it("sends the last known native revision and refuses a stale window without mirroring it", async () => {
+    // A tiny stand-in for Rust's checked save: a shared native document guarded by revision.
+    let native: { revision: number; state: unknown } | null = null;
+    const received: Array<number | undefined> = [];
+    const handlers = {
+      storage_load_state: () =>
+        native ? { __asterismEnvelope: 1, revision: native.revision, savedAt: 1, state: native.state } : null,
+      storage_save_state: (a?: Record<string, unknown>) => {
+        const expected = a?.expectedRevision as number | undefined;
+        received.push(expected);
+        const stored = native?.revision ?? 0;
+        if (expected !== undefined && stored > expected) {
+          throw `storage_conflict: stored revision ${stored} is newer than expected ${expected}`;
+        }
+        const env = a?.value as { revision: number; state: unknown };
+        native = { revision: env.revision, state: env.state };
+      },
+    };
+    const mirrorSaves: AsterismState[] = [];
+    const backups: AsterismState[] = [];
+    const makeFallback = () =>
+      ({
+        loadState: async () => null,
+        saveState: async (st: AsterismState) => void mirrorSaves.push(st),
+        saveRecoveryBackup: async (st: AsterismState) => void backups.push(st),
+        getCache: async () => null,
+        setCache: async () => undefined,
+      }) as unknown as StoragePort;
+
+    const seed = createDemoState();
+    await new TauriStoragePort(fakeInvoke(handlers).fn, makeFallback()).saveState(seed);
+
+    const winner = new TauriStoragePort(fakeInvoke(handlers).fn, makeFallback());
+    const stale = new TauriStoragePort(fakeInvoke(handlers).fn, makeFallback());
+    await winner.loadState();
+    await stale.loadState();
+    await winner.saveState({ ...seed, config: { ...seed.config, me: "winner" } });
+    mirrorSaves.length = 0;
+
+    await expect(
+      stale.saveState({ ...seed, config: { ...seed.config, me: "stale" } }),
+    ).rejects.toMatchObject({ code: "storage_conflict" });
+    expect((native as unknown as { state: AsterismState }).state.config.me).toBe("winner");
+    expect(mirrorSaves).toHaveLength(0);
+    expect(backups.map((b) => b.config.me)).toEqual(["stale"]);
+    expect(received.every((r) => typeof r === "number")).toBe(true);
+
+    // The winner keeps saving without false conflicts.
+    await winner.saveState({ ...seed, config: { ...seed.config, me: "winner-2" } });
+    expect((native as unknown as { state: AsterismState }).state.config.me).toBe("winner-2");
+  });
+
+  it("writes the webview copy back to native with the native revision it saw, never as an unchecked write", async () => {
+    const state = createDemoState();
+    const received: Array<Record<string, unknown> | undefined> = [];
+    const { fn } = fakeInvoke({
+      storage_load_state: () => ({
+        __asterismEnvelope: 1,
+        revision: 5,
+        savedAt: 1,
+        state: { ...state, config: { ...state.config, me: "native" } },
+      }),
+      storage_save_state: (a) => void received.push(a),
+    });
+    const webview = {
+      loadState: async () => state,
+      loadStateEnvelope: async () => ({ state, revision: 2, savedAt: 9_000_000_000, enveloped: true }),
+      saveState: async () => undefined,
+      getCache: async () => null,
+      setCache: async () => undefined,
+    } as unknown as StoragePort;
+    await new TauriStoragePort(fn, webview).loadState();
+    expect(received).toHaveLength(1);
+    expect(received[0]?.expectedRevision).toBe(5);
+  });
+
+  it("falls back to webview storage when native commands fail", async () => {
+    const fallback = new MemoryStoragePort();
+    const { fn } = fakeInvoke({});
+    const storage = new TauriStoragePort(fn, fallback);
+    const state = createDemoState();
+    await storage.saveState(state);
+    expect(await fallback.loadState()).toEqual(state);
+    expect(await storage.loadState()).toEqual(state);
+    await storage.setCache("k", { body: 1, savedAt: "now" });
+    expect(await storage.getCache("k")).toEqual({ body: 1, savedAt: "now" });
+  });
+});
+
+describe("TauriSecretPort", () => {
+  it("stores secrets in the OS keychain and scrubs plaintext fallback copies", async () => {
+    const keychain = new Map<string, string>();
+    const { fn } = fakeInvoke({
+      secret_get: (a) => keychain.get(String(a?.key)) ?? "",
+      secret_set: (a) => void keychain.set(String(a?.key), String(a?.value)),
+      secret_clear: (a) => void keychain.delete(String(a?.key)),
+    });
+    const fallback = new MemorySecretPort();
+    await fallback.setSecret("github_token", "old-plaintext");
+    const secrets = new TauriSecretPort(fn, fallback);
+
+    await secrets.setSecret("github_token", "ghp_new");
+    expect(keychain.get("github_token")).toBe("ghp_new");
+    expect(await fallback.getSecret("github_token")).toBe("");
+    expect(await secrets.getSecret("github_token")).toBe("ghp_new");
+
+    await secrets.clearSecret("github_token");
+    expect(await secrets.getSecret("github_token")).toBe("");
+  });
+
+  it("falls back to webview storage when the keychain is unavailable", async () => {
+    const fallback = new MemorySecretPort();
+    const { fn } = fakeInvoke({});
+    const secrets = new TauriSecretPort(fn, fallback);
+    await secrets.setSecret("llm_api_key", "sk-1");
+    expect(await secrets.getSecret("llm_api_key")).toBe("sk-1");
+    await secrets.clearSecret("llm_api_key");
+    expect(await secrets.getSecret("llm_api_key")).toBe("");
+  });
+
+  it("uses the mocked @tauri-apps/api/core invoke by default", async () => {
+    invokeMock.mockResolvedValue("from-keychain");
+    const secrets = new TauriSecretPort(undefined, new MemorySecretPort());
+    expect(await secrets.getSecret("github_token")).toBe("from-keychain");
+    expect(invokeMock).toHaveBeenCalledWith("secret_get", { key: "github_token" });
+  });
+});
+
+describe("setDesktopUnreadBadge", () => {
+  it("is a no-op outside the Tauri runtime", async () => {
+    await expect(setDesktopUnreadBadge(5)).resolves.toBe(false);
+    vi.stubGlobal("window", {});
+    await expect(setDesktopUnreadBadge(5)).resolves.toBe(false);
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("invokes the native command inside Tauri", async () => {
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    invokeMock.mockResolvedValue(undefined);
+    await expect(setDesktopUnreadBadge(5)).resolves.toBe(true);
+    expect(invokeMock).toHaveBeenCalledWith("desktop_set_window_badge", { count: 5 });
+  });
+
+  it("sanitizes counts to the u32 the command accepts", async () => {
+    const { fn, calls } = fakeInvoke({ desktop_set_window_badge: () => undefined });
+    for (const value of [-3, 2.9, Number.NaN, Number.POSITIVE_INFINITY, 1e12]) {
+      await setDesktopUnreadBadge(value, fn);
+    }
+    expect(calls.map((c) => c.args?.count)).toEqual([0, 2, 0, 0, 0xffff_ffff]);
+  });
+
+  it("swallows native failures", async () => {
+    const { fn } = fakeInvoke({});
+    await expect(setDesktopUnreadBadge(1, fn)).resolves.toBe(false);
+  });
+});
+
+describe("setDesktopWindowTheme", () => {
+  it("is a silent no-op outside the Tauri runtime", async () => {
+    vi.stubGlobal("window", {});
+    await expect(setDesktopWindowTheme("dark")).resolves.toBeUndefined();
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["dark", "light", "system"] as const)("passes %s to the native command", async (theme) => {
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    invokeMock.mockResolvedValue(undefined);
+    await setDesktopWindowTheme(theme);
+    expect(invokeMock).toHaveBeenCalledWith("desktop_set_window_theme", { theme });
+  });
+
+  it("swallows native failures", async () => {
+    const { fn } = fakeInvoke({});
+    await expect(setDesktopWindowTheme("light", fn)).resolves.toBeUndefined();
+  });
+});
+
+describe("setDesktopTraySummary", () => {
+  it("is a silent no-op outside the Tauri runtime", async () => {
+    vi.stubGlobal("window", {});
+    await expect(setDesktopTraySummary(5, "Sync failed")).resolves.toBeUndefined();
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("sends the count with the status, or null without one", async () => {
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    invokeMock.mockResolvedValue(undefined);
+    await setDesktopTraySummary(12, "Sync failed");
+    await setDesktopTraySummary(0);
+    expect(invokeMock.mock.calls).toEqual([
+      ["desktop_set_tray_summary", { unreadCount: 12, statusText: "Sync failed" }],
+      ["desktop_set_tray_summary", { unreadCount: 0, statusText: null }],
+    ]);
+  });
+
+  it("sanitizes counts and swallows native failures", async () => {
+    const { fn, calls } = fakeInvoke({});
+    for (const value of [-3, 2.9, Number.NaN, 1e12]) {
+      await expect(setDesktopTraySummary(value, undefined, fn)).resolves.toBeUndefined();
+    }
+    expect(calls.map((c) => c.args?.unreadCount)).toEqual([0, 2, 0, 0xffff_ffff]);
+  });
+});
+
+describe("listenDesktopTrayActions", () => {
+  it("is a no-op outside the Tauri runtime", async () => {
+    vi.stubGlobal("window", {});
+    const stop = await listenDesktopTrayActions(vi.fn());
+    expect(stop()).toBeUndefined();
+    expect(listenMock).not.toHaveBeenCalled();
+  });
+
+  it("forwards valid actions only and returns the native unlisten", async () => {
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    const unlisten = vi.fn();
+    listenMock.mockResolvedValue(unlisten);
+    const handler = vi.fn();
+    const stop = await listenDesktopTrayActions(handler);
+    expect(listenMock).toHaveBeenCalledExactlyOnceWith("asterism:tray-action", expect.any(Function));
+
+    const emit = listenMock.mock.calls[0][1] as (event: { payload: unknown }) => void;
+    const valid = [
+      { kind: "navigate", view: "explore" },
+      { kind: "navigate", view: "library" },
+      { kind: "navigate", view: "people" },
+      { kind: "sync" },
+    ];
+    const invalid = [
+      null,
+      undefined,
+      "sync",
+      {},
+      { kind: "quit" },
+      { kind: "navigate" },
+      { kind: "navigate", view: "settings" },
+      { kind: "navigate", view: ["explore"] },
+    ];
+    for (const payload of [...invalid, ...valid]) emit({ payload });
+    expect(handler.mock.calls).toEqual(valid.map((action) => [action]));
+
+    stop();
+    expect(unlisten).toHaveBeenCalledOnce();
+  });
+
+  it("resolves to a no-op when the shell refuses the subscription", async () => {
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    listenMock.mockRejectedValue("event.listen not allowed");
+    const stop = await listenDesktopTrayActions(vi.fn());
+    expect(stop()).toBeUndefined();
+  });
+});
+
+describe("notifyDesktopSignals", () => {
+  it("is a no-op outside the Tauri runtime", async () => {
+    vi.stubGlobal("window", {});
+    await expect(notifyDesktopSignals("Asterism", "2 new signals")).resolves.toBe(false);
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("invokes the native command inside Tauri and swallows failures", async () => {
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    invokeMock.mockResolvedValueOnce(true);
+    await expect(notifyDesktopSignals("Asterism", "2 new signals")).resolves.toBe(true);
+    expect(invokeMock).toHaveBeenCalledWith("desktop_notify_signals", {
+      title: "Asterism",
+      body: "2 new signals",
+    });
+    invokeMock.mockRejectedValueOnce("show notification failed");
+    await expect(notifyDesktopSignals("Asterism", "2 new signals")).resolves.toBe(false);
+  });
+});
+
+describe("data folder, global shortcut and runtime info", () => {
+  const info = {
+    appVersion: "0.1.0",
+    platform: "windows",
+    arch: "x86_64",
+    dataDirDisplay: "~/data",
+    trayAvailable: true,
+    globalShortcut: null,
+  };
+
+  it("calls nothing outside the Tauri runtime", async () => {
+    vi.stubGlobal("window", {});
+    await expect(openDesktopDataDir()).resolves.toBeNull();
+    await expect(getDesktopRuntimeInfo()).resolves.toBeNull();
+    await expect(setDesktopGlobalShortcut("Alt+Shift+A")).resolves.toMatchObject({
+      ok: false,
+      code: "shortcut_unavailable",
+    });
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("returns what the native commands answer", async () => {
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    invokeMock.mockResolvedValueOnce("C:/data").mockResolvedValueOnce(info);
+    await expect(openDesktopDataDir()).resolves.toBe("C:/data");
+    await expect(getDesktopRuntimeInfo()).resolves.toEqual(info);
+    expect(invokeMock.mock.calls).toEqual([["desktop_open_data_dir"], ["desktop_runtime_info"]]);
+  });
+
+  it("resolves to null when a native command fails", async () => {
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    invokeMock.mockRejectedValue("Could not open the data folder: denied");
+    await expect(openDesktopDataDir()).resolves.toBeNull();
+    await expect(getDesktopRuntimeInfo()).resolves.toBeNull();
+  });
+
+  it("sets and clears the shortcut", async () => {
+    const { fn, calls } = fakeInvoke({
+      desktop_set_global_shortcut: (args) => (args?.shortcut ? "CommandOrControl+Shift+A" : null),
+    });
+    await expect(setDesktopGlobalShortcut("shift+ctrl+a", fn)).resolves.toEqual({
+      ok: true,
+      shortcut: "CommandOrControl+Shift+A",
+    });
+    await expect(setDesktopGlobalShortcut(null, fn)).resolves.toEqual({ ok: true, shortcut: null });
+    expect(calls.map((call) => call.args)).toEqual([
+      { shortcut: "shift+ctrl+a" },
+      { shortcut: null },
+    ]);
+  });
+
+  it("splits the error code from the message", async () => {
+    const failWith = (error: unknown) =>
+      setDesktopGlobalShortcut("Alt+A", (async () => {
+        throw error;
+      }) as TauriInvoke);
+    await expect(failWith("shortcut_in_use: Taken: try another.")).resolves.toEqual({
+      ok: false,
+      code: "shortcut_in_use",
+      message: "Taken: try another.",
+    });
+    await expect(failWith(new Error("ipc: closed"))).resolves.toEqual({
+      ok: false,
+      code: "shortcut_failed",
+      message: "ipc: closed",
+    });
+  });
+});
+
+describe("external links", () => {
+  const COMMAND = "desktop_open_external_url";
+  let page: HappyWindow;
+  let target: Window;
+  let nativeOpen: ReturnType<typeof vi.fn>;
+  let uninstall: () => void;
+  let calls: Array<{ cmd: string; args?: Record<string, unknown> }>;
+  let invoke: TauriInvoke;
+
+  beforeEach(() => {
+    page = new HappyWindow({ url: "http://tauri.localhost/index.html" });
+    target = page as unknown as Window;
+    Object.assign(target, { __TAURI_INTERNALS__: {} });
+    nativeOpen = vi.fn(() => null);
+    target.open = nativeOpen as unknown as Window["open"];
+    ({ fn: invoke, calls } = fakeInvoke({ [COMMAND]: () => undefined }));
+    uninstall = installTauriExternalLinkHandler(target, invoke);
+  });
+
+  afterEach(async () => {
+    uninstall();
+    await page.happyDOM.close();
+  });
+
+  const flush = () => new Promise((resolve) => realSetTimeout(resolve, 0));
+
+  /** Clicks the innermost element of `html` and reports whether the default was prevented. */
+  async function click(html: string, init: { button?: number } = {}): Promise<boolean> {
+    target.document.body.innerHTML = html;
+    let node: Element = target.document.body;
+    while (node.firstElementChild) node = node.firstElementChild;
+    let prevented = false;
+    // happy-dom runs an anchor's default action through `window.open`, which real webviews do
+    // not. Record what the adapter decided, then cancel that default.
+    const settle = (event: Event) => {
+      prevented = event.defaultPrevented;
+      event.preventDefault();
+    };
+    target.addEventListener("click", settle);
+    const event = new page.MouseEvent("click", { bubbles: true, cancelable: true, ...init });
+    node.dispatchEvent(event as unknown as Event);
+    target.removeEventListener("click", settle);
+    await flush();
+    return prevented;
+  }
+
+  it("opens an external link in the system browser, even from a nested element", async () => {
+    const prevented = await click(
+      '<a href="https://github.com/antfu" target="_blank"><span>@antfu</span></a>',
+    );
+    expect(prevented).toBe(true);
+    expect(calls).toEqual([{ cmd: COMMAND, args: { url: "https://github.com/antfu" } }]);
+  });
+
+  it("leaves internal, hash, non-web and non-primary clicks alone", async () => {
+    for (const html of [
+      '<a href="/settings">settings</a>',
+      '<a href="#main">skip</a>',
+      '<a href="#main" target="_blank">skip</a>',
+      '<a href="mailto:a@example.com">mail</a>',
+      '<a href="file:///etc/passwd" target="_blank">file</a>',
+      "<a>no href</a>",
+    ]) {
+      expect(await click(html), html).toBe(false);
+    }
+    expect(await click('<a href="https://github.com/antfu">x</a>', { button: 1 })).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it("respects an event that an earlier handler already prevented", async () => {
+    target.addEventListener("click", (event) => event.preventDefault(), true);
+    await click('<a href="https://github.com/antfu">x</a>');
+    expect(calls).toEqual([]);
+  });
+
+  it("routes window.open (the `O` shortcut) to the system browser", async () => {
+    expect(target.open("https://github.com/org/repo", "_blank", "noopener,noreferrer")).toBeNull();
+    await flush();
+    expect(calls).toEqual([{ cmd: COMMAND, args: { url: "https://github.com/org/repo" } }]);
+    expect(nativeOpen).not.toHaveBeenCalled();
+  });
+
+  it("never sends non-web or credentialed URLs to the native command", async () => {
+    for (const url of [
+      "javascript:alert(1)",
+      "file:///etc/passwd",
+      "data:text/html,hi",
+      "custom-app://open",
+      "https://user:pass@github.com",
+      "/relative",
+    ]) {
+      target.open(url);
+      await expect(openExternalUrl(url, invoke)).resolves.toBe(false);
+    }
+    await flush();
+    expect(calls).toEqual([]);
+  });
+
+  it("binds once and uninstalls cleanly", async () => {
+    expect(installTauriExternalLinkHandler(target, invoke)).toBe(uninstall);
+    await click('<a href="https://github.com/antfu">x</a>');
+    expect(calls).toHaveLength(1);
+
+    uninstall();
+    expect(target.open).toBe(nativeOpen);
+    await click('<a href="https://github.com/antfu">x</a>');
+    expect(calls).toHaveLength(1);
+  });
+
+  it("does nothing outside the Tauri runtime", () => {
+    const plain = new HappyWindow() as unknown as Window;
+    const original = plain.open;
+    installTauriExternalLinkHandler(plain, invoke);
+    expect(plain.open).toBe(original);
+  });
+
+  it("reports native failures without rejecting", async () => {
+    const { fn } = fakeInvoke({});
+    await expect(openExternalUrl("https://github.com", fn)).resolves.toBe(false);
+  });
+});

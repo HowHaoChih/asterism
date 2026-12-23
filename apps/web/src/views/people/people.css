@@ -1,0 +1,596 @@
+/* People view: star chart, roster, suggestions, taste timeline and Starter Pack constellations. */
+
+/* ---------------------------------------------------------------- Star chart */
+
+.cg-root {
+  container-type: inline-size;
+}
+
+.cg-plate,
+.cg-blank {
+  display: grid;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: radial-gradient(circle at 38% 48%, var(--surface), var(--bg-subtle) 78%);
+  box-shadow: var(--shadow-card);
+}
+
+.cg-blank {
+  justify-items: center;
+}
+
+/* Narrow: the panel floats over the foot of the map, so a hovered star is always explained
+   on the same screen. */
+.cg-plate {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cg-sky {
+  position: relative;
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.cg-map {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 680px;
+  max-height: max(320px, calc(100dvh - 260px));
+  margin-inline: auto;
+  /* Lifts the lowest orbit clear of the floating panel. */
+  padding-bottom: 76px;
+  /* A double click zooms; it must not select the initials. */
+  user-select: none;
+}
+
+.cg-panel {
+  z-index: 1;
+  grid-area: 1 / 1;
+  align-self: end;
+  min-width: 0;
+  height: 88px;
+  margin: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-card);
+}
+
+.cg-card {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(176px, 1fr);
+  gap: 16px;
+  height: 100%;
+  padding: 8px 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.cg-section {
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.cg-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--divider);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+.cg-heading {
+  margin: 0 0 2px;
+  padding-inline: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--ink-muted);
+}
+
+.cg-stats {
+  display: grid;
+  /* As wide as their labels: four equal columns would cut off the longest one. */
+  grid-template-columns: repeat(4, minmax(0, auto));
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+
+.cg-list,
+.cg-closest {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The three columns need the full height of the bar; the list keeps its name for readers. */
+.cg-rest-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.cg-closest {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(3, minmax(168px, 1fr));
+  gap: 16px;
+}
+
+.cg-closest > li {
+  min-width: 0;
+}
+
+.cg-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  padding: 4px 6px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.cg-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.cg-repo {
+  font-family: var(--font-mono);
+}
+
+.cg-closest .cg-repo {
+  color: var(--ink-secondary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cg-row:hover {
+    background-color: var(--wash-hover);
+  }
+}
+
+.cg-filter {
+  display: inline-flex;
+  height: 24px;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 9999px;
+  padding: 0 9px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-ui) var(--ease-out),
+    box-shadow var(--dur-ui) var(--ease-out),
+    color var(--dur-ui) var(--ease-out);
+}
+
+.cg-filter:hover {
+  color: var(--ink);
+}
+
+.cg-filter[aria-pressed="true"] {
+  background-color: var(--segment-active-bg);
+  box-shadow: inset 0 0 0 1px var(--ink-muted);
+  color: var(--ink);
+}
+
+.cg-swatch-line {
+  width: 14px;
+  height: 1.5px;
+  border-radius: 1px;
+}
+
+.cg-swatch-ring {
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  box-shadow: inset 0 0 0 1.5px var(--starlight);
+}
+
+.cg-reset {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.cg-fade {
+  transition:
+    opacity var(--dur-ui) var(--ease-out),
+    stroke-width var(--dur-ui) var(--ease-out);
+}
+
+.cg-hit {
+  cursor: pointer;
+  pointer-events: stroke;
+}
+
+.cg-node {
+  cursor: pointer;
+}
+
+.cg-node:focus,
+.cg-node:focus-visible {
+  outline: none;
+}
+
+.cg-focus {
+  opacity: 0;
+}
+
+.cg-node:focus-visible .cg-focus {
+  opacity: 1;
+}
+
+/* The map shrinks in a narrow column; its names must not shrink with it. */
+.cg-label {
+  font-size: 13px;
+  paint-order: stroke;
+  stroke: var(--bg-subtle);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+/* The floating bar is three rows high: two columns show twice as many shared repositories, and
+   the fade says that more follow. */
+@container (max-width: 759.98px) {
+  .cg-shared {
+    grid-column: span 2;
+    /* Down to the edge of the bar, so the fade ends there. */
+    margin-bottom: -8px;
+    scroll-padding-bottom: 16px;
+    mask-image: linear-gradient(to top, transparent, #000 16px);
+  }
+
+  .cg-shared > .cg-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 8px;
+    /* The last row scrolls clear of the fade. */
+    padding-bottom: 16px;
+  }
+}
+
+@container (min-width: 760px) {
+  .cg-plate {
+    grid-template-columns: minmax(0, 1fr) 264px;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .cg-sky {
+    grid-area: 1 / 1 / 3 / 2;
+  }
+
+  .cg-map {
+    padding-bottom: 0;
+  }
+
+  .cg-panel {
+    position: relative;
+    grid-area: 1 / 2;
+    align-self: stretch;
+    height: auto;
+    min-height: 200px;
+    margin: 0;
+    border-left: 1px solid var(--divider);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  /* Out of the flow: a long list scrolls instead of stretching the chart. */
+  .cg-card {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 16px;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .cg-section {
+    flex-shrink: 0;
+    overflow: visible;
+  }
+
+  .cg-heading {
+    margin-bottom: 4px;
+    padding-inline: 0;
+  }
+
+  .cg-stats {
+    margin-top: 12px;
+  }
+
+  .cg-row {
+    width: calc(100% + 12px);
+    margin-inline: -6px;
+  }
+
+  .cg-rest-title {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  .cg-closest {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .cg-closest .cg-repo {
+    padding-left: 42px;
+  }
+
+  .cg-legend {
+    grid-area: 2 / 2;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 12px 16px 14px;
+    border-left: 1px solid var(--divider);
+  }
+
+  .cg-label {
+    font-size: 10.5px;
+  }
+}
+
+/* ------------------------------------------------------------------- Roster */
+
+.rt-root {
+  container-type: inline-size;
+}
+
+/* J / K scroll clear of the sticky page header */
+.rt-rows > tr {
+  scroll-margin: 104px 0 16px;
+}
+
+.rt-rows:focus-visible {
+  outline: none;
+}
+
+/* The bar of .row-selected on the first cell: a table row is no reliable box to position in */
+.rt-rows > tr.row-selected::before {
+  content: none;
+}
+
+.rt-rows > tr.row-selected > td:first-child {
+  position: relative;
+}
+
+.rt-rows > tr.row-selected > td:first-child::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  border-radius: 2px;
+  background-color: var(--starlight);
+}
+
+/* The keyboard drives the list: a resting cursor marks no second row, and nothing animates */
+.rt-rows[data-input="keyboard"] > tr,
+.rt-rows[data-input="keyboard"] > tr * {
+  transition: none !important;
+}
+
+@media (hover: hover) {
+  .rt-rows[data-input="keyboard"] > tr.row-interactive:hover {
+    background-color: transparent;
+  }
+
+  .rt-rows[data-input="keyboard"] > tr:not(:focus-within):hover .rt-remove {
+    opacity: 0;
+  }
+}
+
+.rt-bar {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  width: 96px;
+}
+
+.rt-signal-col {
+  width: 168px;
+}
+
+/* A shorter bar leaves room for the names, so a 1024px window shows every column. */
+@container (max-width: 760px) {
+  .rt-bar {
+    width: 52px;
+  }
+
+  .rt-signal-col {
+    width: 124px;
+  }
+}
+
+.rt-table {
+  min-width: 700px;
+}
+
+.rt-remove-col {
+  width: 36px;
+}
+
+/*
+ * Tablets: the table drops its secondary measures, one per step, instead of running off the edge.
+ * Narrower than 440px not even the core columns fit, so a phone scrolls the whole table.
+ */
+@container (min-width: 440px) and (max-width: 699.98px) {
+  .rt-table {
+    min-width: 0;
+  }
+
+  .rt-overlap {
+    display: none;
+  }
+}
+
+@container (min-width: 440px) and (max-width: 631.98px) {
+  .rt-rate {
+    display: none;
+  }
+}
+
+@container (min-width: 440px) and (max-width: 527.98px) {
+  .rt-latest {
+    display: none;
+  }
+}
+
+/* The touch button is 36px wide, plus the padding of its cell */
+@media (hover: none) {
+  @container (min-width: 440px) and (max-width: 699.98px) {
+    .rt-remove-col {
+      width: 44px;
+    }
+  }
+}
+
+.rt-weight {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  margin: 0;
+  /* The last tick, not its hit area, lines up with the column title. */
+  margin-right: -6px;
+  padding: 0;
+  border: 0;
+}
+
+.rt-tick {
+  position: relative;
+  display: inline-flex;
+  width: 20px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.rt-tick > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.rt-tick > span {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  box-shadow: inset 0 0 0 1px var(--ink-faint);
+  transition: background-color var(--dur-ui) var(--ease-out);
+}
+
+.rt-tick[data-filled] > span {
+  background-color: var(--ink-secondary);
+  box-shadow: none;
+}
+
+.rt-tick:hover > span {
+  background-color: var(--ink);
+  box-shadow: none;
+}
+
+.rt-tick > input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* -------------------------------------------------------------- Suggestions */
+
+.sc-dismiss {
+  opacity: 0;
+}
+
+.sc-card:hover .sc-dismiss,
+.sc-card:focus-within .sc-dismiss {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .sc-dismiss {
+    opacity: 1;
+  }
+}
+
+/* ------------------------------------------------------------ Taste timeline */
+
+.tt-root {
+  /* One ink in four steps; amber is reserved for the band that grew the most. */
+  --tt-0: color-mix(in srgb, var(--ink) 88%, transparent);
+  --tt-1: color-mix(in srgb, var(--ink) 64%, transparent);
+  --tt-2: color-mix(in srgb, var(--ink) 44%, transparent);
+  --tt-3: color-mix(in srgb, var(--ink) 28%, transparent);
+  --tt-rest: color-mix(in srgb, var(--ink) 14%, transparent);
+}
+
+.tt-toggle {
+  transition:
+    background-color var(--dur-ui) var(--ease-out),
+    color var(--dur-ui) var(--ease-out);
+}
+
+/* ------------------------------------------------------- Mini constellations */
+
+.mc-lines {
+  opacity: 0.35;
+  transition: opacity var(--dur-ui) var(--ease-out);
+}
+
+.card-interactive:hover .mc-lines,
+.card-interactive:focus-within .mc-lines {
+  opacity: 0.8;
+}
+
+.mc-root[data-lit] .mc-lines {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cg-fade,
+  .cg-filter,
+  .rt-tick > span,
+  .tt-toggle,
+  .mc-lines {
+    transition: none;
+  }
+}

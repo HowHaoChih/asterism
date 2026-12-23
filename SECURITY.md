@@ -1,0 +1,109 @@
+# Security Policy
+
+## Supported Versions
+
+Security fixes are applied to the latest `v0.1.x` release and the `main` branch.
+
+| Version | Supported |
+| --- | --- |
+| `0.1.x` / `main` | Yes |
+| Older pre-release commits | No |
+
+## Security Architecture & Trust Boundaries
+
+Asterism is a **local-first** open-source curation reader designed to run on a single user's machine or as a static browser application.
+
+### 1. Static Browser Mode
+- Application state is stored locally in browser IndexedDB (with a `localStorage` fallback).
+- Optional manually entered API keys or GitHub tokens are stored separately in `localStorage` under `asterism_secret_*` keys and are excluded from JSON backup exports.
+- Because browser storage is not encrypted, prefer local environment variables via the local bridge on shared machines and clear manual keys when not needed.
+
+### 2. Local Bridge Mode (`apps/web/server/local-bridge.ts`)
+When running `pnpm dev` or `pnpm start`, Vite mounts a localhost-only middleware exposing `GET /api/local/bootstrap` and `POST /api/local/proxy`.
+
+- **Localhost-only by design**: The local bridge has no multi-user authentication. Never bind the dev/preview server to `0.0.0.0` or expose it on untrusted networks.
+- **Request origin hardening**: Every `/api/local/*` request must present a localhost `Host` header (`localhost`, `127.0.0.1`, or `[::1]`) and must not carry a cross-origin `Origin` or cross-site `Sec-Fetch-Site` header.
+- **SSRF & DNS protections**:
+  - Target URLs are limited to `http:` / `https:` with no embedded credentials.
+  - Hostnames are normalized (lowercased, trailing dots stripped) and resolved via DNS before connecting; all resolved A/AAAA records are checked against loopback (`127.0.0.0/8`, `::1`), private RFC1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), link-local / cloud metadata (`169.254.0.0/16`, `fe80::/10`), CGNAT (`100.64.0.0/10`), ULA (`fc00::/7`), unspecified (`0.0.0.0/8`, `::`), and IPv4-mapped IPv6 (`::ffff:...`) ranges. Documentation and benchmarking ranges, and private addresses embedded in NAT64, 6to4 or similar IPv6 formats, are refused as well. One exception supports local proxy tools: `198.18.0.0/15` is refused in a URL but accepted as a DNS answer. Only explicit loopback Ollama endpoints are exempted for direct requests.
+  - **DNS pinning**: the connection goes only to the addresses that passed the check. The hostname is not resolved a second time, which prevents DNS rebinding. If Node.js is configured to use a proxy from the environment, that proxy resolves the hostname instead.
+  - Upstream fetches use `redirect: "manual"` with a maximum of 3 hops. Every redirect target is re-validated (URL + DNS), external targets cannot redirect to local Ollama, and all authorization / API key headers are stripped on cross-origin redirects.
+  - Request bodies are capped at 2 MB and streamed upstream response bodies are capped at 8 MB. Only the two allowlisted Gist backup writes, `POST /gists` and `PATCH /gists/{id}`, may be up to 8 MB. The local bridge and the desktop proxy use the same limits.
+- **Scoped credential injection**:
+  - `/api/local/bootstrap` returns metadata and environment variable names only — raw secret values are never sent to the browser.
+  - Detected local environment credentials (and a local Ollama) are used by default, within the boundaries below.
+  - GitHub tokens (`GITHUB_TOKEN` / `GH_TOKEN`) are injected exclusively for `https://api.github.com`.
+  - Official LLM provider keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`, etc.) are bound by default to their official provider origins and will not be injected into custom third-party `base_url` origins unless explicitly opted in. Custom endpoints default to generic `ASTERISM_*` environment variables (such as `ASTERISM_LLM_API_KEY`) or explicitly configured non-official `api_key_env` names matching `/^[A-Z][A-Z0-9_]*$/`.
+
+### 3. GitHub Write Allowlist (Local Bridge and Desktop)
+
+The local bridge (`apps/web/server/local-bridge.ts`) and the native Rust proxy (`apps/desktop/src-tauri/src/http.rs`) enforce the same list. Apart from plain `GET` reads, only these four kinds of GitHub request are accepted:
+
+| Request | Used for | When |
+| --- | --- | --- |
+| `PUT` / `DELETE` `/user/starred/{owner}/{repo}` | Star or unstar one repository | Starring when you keep a repository (on by default in live mode with a token). Unstarring when you undo that keep, or after an explicit confirmation |
+| `PUT` / `DELETE` `/user/following/{username}` | Follow or unfollow one person | When you add or remove a tracked person (on by default in live mode with a token) |
+| `POST /gists`, `PATCH /gists/{id}` | Create or update the private sync Gist | When you push a backup; automatic backup is off by default. The payload is scanned for secrets before upload, see section 5 |
+| `POST /graphql` | Batched avatar and repository freshness, release radar, and two-way sync with native GitHub Star Lists. The operation itself is checked, see below | Reads during sync and enrichment. Star Lists sync is off by default |
+
+Star, following, Star Lists and Gist sync are each controlled in **Settings**.
+
+Rules that apply to all four:
+
+- **Fixed origin.** The URL must match `https://api.github.com` and one of the paths above exactly. Other hosts, ports, schemes, path traversal, query strings, fragments and embedded credentials are refused.
+- **GraphQL operations are parsed.** Both proxies run the same dependency-free parser on every `/graphql` body before forwarding it. Read-only `query` operations are allowed. The only mutation fields allowed are `createUserList` and `updateUserListsForItem`, both for Star Lists, checked after resolving aliases and expanding fragments. The read-only introspection field `__typename` is accepted as well. Every other mutation and every `subscription` is refused with an error, even in an operation that `operationName` does not select. So are malformed or ambiguous documents, unknown or circular fragments, duplicate or unexpected JSON keys, queries over 64 KB, nesting deeper than 32 levels, and any content type other than UTF-8 JSON.
+- **No redirects.** A redirect response to any of these requests is refused, not followed.
+- **No method overrides.** `X-HTTP-Method-Override`, `X-HTTP-Method` and `X-Method-Override` headers are stripped.
+- **Scoped credentials.** `GITHUB_TOKEN` / `GH_TOKEN` are injected for `https://api.github.com` only.
+
+Asterism has no feature that writes to repository contents, pull requests, issues or settings, and it never sends a GitHub write to a third-party domain. (`POST` requests to other domains exist only for the LLM provider you configure, and never carry the injected GitHub token.)
+
+Two things this allowlist does not do:
+
+- **GraphQL reads are not restricted by field.** A `query` can read whatever your token can read, just like the plain `GET` requests, so grant only the scopes you use.
+- **Static browser mode has no proxy.** The app sends the same kinds of request directly from the browser, and only your token's scope limits them.
+
+### 4. Desktop Mode (`apps/desktop`)
+- The Rust proxy applies the same SSRF, DNS pinning, redirect and credential rules as the local bridge. Shared test vectors in `shared/security-vectors.json` and more than 500 Rust tests check them.
+- **Request size**: the limits match the local bridge. Request bodies are capped at 2 MB. Only the two allowlisted Gist backup writes, `POST /gists` and `PATCH /gists/{id}`, may be up to 8 MB. Responses are capped at 8 MB.
+- **External links**: `desktop_open_external_url` opens only `http` / `https` URLs of at most 4 KB (4,096 bytes) in the system browser. It refuses loopback, private-network, link-local and cloud metadata hosts, single-label names such as `router`, private suffixes such as `.lan` and `.corp`, embedded credentials, percent-encoded hosts, backslashes, whitespace, and control, invisible and bidirectional characters. Hosts are checked as written, without a DNS lookup, so a public name that points at a private address is left to the browser's own protections.
+- **Tray text**: control and bidirectional override characters are removed from the tray status, which is cut to 120 characters. The whole tooltip is cut to 120 UTF-16 units, always between Unicode characters and never inside a surrogate pair, so it fits the Windows buffer.
+- **Diagnostics**: the data folder in `desktop_runtime_info` is shown with the home folder shortened to `~`, and the account name in another user's profile becomes `<user>`, so the result can be pasted into a public issue.
+- **Native HTTP cache**: cached responses on disk are bounded to 2,000 entries, 128 MiB in total and 4 MiB per entry. The least recently used entries are evicted first.
+- The webview can call only the nineteen native commands granted in `capabilities/main.json`, plus subscribe to tray menu events. It has no Tauri filesystem, shell or window APIs.
+- `desktop_open_data_dir` takes no path and can open only the app's own data folder. `desktop_set_global_shortcut` registers nothing until a shortcut is chosen and refuses reserved combinations. `desktop_runtime_info` returns no environment variables, tokens or keys.
+- Manually entered secrets are stored in the OS keychain, with webview `localStorage` as the fallback if a keychain command fails.
+
+### 5. Private Gist Backup
+
+The backup in `packages/core/src/gistSync.ts` is built to contain no secrets:
+
+- **Field allowlist**: the payload is assembled from named fields only. API keys, tokens, LLM settings and caches are never read.
+- **Redaction**: text that looks like a credential, and local file paths, are replaced before upload. Matching ignores invisible characters and folds full-width and styled letters, so a token split by a zero-width character is still found.
+- **Final scan**: the finished payload is scanned again. The upload is refused if anything credential-like remains, or if it contains the GitHub token in use.
+- **Private only**: every write sends `public: false`, and a public Gist is refused as a download source. GitHub ignores `public: false` when an existing Gist is updated, so if the target turns out to be public after an update, the sync reports an error that tells you to delete it.
+- **Removals**: deleted people, collections, saved views, decisions, tags and collection members are synced as timestamped tombstones, so an outdated device does not restore them. A tombstone holds the name or identifier of the removed item and the time.
+- **Strict download**: payloads over 4 MB, malformed structures and keys such as `__proto__` are rejected or dropped before merging.
+
+Pattern matching cannot recognize every possible secret, so do not keep passwords in notes. A private Gist is unlisted, not encrypted or access-controlled: anyone who has its link can read it.
+
+### 6. Local Backup Files
+- JSON backups never contain API keys or tokens, but they do contain your notes, tags and decisions.
+- A restored file may be up to 64 MB. It is validated before it replaces anything, and keys that could pollute a prototype (`__proto__`, `constructor`, `prototype`) are dropped.
+
+### 7. Secrets & Repository Hygiene
+- Never commit `.env`, `config/follow.json`, personal tokens, or API keys to version control.
+- Copy `.env.example` and `config/follow.example.json` locally; real personal files are ignored via `.gitignore`.
+
+## Reporting a Vulnerability
+
+**Please do not report security vulnerabilities through public GitHub issues.**
+
+Instead, report vulnerabilities privately through GitHub's **Private Vulnerability Reporting** (the **Security -> Advisories -> Report a vulnerability** tab on this repository).
+
+Please include:
+1. A clear description of the vulnerability and affected file(s) or endpoint(s).
+2. Minimal reproduction steps or proof of concept.
+3. Potential security impact and any suggested mitigation.
+
+We aim to acknowledge reports within 72 hours, validate the issue promptly, and coordinate a fix and disclosure timeline with the reporter.

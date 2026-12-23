@@ -1,0 +1,63 @@
+import type {
+  AppConfig,
+  AsterismState,
+  GithubListsSyncResult,
+  RecoveryBackupInfo,
+  SupportedLocale,
+} from "@asterism/core";
+import type { LocalBridgeState } from "../../adapters/bridge";
+import type { DesktopRuntimeInfo } from "../../adapters/tauri";
+import type { createTranslator } from "../../i18n";
+import type { GistSyncActionResult } from "../../store/useStarManager";
+
+export type Translator = ReturnType<typeof createTranslator>;
+
+/** One section's state: working, not set up, or failing. Drawn as the dot in the index. */
+export type SettingsHealth = "ok" | "off" | "error";
+
+export interface SettingsViewProps {
+  state: AsterismState;
+  locale: SupportedLocale;
+  githubToken: string;
+  llmApiKey: string;
+  llmEnabled: boolean;
+  llmUsingLocalEnv: boolean;
+  localBridge: LocalBridgeState;
+  onSetUiLanguage: (lang: SupportedLocale) => void;
+  onSetGithubToken: (val: string) => Promise<void>;
+  onSetLlmApiKey: (val: string) => Promise<void>;
+  onUpdateConfig: (updater: (cfg: AppConfig) => AppConfig) => void;
+  onVerifyGitHub: () => Promise<{ login: string | null; remaining: number | null; limit: number | null }>;
+  onTestLlm: () => Promise<{ ok: boolean; message: string }>;
+  onSync: () => void;
+  recoveryBackups: RecoveryBackupInfo[];
+  onExportRecoveryBackup: (id: string) => void;
+  onDiscardRecoveryBackup: (id: string) => void;
+  onImportJson: (text: string) => void;
+  onApplyLocalFollowConfig: (syncAfter?: boolean) => void;
+  onApplyLocalLlmProfile: (profileName: string) => void;
+  onRefreshLocalBridge: () => Promise<void>;
+  onResetDemo: () => void;
+  onNotify: (msg: string) => void;
+  /** The private gist card renders only when both gist callbacks are provided. */
+  onPushGistSync?: () => Promise<GistSyncActionResult>;
+  onPullGistSync?: (gistIdOverride?: string) => Promise<GistSyncActionResult>;
+  gistSyncing?: "push" | "pull" | null;
+  /** Runs the two-way sync with the native GitHub Star Lists. */
+  onSyncStarLists?: () => Promise<GithubListsSyncResult>;
+  /** True while the Star Lists sync is running. */
+  syncingStarLists?: boolean;
+  /** How many remote writes are waiting, and how many gave up for good. */
+  pendingSyncCount?: { pending: number; deadLetter: number; total: number };
+  /** Delivers the queued writes now. */
+  onDrainSyncQueue?: () => Promise<unknown>;
+  /** True while the queue is being delivered. */
+  drainingSyncQueue?: boolean;
+  /** Puts the writes that gave up back in the queue and delivers them. */
+  onRetryDeadLetterSyncOps?: () => Promise<unknown>;
+  /** True while the data from before the last import can still be brought back. */
+  canRestorePreImport?: boolean;
+  onRestorePreImport?: () => void;
+  /** Shows the desktop section with these facts instead of asking the desktop shell. */
+  desktopRuntimeInfo?: DesktopRuntimeInfo;
+}

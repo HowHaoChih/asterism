@@ -1,0 +1,212 @@
+import { useMemo, type ReactNode } from "react";
+import {
+  compareRepos,
+  type Repo,
+  type RepoComparisonRow,
+  type StarEvent,
+  type Tastemaker,
+} from "@asterism/core";
+import { AvatarStack } from "../../components/UserAvatar";
+import type { MessageKey } from "../../i18n";
+import { formatStars } from "../../lib/format";
+import { LibraryDialog } from "./LibraryDialog";
+import type { Translate } from "./model";
+
+const MAX_COMPARED = 6;
+
+interface Dimension {
+  key: "stars" | "freshness" | "license" | "topics" | "curators";
+  /** Omit for dimensions nobody can win. */
+  best?: { label: MessageKey; wins: (row: RepoComparisonRow) => boolean };
+  render: (row: RepoComparisonRow) => ReactNode;
+}
+
+interface CompareDialogProps {
+  tr: Translate;
+  title: string;
+  /** The repositories of one group. */
+  repos: readonly Repo[];
+  events: readonly StarEvent[];
+  tastemakers: readonly Tastemaker[];
+  onClose: () => void;
+}
+
+/** One column per repository, one row per dimension, with a badge on the best values. */
+export function CompareDialog({
+  tr,
+  title,
+  repos,
+  events,
+  tastemakers,
+  onClose,
+}: CompareDialogProps) {
+  const matrix = useMemo(
+    () =>
+      compareRepos(
+        [...repos].sort((a, b) => b.stars - a.stars),
+        { events, tastemakers, maxRepos: MAX_COMPARED },
+      ),
+    [events, repos, tastemakers],
+  );
+  // The matrix reports logins in lower case.
+  const people = useMemo(
+    () => new Map(tastemakers.map((person) => [person.login.toLowerCase(), person])),
+    [tastemakers],
+  );
+  const { rows, commonTopics } = matrix;
+
+  const dimensions: Dimension[] = [
+    {
+      key: "stars",
+      best: {
+        label: "library.compare.best.stars",
+        wins: (row) => row.differentiators.includes("highest_stars"),
+      },
+      render: (row) => <span className="tabular">{formatStars(row.stars)}</span>,
+    },
+    {
+      key: "freshness",
+      best: {
+        label: "library.compare.best.freshness",
+        wins: (row) => row.differentiators.includes("most_recent_push"),
+      },
+      render: (row) => (
+        <>
+          {tr(
+            row.daysSinceLastPush < 0 && row.freshnessTier !== "archived"
+              ? "library.compare.unknown"
+              : `library.compare.freshness.${row.freshnessTier}`,
+          )}
+          {row.daysSinceLastPush >= 0 && (
+            <span className="block tabular text-[var(--ink-muted)]">
+              {row.daysSinceLastPush === 0
+                ? tr("drawer.track.end")
+                : tr("library.health.daysAgo", { days: row.daysSinceLastPush })}
+            </span>
+          )}
+        </>
+      ),
+    },
+    {
+      key: "license",
+      best: {
+        label: "library.compare.best.license",
+        wins: (row) =>
+          row.freshnessTier !== "archived" && row.differentiators.includes("permissive_license"),
+      },
+      render: (row) => (
+        <>
+          {tr(`library.compare.license.${row.licenseCategory}`)}
+          {row.license && <span className="block text-[var(--ink-muted)]">{row.license}</span>}
+        </>
+      ),
+    },
+    {
+      key: "topics",
+      render: (row) => (row.uniqueTopics.length > 0 ? row.uniqueTopics.join(", ") : "-"),
+    },
+    {
+      key: "curators",
+      best: {
+        label: "library.compare.best.curators",
+        wins: (row) => row.differentiators.includes("top_tastemaker_pick"),
+      },
+      render: (row) =>
+        row.endorsedBy.length > 0 ? (
+          <span className="inline-flex items-center gap-1.5 tabular">
+            <AvatarStack
+              size={18}
+              items={row.endorsedBy.map((login) => {
+                const person = people.get(login);
+                return { login: person?.login ?? login, avatarUrl: person?.avatarUrl };
+              })}
+            />
+            {row.endorsedBy.length}
+          </span>
+        ) : (
+          "-"
+        ),
+    },
+  ];
+
+  const headCell =
+    "sticky left-0 z-[1] w-[104px] bg-[var(--surface-elevated)] py-2.5 pr-3 text-left align-top text-[12px] font-medium text-[var(--ink-muted)]";
+
+  return (
+    <LibraryDialog
+      tr={tr}
+      title={tr("library.compare.title", { name: title })}
+      testId="library-compare-dialog"
+      maxWidth={Math.max(560, 200 + rows.length * 160)}
+      onClose={onClose}
+    >
+      {(commonTopics.length > 0 || repos.length > rows.length) && (
+        <p className="m-0 mb-3 text-[12.5px] text-[var(--ink-muted)]">
+          {[
+            commonTopics.length > 0 &&
+              tr("library.compare.common", { topics: commonTopics.join(", ") }),
+            repos.length > rows.length && tr("library.compare.limited", { count: rows.length }),
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        </p>
+      )}
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label={tr("library.compare.title", { name: title })}
+        className="overflow-x-auto"
+      >
+        <table
+          className="w-full table-fixed border-collapse text-[12.5px]"
+          style={{ minWidth: 104 + rows.length * 140 }}
+        >
+          <thead>
+            <tr>
+              <td className={headCell} />
+              {rows.map((row) => (
+                <th
+                  key={row.fullName}
+                  scope="col"
+                  className="break-words py-2.5 pr-4 text-left align-top font-mono-code font-medium"
+                >
+                  <span className="block text-[11.5px] font-normal text-[var(--ink-muted)]">
+                    {row.fullName.split("/")[0]}/
+                  </span>
+                  {row.fullName.split("/")[1]}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {dimensions.map(({ key, best, render }) => {
+              const winners = best ? rows.filter(best.wins) : [];
+              return (
+                <tr
+                  key={key}
+                  data-testid={`compare-${key}`}
+                  className="border-0 border-t border-solid border-[var(--divider)]"
+                >
+                  <th scope="row" className={headCell}>
+                    {tr(`library.compare.dim.${key}`)}
+                  </th>
+                  {rows.map((row) => (
+                    <td key={row.fullName} className="break-words py-2.5 pr-4 align-top">
+                      {render(row)}
+                      {/* A dimension everybody wins separates nobody. */}
+                      {best && winners.includes(row) && winners.length < rows.length && (
+                        <span className="badge-subtle mt-1 block w-fit">
+                          {tr(best.label)}
+                        </span>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </LibraryDialog>
+  );
+}

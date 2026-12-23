@@ -1,0 +1,517 @@
+{
+  "version": 1,
+  "description": "Shared cross-runtime security vectors. Read by apps/web/tests/security-vectors.test.ts and apps/desktop/src-tauri/src/security.rs so the web bridge and the desktop shell enforce identical rules.",
+  "limits": {
+    "maxResponseBytes": 8388608,
+    "maxRedirectHops": 3
+  },
+  "targets": [
+    {
+      "id": "llm-requires-https",
+      "url": "http://api.openai.com/v1",
+      "auth": "llm",
+      "dns": [
+        "93.184.216.34"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "llm-https-ok",
+      "url": "https://api.openai.com/v1",
+      "auth": "llm",
+      "dns": [
+        "93.184.216.34"
+      ],
+      "expect": "allow"
+    },
+    {
+      "id": "github-origin-ok",
+      "url": "https://api.github.com/user",
+      "auth": "github",
+      "dns": [
+        "140.82.121.6"
+      ],
+      "expect": "allow"
+    },
+    {
+      "id": "github-lookalike-blocked",
+      "url": "https://api.github.com.evil.example/user",
+      "auth": "github",
+      "dns": [
+        "93.184.216.34"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "github-http-blocked",
+      "url": "http://api.github.com/user",
+      "auth": "github",
+      "dns": [
+        "140.82.121.6"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "internal-suffix-blocked",
+      "url": "https://service.internal/v1",
+      "auth": "none",
+      "dns": [
+        "93.184.216.34"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "local-suffix-blocked",
+      "url": "https://printer.local/v1",
+      "auth": "none",
+      "dns": [
+        "93.184.216.34"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "localhost-suffix-blocked",
+      "url": "https://foo.localhost/v1",
+      "auth": "none",
+      "dns": [
+        "93.184.216.34"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "metadata-ip-blocked",
+      "url": "http://169.254.169.254/latest",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "private-v4-blocked",
+      "url": "http://10.0.0.5/",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "cgnat-blocked",
+      "url": "http://100.100.100.200/",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "ipv6-loopback-blocked",
+      "url": "http://[::1]:8080/",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "ipv6-ula-blocked",
+      "url": "http://[fd00::1]/",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "ipv4-mapped-private-blocked",
+      "url": "http://[::ffff:127.0.0.1]/",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "ipv4-mapped-public-allowed",
+      "url": "http://[::ffff:8.8.8.8]/",
+      "auth": "none",
+      "dns": [],
+      "expect": "allow"
+    },
+    {
+      "id": "dns-to-loopback-blocked",
+      "url": "https://rebind.example.com/v1",
+      "auth": "llm",
+      "dns": [
+        "127.0.0.1"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "dns-to-mapped-metadata-blocked",
+      "url": "https://rebind.example.com/v1",
+      "auth": "llm",
+      "dns": [
+        "93.184.216.34",
+        "::ffff:169.254.169.254"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "dns-public-ok",
+      "url": "https://api.example.com/v1",
+      "auth": "llm",
+      "dns": [
+        "93.184.216.34"
+      ],
+      "expect": "allow"
+    },
+    {
+      "id": "dns-empty-blocked",
+      "url": "https://empty.example.com/v1",
+      "auth": "llm",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "credentials-in-url-blocked",
+      "url": "https://user:pw@example.com/",
+      "auth": "none",
+      "dns": [
+        "93.184.216.34"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "non-http-scheme-blocked",
+      "url": "file:///etc/passwd",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "ollama-loopback-allowed",
+      "url": "http://127.0.0.1:11434/api/chat",
+      "auth": "llm",
+      "dns": [],
+      "expect": "allow"
+    },
+    {
+      "id": "decimal-loopback-blocked",
+      "url": "http://2130706433/",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "public-https-allowed",
+      "url": "https://example.com/v1",
+      "auth": "none",
+      "dns": [
+        "93.184.216.34"
+      ],
+      "expect": "allow"
+    },
+    {
+      "id": "dns-fake-ip-allowed",
+      "url": "https://api.example.com/v1",
+      "auth": "none",
+      "dns": [
+        "198.18.0.5"
+      ],
+      "expect": "allow"
+    },
+    {
+      "id": "dns-fake-ip-beside-private-blocked",
+      "url": "https://api.example.com/v1",
+      "auth": "none",
+      "dns": [
+        "198.18.0.5",
+        "10.0.0.1"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "dns-to-cgnat-blocked",
+      "url": "https://rebind.example.com/v1",
+      "auth": "none",
+      "dns": [
+        "93.184.216.34",
+        "100.64.0.1"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "dns-to-ipv6-metadata-blocked",
+      "url": "https://rebind.example.com/v1",
+      "auth": "none",
+      "dns": [
+        "fd00:ec2::254"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "dns-to-ipv6-link-local-blocked",
+      "url": "https://rebind.example.com/v1",
+      "auth": "none",
+      "dns": [
+        "fe80::1"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "dns-to-nat64-metadata-blocked",
+      "url": "https://rebind.example.com/v1",
+      "auth": "none",
+      "dns": [
+        "64:ff9b::a9fe:a9fe"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "dns-public-ipv6-ok",
+      "url": "https://api.example.com/v1",
+      "auth": "none",
+      "dns": [
+        "2606:4700::1111"
+      ],
+      "expect": "allow"
+    },
+    {
+      "id": "nat64-private-blocked",
+      "url": "http://[64:ff9b::10.0.0.1]/",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "nat64-public-allowed",
+      "url": "http://[64:ff9b::140.82.121.6]/",
+      "auth": "none",
+      "dns": [],
+      "expect": "allow"
+    },
+    {
+      "id": "public-ipv6-allowed",
+      "url": "https://[2606:4700:4700::1111]/",
+      "auth": "none",
+      "dns": [],
+      "expect": "allow"
+    },
+    {
+      "id": "octal-loopback-blocked",
+      "url": "http://0177.0.0.1/",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "hex-metadata-blocked",
+      "url": "http://0xa9fea9fe/",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "short-loopback-blocked",
+      "url": "http://127.1/",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "localhost-trailing-dot-blocked",
+      "url": "http://localhost.:11434/api/tags",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "ollama-port-on-metadata-blocked",
+      "url": "http://169.254.169.254:11434/api/tags",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "test-net-1-blocked",
+      "url": "http://192.0.2.1/",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "dns-to-test-net-1-blocked",
+      "url": "https://rebind.example.com/v1",
+      "auth": "none",
+      "dns": [
+        "192.0.2.1"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "test-net-2-blocked",
+      "url": "http://198.51.100.1/",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "dns-to-test-net-2-blocked",
+      "url": "https://rebind.example.com/v1",
+      "auth": "none",
+      "dns": [
+        "198.51.100.1"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "test-net-3-blocked",
+      "url": "http://203.0.113.1/",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "dns-to-test-net-3-blocked",
+      "url": "https://rebind.example.com/v1",
+      "auth": "none",
+      "dns": [
+        "203.0.113.1"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "6to4-test-net-blocked",
+      "url": "http://[2002:c000:0201::1]/",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "dns-to-6to4-test-net-blocked",
+      "url": "https://rebind.example.com/v1",
+      "auth": "none",
+      "dns": [
+        "2002:c000:0201::1"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "6to4-private-blocked",
+      "url": "http://[2002:0a00:0001::1]/",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "dns-to-6to4-private-blocked",
+      "url": "https://rebind.example.com/v1",
+      "auth": "none",
+      "dns": [
+        "2002:0a00:0001::1"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "teredo-blocked",
+      "url": "http://[2001:0000:4136:e378:8000:63bf:3fff:fdd2]/",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "dns-to-teredo-blocked",
+      "url": "https://rebind.example.com/v1",
+      "auth": "none",
+      "dns": [
+        "2001:0000:4136:e378:8000:63bf:3fff:fdd2"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "azure-host-endpoint-blocked",
+      "url": "http://168.63.129.16/",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "dns-to-azure-host-endpoint-blocked",
+      "url": "https://rebind.example.com/v1",
+      "auth": "none",
+      "dns": [
+        "168.63.129.16"
+      ],
+      "expect": "block"
+    },
+    {
+      "id": "oracle-metadata-blocked",
+      "url": "http://192.0.0.192/",
+      "auth": "none",
+      "dns": [],
+      "expect": "block"
+    },
+    {
+      "id": "dns-to-oracle-metadata-blocked",
+      "url": "https://rebind.example.com/v1",
+      "auth": "none",
+      "dns": [
+        "192.0.0.192"
+      ],
+      "expect": "block"
+    }
+  ],
+  "redirects": [
+    {
+      "id": "auth-http-downgrade-blocked",
+      "initial": "https://api.openai.com/v1",
+      "location": "http://evil.example.com/",
+      "auth": "llm",
+      "ollama": false,
+      "expect": "block"
+    },
+    {
+      "id": "cross-origin-https-strips-auth",
+      "initial": "https://api.openai.com/v1",
+      "location": "https://cdn.public.example/result",
+      "auth": "llm",
+      "ollama": false,
+      "expect": "allow",
+      "stripAuth": true
+    },
+    {
+      "id": "same-origin-redirect-keeps-auth",
+      "initial": "https://api.openai.com/v1",
+      "location": "https://api.openai.com/v2",
+      "auth": "llm",
+      "ollama": false,
+      "expect": "allow",
+      "stripAuth": false
+    },
+    {
+      "id": "github-same-origin-redirect",
+      "initial": "https://api.github.com/user",
+      "location": "https://api.github.com/user/followers",
+      "auth": "github",
+      "ollama": false,
+      "expect": "allow",
+      "stripAuth": false
+    },
+    {
+      "id": "ollama-http-redirect-allowed",
+      "initial": "http://127.0.0.1:11434/api/chat",
+      "location": "http://127.0.0.1:11434/api/other",
+      "auth": "llm",
+      "ollama": true,
+      "expect": "allow",
+      "stripAuth": false
+    },
+    {
+      "id": "invalid-location-blocked",
+      "initial": "https://api.openai.com/v1",
+      "location": "http://",
+      "auth": "none",
+      "ollama": false,
+      "expect": "block"
+    },
+    {
+      "id": "cross-origin-redirect-without-auth",
+      "initial": "https://example.com/a",
+      "location": "https://other.example/b",
+      "auth": "none",
+      "ollama": false,
+      "expect": "allow",
+      "stripAuth": true
+    }
+  ]
+}

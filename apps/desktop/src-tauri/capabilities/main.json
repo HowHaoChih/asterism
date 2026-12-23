@@ -1,0 +1,29 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Least-privilege capability for the Asterism main window: only the native bootstrap, HTTP, storage, secret, window-title badge, http(s)-only external link, sanitized signal notification, native window theme, tray summary, open-own-data-folder, validated global shortcut, and read-only runtime info commands, plus subscribing to events for the tray menu actions. No other Tauri core, plugin, or JS window APIs are exposed to the webview.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-desktop-bootstrap",
+    "allow-desktop-ollama-models",
+    "allow-desktop-http-request",
+    "allow-desktop-http-cancel",
+    "allow-storage-load-state",
+    "allow-storage-save-state",
+    "allow-storage-get-cache",
+    "allow-storage-set-cache",
+    "allow-secret-get",
+    "allow-secret-set",
+    "allow-secret-clear",
+    "allow-desktop-set-window-badge",
+    "allow-desktop-open-external-url",
+    "allow-desktop-notify-signals",
+    "allow-desktop-set-window-theme",
+    "allow-desktop-set-tray-summary",
+    "allow-desktop-open-data-dir",
+    "allow-desktop-set-global-shortcut",
+    "allow-desktop-runtime-info",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

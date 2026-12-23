@@ -1,0 +1,50 @@
+name: Feature Request
+description: Propose a new feature, signal heuristic, or improvement for Asterism
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: Describe the workflow gap or curation problem you want to solve.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you envision this feature working.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Signals & Discovery (Consensus / Gems / Taste Diff / Trending)
+        - Deep Triage Agent & Taste Memory
+        - LLM Providers & Protocols
+        - Local Bridge & Security
+        - Web UI & i18n
+        - Documentation & DX
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds or alternative designs you considered.
+    validations:
+      required: false
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Mockups, examples, or references that help explain the request.
+    validations:
+      required: false

@@ -1,0 +1,272 @@
+import { useMemo, useState } from "react";
+import { ArrowRight, ArrowUpRight, Broadcast } from "@phosphor-icons/react";
+import type { ReleaseRadarItem, ReleaseRadarState, SupportedLocale } from "@asterism/core";
+import { formatRelativeTime } from "../../lib/format";
+import type { ReleaseScanOutcome } from "../../store/useStarManager";
+import { LibraryEmpty } from "./LibraryEmpty";
+import { EditorialText } from "../../components/EditorialText";
+import { StarChartEmpty } from "../../components/StarChartEmpty";
+import {
+  filterReleases,
+  RELEASE_FILTERS,
+  releaseTier,
+  type ReleaseFilter,
+  type ReleaseTier,
+  type Translate,
+} from "./model";
+
+const PAGE_SIZE = 40;
+
+function ImpactBadge({ tr, tier }: { tr: Translate; tier: ReleaseTier }) {
+  const className =
+    tier === "major" ? "badge-starlight" : tier === "minor" ? "badge-signal" : "badge-subtle";
+  return (
+    <span
+      className={className}
+      style={
+        tier === "breaking"
+          ? { background: "var(--status-danger-soft)", color: "var(--status-danger)" }
+          : undefined
+      }
+    >
+      {tr(`library.impact.${tier}`)}
+    </span>
+  );
+}
+
+function ReleaseCard({
+  tr,
+  item,
+  onOpen,
+}: {
+  tr: Translate;
+  item: ReleaseRadarItem;
+  onOpen: () => void;
+}) {
+  const [owner, name] = item.fullName.split("/", 2);
+  const tier = releaseTier(item);
+  return (
+    <li
+      data-testid="library-release"
+      data-repo={item.fullName}
+      data-tier={tier}
+      className="library-timeline-item"
+    >
+      <span
+        aria-hidden
+        data-major={tier === "breaking" || tier === "major"}
+        className="library-timeline-point"
+      />
+      <div className="library-timeline-body py-3.5 pr-4">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+          <button
+            type="button"
+            onClick={onOpen}
+            // The two parts would otherwise be read as "owner/ name", unlike the visible text.
+            aria-label={item.fullName}
+            className="min-w-0 max-w-full cursor-pointer truncate border-0 bg-transparent p-0 text-left font-mono-code text-[13.5px] text-[var(--ink)] hover:underline"
+          >
+            <span className="text-[var(--ink-muted)]">{owner}/</span>
+            <span className="font-semibold">{name}</span>
+          </button>
+          <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 font-mono-code text-[12.5px] text-[var(--ink-secondary)]">
+            {item.previousTag && (
+              <>
+                <span className="truncate text-[var(--ink-muted)]">{item.previousTag}</span>
+                <ArrowRight size={11} weight="regular" className="shrink-0" />
+              </>
+            )}
+            <span className="truncate font-medium text-[var(--ink)]">{item.tagName}</span>
+          </span>
+          <ImpactBadge tr={tr} tier={tier} />
+          {tier === "breaking" && item.impact === "major" && <ImpactBadge tr={tr} tier="major" />}
+          {item.isNewSinceLastCheck && <span className="badge-subtle">{tr("library.radar.new")}</span>}
+          <span className="ml-auto inline-flex items-center gap-2">
+            <time dateTime={item.publishedAt} className="text-[12px] tabular text-[var(--ink-muted)]">
+              {item.publishedAt.slice(0, 10)}
+            </time>
+            <a
+              href={item.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-ghost no-underline"
+              style={{ height: 26, padding: "0 8px", fontSize: 12 }}
+              aria-label={tr("library.radar.open", { repo: item.fullName, tag: item.tagName })}
+            >
+              {tr("library.radar.notes")}
+              <ArrowUpRight size={12} weight="regular" />
+            </a>
+          </span>
+        </div>
+        <p className="m-0 mt-1.5 line-clamp-3 max-w-[90ch] break-words text-[13px] leading-[1.55] text-[var(--ink-secondary)]">
+          <EditorialText>{item.excerpt || tr("library.radar.noExcerpt")}</EditorialText>
+        </p>
+      </div>
+    </li>
+  );
+}
+
+export type ScanReport = ReleaseScanOutcome | "failed" | null;
+
+interface ReleaseRadarPanelProps {
+  tr: Translate;
+  locale: SupportedLocale;
+  radar: ReleaseRadarState | undefined;
+  /** Releases of the repositories matching the search. */
+  items: readonly ReleaseRadarItem[];
+  scanning: boolean;
+  /** Result of the last scan of this visit. */
+  report: ScanReport;
+  /** Omit in read-only mode. */
+  onScan?: () => Promise<void>;
+  onOpen: (fullName: string) => void;
+}
+
+export function ReleaseRadarPanel({
+  tr,
+  locale,
+  radar,
+  items,
+  scanning,
+  report,
+  onScan,
+  onOpen,
+}: ReleaseRadarPanelProps) {
+  const [filter, setFilter] = useState<ReleaseFilter>("all");
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const shown = useMemo(() => filterReleases(items, filter), [items, filter]);
+  const outcome = report === "failed" ? null : report;
+  const checked = Object.keys(radar?.seen ?? {}).length;
+  // The empty state brings its own scan button, and there is nothing to filter yet.
+  const hasReleases = Boolean(radar?.items.length);
+
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div
+          role="group"
+          aria-label={tr("library.radar.filterAria")}
+          className="flex flex-wrap gap-1"
+          hidden={!hasReleases}
+        >
+          {RELEASE_FILTERS.map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={filter === key}
+              onClick={() => {
+                setFilter(key);
+                setLimit(PAGE_SIZE);
+              }}
+              className="btn-press inline-flex h-7 cursor-pointer items-center rounded-[var(--radius-sm)] border-0 px-2.5 text-[12.5px]"
+              style={{
+                background: filter === key ? "var(--surface-active)" : "transparent",
+                color: filter === key ? "var(--ink)" : "var(--ink-muted)",
+              }}
+            >
+              <span className="no-shift-label" data-label={tr(`library.radar.filter.${key}`)}>
+                {tr(`library.radar.filter.${key}`)}
+              </span>
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px] tabular text-[var(--ink-muted)]">
+          <span>
+            {radar?.lastCheckedAt
+              ? tr("library.radar.lastChecked", {
+                  time: formatRelativeTime(radar.lastCheckedAt, locale),
+                })
+              : tr("library.radar.never")}
+          </span>
+          {checked > 0 && <span>{tr("library.radar.tracked", { count: checked })}</span>}
+          {hasReleases && (
+            <button
+              type="button"
+              disabled={!onScan || scanning}
+              title={onScan ? undefined : tr("library.readOnly")}
+              onClick={() => void onScan?.()}
+              className="btn-secondary"
+              style={{ height: 30, padding: "0 10px", fontSize: 12.5 }}
+            >
+              <Broadcast size={14} weight="regular" />
+              {tr(scanning ? "library.radar.scanning" : "library.radar.scan")}
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div role="status">
+        {report && (
+          <p
+            className="m-0 mb-3 rounded-[var(--radius-sm)] px-3 py-2 text-[12.5px] leading-[1.55] text-[var(--ink)]"
+            style={{
+              background:
+                report === "failed" || outcome?.stopped
+                  ? "var(--status-warn-soft)"
+                  : "var(--surface-active)",
+            }}
+          >
+            {outcome
+              ? [
+                  tr("library.radar.result", {
+                    count: outcome.items.length,
+                    checked: outcome.checkedRepos,
+                  }),
+                  outcome.stopped && tr(`library.radar.stopped.${outcome.stopped}`),
+                  outcome.errors.length > 0 &&
+                    tr("library.radar.errors", { count: outcome.errors.length }),
+                  outcome.skippedRepos > 0 &&
+                    tr("library.radar.remaining", { count: outcome.skippedRepos }),
+                ]
+                  .filter(Boolean)
+                  .join(" ")
+              : tr("library.radar.failed")}
+          </p>
+        )}
+      </div>
+
+      {shown.length === 0 ? (
+        hasReleases ? (
+          <LibraryEmpty title={tr("library.radar.emptyFilter")} />
+        ) : (
+          <fieldset
+            disabled={!onScan || scanning}
+            title={onScan ? undefined : tr("library.readOnly")}
+            className="m-0 min-w-0 border-0 p-0"
+          >
+            <StarChartEmpty
+              variant="radar"
+              title={tr("library.radar.emptyTitle")}
+              description={tr("library.radar.emptyBody")}
+              actionLabel={tr(scanning ? "library.radar.scanning" : "library.radar.scan")}
+              onAction={() => void onScan?.()}
+            />
+          </fieldset>
+        )
+      ) : (
+        <ul className="card-surface m-0 list-none p-0">
+          {shown.slice(0, limit).map((item) => (
+            <ReleaseCard
+              key={`${item.fullName}@${item.tagName}`}
+              tr={tr}
+              item={item}
+              onOpen={() => onOpen(item.fullName)}
+            />
+          ))}
+        </ul>
+      )}
+      {shown.length > limit && (
+        <div className="mt-3 text-center">
+          <button
+            type="button"
+            onClick={() => setLimit(limit + PAGE_SIZE)}
+            className="btn-secondary"
+            style={{ height: 30, padding: "0 10px", fontSize: 12.5 }}
+          >
+            {tr("library.showMore", { count: Math.min(PAGE_SIZE, shown.length - limit) })}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

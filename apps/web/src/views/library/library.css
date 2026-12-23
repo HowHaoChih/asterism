@@ -1,0 +1,794 @@
+/* Star library. Two class names per rule where a control also uses an unlayered .btn-*. */
+
+/* ---- Checkbox: the hollow 14px box of the Explore list, on a native input ---- */
+
+.library-checkbox {
+  display: inline-grid;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  place-content: center;
+  margin: 0;
+  border: 1.5px solid var(--ink-faint);
+  border-radius: 4px;
+  background-color: transparent;
+  appearance: none;
+  cursor: pointer;
+}
+
+.library-checkbox:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.library-checkbox:is(:checked, :indeterminate) {
+  border-color: var(--accent);
+  background-color: var(--accent);
+}
+
+.library-checkbox:is(:checked, :indeterminate)::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  background-color: var(--accent-ink);
+  /* The bold Phosphor check of the Explore list, scaled to 10px */
+  clip-path: path(
+    "M9.08 3.14l-5 5a.47.47 0 0 1-.66 0l-2.19-2.19a.47.47 0 1 1 .66-.66L3.75 7.15 8.42 2.48a.47.47 0 0 1 .66.66Z"
+  );
+}
+
+.library-checkbox:indeterminate::before {
+  clip-path: inset(4px 1px round 1px);
+}
+
+/* High-contrast themes drop backgrounds, and the mark with them */
+@media (forced-colors: active) {
+  .library-checkbox {
+    appearance: auto;
+  }
+}
+
+/* ---- Repository rows: 72px, three fixed columns ---- */
+
+.library-list {
+  container: library-list / inline-size;
+}
+
+.library-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 216px;
+  column-gap: 12px;
+  min-height: 72px;
+  padding: 12px 16px;
+}
+
+/* A shadow instead of a border, so every row is exactly as tall as the first one */
+.library-row + .library-row {
+  box-shadow: inset 0 1px 0 var(--divider);
+}
+
+/* A wash that starts at the first pixel must not square the corners of the card */
+.library-row:first-child {
+  border-top-left-radius: var(--radius-md);
+  border-top-right-radius: var(--radius-md);
+}
+
+.library-row:last-child {
+  border-bottom-right-radius: var(--radius-md);
+  border-bottom-left-radius: var(--radius-md);
+}
+
+/* J / K scroll clear of the sticky page header and of the selection bar */
+.library-row {
+  scroll-margin: 104px 0 72px;
+}
+
+/*
+ * The keyboard drives the list (set by useKeyboardList until the pointer really moves): a cursor
+ * left on a row must not light it up as a second current row, and nothing animates.
+ */
+ul[data-input="keyboard"] > .library-row,
+ul[data-input="keyboard"] > .library-row * {
+  transition: none !important;
+}
+
+/* The current row shows where the keyboard is; a ring around the whole list adds nothing */
+.library-list > ul:focus-visible {
+  outline: none;
+}
+
+.library-row[data-selected="true"] {
+  background-color: var(--surface-active);
+}
+
+.library-row-check,
+.library-row-aside {
+  height: 48px;
+  align-items: center;
+}
+
+.library-row-check {
+  display: flex;
+}
+
+.library-row-main {
+  display: grid;
+  min-width: 0;
+  min-height: 48px;
+  align-content: center;
+  row-gap: 3px;
+}
+
+.library-row-title {
+  display: flex;
+  min-width: 0;
+  height: 22px;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Details are cut off first, then the owner; the repository name gives way last */
+.library-row-name {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  align-items: baseline;
+}
+
+.library-row-owner,
+.library-row-repo {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library-row-owner {
+  flex: 0 1000 auto;
+}
+
+/* Capped instead of shrinking: even a 0.03px share of the shrink would draw an ellipsis */
+.library-row-repo {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+.library-row-detail {
+  flex: 0 1000 auto;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.library-row-note {
+  margin: 3px 0 0;
+  border-left: 2px solid var(--border-strong);
+  padding-left: 8px;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--ink-secondary);
+}
+
+.library-row-extra {
+  grid-column: 2 / -1;
+}
+
+.library-row-aside {
+  display: grid;
+  grid-template-columns: 66px minmax(0, 1fr);
+  column-gap: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+}
+
+.library-row-stars {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  white-space: nowrap;
+  color: var(--ink-secondary);
+}
+
+/* Two layers in one cell. Only opacity changes: widths hold still and Tab reaches every action */
+.library-row-swap {
+  display: grid;
+  align-items: center;
+}
+
+.library-row-facts,
+.library-row-actions {
+  grid-area: 1 / 1;
+}
+
+.library-row-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 60px;
+  column-gap: 6px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.library-row-language {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  /* Keeps the dot clear of the star count */
+  padding-left: 6px;
+}
+
+.library-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.library-row .library-icon-button {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.library-row .library-stage-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  background-color: var(--field-bg);
+  color: var(--ink);
+  font-size: 13px;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.library-row .library-stage-select:disabled {
+  cursor: not-allowed;
+}
+
+.library-row-actions,
+.library-row-check > input {
+  opacity: 0;
+}
+
+.library-row:is(:focus-within, [data-selected="true"], :has([aria-expanded="true"])) .library-row-actions,
+.library-row:focus-within .library-row-check > input,
+.library-list[data-selecting="true"] .library-row-check > input {
+  opacity: 1;
+  transition: opacity 120ms var(--ease-out);
+}
+
+.library-row:is(:focus-within, [data-selected="true"], :has([aria-expanded="true"])) .library-row-facts {
+  opacity: 0;
+}
+
+@media (hover: hover) {
+  :where(ul:not([data-input="keyboard"])) > .library-row:hover .library-row-actions,
+  :where(ul:not([data-input="keyboard"])) > .library-row:hover .library-row-check > input {
+    opacity: 1;
+    transition: opacity 120ms var(--ease-out);
+  }
+
+  :where(ul:not([data-input="keyboard"])) > .library-row:hover .library-row-facts {
+    opacity: 0;
+  }
+
+  ul[data-input="keyboard"] > .library-row.row-interactive:not([data-selected="true"]):hover {
+    background-color: transparent;
+  }
+
+  .library-touch-item {
+    display: none;
+  }
+}
+
+/* The language is down to its dot (the name is in the title), and the name gets the space.
+   A badge leaves no room for details either; the row menu still lists them. */
+@container library-list (max-width: 559px) {
+  .library-row {
+    grid-template-columns: 20px minmax(0, 1fr) 188px;
+  }
+
+  .library-row-language-name {
+    display: none;
+  }
+
+  .library-row-title:has(.badge-subtle) .library-row-detail {
+    display: none;
+  }
+}
+
+/* Narrow lists stack the aside: stars above, date or actions below */
+@container library-list (max-width: 439px) {
+  .library-row {
+    grid-template-columns: 20px minmax(0, 1fr) 118px;
+  }
+
+  .library-row-aside {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 20px 28px;
+  }
+
+  .library-row-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .library-row-detail,
+  .library-row-language {
+    display: none;
+  }
+}
+
+/* Touch: facts and the 40px menu button are always there; stage and lists move to the selection bar */
+@media (hover: none) {
+  .library-row-check > input,
+  .library-row .library-row-actions,
+  .library-row .library-row-facts {
+    opacity: 1;
+  }
+
+  .library-row .library-row-aside {
+    position: relative;
+    padding-right: 44px;
+  }
+
+  .library-row .library-row-actions {
+    position: absolute;
+    right: -6px;
+    top: 4px;
+  }
+
+  /* An open menu stays: the L key can open the lists on a tablet with a keyboard */
+  .library-row-actions > :not(.library-row-menu, :has([aria-expanded="true"])),
+  .library-row-language {
+    display: none;
+  }
+
+  .library-row .library-row-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .library-row .library-row-menu .library-icon-button {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/*
+ * Phones and tablets: the name gets the whole first line, and stars and date share the second with
+ * the description. The actions lie over the facts, so rows stay 72px and nothing moves.
+ */
+@media (max-width: 860px) {
+  .library-list .library-row {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    column-gap: 8px;
+    align-content: center;
+    padding-right: 12px;
+  }
+
+  .library-row .library-row-main {
+    display: contents;
+  }
+
+  .library-row .library-row-check {
+    grid-row: 1 / 3;
+    height: auto;
+  }
+
+  .library-row .library-row-title {
+    grid-area: 1 / 2 / auto / -1;
+  }
+
+  .library-row .library-row-main > p {
+    grid-area: 2 / 2;
+    min-width: 0;
+    margin-top: 3px;
+  }
+
+  .library-row .library-row-main > .library-row-note {
+    grid-area: 3 / 2 / auto / -1;
+  }
+
+  .library-row .library-row-aside {
+    position: relative;
+    display: flex;
+    grid-area: 2 / 3;
+    height: 20px;
+    min-width: 118px;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 3px;
+    padding-right: 0;
+  }
+
+  .library-row .library-row-swap {
+    display: contents;
+  }
+
+  .library-row .library-row-facts {
+    display: block;
+  }
+
+  .library-row .library-row-language {
+    margin-right: 6px;
+  }
+
+  .library-row .library-row-actions {
+    position: absolute;
+    top: -4px;
+    right: 0;
+  }
+
+  .library-row .library-row-extra {
+    grid-row: 4;
+  }
+}
+
+@media (max-width: 639px) {
+  /* Title and buttons keep the 56px line of the other pages; the search gets a line of its own */
+  .page-header-row.library-header-row {
+    flex-wrap: wrap;
+    height: auto;
+    gap: 8px;
+    padding-block: 12px 8px;
+  }
+
+  .library-header-row > .heading-page {
+    margin-right: auto;
+  }
+
+  .library-header-row > .library-header-tools {
+    display: contents;
+  }
+
+  .library-header-row .library-search {
+    order: 1;
+    flex: 0 0 100%;
+  }
+
+  /* The sticky header is 36px taller here */
+  .library-row {
+    scroll-margin-top: 140px;
+  }
+
+  /* Without a query the clear button is not there, and the hint gets its place */
+  .page-header-row input[role="searchbox"]:placeholder-shown {
+    padding-right: 34px;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-width: 860px) and (hover: hover) {
+  .library-row:is(:focus-within, [data-selected="true"], :has([aria-expanded="true"])) .library-row-stars,
+  :where(ul:not([data-input="keyboard"])) > .library-row:hover .library-row-stars {
+    opacity: 0;
+  }
+}
+
+/* The 40px menu button stands beside both lines */
+@media (max-width: 860px) and (hover: none) {
+  .library-list .library-row {
+    padding-right: 48px;
+  }
+
+  .library-row .library-row-aside {
+    position: static;
+    min-width: 0;
+  }
+
+  .library-row .library-row-actions {
+    top: 16px;
+    right: 6px;
+  }
+
+  .library-row .library-row-extra {
+    margin-right: -36px;
+  }
+}
+
+/* Compact density: rows of 56px. The 48px of content, and with it every target, stays as it is */
+.library-list[data-density="compact"] .library-row {
+  min-height: 56px;
+  padding-block: 4px;
+}
+
+@media (max-width: 860px) and (hover: none) {
+  .library-list[data-density="compact"] .library-row .library-row-actions {
+    top: 8px;
+  }
+}
+
+/* ---- Rail ---- */
+
+.library-rail-item {
+  position: relative;
+  display: flex;
+  height: 28px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 0 10px;
+  background-color: transparent;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.library-rail-item[aria-pressed="true"] {
+  background-color: var(--surface-active);
+  color: var(--ink);
+}
+
+.library-rail-item[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 2px;
+  background-color: var(--starlight);
+}
+
+.library-rail-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (hover: hover) {
+  .library-rail-item:hover:not(:disabled) {
+    color: var(--ink);
+  }
+
+  .library-rail-item:hover:not(:disabled, [aria-pressed="true"]) {
+    background-color: var(--wash-hover);
+  }
+}
+
+@media (min-width: 64rem) {
+  .library-rail-item {
+    width: 100%;
+  }
+}
+
+/* A saved view: its delete button fades in over the count, so the name never moves */
+.library-rail-view {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.library-rail-view-count {
+  min-width: 20px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  text-align: right;
+}
+
+.library-rail-view-delete {
+  position: absolute;
+  right: 4px;
+  top: 2px;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 0;
+  background-color: transparent;
+  color: var(--ink-muted);
+  opacity: 0;
+  cursor: pointer;
+}
+
+.library-rail-view-delete:focus-visible {
+  opacity: 1;
+}
+
+.library-rail-view:has(.library-rail-view-delete:focus-visible) .library-rail-view-count {
+  opacity: 0;
+}
+
+@media (hover: hover) {
+  .library-rail-view:hover .library-rail-view-delete {
+    opacity: 1;
+    transition: opacity 120ms var(--ease-out);
+  }
+
+  .library-rail-view:hover:has(.library-rail-view-delete) .library-rail-view-count {
+    opacity: 0;
+  }
+
+  .library-rail-view-delete:hover {
+    color: var(--ink);
+  }
+}
+
+/* Touch has no hover: both stay visible, side by side */
+@media (hover: none) {
+  .library-rail-view:has(.library-rail-view-delete) > .library-rail-item {
+    padding-right: 30px;
+  }
+
+  .library-rail-view-delete {
+    opacity: 1;
+  }
+}
+
+.library-rail-removed {
+  display: flex;
+  height: 28px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+  color: var(--ink-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.library-rail-removed > button {
+  flex-shrink: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* ---- Awesome List preview ---- */
+
+.library-awesome-preview {
+  height: min(360px, 45dvh);
+  margin: 14px 0 0;
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  box-shadow: inset 0 0 0 1px var(--divider);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre;
+}
+
+/* ---- Health ---- */
+
+.library-health {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+}
+
+.library-health-bar {
+  display: flex;
+  height: 4px;
+  gap: 2px;
+}
+
+.library-health-bar > span {
+  min-width: 4px;
+  flex-basis: 0;
+  border-radius: 2px;
+}
+
+.library-health-action {
+  justify-self: start;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  cursor: pointer;
+}
+
+.library-health-action:disabled {
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+
+.library-health-tooltip {
+  position: absolute;
+  left: 10px;
+  bottom: calc(100% - 4px);
+  z-index: 30;
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  background-color: var(--surface-elevated);
+  box-shadow: var(--shadow-toast);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.library-health:focus-within .library-health-tooltip {
+  opacity: 1;
+  transition: opacity 120ms var(--ease-out);
+}
+
+@media (hover: hover) {
+  .library-health-action:hover:not(:disabled) {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .library-health:hover .library-health-tooltip {
+    opacity: 1;
+    transition: opacity 120ms var(--ease-out);
+  }
+}
+
+/* ---- Release timeline: a 2px axis from the first point to the last ---- */
+
+.library-timeline-item {
+  position: relative;
+  padding-left: 42px;
+}
+
+.library-timeline-item::before {
+  content: "";
+  position: absolute;
+  left: 20px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background-color: var(--border-strong);
+}
+
+.library-timeline-item:first-child::before {
+  top: 26px;
+}
+
+.library-timeline-item:last-child::before {
+  bottom: calc(100% - 26px);
+}
+
+.library-timeline-item:only-child::before {
+  display: none;
+}
+
+.library-timeline-point {
+  position: absolute;
+  left: 16px;
+  top: 21px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--ink-faint);
+  border-radius: 9999px;
+  background-color: var(--surface);
+  /* Cuts a small gap into the axis around the point */
+  box-shadow: 0 0 0 3px var(--surface);
+}
+
+.library-timeline-point[data-major="true"] {
+  border-color: var(--starlight);
+  background-color: var(--starlight);
+}
+
+.library-timeline-item + .library-timeline-item > .library-timeline-body {
+  box-shadow: inset 0 1px 0 var(--divider);
+}

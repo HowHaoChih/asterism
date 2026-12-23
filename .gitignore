@@ -1,0 +1,31 @@
+# Environment files: every variant (.env, .env.production, .env.staging, ...)
+# stays out of version control; the checked-in template is the only exception.
+.env*
+!.env.example
+
+config/follow.json
+config/follow.json.bak
+data/
+*.zip
+node_modules/
+dist/
+target/
+.vite/
+test-results/
+playwright-report/
+blob-report/
+.playwright/
+coverage/
+*.tsbuildinfo
+*.log
+.DS_Store
+
+# Credentials and editor/merge leftovers
+*.pem
+*.key
+*.p12
+*.keystore
+*.tmp
+*.orig
+*.rej
+*.bak

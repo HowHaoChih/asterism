@@ -1,0 +1,124 @@
+/* Settings only: section titles, the health index and the collapsible account cards. */
+
+.settings-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.014em;
+  color: var(--ink);
+}
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 760px);
+}
+
+.settings-sections {
+  display: grid;
+  gap: 48px;
+  min-width: 0;
+}
+
+.settings-anchor {
+  min-width: 0;
+  scroll-margin-top: 72px;
+}
+
+.settings-anchor:focus {
+  outline: none;
+}
+
+.settings-nav {
+  display: none;
+}
+
+/* 188 + 48 + 760 fills the 996px page column exactly. Below 1152px the index would squeeze the
+   fields, so the sections take the whole column. */
+@media (min-width: 72rem) {
+  .settings-layout {
+    grid-template-columns: 188px minmax(0, 760px);
+    column-gap: 48px;
+  }
+
+  .settings-nav {
+    display: block;
+    position: sticky;
+    top: 76px;
+    align-self: start;
+  }
+}
+
+.settings-nav ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-nav-item {
+  display: flex;
+  height: 28px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-radius: var(--radius-sm);
+  /* The label shares the page title's left edge; only the wash reaches past it */
+  margin-inline-start: -10px;
+  padding-inline: 10px;
+  font-size: 13px;
+  color: var(--ink-muted);
+  text-decoration: none;
+  transition:
+    background-color var(--dur-ui) var(--ease-out),
+    color var(--dur-ui) var(--ease-out);
+}
+
+.settings-nav-item[aria-current] {
+  background-color: var(--surface-active);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .settings-nav-item:hover {
+    color: var(--ink);
+  }
+}
+
+.settings-health[data-health="ok"] {
+  background: var(--status-ok);
+}
+
+.settings-health[data-health="off"] {
+  background: color-mix(in srgb, var(--ink-muted) 60%, transparent);
+}
+
+.settings-health[data-health="error"] {
+  background: var(--status-danger);
+}
+
+/*
+ * Closed state is `hidden="until-found"`, so find-in-page still reaches the fields.
+ * Engines without it fall back to a plain `hidden`; without `interpolate-size` it just snaps.
+ */
+.settings-fold {
+  interpolate-size: allow-keywords;
+  height: auto;
+  overflow: clip;
+  transition:
+    height var(--dur-overlay) var(--ease-out),
+    content-visibility var(--dur-overlay) allow-discrete;
+}
+
+.settings-fold[hidden] {
+  height: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-fold,
+  .settings-nav-item {
+    transition: none;
+  }
+}

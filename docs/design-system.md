@@ -1,0 +1,273 @@
+# Asterism Design System — Framed Celestial Workspace
+
+> **Design read:** a calm reading and triage tool for technical open-source curators. A parchment-stone frame by day and deep space by night, one raised porcelain or obsidian canvas, one ink (or moonlight) action colour, and one amber "starlight" that appears only where there is signal.
+
+**Canonical file:** `apps/web/src/styles/app.css`, imported once from `apps/web/src/main.tsx`. Components consume these custom properties and classes; no ad-hoc hex colours.
+
+---
+
+## 1. Principles
+
+1. **The workspace is an object.** The rail belongs to the frame, the canvas is raised from it, and sheets sit on the canvas. Separate layers with surface steps, hairlines and small shadows, not boxes inside boxes.
+2. **Actions are ink.** Primary buttons, active tabs, focus rings and links use `--accent`, which is near-black in light mode and moonlight in dark mode. There is no blue or violet brand colour.
+3. **Starlight means signal.** Amber marks consensus, star growth, NEW and "why it is trending". It never fills a button or decorates a heading. If everything on a screen is amber, nothing is.
+4. **Status is separate.** `--status-*` reports live state (connected, stale, failed). It is never used for tags or tabs.
+5. **Type and numbers carry the page.** Geist, tight headings, tabular figures.
+6. **Nothing moves unless the user moves it.** Switching views or tabs shifts no title, tab or column (section 5.1).
+
+---
+
+## 2. Color Tokens (`apps/web/src/styles/app.css`)
+
+### Surfaces and hairlines
+
+| Token | Dark | Light | Role |
+| --- | --- | --- | --- |
+| `--frame-bg` (alias `--rail`) | `#08090c` | `#efece6` | App frame and navigation rail |
+| `--surface-canvas` (alias `--bg`) | `#111319` | `#fcfbf9` | Raised main canvas; open ledgers sit directly on it |
+| `--bg-subtle` | `#14161d` | `#f5f3ee` | Quiet strip on the canvas |
+| `--surface` | `#171a21` | `#ffffff` | Cards, drawer, table panels |
+| `--surface-hover` | `#1b1e26` | `#f6f5f1` | Opaque hover for elements on `--surface` |
+| `--surface-elevated` | `#1d2029` | `#ffffff` | Dialogs, toasts, popovers, active segment |
+| `--surface-subtle` | `#191c23` | `#f4f2ed` | Segmented tracks, tag chips, quiet panels |
+| `--nav-active-bg` | `--surface-elevated` | `--surface` | Current view in the rail |
+| `--well-bg` | white at 4% | white at 62% | Search well in the rail |
+| `--ambient-near` / `--ambient-far` | blue at 3.5% / amber at 2.5% | gold at 3.5% / slate at 2.5% | `.celestial-ambient`; keep between 2.5% and 3.5% |
+| `--surface-active` | `rgba(255,255,255,0.055)` | `rgba(24,24,27,0.045)` | Selected row, neutral chips |
+| `--wash-hover` | `rgba(255,255,255,0.032)` | `rgba(24,24,27,0.03)` | Row hover; works on any surface |
+| `--field-bg` | `#0d0f14` | `#ffffff` | Text inputs and selects |
+| `--control-bg` / `--control-hover` | white at 5% / 9% | `#ffffff` / `#f6f5f1` | Secondary button |
+| `--chrome` / `--chrome-solid` | `rgba(17,19,25,0.88)` / canvas | `rgba(252,251,249,0.88)` / canvas | Sticky header, and its reduced-transparency fallback |
+| `--divider` (alias `--border-subtle`) | `rgba(255,255,255,0.055)` | `rgba(24,24,27,0.065)` | Row-to-row rules; never text |
+| `--border` | `rgba(255,255,255,0.075)` | `rgba(24,24,27,0.085)` | Structural dividers |
+| `--border-strong` | `rgba(255,255,255,0.14)` | `rgba(24,24,27,0.16)` | Inputs, buttons, keycaps |
+| `--highlight-top` | 1px inset white at 5.5% | 1px inset white at 90% | Lit top edge on raised elements |
+
+### Ink hierarchy
+
+| Token | Dark | Light | Role |
+| --- | --- | --- | --- |
+| `--ink` | `#f2f1ec` | `#161614` | Primary copy, repo names, headings |
+| `--ink-secondary` | `#b8b5ac` | `#47453f` | Supporting body, secondary controls |
+| `--ink-muted` | `#a5a299` | `#5e5b53` | Metadata, dates, placeholders, small labels |
+| `--ink-faint` | `#9c9990` | `#66635b` | De-emphasized text, disabled hints |
+
+### Action, starlight and signal
+
+| Token | Dark | Light | Usage |
+| --- | --- | --- | --- |
+| `--accent` (alias `--accent-solid`) | `#f4f3ee` | `#18181b` | Primary button, active tab, focus ring, links |
+| `--accent-hover` | `#ffffff` | `#2b2b30` | Primary button hover |
+| `--accent-ink` | `#111216` | `#fafaf9` | Text on `--accent`. Never hard-code white: dark mode needs dark text |
+| `--accent-soft` | `rgba(244,243,238,0.1)` | `rgba(24,24,27,0.07)` | Focus halo, active filter chip |
+| `--starlight` | `#f5b041` | `#b45309` | Icons, bars, dots, and text directly on `--surface-canvas` or `--surface` |
+| `--starlight-ink` | `#f5b041` | `#9a4508` | Amber **text** everywhere else, including on `--starlight-soft` |
+| `--starlight-soft` | `rgba(245,176,65,0.12)` | `rgba(180,83,9,0.09)` | Badge and callout fill |
+| `--starlight-wash` | `rgba(245,176,65,0.035)` | `rgba(180,83,9,0.025)` | Far end of the callout gradient |
+| `--starlight-line` | `rgba(245,176,65,0.3)` | `rgba(180,83,9,0.26)` | Badge and callout edge, text selection |
+| `--row-glow` | `rgba(245,176,65,0.07)` | `rgba(180,83,9,0.035)` | Left-edge glow inside `.row-selected` |
+| `--signal-accent` / `-soft` | `#7ba3f7` | `#3a5ba8` | Secondary data signal where amber is already in use |
+
+### Functional status
+
+| Token | Dark | Light | Usage |
+| --- | --- | --- | --- |
+| `--status-ok` / `-soft` | `#45c486` | `#166b36` | Verified connection, strong fit, live mode |
+| `--status-warn` / `-soft` | `#d99b38` | `#855000` | Stale repo (>365d), caution, rate limit |
+| `--status-danger` / `-soft` | `#eb7b83` | `#b51239` | Archived repo, errors, destructive actions |
+
+### Contrast rule
+
+All text is held to WCAG AA (4.5:1). `apps/web/src/views/explore/contrast.test.ts` checks every ink, status, `--starlight-ink`, `--signal-accent` and `--accent` value on every surface at rest, hovered and selected, plus each tinted chip, the search well, text under the ambient haze, the six avatar monograms and the primary button label. The frame counts as a surface. Change a token and that test tells you which pair broke.
+
+`--starlight` in light mode is only checked on `--surface-canvas` and `--surface`, which is why `--starlight-ink` exists. Disabled controls are exempt.
+
+### Elevation
+
+`--shadow-workspace` (the canvas), `--shadow-well` (pressed in), `--shadow-card`, `--shadow-card-hover`, `--shadow-control`, `--shadow-primary`, `--shadow-drawer`, `--shadow-dialog`, `--shadow-toast`. All except `--shadow-control` and `--shadow-primary` already contain their own 1px edge, so do not add a border as well. `--ring-border` is an alias of `--shadow-card`; `--ring-border-strong` is a plain 1px ring.
+
+---
+
+## 3. Typography & Optical Tracking
+
+- **Primary Sans (`--font-sans`):** `"Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "Hiragino Sans", "Segoe UI", sans-serif`
+- **Monospace (`--font-mono` / `.font-mono-code`):** `"Geist Mono Variable", "Geist Mono", ui-monospace, "Cascadia Mono", Consolas, "PingFang TC", "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "Hiragino Sans", monospace` — for repo slugs (`owner/name`), `@handles`, API keys/URLs, model IDs, tag chips, and `<kbd>` keys.
+- **CJK fallback:** both stacks must name CJK fonts before the generic family. Without them, Chinese text in `--font-mono` falls back to bitmap MingLiU on Windows.
+- **Weight Discipline:** `400` body, `500` interactive controls & labels, `560–600` headings & repo names. Avoid heavy `700`.
+- **Optical Tracking:**
+  - `.heading-page` (`21px`, weight `600`, `-0.022em`, `1.25` leading)
+  - `.heading-section` (`14.5px`, weight `600`, `-0.012em`, `1.35` leading)
+  - Body (`14px`, weight `400`, `0`, `1.55` leading, `max-w-[68ch]`)
+  - All counts, stars, dates, ratios, weights MUST use `.tabular` or Tailwind `tabular-nums` (`font-variant-numeric: tabular-nums`).
+
+---
+
+## 4. Iconography (`@phosphor-icons/react`)
+
+- `lucide-react` is removed. Use ONLY `@phosphor-icons/react`.
+- **Forbidden:** any icon whose name starts with `Spark` or `Magic` (e.g. `Spark*`, `Magic*`), decorative star/sparkle marks, emojis in UI chrome.
+- **Standard Weights & Sizes:**
+  - Default icons: `weight="regular"`, `size={16}` for nav/buttons, `size={14}` for inline metadata/controls.
+  - Active nav / saved indicator: `weight="fill"` (optional) or `weight="bold"`.
+  - **Bundled weights:** only `regular`, `bold` and `fill` are shipped. The Vite plugin `apps/web/src/build/phosphorWeights.ts` strips the unused Phosphor weights (`duotone` / `light` / `thin`) from the bundle, and a unit test fails the build if the UI starts using a weight outside that set.
+- **Semantic discipline:** destructive/removal actions use `Trash` (or `X`), never undo arrows; `ArrowCounterClockwise` is reserved for true undo/restore actions (Library skipped restore, Settings data reset). Credential visibility toggles use `Eye` / `EyeSlash` with explicit `aria-label` (`Show secret` / `Hide secret`).
+- **Brand Mark:** `AsterismLogo` (`apps/web/src/components/AsterismLogo.tsx`), the ⁂ triangle drawn as a constellation. Props: `size` (default `24`, legible from `16`), `className`, and `title` for standalone use. Base stars and tracks follow `currentColor`; the lead star is `--starlight`. Its four-point star belongs to the logo only and is not a general-purpose icon.
+
+---
+
+## 5. Shape, Components and Motion
+
+- **Radius:** `--radius-xs` (`5px`, keycaps, badges, tag chips), `--radius-sm` (`7px`, buttons, inputs, nav), `--radius-md` (`10px`, cards, toasts, callouts), `--radius-lg` (`12px`, dialogs), `--radius-canvas` (`14px`, the workspace canvas only). **No `rounded-2xl` card walls.**
+
+| Class | Use |
+| --- | --- |
+| `.btn-primary` / `.btn-secondary` / `.btn-ghost` | Buttons. At most one primary per decision; repeated list actions are secondary or ghost |
+| `.btn-press` | Press and colour transitions for custom buttons |
+| `.field-input` | Inputs and selects |
+| `.tab-underline` | Tabs; driven by `aria-selected`. Weight `500` in every state |
+| `.no-shift-label` | Label that turns bold when active; needs `data-label` with the same text |
+| `.search-well`, `.nav-item`, `.mode-capsule` | Rail only |
+| `.card-surface` | Card: surface, radius and shadow. Add your own padding |
+| `.card-interactive` | Added to `.card-surface` when the whole card is clickable |
+| `.row-interactive` | List row hover |
+| `.row-selected` | Selected row: starlight bar plus fading wash. Use on `--bg` or `--surface`, instead of inline selected styles, not on `<tr>` |
+| `.badge-starlight` | Consensus count, star growth, NEW |
+| `.badge-signal` | Secondary data signal |
+| `.badge-subtle` | Neutral label |
+| `.callout-starlight` | "Why it is trending" panel: fading amber wash, inner edge and a 2.5px light axis on the left |
+| `.text-starlight` | Inline amber text (uses `--starlight-ink`) |
+| `.kbd-chip` / `.kbd-key` | Keycaps. `.kbd-chip` sets `inline-flex` and a minimum width; `.kbd-key` leaves `display` to the caller |
+| `.kbd-on-accent` | Added to a keycap inside `.btn-primary` |
+| `.divider` | 1px rule |
+| `.sticky-chrome`, `.status-dot`, `.skeleton-line`, `.focus-ring-within` | Header material, state dot, loading line, wrapper focus ring |
+| `.drawer-panel`, `.drawer-backdrop`, `.dialog-surface`, `.toast-pill` | Overlays, entrance included |
+| `.drawer-enter`, `.modal-enter`, `.toast-enter` | Entrance only, for overlays that do not use the classes above |
+| `.count-flash` | A counter that just went up: amber for `400ms`, then back to its own colour |
+| `.count-tick` | The number inside a message that updates in place (`140ms`) |
+| `.sync-pop` | A status icon that was just confirmed (`220ms`). Add it only on the change from pending to synced (`hooks/useJustSynced.ts`), never because a stored state is synced |
+| `.orbit-ring`, `.orbit-ring-arc` | `14px` sync progress ring in the rail; drifts while the total is unknown |
+
+### 5.1 Zero-jitter layout
+
+`.app-frame` locks the window to `100dvh`. `main.workspace-scroll` is the only page scroller and reserves its scrollbar with `scrollbar-gutter: stable`, so short and long pages share one centre line. The scroll position resets before paint when the view changes.
+
+| Class | Use |
+| --- | --- |
+| `.page-shell` | Column: `max-width: 1060px`, `24px` side padding, `32px` from `640px` up |
+| `.page-chrome` | Sticky header material (`top: 0`, `z-index: 20`, blur). No border of its own |
+| `.page-header-row` | `56px`: `h1.heading-page` on the left, view actions on the right. Draws the hairline when it is the last row |
+| `.page-tabs-row` | `40px`: `.tab-underline` tabs over a 1px `--divider`. Scrolls sideways when narrow |
+
+```html
+<header class="page-chrome">
+  <div class="page-shell">
+    <div class="page-header-row"><h1 class="heading-page">…</h1><div>actions</div></div>
+    <div class="page-tabs-row"><div role="tablist" aria-label="…"><button role="tab" class="tab-underline">…</button></div></div>
+  </div>
+</header>
+<div class="page-shell">content</div>
+```
+
+`.page-chrome` must be the first element in the view. Banners go below it, otherwise they push the title down. A tab must not change weight, padding, border or icon size when it becomes active.
+
+Each tab strip draws one `2px` underline, tied to the selected tab with CSS anchor positioning (`anchor-name: --tab-on`, scoped to the strip), so it slides between tabs in `200ms` without moving them. Browsers without anchor positioning keep a separate bar under each tab.
+
+### 5.2 Avatars (`components/UserAvatar.tsx`)
+
+- `<UserAvatar login avatarUrl? size=24 className? />`: tries an `https` `avatarUrl`, then `https://github.com/{login}.png` (no API quota), then keeps a monogram in one of six muted tones (`--avatar-1` to `--avatar-6`, chosen by login hash). It is `aria-hidden`, so print the login next to it.
+- `<AvatarStack items max=3 size=20 className? />`: overlapping faces plus `+N`, announced as one image that lists every login. The cut-out ring is `--surface`; on another background set `--avatar-cut`.
+- Do not draw initials by hand. Tailwind's `dark:` variant follows the OS and not `data-theme`, so use tokens.
+
+- **Cascade:** `.field-input`, the page frame, cards, `.row-selected`, badges, `.callout-starlight`, `.text-starlight` and `.divider` live in `@layer components`, so Tailwind utilities override them. Buttons, tabs, keycap styling, headings and overlays are unlayered and beat utilities; override those with inline `style`.
+- **Motion:**
+  - Zero animation on keyboard triage (`J/K/S/X/O/Z`). Row hover fades in and clears at once for this reason.
+  - Name exact CSS properties (never `transition: all`).
+  - Press feedback is `scale(0.985)`. UI transitions run `160ms` on `--ease-out` (`cubic-bezier(0.22, 1, 0.36, 1)`).
+  - Exits never delay the state change. `ghostExit` (`lib/motion.ts`) plays the exit on an inert copy while the real element unmounts at once; the toast, command palette, safety dialog and triage drawer use it. The default exit is `140ms`, dialogs take `100ms`.
+  - `captureFlipRects` and `playFlip` slide at most 16 visible rows into place (`180ms`) after a pointer decision. Keyboard decisions stay instant.
+  - `.count-flash`, `.count-tick` and `.sync-pop` play once per mount. Change the element's `key` to play one again.
+  - Overlays enter with keyframes: drawer `320ms`, dialog `200ms`, toast `240ms`. The drawer settles without overshoot, since a bounce would open a gap at the screen edge.
+  - `prefers-reduced-motion` and `prefers-reduced-transparency` are both honoured.
+
+---
+
+## 6. Per-View Architectural Direction (Zero Repeated Templates)
+
+> Every view uses the shared page frame from section 5.1. Views still on `max-w-[1040px]` and `.sticky-chrome` are to be moved to it.
+
+1. **Shell & Sidebar (`Sidebar.tsx`, `App.tsx`)**: `232px` rail on `--frame-bg` with no edge of its own, next to `.workspace-canvas` (`8px` from the top, right and bottom, `14px` radius, `--shadow-workspace`, lit top edge) with `.celestial-ambient` laid over its top right. Below `md` the canvas is full-bleed. The rail holds `AsterismLogo` (`24px`), the wordmark and a `.mode-capsule` (green dot when live, amber dot for the demo snapshot), then the `.search-well` and `32px` `.nav-item`s with a right-aligned tabular count. The current view is lifted on `--nav-active-bg`. The bottom utility block is two `32px` rows under one hairline (sync, then language / theme / shortcuts). NO boxed card inside the rail. While a sync runs, an orbit ring (`14px`, `.orbit-ring`) replaces the status dot in the same slot, and the Library count flashes when it goes up. After a pointer click on a nav item, focus moves to `main`. `Alt` + `1`–`4` opens the four views in rail order. Consecutive decisions of one kind, each within `3s` of the last, share one toast that counts up and is undone one repository at a time. The toast is centred on the content column and sits `24px` above the bottom edge plus `--batch-bar-offset`.
+2. **Explore (`ExploreView.tsx`) — Open Architectural Signal Ledger**: the shared page header holds the title, the quiet "fill summaries" action and four `.tab-underline` mode tabs — 共識訊號 (`consensus`), 獨家寶藏 (`gems`), 為你推薦 (`for_you`), and 趨勢前沿 (`trending`, with a global / tailored scope toggle). The filter toolbar (`.sticky-chrome`, `30px` controls) sticks below it at `96px`. From `768px` the search field grows from `180px` to `280px` on focus over free space, so no neighbour moves. The stream renders directly on `--bg` with `1px` `--divider` rules (NO outer box!).
+   - **Headlines:** in Consensus and For You the first three rows (`data-lead`) are headlines: owner and strongest reason, a `17px` name and a two-line `15px` summary. A `28px` "remaining" rule follows them. `views/explore/signalScope.ts` freezes the choice when the tab or a filter changes, so a decision never resizes another row.
+   - `RepoRow`: every other row is two lines, `76px` high from `640px` up. Line 1 is the mono repo name, badges and the strongest reason, plus fixed metric columns (language, stars, growth) that align down the list; line 2 is a one-line summary with the actions on the right. Handles, licence and the full explanation sit behind the "why" button.
+   - **Growth column:** the star gain as `.badge-starlight`, or, without one, `ResonanceTrack`: one dot per curator at the real star date on a `90` or `180` day axis, the newest in `--starlight`. Trending shows the daily rate as text over a `2px` log-scale bar, amber for the top three only.
+   - Row actions are all `.btn-ghost`. Only Keep is always visible; why, brief, skip, checkbox and GitHub link appear on hover, focus and selection, are always visible on touch, and always reserve their space. The selected row uses `.row-selected` and swaps action icons for `S` / `X` keycaps.
+   - `BatchActionBar`: floating `44px` toolbar on `--surface-elevated` with `--shadow-toast`, `20px` from the bottom. It holds the only `.btn-primary` in the list and sets `--batch-bar-offset: 56px` while mounted, which lifts the toast and row scroll margin clear of it.
+   - `WeeklyDigestModal`: the weekly brief, a `.dialog-surface` reader up to `720px` wide with a `48px` toolbar (AI edit, copy, download, close). Sections use `.heading-section` with hairline dividers, not nested cards.
+3. **Deep Triage Drawer (`TriageDrawer.tsx`) — Reading Brief**: slide-over panel on `--surface`, `min(560px, 92vw)` wide. From `1280px` it is a peek: the backdrop is a light tint without blur (`.triage-backdrop`), so the list beside it stays readable. It has an opaque `56px` header (position, GitHub, copy, close, and the repo name once the title has scrolled away) and an opaque `60px` footer on `--surface-elevated`. The footer holds prev / next, the optional remark, and the decision buttons. Reading order: identity, verdict and one-sentence conclusion beside a `2.5px` axis in the verdict colour (`.verdict-conclusion`), a single `.callout-starlight` for "why it is trending", highlights, community discussion, library comparison and `starredBy`, then the reader's note. Health, evidence, topics and grounding sources are folded into one `<details>`, closed by default. No boxed cards other than the callout. `starredBy` is drawn as `ResonanceTimeline`, the same track at reading size with avatars. The drawer receives `state.events`, so the track and the "curators" row of a comparison use each person's own star date. Similar tools open in place with a way back. `StarSparkline` draws recorded daily star counts as an `88×22px` line with a `1.5px` stroke, in `--starlight` when growth is surging or accelerating and `--ink-secondary` otherwise; below three snapshots it renders nothing. `X` skips at once, as in the list; `Shift` + `X` or the arrow beside Skip opens the reasons.
+4. **Library (`LibraryView.tsx`) — Star Workspace**: the shared page header with underline tabs. All small text uses `--ink-muted`. The rows, rail, health bar and release timeline are described in item 6; their styles live in `views/library/library.css`.
+   - `已略過`: Dense single-row hairline recovery ledger with `ArrowCounterClockwise` restore.
+5. **People (`PeopleView.tsx`) — Tastemaker ROI Table + Asymmetric Editorial Taste Profile**:
+   - `追蹤中`: `RosterTable`, a fixed-layout `<table>` with right-aligned tabular columns. Signals and consensus share one layered bar: the track is every signal, the solid part those others share. A keep rate from fewer than three decisions is shown as a fraction without a bar. Weight is four ticks from `0.5×` to `2×` (`WeightTicks.tsx`), and one click sets it. It scrolls inside its own container on narrow screens. Adding a person is a popover in the page header (`AddPersonPopover.tsx`). The Cold Start gallery (7.5) comes first when nobody is followed, and after the roster otherwise.
+   - `發掘人物`: 2-column `SuggestionCard` grid (`.card-surface`). A card opens with the shared repositories, up to three named and the rest counted; the strongest suggestion spans both columns. Dismiss appears on hover and focus; follow is `.btn-secondary`. A collapsible strip of excluded people follows.
+   - `品味畫像`: 12-column asymmetric split (`lg:grid-cols-12`, 7 left / 5 right) — left holds editorial summary prose + hairline-divided toggleable rules & add form; right holds refined `3px` monochrome/accent language proportion bars + mono topic index.
+   - `星群關係圖` (`views/people/ConstellationGraph.tsx`, `ConstellationPanel.tsx`): an interactive star chart with you at the centre. Distance is taste match (shared stars, keeps and consensus), size is the number of stars, and an amber ring marks the top contributors. Lines are curved and clickable, and list the repositories both ends share. The panel names the three closest contributors at rest and the hovered or selected person otherwise. The legend chips filter, and a double click on a star zooms in. The panel is a `264px` column beside the map; below `760px` of container width it becomes an `88px` bar inside the chart. The lines draw in once per session, and star positions never change with interaction.
+   - `品味時間軸` (`views/people/TasteTimeline.tsx`): one proportional bar per month in a single ink scale of four steps. Amber marks only the band that grew the most. Months without activity keep a hollow dot, so a long pause still looks long.
+6. **Star Manager — Library Dual-Column Star Workspace**
+   - The Library view is a two-column workspace: a narrow **smart-list rail** (`views/library/SmartListRail.tsx`) on the left and the unified entry list on the right. The rail groups `28px` `.library-rail-item`s under `全部` / `工作流` / `整理` headings, each with a `.tabular` count. The active list gets `--surface-active` and a `2px` starlight bar, never a box. Workflow lists carry a `StageRing`, a `14px` orbit that is empty, one third, two thirds or full. Empty `整理` lists fold behind one "more" button.
+   - `HealthSummary` closes the rail: a `4px` bar split into healthy / stale / archived in `--status-*` colours and one action (organize what has no list). Score and counts wait in its tooltip.
+   - The entry list merges **all GitHub Stars** with the Asterism collection inside one `.card-surface`, separated by hairlines. Each entry is a `LibraryRepoCard` row, at least `72px` high on a fixed `20px / 1fr / 216px` grid: checkbox; mono name, one-line summary and note; stars, language and last push. It shows only what differs: archived, deprecated or failed-sync badges, a stage other than `inbox`, and up to two tags. On hover, focus and selection the stage, list, note and menu buttons replace the facts by opacity alone, so no width changes. A saved entry has a filled bookmark; its label says whether the repository is starred on GitHub as well.
+   - `LibrarySearchBar` renders the structured query as removable **query chips**: each chip is a `.badge-subtle` pill with the filter text in mono; removing a chip rewrites the query. A plain word is not a chip.
+   - `ReleaseRadarPanel` lists new versions newest-first on a `2px` timeline (`.library-timeline-item`). Breaking and major versions have a filled `--starlight` point, the others a hollow one. The impact badge is `--status-danger` for breaking, `.badge-starlight` for major, `.badge-signal` for minor and `.badge-subtle` for the rest; the release date is `.tabular`. An empty radar, and a Library without similar tools, shows a `StarChartEmpty` chart.
+   - `ClusterView` groups semantically similar tools. A cluster is a `.card-surface` with the cluster title in `.heading-section` and member rows as hairline-separated lines, not nested cards.
+   - `ExportStudioMenu` (OPML 2.0, weekly Markdown digest, Obsidian frontmatter bundle, shareable Starter Pack) is a `.dialog-surface` popover; each entry shows the format and the record count.
+7. **Command Palette (`components/CommandPalette.tsx`)**: a centred `.dialog-surface` overlay opened with `Cmd`/`Ctrl` + `K`. It has a single `.field-input` search row, then the result groups — actions, repositories, tastemakers — each row showing a mono name, a `--ink-muted` detail line, and a right-aligned `.tabular` count. An empty query starts with "Continue reading": up to three repositories opened in the drawer this session, newest first. The view actions show their `Alt` + number keys. The active row uses `.row-selected`; the palette keeps its focus trap while open and restores focus to the trigger on close.
+8. **Settings (`SettingsView.tsx`) — Grouped Preference Cards**: `max-w-[760px]` stack inside the shared column, `48px` between groups. From `1024px` a sticky `188px` chapter index (`SettingsNav`) sits on the left; the dot after each name is that section's live health in `--status-ok`, muted ink or `--status-danger`, repeated as text for screen readers. Every group has a `.settings-title` (`16px`), description and quiet status outside, above one `.card-surface` whose `SettingsRow`s are divided by `--divider`. A row is at least `52px` tall with label and hint on the left and a `240–320px` control on the right, stacked below `sm`. Booleans use `Switch`, selects use `SelectField`. NO `rounded-2xl`, no cards inside cards.
+   - **Connected sections fold:** once GitHub or AI works, `SettingsFold` reduces it to one summary row of at least `60px` with a Manage button. It stays open for a missing setup, an unsaved draft or a failed check, and nothing moves while the form has focus. Closed content is `hidden="until-found"`, so find-in-page still reaches it. Protocol, model ID and key source are in the advanced panel.
+   - Order, as in the index: General (language), GitHub, Gist Sync, AI summaries, Signal & Gem Rules, Data. Data also holds Local Bridge (only when available in local dev/preview or desktop bootstrap) and the demo reset.
+   - The GitHub group is the connection/execution-mode anchor: in Tauri v2 it identifies the **Desktop Native** runtime with a short explanation (native Rust HTTP proxy with SSRF guard + atomic local file storage + OS Keychain secret management).
+   - Username/PAT and manual API Key fields keep local draft state and commit on blur or the **Apply** action (never on every keystroke). PAT/API Key inputs use `autoComplete="off"`, `spellCheck={false}`, and an Eye/EyeSlash show/hide toggle with `aria-label`. The PAT field links to GitHub's fine-grained PAT creation page in a new tab (`target="_blank" rel="noopener noreferrer"`) and notes that no PAT is required to try the app (anonymous limit ~60 req/hr). Verification results render inside `role="status" aria-live="polite"` regions.
+
+---
+
+## 7. 新元件規則（可核對）
+
+> 下列每條規則都對應到實際程式碼的 class / token，可直接對照檢查。
+
+### 7.1 NEW 徽章（新增訊號）
+
+- 位置：`apps/web/src/views/explore/RepoRow.tsx`（`data-testid="new-badge"`）。
+- **樣式：** 使用 `.badge-starlight`。同列已有琥珀色成長數字時，改為 `6px` `--starlight` 圓點 + `--ink-secondary` 文字，維持每列最多一個琥珀徽章。清單中超過 40% 為新訊號時，全部改為 `5px` 圓點（說明文字仍在 `aria-label`／`title`）。
+- **狀態色限制：** 這是「訊號徽章」不是「狀態徽章」，因此只用 `--starlight` 系列，**不得**使用 `--status-ok/warn/danger`；狀態色保留給 live 狀態點與錯誤橫幅。
+- **文案：** 徽章文字走 `explore.newBadgeLabel`（en 為 `NEW`，zh-TW／zh-CN 為 `新`、ja 為 `新`、ko 為 `새`），說明文字走 `explore.newBadgeTitle`；皆經 `t()` 取自 5 語系訊息目錄，不得硬編碼。
+
+### 7.2 只看新訊號 Toggle
+
+- 位置：`apps/web/src/views/explore/ExploreFilterBar.tsx`（`data-testid="only-new-toggle"`）。
+- **樣式：** 高 `30px`、`--radius-sm` 圓角、透明底 + `inset 0 0 0 1px var(--border-strong)`、文字 `var(--ink-secondary)`；啟用時改為 `--starlight-soft` 底 + `inset 0 0 0 1px var(--starlight-line)`、文字 `var(--starlight-ink)`（篩選的是 NEW 訊號，因此可用琥珀色）。
+- **無障礙：** 必須帶 `aria-pressed`、`aria-keyshortcuts="N"`；數量用 `.tabular` 顯示在標籤右側。
+- **停用狀態：** 當新訊號數為 0 時使用 `aria-disabled="true"`（取代原生 `disabled`，保留可聚焦與可發現性），點擊為 no-op；移除外框、文字降為 `var(--ink-muted)`、`cursor-not-allowed`，不另加 `opacity`（仍需保留 `title` 說明原因）。
+
+### 7.3 分頁「顯示更多」
+
+- 位置：`apps/web/src/views/ExploreView.tsx`（`ROW_PAGE_SIZE = 80`，定義於 `views/explore/helpers.ts`）。
+- **樣式：** 使用 `.btn-secondary`（不可用 `.btn-primary`，它是次要動作），文字 `12.5px`，置中於列表末端、上方留 `pt-6`。
+- **計數：** 「已顯示 N / M」用 `.tabular` + `11.5px` + `var(--ink-muted)`，並帶 `aria-live="polite"`。
+- **文案來源：** 分頁按鈕與計數分別走訊息目錄鍵 `explore.pager.more`（`{count}`）與 `explore.pager.shown`（`{shown}`、`{total}`），5 語系齊備，**不得**出現硬編碼語系字串。
+
+### 7.4 常駐同步錯誤橫幅
+
+- 位置：`apps/web/src/views/explore/ExploreSyncBanner.tsx`（`data-testid="explore-sync-banner"`）。
+- **樣式：** 限流用 `--status-warn-soft` 底 + `--status-warn` 圖示；其他失敗用 `--status-danger-soft` 底 + `--status-danger` 圖示；底部 `1px` `--border-subtle` 分隔線（不另加框、不用圓角卡片）。
+- **行為：** **常駐、不自動消失**——只有使用者按下關閉或重試成功才移除；`role="alert"` 只宣讀一次。
+- **尺寸：** 單列最小高度 `36px`，內容對齊 `max-w-[1040px]` 欄；警示圖示 `size={16}` + `weight="fill"`，標題與訊息同列 `12.5px`，`md` 以上單行截斷（完整文字放 `title`）、以下換行；重試時間 `.tabular`；重試為 `26px` 高的 `.btn-secondary`、關閉為 `.btn-ghost`。
+
+### 7.5 冷啟動卡片（Cold Start）
+
+- 位置：`apps/web/src/views/coldstart/ColdStartCard.tsx`、`views/coldstart/FollowingImportPanel.tsx`。
+- **樣式：** 外層不加框。GitHub following 匯入為一張 `.card-surface`；Starter Pack 為 `md:grid-cols-2` 雙欄畫廊，每張 `.card-surface .card-interactive`、最小高度 `148px`，展開名單時橫跨兩欄（不使用 `rounded-2xl`）。
+- **圖示：** 每個組合有自己的迷你星座（`views/people/MiniConstellation.tsx`，由組合 id 決定形狀），連線在 hover 與聚焦時變亮，已套用後保持點亮；標題前不放圖示，**禁止** `Spark*` / `Magic*` 系列圖示（見 §4）。
+- **文字層級：** 標題 `.heading-section`、分區小標 `13px` + `--ink`、說明文字 `--ink-muted`、人數 `.tabular` + `--ink-muted`。
+- **互動：** 只有 GitHub following 匯入流程可用 `.btn-primary`；套用組合為 `.btn-secondary`（已套用時為停用的 `.btn-ghost` + `Check`），名單切換為 `.btn-ghost`。
+- **語系：** 所有可見文案（含錯誤狀態）必須走 `tr()` 訊息目錄，5 語系齊備；錯誤訊息使用 `coldstart.error.*` 鍵，**不得**顯示未經在地化的原始錯誤字串（store 已在地化的訊息可直接顯示）。
+- **空狀態語氣：** 未設定 GitHub 帳號時以說明 + 「前往設定」引導，語氣與錯誤狀態一致（陳述事實 + 下一步），不使用驚嘆號或指責語氣。
+- **策展人數量：** 每張 Starter Pack 卡片顯示該組合的策展人人數（十組合計 205 位），數字用 `.tabular`，接在頭像堆疊之後，不放進標題。

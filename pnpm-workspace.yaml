@@ -1,0 +1,18 @@
+packages:
+  - "packages/*"
+  - "apps/*"
+
+# Avoid symlinks in node_modules (Windows may reject traversing them with
+# os error 448). Hoisted layout + injected workspace packages use hardlinks.
+nodeLinker: hoisted
+injectWorkspacePackages: true
+dedupeInjectedDeps: false
+# Keep the hardlinked copy of @asterism/core fresh when its scripts run.
+syncInjectedDepsAfterScripts:
+  - build
+  - test
+  - typecheck
+  - eval
+
+allowBuilds:
+  esbuild: true

@@ -1,0 +1,48 @@
+[package]
+name = "asterism-desktop"
+version = "0.1.0"
+description = "Asterism desktop shell (Tauri v2) with native storage, HTTP, and secret ports"
+license = "MIT"
+edition = "2021"
+rust-version = "1.92"
+publish = false
+
+[lib]
+name = "asterism_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "gzip", "brotli"] }
+tokio = { version = "1", features = ["time", "net", "rt", "macros", "sync"] }
+tauri-plugin-opener = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2.5"
+tauri-plugin-global-shortcut = "2"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = "4"
+windows-sys = { version = "0.101", features = ["Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = "4"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = "4"
+libloading = "0.9"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

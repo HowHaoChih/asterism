@@ -1,0 +1,292 @@
+# Asterism Desktop (Tauri v2)
+
+`apps/desktop` wraps the `apps/web` UI in a Tauri v2 shell. The ports declared in
+`packages/core/src/ports.ts` are bound to native Rust code, so the desktop app does not need the
+Vite `local-bridge` dev server.
+
+| Port | Native binding | Rust module |
+| --- | --- | --- |
+| `HttpPort` | `desktop_http_request`: reqwest, no CORS limits, request and response headers (ETag) passed through; `desktop_http_cancel` aborts an in-flight request by id | `src-tauri/src/http.rs`, `security.rs`, `lib.rs` |
+| `StoragePort` | `storage_load_state` / `storage_save_state` / `storage_get_cache` / `storage_set_cache`: JSON documents in the OS app data dir (`state.json` with a revision envelope, `cache/<fnv1a64>.json`), written atomically (temp file, fsync, rename) under a write lock; `storage_save_state` takes `expected_revision` for compare-and-swap | `src-tauri/src/storage.rs` |
+| `SecretPort` | `secret_get` / `secret_set` / `secret_clear`: OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service) via `keyring`; the webview `localStorage` copy is a fallback only if the keychain command fails | `src-tauri/src/secrets.rs` |
+| Window | `desktop_set_window_badge`: shows the unread signal count in the window title (`Asterism (5 new)`); window geometry is saved to `window-state.json` in the app data dir | `src-tauri/src/badge.rs`, `window_state.rs` |
+| Window theme | `desktop_set_window_theme`: `"dark"`, `"light"` or `"system"` for the native title bar and window frame | `src-tauri/src/theme.rs` |
+| System tray | native tray icon with a tooltip set by `desktop_set_tray_summary` (`Asterism · 12 unread signals`), a menu for quick navigation, star sync and quit (`asterism:tray-action` event), left-click and double-click to restore the window, and close-to-tray | `src-tauri/src/tray.rs` |
+| Single instance | a second launch exits and brings the running window back to the foreground, through `tauri-plugin-single-instance` | `src-tauri/src/lib.rs` |
+| Notifications | `desktop_notify_signals`: native OS notifications for new signals; the title and body are sanitized (control characters and bidi overrides stripped, length capped) before the OS sees them | `src-tauri/src/notifications.rs` |
+| Links | `desktop_open_external_url`: opens `http`/`https` links in the default browser through `tauri-plugin-opener`; a click handler and `window.open` wrapper in `adapters/tauri.ts` route links there | `src-tauri/src/opener.rs` |
+| Global shortcut | `desktop_set_global_shortcut`: optional system-wide shortcut that toggles the main window; none is registered by default | `src-tauri/src/shortcut.rs` |
+| Diagnostics | `desktop_open_data_dir`: opens the app data dir in the system file manager; `desktop_runtime_info`: read-only version, platform, and tray facts | `src-tauri/src/diagnostics.rs` |
+| Bootstrap | `desktop_bootstrap`, `desktop_ollama_models`: env var names/booleans, `follow.json`, local Ollama models, `dataDir`, version/runtime metadata | `src-tauri/src/lib.rs`, `follow_config.rs` |
+
+The web app picks the adapter in `apps/web/src/adapters/index.ts`. When
+`window.__TAURI_INTERNALS__` is present it uses `apps/web/src/adapters/tauri.ts`. Otherwise it
+keeps the browser and local-bridge adapters, so web builds behave exactly as before.
+`@tauri-apps/api/core` is dynamic-imported only inside `tauri.ts`, so the plain web bundle never
+calls native code.
+
+## Security model
+
+The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
+
+- **SSRF guard.** Only `http:` and `https:` targets are allowed, and URLs with embedded
+  credentials are refused. The guard blocks RFC1918, loopback, link-local and cloud metadata
+  (`169.254.*`, `metadata.google.internal`), CGNAT, IPv6 ULA and link-local, IPv4-mapped IPv6,
+  and `.local`, `.localhost` and `.internal` hosts. The one exception is local Ollama on port
+  `11434` or the loopback `OLLAMA_HOST`. Every redirect hop is checked again.
+- **GitHub token scope.** `GITHUB_TOKEN` and `GH_TOKEN` are injected only for
+  `https://api.github.com`.
+- **LLM key scope.** Keys come only from an allowlist of env vars: the known provider vars plus
+  the `api_key_env` names in `follow.json`. `GITHUB_TOKEN` can never be used as an LLM key. A key
+  is injected only for an origin that a built-in preset or a `follow.json` profile binds to that
+  variable.
+- **No raw env secrets in the webview.** Bootstrap returns env var names and booleans only. A
+  caller-supplied key (Settings, manual mode) always takes precedence, and nothing is injected
+  alongside it.
+- **Least-privilege IPC.** `build.rs` declares an app manifest, so each custom command is opt-in.
+  `capabilities/main.json` grants only the nineteen native commands to the `main` window
+  (`desktop_bootstrap`, `desktop_ollama_models`, `desktop_http_request`, `desktop_http_cancel`,
+  `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache`,
+  `secret_get`, `secret_set`, `secret_clear`, `desktop_set_window_badge`, `desktop_open_external_url`,
+  `desktop_notify_signals`, `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_open_data_dir`,
+  `desktop_set_global_shortcut`, `desktop_runtime_info`), plus
+  `core:event:allow-listen` and `core:event:allow-unlisten` for the tray menu actions.
+  `core:default` and all other plugin/permission surfaces are omitted, so the webview cannot emit
+  events or call Tauri window, filesystem, or shell APIs.
+- **External links.** `desktop_open_external_url` refuses every scheme except `http` and `https`,
+  URLs without a host, embedded credentials, percent-encoded hosts, backslashes, whitespace, control
+  characters, invisible and bidi characters, and URLs over 4 KB (4096 bytes). It also refuses
+  loopback, private-network, link-local and cloud metadata hosts, single-label names such as
+  `router`, and suffixes such as `.lan` and `.corp`; only debug builds may open the Vite dev server.
+  Hosts are checked as written, without a DNS lookup. No shell is involved, and
+  `tauri-plugin-opener` is used as a Rust library only: it is not registered, so no `opener:*`
+  permission (such as opening local paths) exists for the webview.
+- **Data folder.** `desktop_open_data_dir` takes no arguments. It can only open the app's own data
+  dir, so the webview cannot pass it a path.
+- **CSP.** `connect-src` is limited to `'self'` and IPC, so all network traffic goes through the
+  native port. `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, and
+  `frame-ancestors 'none'` are also set.
+- **CSP `img-src` allowlist.** GitHub avatars are loaded from
+  `https://github.com/<login>.png?size=80`, which answers with a `302` redirect to
+  `https://avatars.githubusercontent.com/u/<id>`. Both hosts are therefore listed explicitly in
+  `img-src` (`'self' data: blob: https://github.com https://avatars.githubusercontent.com`); without
+  the CDN host the redirect target is blocked and the avatar stays blank. No wildcard (`*`) and no
+  plaintext `http:` source is allowed. `apps/desktop/src-tauri/src/security.rs` parses
+  `tauri.conf.json` at test time and asserts this allowlist (and that `connect-src` stays local
+  only), so a future CSP edit cannot silently break avatars or widen the network boundary.
+- **Release hardening.** `devtools` is disabled in the window config and the `tauri` crate's
+  `devtools` feature is not enabled, so release installers do not expose the web inspector.
+  The window opens centred (`center: true`) with a `backgroundColor` of `#0E1016`, matching the
+  obsidian icon base, so the native frame never flashes white while the webview boots. Saved
+  geometry still takes precedence over the centred default once `window-state.json` exists.
+  Window size, position, and maximized state are saved natively to `window-state.json` in the
+  app data dir (atomic write, debounced on move/resize, flushed on close and on exit) and clamped
+  to the available monitors before the window is first shown, so a window last used on an
+  unplugged monitor comes back centred on the primary one. No webview API or extra permission is
+  involved.
+
+`follow.json` is looked up in this order:
+
+1. `$ASTERISM_FOLLOW_CONFIG`
+2. `<app config dir>/follow.json`
+3. `config/follow.json` in the working directory or up to four parent directories (a repo checkout)
+
+## System tray, notifications, and close-to-tray
+
+- **Native system tray.** `src-tauri/src/tray.rs` creates a tray icon (`main-tray`) with a
+  tooltip that tracks the unread signal count (see "Tray summary" below) and a right-click menu
+  (see "Tray menu and the `asterism:tray-action` event" below). Left-clicking or double-clicking the icon calls
+  `unminimize()`, `show()`, and `set_focus()` so the main window comes back to the foreground
+  from a minimized or hidden state.
+- **Close-to-tray.** Clicking the window's title bar X button does not quit the app. The close
+  request is intercepted (`api.prevent_close()`), the current window geometry is flushed to
+  `window-state.json`, and the window is hidden, so Asterism keeps running in the system tray
+  like Linear, Raycast, or Discord. A `AtomicBool`-backed `AppQuittingState` distinguishes this
+  from a real quit: it is set by the tray's `Quit Asterism` entry and by an OS-level quit
+  (`RunEvent::ExitRequested`), and once set it is never cleared, so a window close that arrives
+  during a quit is not absorbed by the tray.
+- **No tray, no close-to-tray.** The tray icon is only created when the platform supports it
+  (on Linux, `libappindicator`/`libayatana-appindicator` must be present; a missing library is
+  detected before the tray is asked for, because `libappindicator` panics when it is absent).
+  When the tray could not be created, `should_hide_to_tray` returns `false` and the window
+  closes for real, so the app never becomes unreachable.
+- **Tray summary.** `desktop_set_tray_summary(unread_count, status_text)` sets the tooltip:
+  `Asterism · 12 unread signals`, `Asterism · 12 unread signals — <status>`,
+  `Asterism — <status>`, or `Asterism — All caught up` when nothing is unread and no status is
+  given. Control characters and bidi overrides are stripped from the status, which is capped at
+  120 characters; the whole tooltip is cut to 127 UTF-16 units, the Windows limit. Without a tray
+  the command succeeds and does nothing. `desktop_set_window_badge` also updates the tooltip, but
+  only when the count changed, so it does not wipe a status sent with the same count.
+- **Single instance.** `tauri-plugin-single-instance` is registered first and Rust-side only.
+  Starting Asterism again exits the new process before it opens a window or touches the stored
+  state, and the running instance calls `unminimize()`, `show()`, and `set_focus()` on its main
+  window. The lock is keyed by the app identifier, so `pnpm desktop:dev` also hands over to an
+  installed Asterism that is already running; quit that one from the tray first.
+- **Native notifications.** `desktop_notify_signals` posts an OS notification for new signals
+  through the notification plugin (`src-tauri/src/notifications.rs`). The plugin is registered
+  Rust-side only, and the webview gets no notification permission of its own; the signal title
+  and source are sanitized before they are shown.
+- **External links.** `desktop_open_external_url` opens `http`/`https` links in the default
+  browser through `tauri-plugin-opener` used as a library only (see the security model above).
+
+### Tray menu and the `asterism:tray-action` event
+
+A separator divides the groups: show, navigation, sync, quit.
+
+| Menu id | Label | Action | Event payload |
+| --- | --- | --- | --- |
+| `show` | `Show Asterism` | shows and focuses the main window | none |
+| `nav_explore` | `Explore Signals` | shows the window, then emits | `{ "kind": "navigate", "view": "explore" }` |
+| `nav_library` | `My Library` | shows the window, then emits | `{ "kind": "navigate", "view": "library" }` |
+| `nav_people` | `People & Constellation` | shows the window, then emits | `{ "kind": "navigate", "view": "people" }` |
+| `sync_now` | `Sync Stars Now` | shows the window, then emits | `{ "kind": "sync" }` |
+| `quit` | `Quit Asterism` | sets `AppQuittingState`, saves the window geometry, exits | none |
+
+As a TypeScript type, the payload is:
+
+```ts
+type DesktopTrayAction =
+  | { kind: "navigate"; view: "explore" | "library" | "people" }
+  | { kind: "sync" };
+```
+
+- Rust only shows the window and emits the event. `listenDesktopTrayActions` in
+  `apps/web/src/adapters/tauri.ts` validates the payload, ignoring a `kind` or `view` it does not
+  know, and `App.tsx` changes the view or runs the sync.
+- Events are not queued: one emitted before the webview has registered its listener is lost.
+- Subscribing needs `core:event:allow-listen` and `core:event:allow-unlisten`, the only event
+  permissions in `src-tauri/capabilities/main.json`.
+
+## Global shortcut
+
+`desktop_set_global_shortcut(shortcut)` registers one system-wide shortcut and returns it in
+canonical form, such as `CommandOrControl+Shift+A`. `null`, an empty string, or only spaces clears
+it; other blank text, such as a line break, is refused and leaves the current shortcut in place.
+
+- **Off by default.** Nothing is registered at launch, and Rust does not save the choice. The UI has
+  to store it and set it again on each start.
+- **Behaviour.** If the main window is visible and focused, the shortcut hides it to the tray, or
+  minimizes it when there is no tray. Otherwise it restores, shows, and focuses the window.
+- **Accepted.** Modifiers plus one of `A`-`Z`, `0`-`9`, or `Space`, in any order and case. `Ctrl`
+  becomes `CommandOrControl` on Windows and Linux; on macOS `Control` and `Command` stay separate.
+- **Refused.** Line breaks, tabs, and any other character outside printable ASCII, even around a
+  valid shortcut; a repeated modifier; and anything else, including function keys, `Tab`, `Delete`,
+  and `Escape` (so `Alt+F4` and `Ctrl+Alt+Delete`); Ctrl or Command as the only modifier (`Ctrl+C`,
+  `Ctrl+V`); Shift as the only modifier; the Windows key; `Alt+Space` on Windows and Linux; and
+  macOS system shortcuts such as `Command+Shift+4`, `Control+Command+Q` (lock screen), and
+  `Command+Option+Space`.
+- **Changing it.** The old shortcut is unregistered before the new one is registered. If the new one
+  is refused, the old one is put back.
+- **AltGr.** On Windows, AltGr is the same as `Ctrl+Alt`, so a `Ctrl+Alt+<letter>` shortcut can take
+  over a character typed with AltGr on some keyboard layouts.
+- **Linux.** Works in X11 sessions only. Under Wayland the command returns `shortcut_unavailable`.
+
+Errors are strings of the form `<code>: <message>`:
+
+| Code | Meaning |
+| --- | --- |
+| `shortcut_invalid` | not a modifier combination with one supported key |
+| `shortcut_reserved` | used by the system or by most apps |
+| `shortcut_in_use` | another app has already registered it |
+| `shortcut_unavailable` | global shortcuts do not work on this system |
+| `shortcut_failed` | the system refused the change for another reason |
+
+## Data folder and runtime info
+
+- `desktop_open_data_dir()` creates the app data dir if it is missing, opens it in Explorer, Finder,
+  or the Linux file manager, and returns its full path.
+- `desktop_runtime_info()` returns the facts below. It contains no environment variables, tokens, or
+  keys. The home folder is shortened to `~`, and the account name in any other user's profile
+  becomes `<user>`, so it can be pasted into a public issue.
+
+```ts
+interface DesktopRuntimeInfo {
+  appVersion: string;            // "0.1.0"
+  platform: string;              // "windows" | "macos" | "linux"
+  arch: string;                  // "x86_64" | "aarch64" | ...
+  dataDirDisplay: string;        // "~\\AppData\\Roaming\\dev.asterism.desktop"
+  trayAvailable: boolean;
+  globalShortcut: string | null; // the registered shortcut
+}
+```
+
+## Window theme
+
+The main window starts with the dark native theme, matching its `#0E1016` background, so a cold
+start shows no light title bar. The webview then calls `desktop_set_window_theme` with the theme
+in use. Any value other than `"dark"`, `"light"`, or `"system"` is an error.
+
+The native theme also sets `prefers-color-scheme` inside the webview. When the user has not picked
+a theme, the UI must send `"system"` rather than the value it read from `matchMedia`: until it
+does, the media query reports the dark startup theme, not the OS setting.
+
+## Storage format and multiple windows
+
+- `<app data dir>/state.json` stores the revision envelope
+  `{ "__asterismEnvelope": 1, "revision": N, "savedAt": ms, "state": {...} }`; legacy raw state
+  documents are still readable and are rewritten as an envelope on the next save.
+- `<app data dir>/cache/<fnv1a64(key)>.json` stores one `{ key, entry }` HTTP cache document per
+  key.
+- Writes go to a sibling temp file, are `fsync`ed, and are renamed over the target while holding
+  a process-wide write mutex. `storage_save_state` accepts `expected_revision` (the revision the
+  window last read or wrote) and refuses inside the lock with a `storage_conflict: stored
+  revision N is newer than expected M` error when a newer state is on disk; it also refuses to
+  lower the stored revision.
+- `TauriStoragePort` mirrors every successful save into the webview IndexedDB
+  (`asterism_v2`). On load it reads both native state and the mirrored copy, keeps the newer one
+  (`savedAt`, then `revision`, then envelope preference), and writes it back to native storage if
+  the mirror won. If a native command fails, state/cache fall back to IndexedDB.
+- If another window/instance commits a newer `state.json` first, the stale window gets a
+  `storage_conflict` error, nothing is overwritten, autosave pauses, the unsaved snapshot is kept
+  as a recovery backup (in IndexedDB, listed under Settings → Local Data, never merged
+  automatically), and the UI asks the user to reload or export the unsaved data.
+
+## Prerequisites
+
+- Node.js and pnpm (repo root `packageManager`)
+- Rust stable: `winget install Rustlang.Rustup`, or https://rustup.rs (`rustup default stable`)
+- Windows: Visual Studio Build Tools with the "Desktop development with C++" workload, plus
+  WebView2 (preinstalled on Windows 10 and 11)
+- macOS: `xcode-select --install`
+- Linux: a Secret Service provider (GNOME Keyring or KWallet) and these system libraries
+  (Debian/Ubuntu package names; CI installs the same set on Ubuntu 24.04):
+
+  ```sh
+  sudo apt-get update
+  sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev \
+    libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libssl-dev
+  ```
+
+## Commands
+
+Run these from the repo root:
+
+```sh
+pnpm install
+pnpm desktop:dev     # builds @asterism/core, starts Vite on 127.0.0.1:5173, opens the window
+pnpm desktop:build   # builds core and web, then bundles installers into src-tauri/target/release/bundle
+pnpm desktop:check   # cargo check + cargo clippy + cargo test for src-tauri (requires cargo/Rust in PATH)
+```
+
+The root `pnpm typecheck`, `pnpm test` and `pnpm build` scripts do not touch Rust. CI runs
+the same three Rust checks, all with `--locked`, in a separate `desktop` job on
+Ubuntu, macOS and Windows, and treats warnings as errors. The JS `verify` job stays Rust-free.
+
+## Packaging and version
+
+- Version is aligned across the repo at `0.1.0`: root `package.json`, `@asterism/core`,
+  `@asterism/web`, `@asterism/desktop`, `apps/desktop/src-tauri/Cargo.toml`, and
+  `apps/desktop/src-tauri/tauri.conf.json`.
+- `pnpm desktop:build` runs the web build, then `tauri build`. On Windows it produces an MSI and
+  an NSIS installer under `apps/desktop/src-tauri/target/release/bundle/` (`msi/` and `nsis/`).
+- Icons in `src-tauri/icons/` come from the hand-drawn Asterism constellation mark
+  (`src-tauri/icons/asterism-icon.svg`): an obsidian rounded base with a faint inner rim glow, an
+  amber-gold primary star, four moonlight-white secondary stars, and hairline star trails. The SVG
+  is the source of truth; every raster size is rendered from it at 1024px and downsampled.
+  `icon.ico` ships 16/24/32/48/64/128/256 frames, and the 16/24/32 frames use a
+  small-size-optimised redraw (bolder trails, no field dust) so the taskbar icon stays legible.
+  The set also includes macOS `icon.icns`, PNG sizes, and Windows Store logos.
+- **Not included:** auto-updater artifacts (`createUpdaterArtifacts: false`) and code signing.
+  Both need product decisions and signing credentials before public distribution. See
+  [`docs/releasing.md`](../../docs/releasing.md) for the manual
+  `.github/workflows/desktop-release-build.yml` artifact build and current release limits.

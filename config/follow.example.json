@@ -1,0 +1,61 @@
+{
+  "me": "your-github-username",
+  "language": "en",
+  "tastemakers": [
+    {
+      "login": "antfu",
+      "note": "Vite, Vue, and developer tooling ecosystem",
+      "weight": 1.0
+    },
+    {
+      "login": "sindresorhus",
+      "note": "Focused Node.js, TypeScript, and macOS utilities",
+      "weight": 1.0
+    },
+    {
+      "login": "mitchellh",
+      "note": "Systems engineering, terminals, and developer infrastructure",
+      "weight": 1.0
+    }
+  ],
+  "excluded": {},
+  "gems": {
+    "min_stars": 10,
+    "max_stars": 1000,
+    "exclude_own_orgs": true,
+    "exclude_personal": true,
+    "exclude_curated_lists": true,
+    "exclude_owners": []
+  },
+  "llm": {
+    "default": "openai",
+    "profiles": {
+      "openai": {
+        "protocol": "openai-responses",
+        "base_url": "https://api.openai.com/v1",
+        "model": "gpt-4.1-mini",
+        "api_key_env": "OPENAI_API_KEY",
+        "max_tokens": 1024
+      },
+      "anthropic": {
+        "protocol": "anthropic",
+        "base_url": "https://api.anthropic.com/v1",
+        "model": "claude-sonnet-4-20250514",
+        "api_key_env": "ANTHROPIC_API_KEY",
+        "max_tokens": 1024
+      },
+      "gemini": {
+        "protocol": "gemini",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta",
+        "model": "gemini-2.5-flash",
+        "api_key_env": "GEMINI_API_KEY",
+        "max_tokens": 1024
+      },
+      "ollama": {
+        "protocol": "ollama",
+        "base_url": "http://127.0.0.1:11434",
+        "model": "qwen2.5:7b"
+      }
+    }
+  }
+}

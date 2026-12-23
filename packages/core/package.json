@@ -1,0 +1,40 @@
+{
+  "name": "@asterism/core",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "author": "HowHaoChih",
+  "homepage": "https://github.com/HowHaoChih/asterism#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HowHaoChih/asterism.git",
+    "directory": "packages/core"
+  },
+  "bugs": {
+    "url": "https://github.com/HowHaoChih/asterism/issues"
+  },
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./demo": {
+      "types": "./src/demo/snapshot.ts",
+      "default": "./src/demo/snapshot.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "eval": "vitest run tests/agent.eval.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

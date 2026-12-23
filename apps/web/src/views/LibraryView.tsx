@@ -1,0 +1,654 @@
+import { memo, Suspense, useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
+import {
+  BookmarkSimple,
+  Broadcast,
+  Broom,
+  ListChecks,
+  Plus,
+  SquaresFour,
+  Trash,
+  UploadSimple,
+} from "@phosphor-icons/react";
+import {
+  MAX_SAVED_VIEWS,
+  searchLibraryItems,
+  type Decision,
+  type Repo,
+  type SupportedLocale,
+  type TriageBrief,
+} from "@asterism/core";
+import type { ListDensity } from "../components/ListDensityToggle";
+import { QUICK_CAPTURE_LABEL } from "../components/Sidebar";
+import { TabList, tabPanelProps } from "../components/TabList";
+import { useStableCallback } from "../hooks/useStableCallback";
+import { createTranslator } from "../i18n";
+import { lazyView } from "../lib/lazyView";
+import { useProgressiveWindow, WINDOW_PAGE_SIZE } from "../lib/useProgressiveWindow";
+import type { StarSyncResult, StarSyncStatus } from "../store/githubStarSync";
+import type { CurationRun } from "../store/curationBatch";
+import { buildUnifiedStarLibrary, repoKey } from "../store/starCollections";
+import { ClusterView } from "./library/ClusterView";
+import { ExportStudioMenu } from "./library/ExportStudioMenu";
+import { ImportStarsDialog } from "./library/ImportStarsDialog";
+import { LanguageSpectrumBar, MIN_SPECTRUM_REPOS } from "./library/LanguageSpectrumBar";
+import { LibrarySearchBar } from "./library/LibrarySearchBar";
+import {
+  aggregateStarredBy,
+  ALL_SCOPE,
+  collectTagCounts,
+  entriesInScope,
+  filterLibrary,
+  toLibraryEntries,
+  toSkippedEntries,
+  type LibraryScope,
+  type LibrarySlice,
+  type LibraryStarSource,
+  type StarManagerActions,
+  type Translate,
+} from "./library/model";
+import { ReleaseRadarPanel, type ScanReport } from "./library/ReleaseRadarPanel";
+import { canSaveQuery, NO_VIEWS } from "./library/savedViews";
+import { SkippedPanel } from "./library/SkippedPanel";
+import type { LibrarySortKey } from "./library/sortStats";
+import { StarsPanel as StarsPanelImpl } from "./library/StarsPanel";
+import { listShortcutKey, useWindowKeydown } from "./library/useKeyboardList";
+import "./library/library.css";
+
+/** Memoized, so typing re-renders the search field and not the rows. */
+const StarsPanel = memo(StarsPanelImpl);
+
+const CurationRulesDialog = lazyView(() =>
+  import("./library/CurationRulesDialog").then((m) => m.CurationRulesDialog),
+);
+
+const CleanupStudioDialog = lazyView(() =>
+  import("./library/CleanupStudioDialog").then((m) => m.CleanupStudioDialog),
+);
+
+/** The other texts of the dialogs load with them. */
+const CLEANUP_TITLE: Record<SupportedLocale, string> = {
+  en: "Cleanup Studio",
+  "zh-TW": "星標清理精靈",
+  "zh-CN": "星标清理向导",
+  ja: "スター整理スタジオ",
+  ko: "스타 정리 스튜디오",
+};
+const CURATION_TITLE: Record<SupportedLocale, string> = {
+  en: "Auto rules",
+  "zh-TW": "自動規則",
+  "zh-CN": "自动规则",
+  ja: "自動ルール",
+  ko: "자동 규칙",
+};
+
+type LibrarySubTab = "saved" | "releases" | "clusters" | "skipped";
+
+const TABS = [
+  { id: "saved", icon: BookmarkSimple },
+  { id: "releases", icon: Broadcast },
+  { id: "clusters", icon: SquaresFour },
+  { id: "skipped", icon: Trash },
+] as const satisfies ReadonlyArray<{ id: LibrarySubTab; icon: unknown }>;
+
+export type { LibrarySlice, StarManagerActions } from "./library/model";
+
+export interface LibraryViewProps {
+  /** Row spacing of the list; shared with Explore. */
+  density?: ListDensity;
+  onDensityChange?: (density: ListDensity) => void;
+  /** Opens Quick Capture; shown on phones, where the rail with its + button is hidden. */
+  onQuickCapture?: () => void;
+  /**
+   * The store fields this view reads. Passing a slice instead of the whole state keeps
+   * the memoized view stable while unrelated store writes (toasts, sync progress) happen.
+   */
+  slice: LibrarySlice;
+  locale: SupportedLocale;
+  activeSummaries: Record<string, string>;
+  activeBriefs: Record<string, TriageBrief>;
+  onUndoDecision: (repo: string) => void;
+  onUpdateNote: (repo: string, note: string, tags: string[]) => void;
+  onOpenDrawer: (repoFullName: string, starredBy: LibraryStarSource[]) => void;
+  /**
+   * Write actions; without them the view is read-only. Pass a memoized object, since a new
+   * identity re-renders the view.
+   */
+  starManager?: StarManagerActions;
+  /** GitHub star sync state, keyed by the repository full name. */
+  starSyncStatus?: Record<string, StarSyncStatus>;
+  onRetryStarSync?: (fullName: string) => void;
+  /** Saves a repository that is only starred on GitHub; receives its full name. */
+  onKeepStarredRepo?: (repoKey: string) => void;
+  /** Replaces the drawer when a repository with known metadata is opened. */
+  onOpenRepo?: (repo: Repo) => void;
+  /** Runs the two-way sync with the native GitHub Star Lists. */
+  onSyncGithubLists?: () => void;
+  /** True while the Star Lists sync is running. */
+  syncingGithubLists?: boolean;
+  /** The result of the last Star Lists sync, rendered as a status line. */
+  listsStatus?: string;
+  /** Removes the GitHub star of one repository. A returned result tells whether it worked. */
+  onUnstarFromGithub?: (fullName: string) => void | Promise<StarSyncResult>;
+  /** Opens the Collection Pack studio for these repositories. */
+  onOpenPack?: (fullNames: string[]) => void;
+}
+
+function LibraryViewInner({
+  density,
+  onDensityChange,
+  onQuickCapture,
+  slice,
+  locale,
+  activeSummaries,
+  activeBriefs,
+  onUndoDecision,
+  onUpdateNote,
+  onOpenDrawer,
+  starManager,
+  starSyncStatus,
+  onRetryStarSync,
+  onKeepStarredRepo,
+  onOpenRepo,
+  onSyncGithubLists,
+  syncingGithubLists,
+  listsStatus,
+  onUnstarFromGithub,
+  onOpenPack,
+}: LibraryViewProps) {
+  const tr = useMemo(() => createTranslator(locale), [locale]);
+  const { decisions, events, repos, summaries, briefs, me } = slice;
+  const { decisionAnnotations, starCollections, repoUsageStatus, releaseRadar } = slice;
+  const savedViews = slice.savedViews ?? NO_VIEWS;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const [subTab, setSubTab] = useState<LibrarySubTab>("saved");
+  const [scopeChoice, setScope] = useState<LibraryScope>(ALL_SCOPE);
+  const [queryInput, setQuery] = useState("");
+  // Typing stays responsive while a large library is filtered.
+  const query = useDeferredValue(queryInput);
+  const [tagChoice, setTag] = useState<string | null>(null);
+  const [skippedTagChoice, setSkippedTag] = useState<string | null>(null);
+  const [sort, setSort] = useState<LibrarySortKey>("recent");
+  const [importing, setImporting] = useState(false);
+  const [curating, setCurating] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
+  /** The last Apply; kept here, so Undo is still there when the dialog reopens. */
+  const [curationRun, setCurationRun] = useState<CurationRun | null>(null);
+  const [scanReport, setScanReport] = useState<ScanReport>(null);
+
+  const entries = useMemo(
+    () =>
+      toLibraryEntries(
+        buildUnifiedStarLibrary({
+          decisions,
+          events,
+          repos,
+          decisionAnnotations,
+          starCollections,
+          repoUsageStatus,
+          config: { me },
+        }),
+        { summaries: activeSummaries, briefs: activeBriefs },
+      ),
+    [
+      activeBriefs,
+      activeSummaries,
+      decisionAnnotations,
+      decisions,
+      events,
+      me,
+      repoUsageStatus,
+      repos,
+      starCollections,
+    ],
+  );
+  const skipped = useMemo(
+    () =>
+      toSkippedEntries(
+        Object.values(decisions)
+          .filter((decision) => decision.decision === "skip")
+          .sort((a, b) => b.decidedAt.localeCompare(a.decidedAt)),
+        repos,
+        { summaries: activeSummaries, briefs: activeBriefs },
+      ),
+    [activeBriefs, activeSummaries, decisions, repos],
+  );
+
+  /** Library names use the catalog's casing; the store looks decisions up by their own. */
+  const keptByKey = useMemo(() => {
+    const result = new Map<string, Decision>();
+    for (const decision of Object.values(decisions)) {
+      if (decision.decision === "keep") result.set(repoKey(decision.repo), decision);
+    }
+    return result;
+  }, [decisions]);
+  const decisionRepo = useCallback(
+    (fullName: string) => keptByKey.get(repoKey(fullName))?.repo ?? fullName,
+    [keptByKey],
+  );
+
+  // A list or tag that disappeared falls back to showing everything.
+  const scope =
+    scopeChoice.kind === "smart" || starCollections?.some((c) => c.id === scopeChoice.id)
+      ? scopeChoice
+      : ALL_SCOPE;
+  const tags = useMemo(
+    () => collectTagCounts(entriesInScope(entries, scope).map((entry) => entry.tags)),
+    [entries, scope],
+  );
+  const tag = tags.some((item) => item.tag === tagChoice) ? tagChoice : null;
+  const skippedTags = useMemo(() => collectTagCounts(skipped.map((entry) => entry.tags)), [skipped]);
+  const skippedTag = skippedTags.some((item) => item.tag === skippedTagChoice)
+    ? skippedTagChoice
+    : null;
+
+  const visible = useMemo(
+    () => filterLibrary(entries, { scope, query, tag, sort }, repos),
+    [entries, query, repos, scope, sort, tag],
+  );
+  const visibleSkipped = useMemo(
+    () =>
+      searchLibraryItems(
+        skipped.filter((entry) => !skippedTag || entry.tags?.includes(skippedTag)),
+        query,
+      ).map((result) => result.item),
+    [query, skipped, skippedTag],
+  );
+  /** Search matches in the whole library, for the tabs that have no lists of their own. */
+  const needsMatching = subTab === "releases" || subTab === "clusters";
+  const matching = useMemo(
+    () =>
+      needsMatching && query.trim()
+        ? new Set(searchLibraryItems(entries, query).map((result) => result.item.fullName))
+        : null,
+    [entries, needsMatching, query],
+  );
+  const releases = useMemo(() => {
+    const items = releaseRadar?.items ?? [];
+    if (!matching) return items;
+    const keys = new Set(Array.from(matching, repoKey));
+    return items.filter((item) => keys.has(repoKey(item.fullName)));
+  }, [matching, releaseRadar]);
+
+  const starredByByRepo = useMemo(() => aggregateStarredBy(events), [events]);
+  const openRepo = useStableCallback((fullName: string) => {
+    const repo = repos[fullName];
+    if (onOpenRepo && repo) onOpenRepo(repo);
+    else onOpenDrawer(fullName, starredByByRepo[fullName] ?? []);
+  });
+  const updateNote = useStableCallback((fullName: string, note: string, nextTags: string[]) =>
+    onUpdateNote(decisionRepo(fullName), note, nextTags),
+  );
+  const removeRepo = useStableCallback((fullName: string) => onUndoDecision(decisionRepo(fullName)));
+
+  const skippedWindow = useProgressiveWindow<HTMLDivElement>({
+    total: visibleSkipped.length,
+    resetKey: `${subTab}\n${skippedTag ?? ""}\n${query}`,
+  });
+  const mountedSkipped = useMemo(
+    () => visibleSkipped.slice(0, skippedWindow.mounted),
+    [skippedWindow.mounted, visibleSkipped],
+  );
+  /** The panel counts the rows it gets; its text is about every match. */
+  const skippedTr: Translate = (key, params) =>
+    tr(
+      key,
+      key === "library.skipped.visibleCount"
+        ? { ...params, visible: visibleSkipped.length }
+        : params,
+    );
+
+  const exportState = useMemo(
+    () => ({ decisions, repos, events, summaries, briefs }),
+    [briefs, decisions, events, repos, summaries],
+  );
+  const savedRepos = useMemo(
+    () =>
+      visible
+        .filter((entry) => entry.star.fromAsterismKeep)
+        .map((entry) => decisionRepo(entry.fullName)),
+    [decisionRepo, visible],
+  );
+  const skippedRepos = useMemo(
+    () => visibleSkipped.map((entry) => entry.fullName),
+    [visibleSkipped],
+  );
+  /** Summaries shown in the UI, so exports describe repositories the same way. */
+  const summaryOverrides = useMemo(() => {
+    const merged: Record<string, string> = {};
+    for (const [repo, brief] of Object.entries(activeBriefs)) {
+      if (brief?.oneLiner) merged[repo] = brief.oneLiner;
+    }
+    for (const [repo, summary] of Object.entries(activeSummaries)) {
+      if (summary) merged[repo] = summary;
+    }
+    return merged;
+  }, [activeBriefs, activeSummaries]);
+
+  /** Saves the typed query and opens it like a new list: over the whole library, without a tag. */
+  const saveView = (name: string): string | null => {
+    const result = starManager?.createSavedLibraryView?.({ name, query: queryInput });
+    if (!result?.created) {
+      return result?.error === "limit_reached"
+        ? tr("library.savedViews.limit", { count: MAX_SAVED_VIEWS })
+        : tr("library.savedViews.nameInvalid");
+    }
+    setScope(ALL_SCOPE);
+    setTag(null);
+    setQuery(result.created.query);
+    return null;
+  };
+
+  const scan = async () => {
+    if (!starManager) return;
+    setScanReport(null);
+    try {
+      setScanReport(await starManager.scanStarReleases());
+    } catch {
+      setScanReport("failed");
+    }
+  };
+
+  const counts: Partial<Record<LibrarySubTab, number>> = {
+    saved: entries.length,
+    releases: releaseRadar?.items.length ?? 0,
+    skipped: skipped.length,
+  };
+
+  const selectTab = (next: LibrarySubTab) => {
+    setSubTab(next);
+    rootRef.current?.closest("main")?.scrollTo({ top: 0 });
+  };
+
+  /** Beside the language legend: the header keeps its width, and the search with it. */
+  const cleanupAction = useMemo(
+    () => (
+      <button
+        type="button"
+        data-testid="library-cleanup"
+        disabled={!starManager}
+        title={starManager ? CLEANUP_TITLE[locale] : tr("library.readOnly")}
+        aria-label={CLEANUP_TITLE[locale]}
+        aria-haspopup="dialog"
+        onClick={() => setCleaning(true)}
+        className="btn-ghost shrink-0 [@media(hover:none)]:min-h-8"
+        style={{ height: 24, padding: "0 8px", fontSize: 12 }}
+      >
+        <Broom size={14} weight="regular" />
+        <span className="hidden sm:inline">{CLEANUP_TITLE[locale]}</span>
+      </button>
+    ),
+    [locale, starManager, tr],
+  );
+
+  // Every tab has the search field; the other list keys belong to StarsPanel.
+  useWindowKeydown((ev) => {
+    if (listShortcutKey(ev) !== "/") return;
+    ev.preventDefault();
+    searchRef.current?.focus();
+    searchRef.current?.select();
+  });
+
+  return (
+    <div ref={rootRef} className="min-h-full">
+      <header className="page-chrome">
+        <div className="page-shell">
+          <div className="page-header-row library-header-row">
+            <h1 className="heading-page">{tr("library.title")}</h1>
+            <div className="library-header-tools flex min-w-0 flex-1 items-center justify-end gap-2">
+              <LibrarySearchBar
+                tr={tr}
+                query={queryInput}
+                onChange={setQuery}
+                inputRef={searchRef}
+                onSave={
+                  // The other tabs do not show the views.
+                  subTab === "saved" &&
+                  starManager?.createSavedLibraryView &&
+                  canSaveQuery(savedViews, queryInput)
+                    ? saveView
+                    : undefined
+                }
+                onLeave={() => listRef.current?.focus({ preventScroll: true })}
+                ariaLabel={tr(
+                  subTab === "skipped" ? "library.skipped.searchAria" : "library.searchAria",
+                )}
+              />
+              {onQuickCapture && (
+                <button
+                  type="button"
+                  data-testid="library-quick-capture"
+                  aria-haspopup="dialog"
+                  aria-label={QUICK_CAPTURE_LABEL[locale]}
+                  title={QUICK_CAPTURE_LABEL[locale]}
+                  onClick={onQuickCapture}
+                  className="btn-secondary shrink-0 md:!hidden"
+                  style={{ height: 32, padding: "0 10px", fontSize: 12.5 }}
+                >
+                  <Plus size={14} weight="regular" aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={!starManager}
+                title={tr(starManager ? "library.import.title" : "library.readOnly")}
+                aria-label={tr("library.import.action")}
+                onClick={() => setImporting(true)}
+                className="btn-secondary shrink-0"
+                style={{ height: 32, padding: "0 10px", fontSize: 12.5 }}
+              >
+                <UploadSimple size={14} weight="regular" />
+                <span className="hidden lg:inline">{tr("library.import.action")}</span>
+              </button>
+              <ExportStudioMenu
+                tr={tr}
+                locale={locale}
+                state={exportState}
+                getConfig={slice.getConfig}
+                me={me}
+                entries={visible}
+                savedRepos={savedRepos}
+                skippedRepos={skippedRepos}
+                summaries={summaryOverrides}
+                onOpenPack={onOpenPack}
+              />
+            </div>
+          </div>
+          <div className="page-tabs-row">
+            <TabList
+              ariaLabel={tr("library.tabsAria")}
+              activeId={subTab}
+              onSelect={selectTab}
+              panelIdPrefix="library"
+              items={TABS.map(({ id, icon: Icon }) => ({
+                id,
+                label: tr(`library.tab.${id}`),
+                icon: <Icon size={14} weight="regular" />,
+                badge: counts[id] !== undefined && (
+                  <span className="tabular text-[11.5px] font-normal text-[var(--ink-muted)]">
+                    {counts[id]}
+                  </span>
+                ),
+              }))}
+            />
+            {/* In the tab row, where it takes no width from the search. Narrow screens scroll
+                the tabs underneath it. */}
+            <span className="sticky right-0 ml-auto flex shrink-0 items-center self-center bg-[var(--chrome-solid)]">
+              <button
+                type="button"
+                data-testid="library-curation"
+                disabled={!starManager}
+                title={starManager ? CURATION_TITLE[locale] : tr("library.readOnly")}
+                aria-label={CURATION_TITLE[locale]}
+                aria-haspopup="dialog"
+                onClick={() => setCurating(true)}
+                className="btn-ghost"
+                // The scrolling tab row would cut off an outer focus ring.
+                style={{ height: 28, padding: "0 8px", fontSize: 12.5, outlineOffset: -2 }}
+              >
+                <ListChecks size={14} weight="regular" />
+                <span className="hidden lg:inline">{CURATION_TITLE[locale]}</span>
+              </button>
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <div {...tabPanelProps("library", subTab)} className="page-shell pb-16 pt-5">
+        {subTab === "saved" && (
+          <LanguageSpectrumBar
+            locale={locale}
+            entries={entries}
+            query={queryInput}
+            onQueryChange={setQuery}
+            action={cleanupAction}
+          />
+        )}
+        {subTab === "saved" && (
+          // The rail starts below the spectrum bar: shorter by its height, its footer stays in view.
+          <div
+            className={
+              entries.length >= MIN_SPECTRUM_REPOS
+                ? "lg:[&>div>:first-child]:max-h-[calc(100dvh-172px)]"
+                : undefined
+            }
+          >
+            <StarsPanel
+              density={density}
+              onDensityChange={onDensityChange}
+              tr={tr}
+              locale={locale}
+              slice={slice}
+              entries={entries}
+              visible={visible}
+              listRef={listRef}
+              scope={scope}
+              onScopeChange={setScope}
+              query={query}
+              onQueryChange={setQuery}
+              tags={tags}
+              tag={tag}
+              onTagChange={setTag}
+              sort={sort}
+              onSortChange={setSort}
+              starManager={starManager}
+              starSyncStatus={starSyncStatus}
+              onRetryStarSync={onRetryStarSync}
+              onKeepStarredRepo={onKeepStarredRepo}
+              onOpen={openRepo}
+              onUpdateNote={updateNote}
+              onRemove={removeRepo}
+              onSyncGithubLists={onSyncGithubLists}
+              listsSyncEnabled={slice.syncListsToGithub === true}
+              syncingGithubLists={syncingGithubLists}
+              listsStatus={listsStatus}
+              onUnstarFromGithub={onUnstarFromGithub}
+            />
+          </div>
+        )}
+        {subTab === "releases" && (
+          <ReleaseRadarPanel
+            tr={tr}
+            locale={locale}
+            radar={releaseRadar}
+            items={releases}
+            scanning={starManager?.scanningReleases ?? false}
+            report={scanReport}
+            onScan={starManager && scan}
+            onOpen={openRepo}
+          />
+        )}
+        {subTab === "clusters" && (
+          <ClusterView
+            tr={tr}
+            entries={entries}
+            repos={repos}
+            events={events}
+            getTastemakers={() => slice.getConfig?.().tastemakers ?? []}
+            matching={matching}
+            onOpen={openRepo}
+          />
+        )}
+        {subTab === "skipped" && (
+          <SkippedPanel
+            tr={skippedTr}
+            locale={locale}
+            repos={repos}
+            total={skipped.length}
+            visible={mountedSkipped}
+            query={query}
+            onQueryChange={setQuery}
+            tags={skippedTags}
+            tag={skippedTag}
+            onTagChange={setSkippedTag}
+            onRestore={onUndoDecision}
+          />
+        )}
+        {subTab === "skipped" && visibleSkipped.length > mountedSkipped.length && (
+          <div ref={skippedWindow.endRef} className="mt-3 text-center">
+            <button
+              type="button"
+              onClick={skippedWindow.showMore}
+              className="btn-secondary"
+              style={{ height: 30, padding: "0 10px", fontSize: 12.5 }}
+            >
+              {tr("library.showMore", {
+                count: Math.min(WINDOW_PAGE_SIZE, visibleSkipped.length - mountedSkipped.length),
+              })}
+            </button>
+          </div>
+        )}
+      </div>
+      {importing && starManager && (
+        <ImportStarsDialog
+          tr={tr}
+          locale={locale}
+          starManager={starManager}
+          onClose={() => setImporting(false)}
+        />
+      )}
+      {cleaning && starManager && (
+        <Suspense fallback={null}>
+          <CleanupStudioDialog
+            tr={tr}
+            locale={locale}
+            title={CLEANUP_TITLE[locale]}
+            entries={entries}
+            repos={repos}
+            events={events}
+            getTastemakers={() => slice.getConfig?.().tastemakers ?? []}
+            onOpen={openRepo}
+            starManager={starManager}
+            onRemove={removeRepo}
+            onUnstarFromGithub={onUnstarFromGithub}
+            onClose={() => setCleaning(false)}
+          />
+        </Suspense>
+      )}
+      {curating && starManager && (
+        <Suspense fallback={null}>
+          <CurationRulesDialog
+            tr={tr}
+            locale={locale}
+            title={CURATION_TITLE[locale]}
+            entries={entries}
+            storedRules={slice.curationRules}
+            starManager={starManager}
+            run={curationRun}
+            onRunChange={setCurationRun}
+            onClose={() => setCurating(false)}
+          />
+        </Suspense>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Memoized Library view.
+ *
+ * The props are stable slices of the store state, so an unrelated store write (a toast,
+ * a sync progress tick) does not re-render the list.
+ */
+export const LibraryView = memo(LibraryViewInner);

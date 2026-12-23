@@ -1,0 +1,218 @@
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { resolveLlmProtocol } from "@asterism/core";
+import { isTauriRuntime } from "../adapters/tauri";
+import { createTranslator } from "../i18n";
+import { DataSection } from "./settings/DataSection";
+import { DesktopSection } from "./settings/DesktopSection";
+import { GistSyncSection } from "./settings/GistSyncSection";
+import { GitHubSection } from "./settings/GitHubSection";
+import { LanguageBand } from "./settings/LanguageBand";
+import { LlmSection } from "./settings/LlmSection";
+import { LocalBridgeSection } from "./settings/LocalBridgeSection";
+import {
+  SETTINGS_END_ID,
+  SettingsNav,
+  sectionAnchorId,
+  type SettingsNavItem,
+} from "./settings/SettingsNav";
+import { SignalRulesSection } from "./settings/SignalRulesSection";
+import type { SettingsHealth, SettingsViewProps } from "./settings/types";
+import "./settings/settings.css";
+
+export type { SettingsViewProps } from "./settings/types";
+
+export function SettingsView({
+  state,
+  locale,
+  githubToken,
+  llmApiKey,
+  llmEnabled,
+  llmUsingLocalEnv,
+  localBridge,
+  onSetUiLanguage,
+  onSetGithubToken,
+  onSetLlmApiKey,
+  onUpdateConfig,
+  onVerifyGitHub,
+  onTestLlm,
+  onSync,
+  recoveryBackups,
+  onExportRecoveryBackup,
+  onDiscardRecoveryBackup,
+  onImportJson,
+  onApplyLocalFollowConfig,
+  onApplyLocalLlmProfile,
+  onRefreshLocalBridge,
+  onResetDemo,
+  onNotify,
+  onPushGistSync,
+  onPullGistSync,
+  gistSyncing,
+  onSyncStarLists,
+  syncingStarLists,
+  pendingSyncCount,
+  onDrainSyncQueue,
+  drainingSyncQueue,
+  onRetryDeadLetterSyncOps,
+  canRestorePreImport,
+  onRestorePreImport,
+  desktopRuntimeInfo,
+}: SettingsViewProps) {
+  const tr = useMemo(() => createTranslator(locale), [locale]);
+  const { config } = state;
+  const [llmStatus, setLlmStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [preferManualKey, setPreferManualKey] = useState(() => Boolean(llmApiKey.trim()));
+
+  // Sections that can fail report their own state; the index draws it.
+  const [health, setHealth] = useState<Partial<Record<string, SettingsHealth>>>({});
+  const reportGitHub = useCallback((h: SettingsHealth) => setHealth((s) => ({ ...s, github: h })), []);
+  const reportGist = useCallback((h: SettingsHealth) => setHealth((s) => ({ ...s, gist: h })), []);
+  const reportAi = useCallback((h: SettingsHealth) => setHealth((s) => ({ ...s, ai: h })), []);
+
+  const hasGist = Boolean(onPushGistSync && onPullGistSync);
+  const isDesktop = Boolean(desktopRuntimeInfo) || isTauriRuntime();
+  const navItems: SettingsNavItem[] = [
+    { id: "general", label: tr("settings.nav.general") },
+    { id: "github", label: tr("settings.nav.github"), health: health.github ?? "off" },
+    ...(hasGist
+      ? [{ id: "gist", label: tr("settings.nav.gist"), health: health.gist ?? ("off" as const) }]
+      : []),
+    { id: "ai", label: tr("settings.nav.ai"), health: health.ai ?? "off" },
+    { id: "rules", label: tr("settings.nav.rules") },
+    ...(isDesktop ? [{ id: "desktop", label: tr("settings.desktop.title") }] : []),
+    // A recovery backup means changes that could not be saved.
+    { id: "data", label: tr("settings.nav.data"), health: recoveryBackups.length > 0 ? "error" : undefined },
+  ];
+
+  const activeProtocol = resolveLlmProtocol(config.llm);
+
+  return (
+    <div className="min-h-full">
+      <header className="page-chrome">
+        <div className="page-shell">
+          <div className="page-header-row">
+            <h1 className="heading-page">{tr("settings.title")}</h1>
+          </div>
+        </div>
+      </header>
+
+      <div className="page-shell pb-8 pt-5">
+        <div className="settings-layout">
+          <SettingsNav tr={tr} items={navItems} />
+
+          <div className="settings-sections">
+            <SettingsAnchor id="general">
+              <LanguageBand locale={locale} llmEnabled={llmEnabled} onSetUiLanguage={onSetUiLanguage} />
+            </SettingsAnchor>
+            <SettingsAnchor id="github">
+              <GitHubSection
+                tr={tr}
+                locale={locale}
+                state={state}
+                githubToken={githubToken}
+                localBridge={localBridge}
+                onUpdateConfig={onUpdateConfig}
+                onSetGithubToken={onSetGithubToken}
+                onVerifyGitHub={onVerifyGitHub}
+                onSync={onSync}
+                onSyncStarLists={onSyncStarLists}
+                syncingStarLists={syncingStarLists}
+                pendingSyncCount={pendingSyncCount}
+                onDrainSyncQueue={onDrainSyncQueue}
+                drainingSyncQueue={drainingSyncQueue}
+                onRetryDeadLetterSyncOps={onRetryDeadLetterSyncOps}
+                onHealthChange={reportGitHub}
+              />
+            </SettingsAnchor>
+            {onPushGistSync && onPullGistSync && (
+              <SettingsAnchor id="gist">
+                <GistSyncSection
+                  tr={tr}
+                  locale={locale}
+                  config={config}
+                  gistSyncing={gistSyncing}
+                  onPushGistSync={onPushGistSync}
+                  onPullGistSync={onPullGistSync}
+                  onUpdateConfig={onUpdateConfig}
+                  onHealthChange={reportGist}
+                />
+              </SettingsAnchor>
+            )}
+            <SettingsAnchor id="ai">
+              <LlmSection
+                tr={tr}
+                locale={locale}
+                config={config}
+                llmApiKey={llmApiKey}
+                llmEnabled={llmEnabled}
+                llmUsingLocalEnv={llmUsingLocalEnv}
+                localBridge={localBridge}
+                activeProtocol={activeProtocol}
+                preferManualKey={preferManualKey}
+                llmStatus={llmStatus}
+                onSetLlmStatus={setLlmStatus}
+                onSetPreferManualKey={setPreferManualKey}
+                onSetLlmApiKey={onSetLlmApiKey}
+                onUpdateConfig={onUpdateConfig}
+                onTestLlm={onTestLlm}
+                onHealthChange={reportAi}
+              />
+            </SettingsAnchor>
+            <SettingsAnchor id="rules">
+              <SignalRulesSection tr={tr} config={config} onUpdateConfig={onUpdateConfig} />
+            </SettingsAnchor>
+            {isDesktop && (
+              <SettingsAnchor id="desktop">
+                <DesktopSection
+                  tr={tr}
+                  config={config}
+                  onUpdateConfig={onUpdateConfig}
+                  runtimeInfo={desktopRuntimeInfo}
+                />
+              </SettingsAnchor>
+            )}
+            <SettingsAnchor id="data">
+              <div className="space-y-8">
+                {/* Local dev / preview only */}
+                {localBridge.available && (
+                  <LocalBridgeSection
+                    tr={tr}
+                    config={config}
+                    localBridge={localBridge}
+                    activeProtocol={activeProtocol}
+                    onApplyLocalFollowConfig={onApplyLocalFollowConfig}
+                    onApplyLocalLlmProfile={onApplyLocalLlmProfile}
+                    onRefreshLocalBridge={onRefreshLocalBridge}
+                    onSetPreferManualKey={setPreferManualKey}
+                    onClearLlmStatus={() => setLlmStatus(null)}
+                  />
+                )}
+                <DataSection
+                  tr={tr}
+                  state={state}
+                  recoveryBackups={recoveryBackups}
+                  onExportRecoveryBackup={onExportRecoveryBackup}
+                  onDiscardRecoveryBackup={onDiscardRecoveryBackup}
+                  onImportJson={onImportJson}
+                  canRestorePreImport={canRestorePreImport}
+                  onRestorePreImport={onRestorePreImport}
+                  onResetDemo={onResetDemo}
+                  onNotify={onNotify}
+                />
+              </div>
+            </SettingsAnchor>
+          </div>
+        </div>
+        <div id={SETTINGS_END_ID} aria-hidden className="h-px" />
+      </div>
+    </div>
+  );
+}
+
+function SettingsAnchor({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <div id={sectionAnchorId(id)} data-section={id} tabIndex={-1} className="settings-anchor">
+      {children}
+    </div>
+  );
+}

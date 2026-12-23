@@ -1,0 +1,739 @@
+import {
+  FetchHttpPort,
+  hasAuthHeader,
+  isStorageConflictError,
+  StorageConflictError,
+  type AsterismState,
+  type CacheEntry,
+  type HttpAuthHint,
+  type HttpPort,
+  type HttpRequest,
+  type HttpResponse,
+  type SecretPort,
+  type StoragePort,
+  type StoredStateEnvelope,
+} from "@asterism/core";
+import { BrowserSecretPort, BrowserStoragePort, isNewer, unwrapStoredState } from "./browser";
+import type { LocalBridgeState, LocalFollowConfig } from "./bridge";
+
+/**
+ * Tauri v2 desktop runtime adapter.
+ *
+ * Binds the core ports to the native commands registered in `apps/desktop/src-tauri`:
+ * - HttpPort    → `desktop_http_request` (reqwest, no CORS, SSRF guard, env secrets injected natively)
+ * - StoragePort → `storage_*` (atomic JSON documents in the OS app data dir)
+ * - SecretPort  → `secret_*` (OS keychain)
+ * - bootstrap   → `desktop_bootstrap` (env var names, follow.json, Ollama models — never raw env secrets)
+ *
+ * `@tauri-apps/api/core` is imported lazily so plain web bundles never execute Tauri code.
+ */
+
+export type TauriInvoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+
+export const DESKTOP_RUNTIME = "desktop-native" as const;
+
+/** Tauri v2 injects `window.__TAURI_INTERNALS__` into every webview it owns. */
+export function isTauriRuntime(target: unknown = typeof window === "undefined" ? undefined : window): boolean {
+  return Boolean(
+    target &&
+      typeof target === "object" &&
+      "__TAURI_INTERNALS__" in target &&
+      (target as Record<string, unknown>).__TAURI_INTERNALS__,
+  );
+}
+
+let defaultInvokePromise: Promise<TauriInvoke> | null = null;
+
+/** Lazily resolves `invoke` from `@tauri-apps/api/core` (mockable with `vi.mock`). */
+export function loadTauriInvoke(): Promise<TauriInvoke> {
+  if (!defaultInvokePromise) {
+    defaultInvokePromise = import("@tauri-apps/api/core").then((mod) => mod.invoke as TauriInvoke);
+    defaultInvokePromise.catch(() => {
+      defaultInvokePromise = null;
+    });
+  }
+  return defaultInvokePromise;
+}
+
+/** Optional explicit `invoke` (tests / custom shells); defaults to the lazy `@tauri-apps/api/core` import. */
+type InvokeSource = TauriInvoke;
+
+function makeInvoker(source?: InvokeSource): () => Promise<TauriInvoke> {
+  if (!source) return loadTauriInvoke;
+  return async () => source;
+}
+
+function errorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === "string") return err;
+  try {
+    return JSON.stringify(err);
+  } catch {
+    return String(err);
+  }
+}
+
+function warn(scope: string, err: unknown): void {
+  if (typeof console !== "undefined") {
+    console.warn(`[asterism:tauri] ${scope} failed, using browser fallback: ${errorMessage(err)}`);
+  }
+}
+
+const UNAVAILABLE_STATE: LocalBridgeState = {
+  checked: true,
+  available: false,
+  detectedEnvVars: [],
+  hasGithubToken: false,
+  followConfig: null,
+  ollamaModels: [],
+};
+
+export interface DesktopBootstrapPayload {
+  available: boolean;
+  runtime?: string;
+  version?: string;
+  detectedEnvVars?: unknown[];
+  hasGithubToken?: boolean;
+  followConfig?: LocalFollowConfig | null;
+  followConfigPath?: string | null;
+  ollamaModels?: unknown[];
+  dataDir?: string;
+  secretStore?: string;
+}
+
+/** Desktop equivalent of `fetchLocalBootstrap()`; resolves to the same `LocalBridgeState` shape. */
+export async function fetchTauriBootstrap(source?: InvokeSource): Promise<LocalBridgeState> {
+  try {
+    const invoke = await makeInvoker(source)();
+    const data = await invoke<DesktopBootstrapPayload>("desktop_bootstrap");
+    if (!data || data.available !== true) return UNAVAILABLE_STATE;
+    return {
+      checked: true,
+      available: true,
+      detectedEnvVars: Array.isArray(data.detectedEnvVars) ? data.detectedEnvVars.map(String) : [],
+      hasGithubToken: Boolean(data.hasGithubToken),
+      followConfig: data.followConfig ?? null,
+      ollamaModels: Array.isArray(data.ollamaModels) ? data.ollamaModels.map(String) : [],
+    };
+  } catch (err) {
+    warn("desktop_bootstrap", err);
+    return UNAVAILABLE_STATE;
+  }
+}
+
+interface NativeHttpResponse {
+  status: number;
+  headers: Record<string, string>;
+  text: string;
+}
+
+/**
+ * Native HttpPort. Every request goes through Rust (no CORS). Credentials from env vars are
+ * injected natively only when the caller did not supply its own key, mirroring BridgeHttpPort.
+ * Native policy rejections (SSRF, credential scope) surface as errors — they never silently
+ * fall back to the webview's fetch.
+ */
+export class TauriHttpPort implements HttpPort {
+  private readonly getInvoke: () => Promise<TauriInvoke>;
+  private readonly fallback: HttpPort;
+  private state: LocalBridgeState = UNAVAILABLE_STATE;
+  private requestSeq = 0;
+
+  constructor(source?: InvokeSource, fallback: HttpPort = new FetchHttpPort()) {
+    this.getInvoke = makeInvoker(source);
+    this.fallback = fallback;
+  }
+
+  setBridgeState(next: LocalBridgeState): void {
+    this.state = next;
+  }
+
+  async request(req: HttpRequest): Promise<HttpResponse> {
+    let invoke: TauriInvoke;
+    try {
+      invoke = await this.getInvoke();
+    } catch (err) {
+      warn("http bridge", err);
+      return this.fallback.request(req);
+    }
+
+    const callerAuth = hasAuthHeader(req.headers);
+    let auth: HttpAuthHint | undefined;
+    if (req.auth?.kind === "llm") {
+      auth = callerAuth ? undefined : req.auth;
+    } else if (req.url.startsWith("https://api.github.com/") && !callerAuth && this.state.hasGithubToken) {
+      auth = { kind: "github" };
+    } else if (req.auth?.kind === "github" && !callerAuth) {
+      auth = req.auth;
+    }
+
+    const signal = req.signal;
+    if (signal?.aborted) {
+      throw new Error("Request aborted.");
+    }
+    // Every native request carries an id so an abort can be routed to the in-flight
+    // request on the Rust side.
+    this.requestSeq += 1;
+    const requestId = `http-${Date.now().toString(36)}-${this.requestSeq}`;
+    let aborted = false;
+    const onAbort = (): void => {
+      aborted = true;
+      void invoke("desktop_http_cancel", { requestId }).catch(() => undefined);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    try {
+      const res = await invoke<NativeHttpResponse>("desktop_http_request", {
+        req: {
+          url: req.url,
+          method: req.method ?? "GET",
+          headers: req.headers,
+          body: req.body,
+          timeoutMs: req.timeoutMs ?? 45_000,
+          auth,
+        },
+        requestId,
+      });
+      return {
+        status: typeof res?.status === "number" ? res.status : 502,
+        headers: res?.headers && typeof res.headers === "object" ? res.headers : {},
+        text: typeof res?.text === "string" ? res.text : "",
+      };
+    } catch (err) {
+      if (aborted || signal?.aborted) {
+        throw new Error("Request aborted.");
+      }
+      throw new Error(errorMessage(err));
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+    }
+  }
+}
+
+/**
+ * Native StoragePort. Falls back to the webview's IndexedDB if a command fails, and migrates a
+ * pre-existing webview state into native storage on first launch.
+ */
+/** Envelope marker shared with the webview storage port. */
+const STATE_ENVELOPE_VERSION = 1;
+
+interface StateCandidate {
+  state: AsterismState;
+  revision: number;
+  savedAt: number;
+  enveloped: boolean;
+}
+
+function toCandidate(envelope: StoredStateEnvelope): StateCandidate {
+  return {
+    state: envelope.state,
+    revision: envelope.revision ?? 0,
+    savedAt: envelope.savedAt ?? 0,
+    enveloped: envelope.enveloped ?? false,
+  };
+}
+
+/** Prefix of the error string Rust returns when its checked save finds a newer revision. */
+const NATIVE_CONFLICT_MARKER = "storage_conflict";
+
+export class TauriStoragePort implements StoragePort {
+  private readonly getInvoke: () => Promise<TauriInvoke>;
+  private readonly fallback: StoragePort;
+  private lastRevision = 0;
+  private lastSavedAt = 0;
+  /**
+   * Revision of the native `state.json` this window last read or wrote. Passed to
+   * `storage_save_state` as `expectedRevision` so Rust refuses (inside its write lock) a save
+   * that would overwrite a newer document written by another window.
+   */
+  private nativeBaseRevision = 0;
+
+  constructor(source?: InvokeSource, fallback: StoragePort = new BrowserStoragePort()) {
+    this.getInvoke = makeInvoker(source);
+    this.fallback = fallback;
+  }
+
+  private async loadNative(): Promise<StateCandidate | null> {
+    try {
+      const invoke = await this.getInvoke();
+      const doc = await invoke<unknown>("storage_load_state");
+      const unwrapped = unwrapStoredState(doc);
+      return unwrapped ? toCandidate(unwrapped) : null;
+    } catch (err) {
+      warn("storage_load_state", err);
+      return null;
+    }
+  }
+
+  private async loadWebview(): Promise<StateCandidate | null> {
+    try {
+      if (typeof this.fallback.loadStateEnvelope === "function") {
+        const envelope = await this.fallback.loadStateEnvelope();
+        return envelope ? toCandidate(envelope) : null;
+      }
+      const state = await this.fallback.loadState();
+      return state ? { state, revision: 0, savedAt: 0, enveloped: false } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async writeNative(candidate: StateCandidate, expectedRevision: number): Promise<void> {
+    try {
+      const invoke = await this.getInvoke();
+      await invoke("storage_save_state", {
+        value: {
+          __asterismEnvelope: STATE_ENVELOPE_VERSION,
+          revision: candidate.revision,
+          savedAt: candidate.savedAt,
+          state: candidate.state,
+        },
+        expectedRevision,
+      });
+      this.nativeBaseRevision = candidate.revision;
+    } catch (err) {
+      warn("storage_save_state", err);
+    }
+  }
+
+  async loadState(): Promise<AsterismState | null> {
+    const native = await this.loadNative();
+    const webview = await this.loadWebview();
+    this.lastRevision = Math.max(
+      this.lastRevision,
+      native?.revision ?? 0,
+      webview?.revision ?? 0,
+    );
+    this.lastSavedAt = Math.max(
+      this.lastSavedAt,
+      native?.savedAt ?? 0,
+      webview?.savedAt ?? 0,
+    );
+    this.nativeBaseRevision = native?.revision ?? 0;
+
+    // The webview copy may be newer than the native one (e.g. the native data directory was
+    // wiped or the app crashed between the two writes); the newer copy always wins.
+    const selected = native && webview ? (isNewer(webview, native) ? webview : native) : (native ?? webview);
+    if (!selected) return null;
+    if (selected === webview) {
+      await this.writeNative(selected, this.nativeBaseRevision);
+    }
+    return selected.state;
+  }
+
+  listRecoveryBackups() {
+    return this.fallback.listRecoveryBackups?.() ?? Promise.resolve([]);
+  }
+
+  readRecoveryBackup(id: string) {
+    return this.fallback.readRecoveryBackup?.(id) ?? Promise.resolve(null);
+  }
+
+  discardRecoveryBackup(id: string) {
+    return this.fallback.discardRecoveryBackup?.(id) ?? Promise.resolve();
+  }
+
+  saveRecoveryBackup(state: AsterismState, conflict: StorageConflictError) {
+    return this.fallback.saveRecoveryBackup?.(state, conflict) ?? Promise.resolve();
+  }
+
+  acknowledgeHydratedState(state: AsterismState): void {
+    this.fallback.acknowledgeHydratedState?.(state);
+  }
+
+  async saveState(state: AsterismState): Promise<void> {
+    this.lastRevision += 1;
+    this.lastSavedAt = Math.max(Date.now(), this.lastSavedAt + 1);
+    const envelope = {
+      __asterismEnvelope: STATE_ENVELOPE_VERSION,
+      revision: this.lastRevision,
+      savedAt: this.lastSavedAt,
+      state,
+    };
+    try {
+      const invoke = await this.getInvoke();
+      await invoke("storage_save_state", {
+        value: envelope,
+        expectedRevision: this.nativeBaseRevision,
+      });
+      this.nativeBaseRevision = envelope.revision;
+    } catch (err) {
+      const message = errorMessage(err);
+      if (message.includes(NATIVE_CONFLICT_MARKER)) {
+        // Another window already committed a newer native document: nothing was written,
+        // so do not mirror this stale state either. Keep the unsaved changes recoverable.
+        const stored = Number(/stored revision (\d+)/.exec(message)?.[1] ?? Number.NaN);
+        const conflict = new StorageConflictError(
+          Number.isFinite(stored) ? stored : this.nativeBaseRevision + 1,
+          this.nativeBaseRevision,
+        );
+        try {
+          await this.fallback.saveRecoveryBackup?.(state, conflict);
+        } catch {
+          // best effort
+        }
+        throw conflict;
+      }
+      warn("storage_save_state", err);
+    }
+    // Mirror into the webview store so a wiped native data directory never loses state.
+    try {
+      await this.fallback.saveState(state);
+    } catch (err) {
+      // A conflict means another window holds newer webview data: surface it, never mask it.
+      if (isStorageConflictError(err)) throw err;
+      warn("state mirror", err);
+    }
+  }
+
+  async getCache(key: string): Promise<CacheEntry | null> {
+    try {
+      const invoke = await this.getInvoke();
+      return (await invoke<CacheEntry | null>("storage_get_cache", { key })) ?? null;
+    } catch (err) {
+      warn("storage_get_cache", err);
+      return this.fallback.getCache(key);
+    }
+  }
+
+  async setCache(key: string, entry: CacheEntry): Promise<void> {
+    try {
+      const invoke = await this.getInvoke();
+      await invoke("storage_set_cache", { key, entry });
+    } catch (err) {
+      warn("storage_set_cache", err);
+      await this.fallback.setCache(key, entry);
+    }
+  }
+}
+
+/** OS keychain SecretPort, falling back to webview localStorage if the keychain is unavailable. */
+export class TauriSecretPort implements SecretPort {
+  private readonly getInvoke: () => Promise<TauriInvoke>;
+  private readonly fallback: SecretPort;
+
+  constructor(source?: InvokeSource, fallback: SecretPort = new BrowserSecretPort()) {
+    this.getInvoke = makeInvoker(source);
+    this.fallback = fallback;
+  }
+
+  async getSecret(key: string): Promise<string> {
+    try {
+      const invoke = await this.getInvoke();
+      const value = await invoke<string>("secret_get", { key });
+      return typeof value === "string" ? value : "";
+    } catch (err) {
+      warn("secret_get", err);
+      return this.fallback.getSecret(key);
+    }
+  }
+
+  async setSecret(key: string, value: string): Promise<void> {
+    try {
+      const invoke = await this.getInvoke();
+      await invoke("secret_set", { key, value });
+      // Never leave a stale plaintext copy behind once the keychain holds the value.
+      await this.fallback.clearSecret(key).catch(() => undefined);
+    } catch (err) {
+      warn("secret_set", err);
+      await this.fallback.setSecret(key, value);
+    }
+  }
+
+  async clearSecret(key: string): Promise<void> {
+    try {
+      const invoke = await this.getInvoke();
+      await invoke("secret_clear", { key });
+    } catch (err) {
+      warn("secret_clear", err);
+    }
+    await this.fallback.clearSecret(key).catch(() => undefined);
+  }
+}
+
+/** The Rust commands take counts as u32. */
+function toU32(count: number): number {
+  return Number.isFinite(count) ? Math.min(Math.max(Math.trunc(count), 0), 0xffff_ffff) : 0;
+}
+
+/** Runs a cosmetic native command: a no-op outside the shell, and a failure is only logged. */
+async function runShellCommand(
+  cmd: string,
+  args: Record<string, unknown>,
+  source?: InvokeSource,
+): Promise<boolean> {
+  if (!source && !isTauriRuntime()) return false;
+  try {
+    const invoke = await makeInvoker(source)();
+    await invoke(cmd, args);
+    return true;
+  } catch (err) {
+    if (typeof console !== "undefined") {
+      console.warn(`[asterism:tauri] ${cmd} failed: ${errorMessage(err)}`);
+    }
+    return false;
+  }
+}
+
+/** Runs a native command without arguments; null outside the shell and on (logged) failure. */
+async function readShellCommand<T>(cmd: string, source?: InvokeSource): Promise<T | null> {
+  if (!source && !isTauriRuntime()) return null;
+  try {
+    const invoke = await makeInvoker(source)();
+    return (await invoke<T | null>(cmd)) ?? null;
+  } catch (err) {
+    if (typeof console !== "undefined") {
+      console.warn(`[asterism:tauri] ${cmd} failed: ${errorMessage(err)}`);
+    }
+    return null;
+  }
+}
+
+/**
+ * Shows the unread signal count in the native window title (`Asterism (5 new)`; 0 restores
+ * `Asterism`). Outside the desktop shell this does nothing. Resolves to whether the native
+ * title was updated and never rejects, so callers can fire and forget.
+ */
+export async function setDesktopUnreadBadge(count: number, source?: InvokeSource): Promise<boolean> {
+  return runShellCommand("desktop_set_window_badge", { count: toU32(count) }, source);
+}
+
+export type DesktopWindowTheme = "dark" | "light" | "system";
+
+/**
+ * Applies the theme to the native title bar. It also decides what `prefers-color-scheme`
+ * reports inside the webview, so pass `system` until the user has picked a theme. Outside the
+ * desktop shell this does nothing; it never rejects.
+ */
+export async function setDesktopWindowTheme(
+  theme: DesktopWindowTheme,
+  source?: InvokeSource,
+): Promise<void> {
+  await runShellCommand("desktop_set_window_theme", { theme }, source);
+}
+
+/**
+ * Sets the tray tooltip from the unread count and an optional status line, which Rust sanitizes
+ * and shortens. Outside the desktop shell this does nothing; it never rejects.
+ */
+export async function setDesktopTraySummary(
+  unreadCount: number,
+  statusText?: string,
+  source?: InvokeSource,
+): Promise<void> {
+  await runShellCommand(
+    "desktop_set_tray_summary",
+    { unreadCount: toU32(unreadCount), statusText: statusText ?? null },
+    source,
+  );
+}
+
+/**
+ * Opens the app's data folder in the system file manager. Resolves to its path, or to null
+ * outside the desktop shell and on failure; it never rejects.
+ */
+export async function openDesktopDataDir(source?: InvokeSource): Promise<string | null> {
+  return readShellCommand<string>("desktop_open_data_dir", source);
+}
+
+export type DesktopShortcutResult =
+  | { ok: true; shortcut: string | null }
+  | { ok: false; code: string; message: string };
+
+/**
+ * Registers the system-wide shortcut that toggles the window; null or a blank text clears it.
+ * On success `shortcut` is the canonical form to store. `code` is one of the `shortcut_*` codes
+ * of `shortcut.rs`: outside the desktop shell `shortcut_unavailable`, and `shortcut_failed` for
+ * an error without a code. It never rejects.
+ */
+export async function setDesktopGlobalShortcut(
+  shortcut: string | null,
+  source?: InvokeSource,
+): Promise<DesktopShortcutResult> {
+  if (!source && !isTauriRuntime()) {
+    return {
+      ok: false,
+      code: "shortcut_unavailable",
+      message: "Global shortcuts need the desktop app.",
+    };
+  }
+  try {
+    const invoke = await makeInvoker(source)();
+    const registered = await invoke<string | null>("desktop_set_global_shortcut", { shortcut });
+    return { ok: true, shortcut: registered ?? null };
+  } catch (err) {
+    const raw = errorMessage(err);
+    const [, code, message] = /^(shortcut_[a-z_]+): ([\s\S]*)$/.exec(raw) ?? [];
+    return code ? { ok: false, code, message } : { ok: false, code: "shortcut_failed", message: raw };
+  }
+}
+
+/** Mirrors `DesktopRuntimeInfo` in `diagnostics.rs`. Safe to paste into a public issue. */
+export interface DesktopRuntimeInfo {
+  appVersion: string;
+  /** `windows`, `macos` or `linux`. */
+  platform: string;
+  /** `x86_64`, `aarch64`, ... */
+  arch: string;
+  /** The data folder with the home folder shortened to `~`. For display only. */
+  dataDirDisplay: string;
+  trayAvailable: boolean;
+  /** The registered shortcut. */
+  globalShortcut: string | null;
+}
+
+/** Resolves to null outside the desktop shell and on failure; it never rejects. */
+export async function getDesktopRuntimeInfo(
+  source?: InvokeSource,
+): Promise<DesktopRuntimeInfo | null> {
+  return readShellCommand<DesktopRuntimeInfo>("desktop_runtime_info", source);
+}
+
+const TRAY_ACTION_EVENT = "asterism:tray-action";
+const TRAY_VIEWS = ["explore", "library", "people"] as const;
+
+/** What a tray menu entry asks the UI to do; mirrors `TrayActionPayload` in `tray.rs`. */
+export type DesktopTrayAction =
+  | { kind: "navigate"; view: (typeof TRAY_VIEWS)[number] }
+  | { kind: "sync" };
+
+function parseTrayAction(payload: unknown): DesktopTrayAction | null {
+  if (!payload || typeof payload !== "object") return null;
+  const { kind, view: rawView } = payload as { kind?: unknown; view?: unknown };
+  if (kind === "sync") return { kind };
+  const view = TRAY_VIEWS.find((known) => known === rawView);
+  return kind === "navigate" && view ? { kind, view } : null;
+}
+
+/**
+ * Calls `handler` for each valid tray menu action. Resolves to a function that stops listening.
+ * Outside the desktop shell this does nothing. It never rejects: a failure is only logged.
+ */
+export async function listenDesktopTrayActions(
+  handler: (action: DesktopTrayAction) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => undefined;
+  try {
+    const { listen } = await import("@tauri-apps/api/event");
+    const unlisten = await listen<unknown>(TRAY_ACTION_EVENT, ({ payload }) => {
+      const action = parseTrayAction(payload);
+      if (action) handler(action);
+    });
+    return unlisten;
+  } catch (err) {
+    if (typeof console !== "undefined") {
+      console.warn(`[asterism:tauri] ${TRAY_ACTION_EVENT} listener failed: ${errorMessage(err)}`);
+    }
+    return () => undefined;
+  }
+}
+
+/**
+ * Shows a native notification about new signals. Outside the desktop shell this does nothing.
+ * Rust sanitizes and truncates both texts. Resolves to whether the OS accepted it and never
+ * rejects, so callers can fire and forget.
+ */
+export async function notifyDesktopSignals(
+  title: string,
+  body: string,
+  source?: InvokeSource,
+): Promise<boolean> {
+  if (!source && !isTauriRuntime()) return false;
+  try {
+    const invoke = await makeInvoker(source)();
+    return (await invoke<boolean>("desktop_notify_signals", { title, body })) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Parses `raw` and returns it only if it is a web link the system browser may open: `http` or
+ * `https`, with a host and no embedded credentials. The shell's own `*.localhost` hosts are not
+ * web pages, so they are refused too. Rust validates again before opening.
+ */
+function toExternalWebUrl(raw: string, base?: string): URL | null {
+  let url: URL;
+  try {
+    url = new URL(raw, base);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (!url.hostname || url.username || url.password) return null;
+  if (url.hostname === "tauri.localhost" || url.hostname === "ipc.localhost") return null;
+  return url;
+}
+
+/**
+ * Opens an absolute `http(s)` URL in the system's default browser. Resolves to whether the
+ * native command accepted it and never rejects, so callers can fire and forget.
+ */
+export async function openExternalUrl(url: string, source?: InvokeSource): Promise<boolean> {
+  const target = toExternalWebUrl(url);
+  if (!target) return false;
+  try {
+    const invoke = await makeInvoker(source)();
+    await invoke("desktop_open_external_url", { url: target.href });
+    return true;
+  } catch (err) {
+    if (typeof console !== "undefined") {
+      console.warn(`[asterism:tauri] desktop_open_external_url failed: ${errorMessage(err)}`);
+    }
+    return false;
+  }
+}
+
+const externalLinkHandlers = new WeakMap<Window, () => void>();
+
+/**
+ * WebView2 does not hand `target="_blank"` links or `window.open` to the system browser, so this
+ * routes both through {@link openExternalUrl}. Installing twice on a window binds nothing new.
+ * Outside the Tauri runtime it does nothing. Returns a function that removes the listener and
+ * restores `window.open`.
+ */
+export function installTauriExternalLinkHandler(
+  target: Window | undefined = typeof window === "undefined" ? undefined : window,
+  source?: InvokeSource,
+): () => void {
+  if (!target?.document || !isTauriRuntime(target)) return () => undefined;
+  const installed = externalLinkHandlers.get(target);
+  if (installed) return installed;
+
+  const onClick = (event: MouseEvent): void => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    const anchor = (event.target as Partial<Element> | null)?.closest?.("a[href]");
+    if (!anchor) return;
+    const href = anchor.getAttribute("href") ?? "";
+    if (href.startsWith("#")) return;
+    const url = toExternalWebUrl(href, target.document.baseURI);
+    if (!url) return;
+    if (url.origin === target.location.origin && anchor.getAttribute("target") !== "_blank") return;
+    event.preventDefault();
+    void openExternalUrl(url.href, source);
+  };
+
+  const originalOpen = target.open;
+  const open: Window["open"] = (url, name, features) => {
+    const external = url ? toExternalWebUrl(String(url), target.document.baseURI) : null;
+    if (external && external.origin !== target.location.origin) {
+      void openExternalUrl(external.href, source);
+      return null;
+    }
+    return originalOpen.call(target, url, name, features);
+  };
+
+  target.document.addEventListener("click", onClick, true);
+  target.open = open;
+
+  const uninstall = (): void => {
+    target.document.removeEventListener("click", onClick, true);
+    if (target.open === open) target.open = originalOpen;
+    externalLinkHandlers.delete(target);
+  };
+  externalLinkHandlers.set(target, uninstall);
+  return uninstall;
+}
+
+// Install as soon as the desktop webview loads this adapter; a no-op in plain web bundles.
+installTauriExternalLinkHandler();

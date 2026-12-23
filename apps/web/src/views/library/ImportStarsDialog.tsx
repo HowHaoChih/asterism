@@ -1,0 +1,206 @@
+import { useDeferredValue, useMemo, useRef, useState } from "react";
+import { UploadSimple } from "@phosphor-icons/react";
+import {
+  DEFAULT_STAR_IMPORT_MAX_BYTES,
+  STAR_IMPORT_ERROR_CODES,
+  type SupportedLocale,
+} from "@asterism/core";
+import type { MessageKey } from "../../i18n";
+import type { StarImportOutcome } from "../../store/useStarManager";
+import { LibraryDialog } from "./LibraryDialog";
+import type { StarManagerActions, Translate } from "./model";
+
+const ERROR_KEYS: Record<string, MessageKey> = {
+  [STAR_IMPORT_ERROR_CODES.tooLarge]: "library.import.error.tooLarge",
+  [STAR_IMPORT_ERROR_CODES.tooManyEntries]: "library.import.error.tooManyEntries",
+  [STAR_IMPORT_ERROR_CODES.invalidJson]: "library.import.error.invalidJson",
+};
+
+const EMPTY_FILE: Record<SupportedLocale, string> = {
+  "zh-TW": "這個檔案是空的，沒有可匯入的內容。請重新匯出後再試一次。",
+  "zh-CN": "这个文件是空的，没有可导入的内容。请重新导出后再试一次。",
+  en: "This file is empty, so there is nothing to import. Export it again and retry.",
+  ja: "このファイルは空のため、インポートできる内容がありません。もう一度エクスポートしてからお試しください。",
+  ko: "빈 파일이라 가져올 내용이 없습니다. 다시 내보낸 뒤 시도해 주세요.",
+};
+
+function errorText(tr: Translate, code: string): string {
+  return tr(ERROR_KEYS[code] ?? "library.import.error.unknownFormat");
+}
+
+function describeOutcome(tr: Translate, outcome: StarImportOutcome & { ok: true }): string {
+  return tr("library.import.done", {
+    added: outcome.addedRepos,
+    updated: outcome.updatedRepos,
+    lists: outcome.newCollections,
+    tags: outcome.addedTags,
+  });
+}
+
+interface ImportStarsDialogProps {
+  tr: Translate;
+  locale: SupportedLocale;
+  starManager: StarManagerActions;
+  onClose: () => void;
+}
+
+/** Paste or upload an export of another tool, check what it would add, then merge it. */
+export function ImportStarsDialog({ tr, locale, starManager, onClose }: ImportStarsDialogProps) {
+  const [text, setText] = useState("");
+  // File contents stay out of the text field, which would choke on a few megabytes.
+  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const latestFile = useRef<File | null>(null);
+
+  const raw = file?.text ?? text;
+  const deferredRaw = useDeferredValue(raw);
+  const { previewExternalStars } = starManager;
+  const plan = useMemo(
+    () => (deferredRaw.trim() ? previewExternalStars(deferredRaw) : null),
+    [deferredRaw, previewExternalStars],
+  );
+  const problem =
+    error ||
+    (plan?.result.error
+      ? errorText(tr, plan.result.error)
+      : plan && plan.result.entries.length === 0
+        ? tr("library.import.noRepos")
+        : file && !file.text.trim()
+          ? EMPTY_FILE[locale]
+          : "");
+  const ready = Boolean(plan) && !problem && raw === deferredRaw;
+
+  const readFile = async (picked: File | undefined) => {
+    if (!picked) return;
+    latestFile.current = picked;
+    setError("");
+    setFile(null);
+    if (picked.size > DEFAULT_STAR_IMPORT_MAX_BYTES) {
+      setError(errorText(tr, STAR_IMPORT_ERROR_CODES.tooLarge));
+      return;
+    }
+    try {
+      const contents = await picked.text();
+      if (latestFile.current === picked) setFile({ name: picked.name, text: contents });
+    } catch {
+      if (latestFile.current === picked) setError(tr("library.import.error.unreadable"));
+    }
+  };
+
+  const submit = () => {
+    const outcome = starManager.importExternalStars(raw);
+    if (outcome.ok) setDone(describeOutcome(tr, outcome));
+    else setError(errorText(tr, outcome.code));
+  };
+
+  if (done) {
+    return (
+      <LibraryDialog
+        tr={tr}
+        title={tr("library.import.title")}
+        testId="library-import-dialog"
+        maxWidth={520}
+        onClose={onClose}
+        footer={
+          <button type="button" onClick={onClose} className="btn-primary">
+            {tr("app.close")}
+          </button>
+        }
+      >
+        <p role="status" className="m-0 leading-relaxed">
+          {done}
+        </p>
+      </LibraryDialog>
+    );
+  }
+
+  return (
+    <LibraryDialog
+      tr={tr}
+      title={tr("library.import.title")}
+      testId="library-import-dialog"
+      maxWidth={520}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className="btn-ghost">
+            {tr("library.cancel")}
+          </button>
+          <button type="button" disabled={!ready} onClick={submit} className="btn-primary">
+            {tr("library.import.confirm")}
+          </button>
+        </>
+      }
+    >
+      <p className="m-0 mb-3 leading-relaxed text-[var(--ink-secondary)]">
+        {tr("library.import.intro")}
+      </p>
+      <div className="mb-3 flex min-w-0 items-center gap-3">
+        <input
+          ref={inputRef}
+          type="file"
+          accept=".json,.md,.markdown,.html,.htm,.csv,.tsv,.opml"
+          aria-label={tr("library.import.chooseFile")}
+          className="hidden"
+          onChange={(event) => {
+            void readFile(event.target.files?.[0]);
+            // Allows picking the same file again after editing it.
+            event.target.value = "";
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          className="btn-secondary shrink-0"
+        >
+          <UploadSimple size={14} weight="regular" />
+          {tr("library.import.chooseFile")}
+        </button>
+        {file && (
+          <span className="min-w-0 truncate text-[12.5px] text-[var(--ink-secondary)]">
+            {file.name}
+          </span>
+        )}
+      </div>
+      <textarea
+        value={text}
+        onChange={(event) => {
+          latestFile.current = null;
+          setFile(null);
+          setError("");
+          setText(event.target.value);
+        }}
+        rows={6}
+        spellCheck={false}
+        aria-label={tr("library.import.paste")}
+        placeholder={tr("library.import.paste")}
+        className="field-input block resize-y font-mono-code text-[12.5px]"
+      />
+      <div aria-live="polite" className="mt-3 min-h-[44px] text-[12.5px]">
+        {problem ? (
+          <p className="m-0 text-[var(--status-danger)]">{problem}</p>
+        ) : (
+          plan && (
+            <div data-testid="library-import-preview">
+              <p className="m-0 font-medium tabular">
+                {tr("library.import.preview", {
+                  repos: plan.preview.newReposCount,
+                  lists: plan.preview.newCollections.length,
+                  tags: plan.preview.totalTags,
+                })}
+              </p>
+              <p className="m-0 mt-0.5 tabular text-[var(--ink-muted)]">
+                {tr("library.import.previewDetail", {
+                  existing: plan.result.entries.length - plan.preview.newReposCount,
+                  skipped: plan.result.skippedCount,
+                })}
+              </p>
+            </div>
+          )
+        )}
+      </div>
+    </LibraryDialog>
+  );
+}

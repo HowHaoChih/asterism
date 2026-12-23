@@ -1,0 +1,26 @@
+{
+  "name": "@asterism/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Asterism desktop shell (Tauri v2) — native storage, HTTP, and OS keychain ports",
+  "license": "MIT",
+  "author": "HowHaoChih",
+  "homepage": "https://github.com/HowHaoChih/asterism#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HowHaoChih/asterism.git",
+    "directory": "apps/desktop"
+  },
+  "bugs": {
+    "url": "https://github.com/HowHaoChih/asterism/issues"
+  },
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "check": "cargo check --locked --manifest-path src-tauri/Cargo.toml && cargo clippy --locked --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings && cargo test --locked --manifest-path src-tauri/Cargo.toml"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

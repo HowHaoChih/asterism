@@ -1,0 +1,122 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { AsterismState } from "@asterism/core";
+import { createDemoState } from "@asterism/core/demo";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { t } from "../src/i18n";
+
+const store = vi.hoisted(() => ({ state: null as unknown, saved: [] as unknown[] }));
+
+vi.mock("../src/adapters", () => ({
+  createRuntimeAdapters: () => ({
+    storage: {
+      loadState: async () => store.state,
+      saveState: async (state: unknown) => {
+        store.saved.push(state);
+      },
+      getCache: async () => null,
+      setCache: async () => {},
+    },
+    secrets: { getSecret: async () => "", setSecret: async () => {} },
+    http: {
+      setBridgeState: () => {},
+      request: async () => ({ status: 500, headers: {}, text: "" }),
+    },
+    bootstrap: async () => ({
+      available: false,
+      detectedEnvVars: [],
+      ollamaModels: [],
+      hasGithubToken: false,
+      followConfig: null,
+    }),
+  }),
+}));
+
+const { App } = await import("../src/App");
+const { preloadLazyViews } = await import("../src/lib/lazyView");
+await preloadLazyViews();
+
+const lastSaved = () => store.saved.at(-1) as AsterismState | undefined;
+
+beforeEach(() => {
+  localStorage.clear();
+  store.saved = [];
+  store.state = createDemoState();
+});
+
+afterEach(cleanup);
+
+async function openTab(tab: "library" | "settings") {
+  render(<App />);
+  await screen.findAllByTestId("repo-row", {}, { timeout: 10_000 });
+  fireEvent.click(screen.getByTestId(`nav-${tab}`));
+}
+
+describe("store actions reach the views through the real App", () => {
+  it("saves a library view, shows it in the rail and deletes it", async () => {
+    await openTab("library");
+    fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "stars:>123" } });
+    fireEvent.click(await screen.findByTestId("library-save-view"));
+    const name = screen.getByRole("textbox", { name: t("zh-TW", "library.savedViews.name") });
+    fireEvent.change(name, { target: { value: "Popular" } });
+    fireEvent.submit(name.closest("form")!);
+
+    await waitFor(() =>
+      expect(lastSaved()?.savedViews).toMatchObject([{ name: "Popular", query: "stars:>123" }]),
+    );
+    const { id } = lastSaved()!.savedViews![0];
+    expect(screen.getByTestId(`library-view-${id}`).textContent).toContain("Popular");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: t("zh-TW", "library.savedViews.delete", { name: "Popular" }) }),
+    );
+    await waitFor(() => expect(lastSaved()?.savedViews).toEqual([]));
+  });
+
+  it("offers the import undo after an import and restores the earlier state", async () => {
+    await openTab("settings");
+    const label = t("zh-TW", "settings.data.restorePreImportBtn");
+    await screen.findByText(t("zh-TW", "settings.data.import"));
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+
+    const backup = createDemoState();
+    backup.config = { ...backup.config, me: "imported-login" };
+    fireEvent.change(document.querySelector('input[type="file"]')!, {
+      target: { files: [new File([JSON.stringify(backup)], "backup.json")] },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: label }));
+    await waitFor(() => expect(lastSaved()?.config.me).toBe("imported-login"));
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: t("zh-TW", "settings.data.restorePreImportConfirmOk"),
+      }),
+    );
+    await waitFor(() => expect(lastSaved()?.config.me).not.toBe("imported-login"));
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+  });
+
+  it("offers a retry for failed sync operations", async () => {
+    const demo = createDemoState();
+    store.state = {
+      ...demo,
+      syncQueue: {
+        items: [
+          {
+            id: "op-1",
+            kind: "star_repo",
+            target: "acme/tool",
+            enqueuedAt: "2026-12-01T00:00:00.000Z",
+            attempts: 5,
+            lastError: "HTTP 500",
+            status: "dead_letter",
+          },
+        ],
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+    };
+    await openTab("settings");
+    const retry = await screen.findByTestId("github-sync-queue-retry-failed");
+    expect(retry.textContent).toBe(t("zh-TW", "settings.syncQueue.retryFailed", { count: 1 }));
+  });
+});

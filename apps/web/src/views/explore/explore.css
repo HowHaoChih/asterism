@@ -1,0 +1,162 @@
+/*
+ * Explore list and triage drawer. Unlayered, like the buttons in app.css: these rules win
+ * over Tailwind utilities wherever the file ends up in the bundle.
+ */
+
+/* Search: grows over the free space on its left, so no neighbour ever moves */
+@media (min-width: 48rem) {
+  .explore-search {
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 180px;
+    transition: width var(--dur-ui) var(--ease-out);
+  }
+  .explore-search:focus-within {
+    z-index: 1;
+    width: 280px;
+    border-radius: var(--radius-sm);
+    background-color: var(--surface-elevated);
+  }
+}
+/* On a narrow page it stops short of the language menu */
+@media (min-width: 48rem) and (max-width: 1199.98px) {
+  .explore-search:focus-within {
+    width: 260px;
+  }
+}
+/* The hint names the key that leads here: pointless once here */
+.explore-search:focus-within .kbd-key {
+  display: none;
+}
+
+/*
+ * Narrow desktop page with a mouse (below 1024px the summary has its own line): the secondary
+ * actions lie over the end of the summary instead of keeping 137px free beside it, and the text
+ * fades out under them while they show.
+ */
+@media (hover: hover) and (min-width: 64rem) and (max-width: 1199.98px) {
+  .row-secondary-actions {
+    position: absolute;
+    right: 100%;
+    margin-right: 2px;
+  }
+  [data-row-summary] {
+    flex: 1 1 0%;
+    max-width: none;
+  }
+  [data-testid="repo-row"]:is([data-selected="true"], :focus-within) [data-row-summary],
+  [data-testid="repo-row"]:has(.row-secondary-actions > [aria-expanded="true"]) [data-row-summary],
+  ul:not([data-input="keyboard"]) > [data-testid="repo-row"]:hover [data-row-summary] {
+    /* Only the last line (24px) runs under the actions; a headline keeps its first line whole */
+    -webkit-mask:
+      linear-gradient(#000, #000) top / 100% calc(100% - 24px) no-repeat,
+      linear-gradient(90deg, #000 calc(100% - 158px), transparent calc(100% - 132px)) bottom /
+        100% 24px no-repeat;
+    mask:
+      linear-gradient(#000, #000) top / 100% calc(100% - 24px) no-repeat,
+      linear-gradient(90deg, #000 calc(100% - 158px), transparent calc(100% - 132px)) bottom /
+        100% 24px no-repeat;
+  }
+}
+
+/*
+ * The keyboard drives the list (set by ExploreView until the pointer really moves): a cursor
+ * left on a row must not light it up as a second selection, and nothing animates.
+ */
+ul[data-input="keyboard"] > [data-testid="repo-row"],
+ul[data-input="keyboard"] > [data-testid="repo-row"] * {
+  transition: none;
+}
+@media (hover: hover) {
+  ul[data-input="keyboard"] > [data-testid="repo-row"][data-selected="false"]:hover {
+    background-color: transparent;
+  }
+  ul[data-input="keyboard"]
+    > [data-testid="repo-row"][data-selected="false"]:not(:focus-within)
+    .row-reveal:not([role="checkbox"]),
+  ul[data-input="keyboard"][data-batch="false"]
+    > [data-testid="repo-row"][data-selected="false"]:not(:focus-within)
+    .row-reveal {
+    opacity: 0;
+  }
+}
+
+/* The "remaining" rule already closes the headlines */
+[data-testid="repo-row"]:has(+ [data-lead-divider])::after {
+  display: none;
+}
+
+/* Peek: on a wide screen the list stays readable beside the drawer */
+@media (min-width: 1280px) {
+  .drawer-backdrop.triage-backdrop {
+    background-color: rgba(4, 5, 7, 0.38);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  [data-theme="light"] .drawer-backdrop.triage-backdrop {
+    background-color: rgba(32, 30, 25, 0.14);
+  }
+}
+
+/* The conclusion: one light axis in the colour of the verdict (--verdict) */
+.verdict-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background-color: var(--verdict);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--verdict) 18%, transparent);
+}
+
+.verdict-conclusion {
+  position: relative;
+  max-width: 30em;
+  padding-left: 16px;
+  text-wrap: pretty;
+}
+
+.verdict-conclusion::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.35em;
+  bottom: 0.35em;
+  width: 2.5px;
+  border-radius: 9999px;
+  background-image: linear-gradient(
+    180deg,
+    var(--verdict),
+    color-mix(in srgb, var(--verdict) 45%, transparent)
+  );
+}
+
+.drawer-header-repo {
+  opacity: 0;
+  transition: opacity var(--dur-press) var(--ease-out);
+}
+
+.drawer-header-repo[data-shown="true"] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .explore-search,
+  .drawer-header-repo {
+    transition: none;
+  }
+}
+
+/* Compact density: only the space around the text shrinks, every control keeps its size */
+ul[data-density="compact"] > [data-testid="repo-row"] {
+  padding-block: 6px;
+}
+ul[data-density="compact"] > [data-testid="repo-row"][data-lead="true"] {
+  padding-block: 10px;
+}
+ul[data-density="compact"] > [data-testid="repo-row"] > [data-testid="row-checkbox"] {
+  top: 5px;
+}
+ul[data-density="compact"] > [data-testid="repo-row"][data-lead="true"] > [data-testid="row-checkbox"] {
+  top: 28px;
+}

@@ -1,0 +1,1220 @@
+@import "@fontsource-variable/geist/index.css";
+@import "@fontsource-variable/geist-mono/index.css";
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "Hiragino Sans", "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "Cascadia Mono", Consolas, "PingFang TC", "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "Hiragino Sans", monospace;
+}
+
+/* Han characters share code points across languages, so each locale names its own system
+ * fonts. The default stack above is Traditional Chinese. `useAsterism` keeps <html lang> exact. */
+:root:lang(ja),
+:root[lang="ja"] {
+  --font-sans: "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans JP", sans-serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "Cascadia Mono", Consolas, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans JP", monospace;
+}
+
+:root:lang(zh-CN),
+:root[lang="zh-CN"] {
+  --font-sans: "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "Cascadia Mono", Consolas, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", monospace;
+}
+
+:root:lang(ko),
+:root[lang="ko"] {
+  --font-sans: "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "Cascadia Mono", Consolas, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", monospace;
+}
+
+/* ============================================================================
+ * Asterism v4 Design System — Framed Celestial Workspace
+ * A stone (or deep-space) frame holding one raised porcelain / obsidian canvas,
+ * an ink (or moonlight) action colour, and one amber "starlight" for signal.
+ *
+ * Every ink, status and starlight-ink pairing is held to WCAG AA by
+ * views/explore/contrast.test.ts. Reference: docs/design-system.md
+ * ============================================================================ */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Frame, then canvas, then sheets: each step is one notch closer to the viewer */
+  --frame-bg: #08090c;
+  --surface-canvas: #111319;
+  --bg: var(--surface-canvas);
+  --bg-subtle: #14161d;
+  --rail: var(--frame-bg);
+  --surface: #171a21;
+  --surface-hover: #1b1e26;
+  --surface-elevated: #1d2029;
+  --surface-subtle: #191c23;
+  --surface-active: rgba(255, 255, 255, 0.055);
+  --wash-hover: rgba(255, 255, 255, 0.032);
+  --field-bg: #0d0f14;
+  --control-bg: rgba(255, 255, 255, 0.05);
+  --control-hover: rgba(255, 255, 255, 0.09);
+  --chrome: rgba(17, 19, 25, 0.88);
+  --chrome-solid: var(--surface-canvas);
+  --well-bg: rgba(255, 255, 255, 0.04);
+  --nav-active-bg: var(--surface-elevated);
+  /* Selected block of a segmented control, on a --surface-active track */
+  --segment-active-bg: #2b2f3a;
+
+  /* Starlight haze over the top right of the canvas; stays between 2.5% and 3.5% */
+  --ambient-near: rgba(104, 146, 232, 0.035);
+  --ambient-far: rgba(245, 176, 65, 0.025);
+
+  /* Hairlines and the lit top edge */
+  --divider: rgba(255, 255, 255, 0.055);
+  --border-subtle: var(--divider);
+  --border: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --highlight-top: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+
+  /* Ink hierarchy (AA on every surface, including selected rows) */
+  --ink: #f2f1ec;
+  --ink-primary: var(--ink);
+  --ink-secondary: #b8b5ac;
+  --ink-muted: #a5a299;
+  --ink-faint: #9c9990;
+
+  /* Action colour: moonlight */
+  --accent: #f4f3ee;
+  --accent-solid: var(--accent);
+  --accent-hover: #ffffff;
+  --accent-ink: #111216;
+  --accent-soft: rgba(244, 243, 238, 0.1);
+  --accent-gloss: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(17, 18, 22, 0.05));
+
+  /* Starlight: signal only. Fills/icons use --starlight, copy uses --starlight-ink */
+  --starlight: #f5b041;
+  --starlight-ink: #f5b041;
+  --starlight-soft: rgba(245, 176, 65, 0.12);
+  --starlight-wash: rgba(245, 176, 65, 0.035);
+  --starlight-line: rgba(245, 176, 65, 0.3);
+  --row-glow: rgba(245, 176, 65, 0.07);
+  --signal-accent: #7ba3f7;
+  --signal-accent-soft: rgba(123, 163, 247, 0.12);
+
+  /* Functional status (state only, never decorative) */
+  --status-ok: #45c486;
+  --status-ok-soft: rgba(69, 196, 134, 0.12);
+  --status-warn: #d99b38;
+  --status-warn-soft: rgba(217, 155, 56, 0.12);
+  --status-danger: #eb7b83;
+  --status-danger-soft: rgba(235, 123, 131, 0.12);
+
+  /* Shape */
+  --radius-xs: 5px;
+  --radius-sm: 7px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-canvas: 14px;
+
+  /* Elevation */
+  --backdrop: rgba(4, 5, 7, 0.64);
+  --shadow-workspace: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.5), 0 12px 40px -8px rgba(0, 0, 0, 0.6);
+  --shadow-well: inset 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 0 0 1px var(--border);
+  --shadow-card: var(--highlight-top), 0 0 0 1px var(--border), 0 1px 2px rgba(0, 0, 0, 0.32), 0 4px 14px -4px rgba(0, 0, 0, 0.3);
+  --shadow-card-hover: var(--highlight-top), 0 0 0 1px var(--border-strong), 0 2px 4px rgba(0, 0, 0, 0.32), 0 12px 28px -8px rgba(0, 0, 0, 0.5);
+  --shadow-control: var(--highlight-top), 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-primary: inset 0 1px 0 #ffffff, 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-drawer: -24px 0 64px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--border);
+  --shadow-dialog: var(--highlight-top), 0 0 0 1px var(--border-strong), 0 8px 24px rgba(0, 0, 0, 0.36), 0 32px 80px rgba(0, 0, 0, 0.56);
+  --shadow-toast: var(--highlight-top), 0 0 0 1px var(--border-strong), 0 12px 36px rgba(0, 0, 0, 0.5);
+  --ring-border: var(--shadow-card);
+  --ring-border-strong: 0 0 0 1px var(--border-strong);
+
+  /* Avatar monograms: six muted hues, picked by login hash in UserAvatar.tsx */
+  --avatar-1-bg: #2f3a2d;
+  --avatar-1-ink: #c0cfb8;
+  --avatar-2-bg: #40312a;
+  --avatar-2-ink: #dfc1ae;
+  --avatar-3-bg: #29343f;
+  --avatar-3-ink: #b4c7da;
+  --avatar-4-bg: #382f3e;
+  --avatar-4-ink: #d0bcd9;
+  --avatar-5-bg: #3a3423;
+  --avatar-5-ink: #d9c999;
+  --avatar-6-bg: #402c2f;
+  --avatar-6-ink: #e0b9bc;
+  --avatar-ring: rgba(255, 255, 255, 0.12);
+  --avatar-mat: #d9d7d0;
+
+  /* Keycaps and loading light */
+  --key-bg: rgba(255, 255, 255, 0.06);
+  --key-edge: rgba(0, 0, 0, 0.55);
+  --shimmer: rgba(255, 255, 255, 0.075);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-press: 120ms;
+  --dur-ui: 160ms;
+  --dur-overlay: 200ms;
+  --dur-drawer: 320ms;
+  /* Exits leave faster than they arrive; mirrored in lib/motion.ts */
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --dur-exit: 140ms;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Parchment stone frame, porcelain canvas, white sheets */
+  --frame-bg: #efece6;
+  --surface-canvas: #fcfbf9;
+  --bg-subtle: #f5f3ee;
+  --surface: #ffffff;
+  --surface-hover: #f6f5f1;
+  --surface-elevated: #ffffff;
+  --surface-subtle: #f4f2ed;
+  --surface-active: rgba(24, 24, 27, 0.045);
+  --wash-hover: rgba(24, 24, 27, 0.03);
+  --field-bg: #ffffff;
+  --control-bg: #ffffff;
+  --control-hover: #f6f5f1;
+  --chrome: rgba(252, 251, 249, 0.88);
+  --well-bg: rgba(255, 255, 255, 0.62);
+  --nav-active-bg: var(--surface);
+  --segment-active-bg: #ffffff;
+
+  --ambient-near: rgba(214, 158, 62, 0.035);
+  --ambient-far: rgba(74, 104, 158, 0.025);
+
+  --divider: rgba(24, 24, 27, 0.065);
+  --border: rgba(24, 24, 27, 0.085);
+  --border-strong: rgba(24, 24, 27, 0.16);
+  --highlight-top: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+
+  --ink: #161614;
+  --ink-secondary: #47453f;
+  --ink-muted: #5e5b53;
+  --ink-faint: #66635b;
+
+  /* Action colour: ink */
+  --accent: #18181b;
+  --accent-hover: #2b2b30;
+  --accent-ink: #fafaf9;
+  --accent-soft: rgba(24, 24, 27, 0.07);
+  --accent-gloss: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0));
+
+  /* #b45309 only clears 4.5:1 on --bg and --surface, so copy uses the deeper ink */
+  --starlight: #b45309;
+  --starlight-ink: #9a4508;
+  --starlight-soft: rgba(180, 83, 9, 0.09);
+  --starlight-wash: rgba(180, 83, 9, 0.025);
+  --starlight-line: rgba(180, 83, 9, 0.26);
+  --row-glow: rgba(180, 83, 9, 0.035);
+  --signal-accent: #3a5ba8;
+  --signal-accent-soft: rgba(58, 91, 168, 0.09);
+
+  --status-ok: #166b36;
+  --status-ok-soft: rgba(22, 107, 54, 0.09);
+  --status-warn: #855000;
+  --status-warn-soft: rgba(133, 80, 0, 0.1);
+  --status-danger: #b51239;
+  --status-danger-soft: rgba(181, 18, 57, 0.08);
+
+  --backdrop: rgba(32, 30, 25, 0.3);
+  --shadow-workspace: 0 0 0 1px rgba(56, 48, 34, 0.09), 0 1px 2px rgba(56, 48, 34, 0.05), 0 10px 32px -8px rgba(56, 48, 34, 0.14);
+  --shadow-well: inset 0 1px 2px rgba(56, 48, 34, 0.1), inset 0 0 0 1px rgba(56, 48, 34, 0.08), 0 1px 0 rgba(255, 255, 255, 0.7);
+  --shadow-card: 0 0 0 1px rgba(56, 48, 34, 0.075), 0 1px 2px rgba(56, 48, 34, 0.05), 0 4px 14px -4px rgba(56, 48, 34, 0.07);
+  --shadow-card-hover: 0 0 0 1px rgba(56, 48, 34, 0.14), 0 2px 4px rgba(56, 48, 34, 0.05), 0 12px 28px -8px rgba(56, 48, 34, 0.14);
+  --shadow-control: 0 1px 2px rgba(56, 48, 34, 0.09), 0 2px 6px -2px rgba(56, 48, 34, 0.08);
+  --shadow-primary: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(20, 20, 19, 0.24);
+  --shadow-drawer: -24px 0 64px rgba(32, 30, 25, 0.12), 0 0 0 1px rgba(20, 20, 19, 0.06);
+  --shadow-dialog: 0 0 0 1px rgba(20, 20, 19, 0.07), 0 8px 24px rgba(32, 30, 25, 0.08), 0 32px 80px rgba(32, 30, 25, 0.18);
+  --shadow-toast: 0 0 0 1px rgba(20, 20, 19, 0.07), 0 12px 36px rgba(32, 30, 25, 0.15);
+
+  --avatar-1-bg: #dfe5da;
+  --avatar-1-ink: #43533d;
+  --avatar-2-bg: #eaddd4;
+  --avatar-2-ink: #6b4a38;
+  --avatar-3-bg: #dae1e8;
+  --avatar-3-ink: #3d5065;
+  --avatar-4-bg: #e4dce6;
+  --avatar-4-ink: #5a4663;
+  --avatar-5-bg: #e9e2cf;
+  --avatar-5-ink: #5f5126;
+  --avatar-6-bg: #ecdadb;
+  --avatar-6-ink: #6f4148;
+  --avatar-ring: rgba(0, 0, 0, 0.08);
+  --avatar-mat: #ffffff;
+
+  --key-bg: #ffffff;
+  --key-edge: rgba(24, 24, 27, 0.2);
+  --shimmer: rgba(255, 255, 255, 0.75);
+
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --dur-exit: 140ms;
+}
+
+/* ============================================================================
+ * Base
+ * ============================================================================ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background-color: var(--frame-bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.55;
+  font-feature-settings: "liga" 1, "calt" 1;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  caret-color: var(--starlight);
+  accent-color: var(--accent);
+}
+
+::selection {
+  background: var(--starlight-line);
+  color: var(--ink);
+}
+
+/* ============================================================================
+ * Typography
+ * ============================================================================ */
+
+.heading-page {
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.022em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.heading-section {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.012em;
+  color: var(--ink);
+}
+
+/* Full-width glyphs fill their box: tightened, bold strokes touch at this size */
+:lang(zh-CN) .heading-section,
+:lang(zh-TW) .heading-section,
+:lang(ja) .heading-section {
+  letter-spacing: 0;
+}
+
+.font-mono-code {
+  font-family: var(--font-mono);
+  font-feature-settings: "liga" 1;
+}
+
+/* `code` inside a sentence (EditorialText). Takes the ink of its sentence, and no more height than
+ * the line already has: the tint and the hairline are painted outside of the line box. */
+.editorial-inline-code {
+  padding: 0.1em 0.35em;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background-color: var(--surface-active);
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  line-height: 1;
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* A star under the keyboard is never dimmed, or its focus ring would fade along with it */
+.cg-node:focus-visible {
+  opacity: 1;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ============================================================================
+ * Framed workspace
+ * .app-frame > Sidebar + .workspace-canvas > (main.workspace-scroll + .celestial-ambient)
+ * ============================================================================ */
+
+.app-frame {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background-color: var(--frame-bg);
+}
+
+.workspace-canvas {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background-color: var(--surface-canvas);
+}
+
+/* The gutter is reserved even on short pages, so the centre line never moves */
+.workspace-scroll {
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+/* Laid over the content (sticky headers are nearly opaque), below every overlay */
+.celestial-ambient {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 30;
+  height: 460px;
+  pointer-events: none;
+  background-image:
+    radial-gradient(58% 100% at 88% 0%, var(--ambient-near), transparent 72%),
+    radial-gradient(46% 78% at 56% 0%, var(--ambient-far), transparent 74%);
+}
+
+@media (min-width: 48rem) {
+  .workspace-canvas {
+    border-radius: var(--radius-canvas);
+    box-shadow: var(--shadow-workspace);
+  }
+
+  /* Lit top edge, drawn last so page headers cannot cover it */
+  .workspace-canvas::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 31;
+    border-radius: inherit;
+    box-shadow: var(--highlight-top);
+    pointer-events: none;
+  }
+
+  .workspace-scroll::-webkit-scrollbar-track {
+    margin-block: 8px;
+  }
+}
+
+/* ============================================================================
+ * Sticky chrome
+ * ============================================================================ */
+
+/* Keep `-webkit-` first: the production minifier drops the standard property otherwise. */
+.sticky-chrome,
+.page-chrome {
+  background-color: var(--chrome);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
+}
+
+/* ============================================================================
+ * Buttons
+ * Unlayered on purpose: these win over Tailwind utilities, as they always have.
+ * ============================================================================ */
+
+.btn-press,
+.btn-primary,
+.btn-secondary,
+.btn-ghost {
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    background-color var(--dur-ui) var(--ease-out),
+    border-color var(--dur-ui) var(--ease-out),
+    box-shadow var(--dur-ui) var(--ease-out),
+    color var(--dur-ui) var(--ease-out),
+    opacity var(--dur-ui) var(--ease-out);
+}
+
+.btn-primary,
+.btn-secondary,
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.btn-primary {
+  border-color: var(--accent-solid);
+  background-color: var(--accent-solid);
+  background-image: var(--accent-gloss);
+  background-origin: border-box;
+  color: var(--accent-ink);
+  padding: 8px 13px;
+  box-shadow: var(--shadow-primary);
+}
+
+.btn-secondary {
+  border-color: var(--border-strong);
+  background-color: var(--control-bg);
+  color: var(--ink);
+  padding: 7px 12px;
+  box-shadow: var(--shadow-control);
+}
+
+.btn-ghost {
+  background-color: transparent;
+  color: var(--ink-secondary);
+  padding: 7px 10px;
+}
+
+.btn-press:active:not(:disabled),
+.btn-primary:active:not(:disabled),
+.btn-secondary:active:not(:disabled),
+.btn-ghost:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.btn-primary:disabled,
+.btn-secondary:disabled,
+.btn-ghost:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover:not(:disabled) {
+    border-color: var(--accent-hover);
+    background-color: var(--accent-hover);
+  }
+  .btn-secondary:hover:not(:disabled) {
+    background-color: var(--control-hover);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background-color: var(--surface-active);
+    color: var(--ink);
+  }
+  /* Fades in under the pointer but clears at once, so J/K triage never trails */
+  .row-interactive:hover {
+    background-color: var(--wash-hover);
+    transition: background-color var(--dur-ui) var(--ease-out);
+  }
+}
+
+/* ============================================================================
+ * Tabs
+ * ============================================================================ */
+
+.tab-underline {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  padding: 10px 2px;
+  font-size: 13.5px;
+  /* One weight in every state: ink and the bar mark the active tab, widths never move */
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  transition: color var(--dur-ui) var(--ease-out);
+}
+
+.tab-underline::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background-color: var(--accent);
+  opacity: 0;
+  transform: scaleX(0.6);
+  transition:
+    opacity var(--dur-ui) var(--ease-out),
+    transform var(--dur-ui) var(--ease-out);
+}
+
+.tab-underline[aria-selected="true"] {
+  color: var(--ink);
+}
+
+.tab-underline[aria-selected="true"]::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tab-underline:hover:not([aria-selected="true"]) {
+    color: var(--ink);
+  }
+}
+
+/*
+ * One bar per tab strip, anchored to the selected tab, so it slides instead of blinking.
+ * It is out of flow and the tabs never move. Without anchor positioning the per-tab bar above stays.
+ */
+@supports (anchor-name: --x) {
+  .page-tabs-row [role="tablist"] {
+    position: relative;
+    anchor-scope: --tab-on;
+  }
+
+  .page-tabs-row .tab-underline[aria-selected="true"] {
+    anchor-name: --tab-on;
+  }
+
+  .page-tabs-row .tab-underline::after {
+    display: none;
+  }
+
+  .page-tabs-row [role="tablist"]::after {
+    content: "";
+    position: absolute;
+    position-anchor: --tab-on;
+    left: anchor(left);
+    right: anchor(right);
+    bottom: 0;
+    height: 2px;
+    border-radius: 2px 2px 0 0;
+    background-color: var(--accent);
+    pointer-events: none;
+    transition:
+      left 200ms var(--ease-out),
+      right 200ms var(--ease-out);
+  }
+}
+
+/*
+ * For labels that do turn bold when active: <span class="no-shift-label" data-label="Text">Text</span>
+ * The hidden copy reserves the bold width, so siblings stay where they are.
+ */
+.no-shift-label {
+  display: inline-grid;
+  justify-items: center;
+}
+
+.no-shift-label::after {
+  content: attr(data-label);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
+  pointer-events: none;
+  user-select: none;
+}
+
+:is([aria-selected="true"], [aria-current="page"], [aria-pressed="true"], [aria-checked="true"]) > .no-shift-label {
+  font-weight: 600;
+}
+
+/* ============================================================================
+ * Keycaps
+ * .kbd-key leaves `display` alone because callers hide it with utilities.
+ * ============================================================================ */
+
+.kbd-key,
+.kbd-chip {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-strong);
+  background-color: var(--key-bg);
+  color: var(--ink-secondary);
+  box-shadow:
+    var(--highlight-top),
+    0 1px 0 var(--key-edge);
+}
+
+.kbd-on-accent {
+  border-color: color-mix(in srgb, var(--accent-ink) 26%, transparent);
+  background-color: color-mix(in srgb, var(--accent-ink) 12%, transparent);
+  color: var(--accent-ink);
+  box-shadow: none;
+}
+
+/* Ring for wrappers whose inner control hides its own outline (e.g. borderless select) */
+.focus-ring-within:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ============================================================================
+ * Component layer: Tailwind utilities on the same element override these
+ * ============================================================================ */
+
+@layer components {
+  .field-input {
+    width: 100%;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background-color: var(--field-bg);
+    color: var(--ink);
+    font-size: 13.5px;
+    line-height: 1.45;
+    padding: 7px 11px;
+    transition:
+      border-color var(--dur-ui) var(--ease-out),
+      background-color var(--dur-ui) var(--ease-out),
+      box-shadow var(--dur-ui) var(--ease-out);
+  }
+
+  .field-input::placeholder {
+    color: var(--ink-muted);
+  }
+
+  .field-input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+
+  /*
+   * Page frame shared by all four views:
+   * header.page-chrome > .page-shell > .page-header-row + .page-tabs-row
+   * Fixed row heights keep every h1 and tab baseline at the same x / y.
+   */
+  .page-shell {
+    margin-inline: auto;
+    width: 100%;
+    max-width: 1060px;
+    padding-inline: 24px;
+  }
+
+  @media (min-width: 40rem) {
+    .page-shell {
+      padding-inline: 32px;
+    }
+  }
+
+  .page-chrome {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+
+  .page-header-row {
+    display: flex;
+    height: 56px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  /* Pages without a tab row still close with the same hairline */
+  .page-header-row:last-child {
+    box-shadow: inset 0 -1px 0 var(--divider);
+  }
+
+  .page-header-row > .heading-page {
+    margin: 0;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  /* The rule is an inset shadow so the 2px tab bar lands exactly on it */
+  .page-tabs-row {
+    display: flex;
+    height: 40px;
+    align-items: stretch;
+    gap: 22px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    box-shadow: inset 0 -1px 0 var(--divider);
+  }
+
+  .page-tabs-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .page-tabs-row [role="tablist"] {
+    display: flex;
+    align-items: stretch;
+    gap: inherit;
+  }
+
+  .page-tabs-row .tab-underline {
+    flex-shrink: 0;
+    outline-offset: -2px;
+  }
+
+  /* Rail: the search well is pressed into the frame, the current view is lifted off it */
+  .search-well {
+    background-color: var(--well-bg);
+    box-shadow: var(--shadow-well);
+    color: var(--ink-muted);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .search-well:hover {
+      color: var(--ink);
+    }
+  }
+
+  .nav-item {
+    border-radius: var(--radius-sm);
+    font-weight: 500;
+    color: var(--ink-secondary);
+  }
+
+  .nav-item[aria-current="page"] {
+    background-color: var(--nav-active-bg);
+    box-shadow:
+      var(--highlight-top),
+      0 0 0 1px var(--border),
+      var(--shadow-control);
+    color: var(--ink);
+  }
+
+  .mode-capsule {
+    display: inline-flex;
+    height: 20px;
+    min-width: 0;
+    align-items: center;
+    gap: 5px;
+    border-radius: 9999px;
+    padding-inline: 7px 8px;
+    background-color: var(--surface-active);
+    box-shadow: inset 0 0 0 1px var(--divider);
+    font-size: 11px;
+    line-height: 1;
+    color: var(--ink-muted);
+  }
+
+  /* Cards */
+  .card-surface {
+    border-radius: var(--radius-md);
+    background-color: var(--surface);
+    box-shadow: var(--shadow-card);
+  }
+
+  .card-interactive {
+    transition:
+      background-color var(--dur-ui) var(--ease-out),
+      box-shadow var(--dur-ui) var(--ease-out);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .card-interactive:hover {
+      box-shadow: var(--shadow-card-hover);
+    }
+  }
+
+  /* Selected list row: a light bar on the left and a wash that falls away from it */
+  .row-selected {
+    position: relative;
+    background-color: var(--surface-active);
+    background-image: linear-gradient(90deg, var(--row-glow), transparent 38%);
+  }
+
+  .row-selected::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 10px;
+    bottom: 10px;
+    width: 2px;
+    border-radius: 2px;
+    background-color: var(--starlight);
+  }
+
+  /* Badges */
+  .badge-starlight,
+  .badge-signal,
+  .badge-subtle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    white-space: nowrap;
+    border-radius: var(--radius-xs);
+    padding: 3px 6px;
+    font-size: 11px;
+    font-weight: 550;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .badge-starlight {
+    background-color: var(--starlight-soft);
+    box-shadow: inset 0 0 0 1px var(--starlight-line);
+    color: var(--starlight-ink);
+  }
+
+  .badge-signal {
+    background-color: var(--signal-accent-soft);
+    color: var(--signal-accent);
+  }
+
+  .badge-subtle {
+    background-color: var(--surface-active);
+    color: var(--ink-secondary);
+  }
+
+  .kbd-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+  }
+
+  /* Editorial aside, e.g. "why it is trending" */
+  .callout-starlight {
+    position: relative;
+    border-radius: var(--radius-md);
+    background-image: linear-gradient(105deg, var(--starlight-soft), var(--starlight-wash) 78%);
+    box-shadow: inset 0 0 0 1px var(--starlight-line);
+    padding: 13px 16px 13px 19px;
+    color: var(--ink);
+  }
+
+  /* The light axis: 2.5px, brightest at the top, with a faint bloom */
+  .callout-starlight::before {
+    content: "";
+    position: absolute;
+    left: 7px;
+    top: 13px;
+    bottom: 13px;
+    width: 2.5px;
+    border-radius: 9999px;
+    background-image: linear-gradient(180deg, var(--starlight), color-mix(in srgb, var(--starlight) 45%, transparent));
+    box-shadow: 0 0 10px var(--starlight-line);
+  }
+
+  .text-starlight {
+    color: var(--starlight-ink);
+  }
+
+  .divider {
+    height: 1px;
+    border: 0;
+    background-color: var(--divider);
+  }
+}
+
+/* ============================================================================
+ * Avatars (components/UserAvatar.tsx)
+ * Set --avatar-cut on a parent when a stack does not sit on --surface.
+ * ============================================================================ */
+
+.avatar {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 9999px;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+}
+
+/* The monogram, below the picture */
+.avatar[data-initial]::before {
+  content: attr(data-initial);
+}
+
+/* Drawn above the picture, so light avatars keep an edge */
+.avatar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--avatar-ring);
+}
+
+.avatar-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background-color: var(--avatar-mat);
+  opacity: 0;
+  transition: opacity var(--dur-overlay) var(--ease-out);
+}
+
+.avatar-image[data-loaded="true"] {
+  opacity: 1;
+}
+
+/* ============================================================================
+ * Skeleton
+ * ============================================================================ */
+
+.skeleton-line {
+  height: 11px;
+  border-radius: var(--radius-xs);
+  background-color: var(--surface-active);
+  background-image: linear-gradient(100deg, transparent 30%, var(--shimmer) 50%, transparent 70%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.6s linear infinite;
+}
+
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+
+/* Panels / landmarks that receive programmatic focus should not draw a ring */
+.drawer-panel:focus,
+main:focus,
+[role="dialog"]:focus {
+  outline: none;
+}
+
+.status-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+/* ============================================================================
+ * Overlays
+ * The panel classes already include their entrance.
+ * ============================================================================ */
+
+@keyframes drawer-enter {
+  from {
+    transform: translateX(40px);
+    opacity: 0;
+  }
+}
+
+@keyframes modal-enter {
+  from {
+    transform: scale(0.97) translateY(6px);
+    opacity: 0;
+  }
+}
+
+@keyframes toast-enter {
+  from {
+    transform: translateY(12px) scale(0.985);
+    opacity: 0;
+  }
+}
+
+@keyframes fade-enter {
+  from {
+    opacity: 0;
+  }
+}
+
+.drawer-panel {
+  animation: drawer-enter var(--dur-drawer) var(--ease-drawer) backwards;
+}
+
+.dialog-surface,
+.modal-enter {
+  animation: modal-enter var(--dur-overlay) var(--ease-out) backwards;
+}
+
+.toast-pill {
+  animation: toast-enter 240ms var(--ease-out) backwards;
+}
+
+.drawer-backdrop {
+  background-color: var(--backdrop);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  animation: fade-enter var(--dur-overlay) var(--ease-out) backwards;
+}
+
+.dialog-surface {
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-elevated);
+  box-shadow: var(--shadow-dialog);
+}
+
+.toast-pill {
+  border-radius: var(--radius-md);
+  background-color: var(--surface-elevated);
+  box-shadow: var(--shadow-toast);
+}
+
+/* ============================================================================
+ * Micro feedback
+ * Each plays once per mount: change the element's `key` to play it again.
+ * ============================================================================ */
+
+@keyframes count-flash {
+  0%,
+  30% {
+    color: var(--starlight-ink);
+  }
+}
+
+@keyframes count-tick {
+  from {
+    transform: translateY(4px);
+    opacity: 0;
+  }
+}
+
+@keyframes sync-pop {
+  from {
+    transform: scale(0.7);
+  }
+}
+
+@keyframes orbit-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* A counter that just went up */
+.count-flash {
+  animation: count-flash 400ms var(--ease-out);
+}
+
+/* The number inside a message that updates in place */
+.count-tick {
+  display: inline-block;
+  animation: count-tick 140ms var(--ease-out);
+}
+
+/* A status icon that just confirmed, e.g. a star that reached GitHub */
+.sync-pop {
+  animation: sync-pop 220ms var(--ease-out);
+}
+
+/* Orbit ring (Sidebar.tsx): fills with progress, or drifts while the total is unknown */
+.orbit-ring-arc {
+  transition: stroke-dashoffset var(--dur-overlay) var(--ease-out);
+}
+
+.orbit-ring[data-indeterminate="true"] {
+  animation: orbit-spin 2.4s linear infinite;
+}
+
+/* ============================================================================
+ * Focus & scrollbars
+ * ============================================================================ */
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Fields join a soft ring to their accent border. Unlayered, or the outline above adds a second */
+.field-input:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+/* Two layers: a gap in the canvas colour, then the ring, then a soft halo */
+.btn-primary:focus-visible,
+.btn-secondary:focus-visible,
+.btn-ghost:focus-visible,
+.btn-press:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 7px var(--accent-soft);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 9999px;
+  background-color: var(--border-strong);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  border-width: 2px;
+  background-color: var(--ink-faint);
+}
+
+/* Firefox only: in Chromium these properties would disable the rules above */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+}
+
+/* ============================================================================
+ * Accessibility overrides
+ * ============================================================================ */
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-press,
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost,
+  .field-input,
+  .card-interactive,
+  .row-interactive:hover,
+  .tab-underline,
+  .tab-underline::after,
+  .page-tabs-row [role="tablist"]::after,
+  .orbit-ring-arc,
+  .avatar-image {
+    transition-duration: 0.01ms !important;
+    transform: none !important;
+  }
+
+  .drawer-panel,
+  .drawer-backdrop,
+  .dialog-surface,
+  .modal-enter,
+  .toast-pill,
+  .count-flash,
+  .count-tick,
+  .sync-pop,
+  .orbit-ring[data-indeterminate="true"],
+  .skeleton-line {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .sticky-chrome,
+  .page-chrome {
+    background-color: var(--chrome-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .drawer-backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

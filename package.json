@@ -1,0 +1,33 @@
+{
+  "name": "asterism",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": ">=22.12.0",
+    "pnpm": ">=12.10.0"
+  },
+  "description": "GitHub tastemaker signal observatory & agent-assisted open-source curation reader",
+  "license": "MIT",
+  "author": "HowHaoChih",
+  "homepage": "https://github.com/HowHaoChih/asterism#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HowHaoChih/asterism.git"
+  },
+  "bugs": {
+    "url": "https://github.com/HowHaoChih/asterism/issues"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @asterism/web dev",
+    "start": "pnpm --filter @asterism/web preview --host 127.0.0.1 --port 4173 --strictPort",
+    "build": "pnpm --filter @asterism/core build && pnpm --filter @asterism/web build",
+    "test": "pnpm --filter @asterism/core test && pnpm --filter @asterism/web test",
+    "e2e": "pnpm --filter @asterism/web e2e",
+    "eval": "pnpm --filter @asterism/core eval",
+    "typecheck": "pnpm --filter @asterism/core typecheck && pnpm --filter @asterism/web typecheck",
+    "desktop:dev": "pnpm --filter @asterism/desktop dev",
+    "desktop:build": "pnpm --filter @asterism/desktop build",
+    "desktop:check": "pnpm --filter @asterism/desktop check"
+  }
+}

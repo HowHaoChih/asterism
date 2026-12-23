@@ -1,0 +1,572 @@
+//! Asterism desktop shell (Tauri v2).
+//!
+//! Binds the platform ports declared in `packages/core/src/ports.ts` to native code:
+//! - `HttpPort`    → `desktop_http_request` (reqwest, SSRF guard, scoped env credential injection)
+//! - `StoragePort` → `storage_*` (atomic JSON documents in the OS app data dir)
+//! - `SecretPort`  → `secret_*` (OS keychain via `keyring`)
+//!
+//! Plus `desktop_bootstrap` / `desktop_ollama_models` for local environment discovery,
+//! `desktop_set_window_badge` for the unread count in the window title,
+//! `desktop_open_external_url` for web links in the system browser ([`opener`]),
+//! `desktop_notify_signals` for native notifications ([`notifications`]),
+//! `desktop_set_window_theme` for the title bar theme ([`theme`]), the system tray and its
+//! `desktop_set_tray_summary` tooltip ([`tray`]), the optional `desktop_set_global_shortcut`
+//! ([`shortcut`]), `desktop_open_data_dir` and `desktop_runtime_info` for local diagnostics
+//! ([`diagnostics`]), and main window geometry persistence ([`window_state`]). Only one instance runs at a time; a second launch shows the first one.
+
+// Release builds abort on panic, so one unchecked shortcut would take down the whole app.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::print_stderr,
+        clippy::print_stdout,
+        clippy::string_slice,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unwrap_used,
+    )
+)]
+
+pub mod badge;
+pub mod diagnostics;
+pub mod follow_config;
+pub mod graphql_allowlist;
+pub mod http;
+pub mod notifications;
+pub mod opener;
+pub mod secrets;
+pub mod security;
+pub mod shortcut;
+pub mod storage;
+pub mod theme;
+pub mod tray;
+pub mod window_state;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+
+use serde::Serialize;
+use serde_json::Value;
+use tauri::{Manager, State};
+
+use follow_config::{FollowConfigSummary, ParsedFollowConfig};
+use secrets::{KeyringBackend, SecretBackend};
+use storage::JsonStore;
+
+const OLLAMA_TAGS_TIMEOUT: Duration = Duration::from_millis(800);
+const MAX_REQUEST_ID_BYTES: usize = 128;
+
+/// Logs a warning to stderr. `eprintln!` panics when the write fails, which happens when the
+/// terminal or pipe the app was started from is gone.
+pub(crate) fn log_warning(message: std::fmt::Arguments<'_>) {
+    write_warning(&mut std::io::stderr(), message);
+}
+
+fn write_warning(out: &mut dyn std::io::Write, message: std::fmt::Arguments<'_>) {
+    let _ = writeln!(out, "warning: {message}");
+}
+
+/// Ends a launch that cannot continue, without the crash that a panic would be.
+fn fail_startup(error: &dyn std::fmt::Display) -> ! {
+    log_warning(format_args!("Asterism could not start: {error}"));
+    std::process::exit(1)
+}
+
+pub struct AppState {
+    store: JsonStore,
+    secrets: Box<dyn SecretBackend>,
+    config_dir: Option<PathBuf>,
+    /// In-flight native HTTP requests, keyed by the request id sent from the webview so a
+    /// cancelled request can be aborted natively.
+    inflight: Mutex<HashMap<String, tokio::task::AbortHandle>>,
+}
+
+fn inflight_requests(state: &AppState) -> MutexGuard<'_, HashMap<String, tokio::task::AbortHandle>> {
+    state.inflight.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+type HttpTask = tauri::async_runtime::JoinHandle<Result<http::NativeHttpResponse, String>>;
+
+/// Forgets a request when its command ends, however it ends.
+struct InflightEntry<'a> {
+    state: &'a AppState,
+    id: String,
+}
+
+impl Drop for InflightEntry<'_> {
+    fn drop(&mut self) {
+        inflight_requests(self.state).remove(&self.id);
+    }
+}
+
+/// Starts a request and registers it for `desktop_http_cancel`. An id that is already in use is
+/// refused: it would replace the other request's handle and make that one impossible to cancel.
+fn start_request(
+    state: &AppState,
+    id: String,
+    spawn: impl FnOnce() -> HttpTask,
+) -> Result<(HttpTask, InflightEntry<'_>), String> {
+    if id.is_empty() || id.len() > MAX_REQUEST_ID_BYTES {
+        return Err("Invalid request id.".to_string());
+    }
+    let mut inflight = inflight_requests(state);
+    if inflight.contains_key(&id) {
+        return Err("Request id is already in use.".to_string());
+    }
+    let task = spawn();
+    inflight.insert(id.clone(), task.inner().abort_handle());
+    drop(inflight);
+    Ok((task, InflightEntry { state, id }))
+}
+
+/// Aborts a running request. Its entry goes away when its command ends.
+fn cancel_request(state: &AppState, id: &str) -> bool {
+    match inflight_requests(state).get(id) {
+        Some(handle) if !handle.is_finished() => {
+            handle.abort();
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Error text for a request task that did not finish. A panic message is not passed on, since
+/// it can quote the data being processed.
+fn describe_task_failure(error: &tauri::Error) -> String {
+    match error {
+        tauri::Error::JoinError(e) if e.is_cancelled() => "Request cancelled.".to_string(),
+        _ => "Native request failed: internal error.".to_string(),
+    }
+}
+
+impl AppState {
+    fn follow_config(&self) -> (ParsedFollowConfig, Option<PathBuf>) {
+        let cwd = std::env::current_dir().ok();
+        let paths = follow_config::candidate_paths(self.config_dir.as_deref(), cwd.as_deref());
+        // First pass with the base allowlist so `api_key_env` names become readable.
+        let base_env = security::read_env_allowlist(&[]);
+        let (first, _) = follow_config::read_follow_config(&paths, &base_env);
+        let env = security::read_env_allowlist(&first.referenced_env_vars);
+        follow_config::read_follow_config(&paths, &env)
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BootstrapPayload {
+    available: bool,
+    runtime: &'static str,
+    version: &'static str,
+    detected_env_vars: Vec<String>,
+    has_github_token: bool,
+    follow_config: Option<FollowConfigSummary>,
+    follow_config_path: Option<String>,
+    ollama_models: Vec<String>,
+    data_dir: String,
+    secret_store: &'static str,
+}
+
+async fn discover_ollama_models(env: &security::EnvMap) -> Vec<String> {
+    let base = security::ollama_base_url(env);
+    let Ok(client) = reqwest::Client::builder()
+        .timeout(OLLAMA_TAGS_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+    else {
+        return vec![];
+    };
+    let Ok(mut resp) = client.get(format!("{base}/api/tags")).send().await else {
+        return vec![];
+    };
+    if !resp.status().is_success() {
+        return vec![];
+    }
+    // Whatever listens on the port is not necessarily Ollama, so the size is not trusted.
+    let mut bytes: Vec<u8> = Vec::new();
+    loop {
+        match resp.chunk().await {
+            Ok(Some(chunk)) if bytes.len() + chunk.len() <= security::MAX_RESPONSE_BYTES => {
+                bytes.extend_from_slice(&chunk);
+            }
+            Ok(None) => break,
+            _ => return vec![],
+        }
+    }
+    let Ok(data) = serde_json::from_slice::<Value>(&bytes) else { return vec![] };
+    let mut names: Vec<String> = Vec::new();
+    for m in data.get("models").and_then(Value::as_array).into_iter().flatten() {
+        let name = m
+            .get("name")
+            .and_then(Value::as_str)
+            .or_else(|| m.get("model").and_then(Value::as_str))
+            .unwrap_or("");
+        if !name.is_empty() && !names.iter().any(|n| n == name) {
+            names.push(name.to_string());
+        }
+    }
+    names
+}
+
+#[tauri::command]
+async fn desktop_bootstrap(state: State<'_, AppState>) -> Result<BootstrapPayload, String> {
+    let (parsed, path) = state.follow_config();
+    let env = security::read_env_allowlist(&parsed.referenced_env_vars);
+    let follow = parsed.summary;
+    let detected_env_vars = security::allowed_llm_env_vars(follow.as_ref())
+        .into_iter()
+        .filter(|name| !security::env_get(&env, name).is_empty())
+        .collect();
+    let has_github_token = !security::github_token(&env).is_empty();
+    let ollama_models = discover_ollama_models(&env).await;
+
+    Ok(BootstrapPayload {
+        available: true,
+        runtime: "desktop-native",
+        version: env!("CARGO_PKG_VERSION"),
+        detected_env_vars,
+        has_github_token,
+        follow_config: follow,
+        follow_config_path: path.map(|p| p.display().to_string()),
+        ollama_models,
+        data_dir: state.store.root().display().to_string(),
+        secret_store: "os-keychain",
+    })
+}
+
+#[tauri::command]
+async fn desktop_ollama_models() -> Result<Vec<String>, String> {
+    let env = security::read_env_allowlist(&[]);
+    Ok(discover_ollama_models(&env).await)
+}
+
+#[tauri::command]
+async fn desktop_http_request(
+    state: State<'_, AppState>,
+    req: http::NativeHttpRequest,
+    request_id: Option<String>,
+) -> Result<http::NativeHttpResponse, String> {
+    let needs_follow = req.auth.as_ref().map(|a| a.kind) == Some(security::AuthKind::Llm);
+    let (follow, env) = if needs_follow {
+        let (parsed, _) = state.follow_config();
+        let env = security::read_env_allowlist(&parsed.referenced_env_vars);
+        (parsed.summary, env)
+    } else {
+        (None, security::read_env_allowlist(&[]))
+    };
+    let prepared = http::prepare(req, follow.as_ref(), &env)?;
+    let resolver = security::system_dns_resolver();
+
+    // The request runs in its own task so the webview can abort it through
+    // `desktop_http_cancel` while it is still in flight.
+    let spawn = move || {
+        tauri::async_runtime::spawn(async move { http::execute(prepared, &env, &resolver).await })
+    };
+    let (task, _entry) = match request_id {
+        Some(id) => {
+            let (task, entry) = start_request(&state, id, spawn)?;
+            (task, Some(entry))
+        }
+        None => (spawn(), None),
+    };
+    task.await.unwrap_or_else(|e| Err(describe_task_failure(&e)))
+}
+
+/// Aborts an in-flight native HTTP request. Returns false when the request already finished.
+#[tauri::command]
+async fn desktop_http_cancel(state: State<'_, AppState>, request_id: String) -> Result<bool, String> {
+    Ok(cancel_request(&state, &request_id))
+}
+
+#[tauri::command]
+async fn storage_load_state(state: State<'_, AppState>) -> Result<Option<Value>, String> {
+    state.store.load_state()
+}
+
+#[tauri::command]
+async fn storage_save_state(
+    state: State<'_, AppState>,
+    value: Value,
+    expected_revision: Option<u64>,
+) -> Result<(), String> {
+    // `expected_revision` is optional so older webviews keep their unconditional write.
+    state.store.save_state_checked(&value, expected_revision)
+}
+
+#[tauri::command]
+async fn storage_get_cache(state: State<'_, AppState>, key: String) -> Result<Option<Value>, String> {
+    state.store.get_cache(&key)
+}
+
+#[tauri::command]
+async fn storage_set_cache(state: State<'_, AppState>, key: String, entry: Value) -> Result<(), String> {
+    state.store.set_cache(&key, &entry)
+}
+
+#[tauri::command]
+async fn secret_get(state: State<'_, AppState>, key: String) -> Result<String, String> {
+    secrets::get_secret(state.secrets.as_ref(), &key)
+}
+
+#[tauri::command]
+async fn secret_set(state: State<'_, AppState>, key: String, value: String) -> Result<(), String> {
+    secrets::set_secret(state.secrets.as_ref(), &key, &value)
+}
+
+#[tauri::command]
+async fn secret_clear(state: State<'_, AppState>, key: String) -> Result<(), String> {
+    secrets::clear_secret(state.secrets.as_ref(), &key)
+}
+
+#[tauri::command]
+async fn desktop_set_window_badge(window: tauri::WebviewWindow, count: u32) -> Result<(), String> {
+    tray::set_unread(window.app_handle(), count);
+    window
+        .set_title(&badge::format_window_title(count))
+        .map_err(|e| format!("set window title failed: {e}"))
+}
+
+/// Opens an `http`/`https` link in the default browser; every other input is refused.
+#[tauri::command]
+async fn desktop_open_external_url(url: String) -> Result<(), String> {
+    opener::open_external(&url)
+}
+
+fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let data_dir = app.path().app_data_dir()?;
+    std::fs::create_dir_all(&data_dir)?;
+    let config_dir = app.path().app_config_dir().ok();
+    app.manage(AppState {
+        store: JsonStore::new(data_dir.clone()),
+        secrets: Box::new(KeyringBackend),
+        config_dir,
+        inflight: Mutex::new(HashMap::new()),
+    });
+    if let Some(window) = app.get_webview_window(window_state::MAIN_WINDOW_LABEL) {
+        if let Err(e) = window.set_theme(Some(theme::STARTUP_THEME)) {
+            log_warning(format_args!("could not set the startup window theme: {e}"));
+        }
+    }
+    // Restores the main window's size, position, and maximized state.
+    window_state::restore(app, data_dir);
+    tray::show_main_window(app.handle());
+    // Tracks whether a real quit is under way, so closing the window can be
+    // told apart from the user asking to quit.
+    app.manage(tray::AppQuittingState::new());
+    tray::init(app.handle());
+    shortcut::init(app.handle());
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let mut context = tauri::generate_context!();
+    // The main window is created before `setup` runs, so its theme has to be in the config
+    // already for the very first frame to have a dark title bar. It also starts hidden: `setup`
+    // shows it once the saved geometry is applied, so it never jumps across the screen.
+    for window in &mut context.config_mut().app.windows {
+        window.theme = Some(theme::STARTUP_THEME);
+        window.visible = false;
+    }
+
+    tauri::Builder::default()
+        // Must be the first plugin: a second launch exits here, before it can open a window or
+        // touch the stored state, and the running instance comes back to the foreground.
+        // Rust-side only: the webview is granted no permission for it.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show_main_window(app);
+        }))
+        // Rust-side only: the webview is granted no notification plugin permission.
+        .plugin(tauri_plugin_notification::init())
+        .setup(|app| {
+            // Tauri panics when this hook returns an error.
+            setup(app).unwrap_or_else(|e| fail_startup(&e));
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            window_state::on_window_event(window, event);
+            tray::on_window_event(window, event);
+        })
+        .invoke_handler(tauri::generate_handler![
+            desktop_bootstrap,
+            desktop_ollama_models,
+            desktop_http_request,
+            desktop_http_cancel,
+            storage_load_state,
+            storage_save_state,
+            storage_get_cache,
+            storage_set_cache,
+            secret_get,
+            secret_set,
+            secret_clear,
+            desktop_set_window_badge,
+            desktop_open_external_url,
+            notifications::desktop_notify_signals,
+            theme::desktop_set_window_theme,
+            tray::desktop_set_tray_summary,
+            diagnostics::desktop_open_data_dir,
+            shortcut::desktop_set_global_shortcut,
+            diagnostics::desktop_runtime_info,
+        ])
+        .build(context)
+        .unwrap_or_else(|e| fail_startup(&e))
+        .run(|app, event| {
+            // A window hidden from the tray comes back when the Dock icon is clicked.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                tray::show_main_window(app);
+            }
+            // An OS-level quit (Cmd+Q, the taskbar context menu) must not be absorbed
+            // by the close-to-tray behaviour.
+            if let tauri::RunEvent::ExitRequested { .. } = event {
+                if let Some(state) = app.try_state::<tray::AppQuittingState>() {
+                    state.begin_quit();
+                }
+                window_state::save_on_exit(app);
+            }
+            // Covers quit paths that never emit CloseRequested (for example Cmd+Q).
+            if let tauri::RunEvent::Exit = event {
+                if let Some(keeper) = app.try_state::<window_state::WindowStateKeeper>() {
+                    keeper.flush();
+                }
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_state(dir: &std::path::Path) -> AppState {
+        AppState {
+            store: JsonStore::new(dir.to_path_buf()),
+            secrets: Box::new(KeyringBackend),
+            config_dir: None,
+            inflight: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn hanging_task() -> HttpTask {
+        tauri::async_runtime::spawn(async {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            Err("not cancelled".to_string())
+        })
+    }
+
+    #[test]
+    fn cancelling_a_request_aborts_the_native_task() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        let (task, entry) = start_request(&state, "req-1".to_string(), hanging_task).unwrap();
+        assert!(cancel_request(&state, "req-1"));
+
+        let outcome = tauri::async_runtime::block_on(task);
+        assert_eq!(describe_task_failure(&outcome.unwrap_err()), "Request cancelled.");
+        assert!(!cancel_request(&state, "req-1"), "it has already ended");
+        drop(entry);
+        assert!(inflight_requests(&state).is_empty());
+    }
+
+    #[test]
+    fn cancelling_an_unknown_request_is_a_no_op() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        for id in ["missing", "", "\0", &"x".repeat(1024 * 1024)] {
+            assert!(!cancel_request(&state, id));
+        }
+    }
+
+    #[test]
+    fn a_request_id_in_use_is_refused_and_the_first_request_stays_cancellable() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        let (_task, entry) = start_request(&state, "same".to_string(), hanging_task).unwrap();
+        let second = start_request(&state, "same".to_string(), || panic!("must not start"));
+        assert!(second.is_err());
+        drop(second);
+        assert!(cancel_request(&state, "same"));
+        drop(entry);
+        let (task, _entry) = start_request(&state, "same".to_string(), hanging_task).unwrap();
+        task.abort();
+    }
+
+    #[test]
+    fn invalid_request_ids_are_refused_before_anything_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        for id in [String::new(), "x".repeat(MAX_REQUEST_ID_BYTES + 1)] {
+            assert!(start_request(&state, id, || panic!("must not start")).is_err());
+        }
+        assert!(inflight_requests(&state).is_empty());
+    }
+
+    #[test]
+    fn a_poisoned_request_table_keeps_working() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        std::thread::scope(|scope| {
+            let holder = scope.spawn(|| {
+                let _guard = inflight_requests(&state);
+                panic!("poison the lock");
+            });
+            assert!(holder.join().is_err());
+        });
+        assert!(state.inflight.is_poisoned());
+        let (_task, _entry) = start_request(&state, "after".to_string(), hanging_task).unwrap();
+        assert!(cancel_request(&state, "after"));
+    }
+
+    #[test]
+    fn a_panic_message_never_reaches_the_webview() {
+        let task: HttpTask = tauri::async_runtime::spawn(async { panic!("ghp_secret_value") });
+        let error = tauri::async_runtime::block_on(task).unwrap_err();
+        assert_eq!(describe_task_failure(&error), "Native request failed: internal error.");
+    }
+
+    #[test]
+    fn logging_survives_a_closed_stderr() {
+        struct Closed;
+        impl std::io::Write for Closed {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Err(std::io::ErrorKind::BrokenPipe.into())
+            }
+        }
+        write_warning(&mut Closed, format_args!("lost"));
+        let mut out = Vec::new();
+        write_warning(&mut out, format_args!("disk {}", "full"));
+        assert_eq!(out, b"warning: disk full\n");
+    }
+
+    /// Runs Ollama discovery against a loopback server that answers with `body`.
+    fn discover_from(body: Vec<u8>) -> Vec<String> {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            if let Ok((mut socket, _)) = listener.accept() {
+                let _ = socket.read(&mut [0u8; 4096]);
+                let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
+                let _ = socket.write_all(&body);
+            }
+        });
+        let env = security::EnvMap::from([("OLLAMA_HOST".to_string(), host)]);
+        tauri::async_runtime::block_on(discover_ollama_models(&env))
+    }
+
+    #[test]
+    fn ollama_discovery_ignores_hostile_answers() {
+        let models = br#"{"models":[{"name":"a"},{"name":"a"},{"model":"b"},{"name":7},null]}"#;
+        assert_eq!(discover_from(models.to_vec()), ["a", "b"]);
+        assert!(discover_from(b"\xff\xfe not json".to_vec()).is_empty());
+        let mut oversized = br#"{"models":[{"name":"a"}]}"#.to_vec();
+        oversized.resize(security::MAX_RESPONSE_BYTES + 1, b' ');
+        assert!(discover_from(oversized).is_empty());
+    }
+}

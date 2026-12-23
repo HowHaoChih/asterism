@@ -1,0 +1,1664 @@
+import {
+  Component,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import {
+  ArrowLeft,
+  ArrowsClockwise,
+  BookmarkSimple,
+  CaretDown,
+  CaretUp,
+  Check,
+  Copy,
+  GithubLogo,
+  ImageSquare,
+  NotePencil,
+  Star,
+  TrendUp,
+  X,
+} from "@phosphor-icons/react";
+import { describeTriageFallback } from "@asterism/core";
+import type {
+  AgentTraceStep,
+  Decision,
+  DecisionKind,
+  Repo,
+  RepoKind,
+  SkipReasonCode,
+  StarEvent,
+  StarHistoryMap,
+  SupportedLocale,
+  Tastemaker,
+  TriageBrief,
+} from "@asterism/core";
+import {
+  isTopmostDialog,
+  useDialogFocus,
+  type ReturnFocusContext,
+} from "../hooks/useDialogFocus";
+import { createTranslator, t, type MessageKey } from "../i18n";
+import { formatRelativeTime, formatStars, languageColor } from "../lib/format";
+import { lazyView } from "../lib/lazyView";
+import { ghostExit } from "../lib/motion";
+import { formatDecisionReason } from "../lib/skipReasons";
+import type { StarSyncStatus } from "../store/githubStarSync";
+import { isBlankRepo } from "../store/quickCapture";
+import { LicenseBadge, StarSyncIndicator } from "../views/explore/RepoMeta";
+import { ResonanceTimeline } from "../views/explore/ResonanceTrack";
+import { formatRepoShareMarkdown } from "../views/explore/shareCard";
+import { CompareDialog } from "../views/library/CompareDialog";
+import { EditorialText } from "./EditorialText";
+import { ReadmePreview } from "./ReadmePreview";
+import { SimilarStarredList } from "./SimilarStarredList";
+import { StarSparkline } from "./StarSparkline";
+import "../views/explore/explore.css";
+
+/** `React.lazy`, so the card generator is only fetched once somebody opens it. */
+const ShareCardDialog = lazyView(() =>
+  import("./ShareCardDialog").then((m) => m.ShareCardDialog),
+);
+
+/** Repeats the dialog's title; the rest of its copy loads with the dialog. */
+const SHARE_CARD_LABELS: Record<SupportedLocale, string> = {
+  "zh-TW": "視覺分享卡",
+  "zh-CN": "视觉分享卡",
+  en: "Visual share card",
+  ja: "ビジュアル共有カード",
+  ko: "비주얼 공유 카드",
+};
+
+interface TriageDrawerProps {
+  repo: Repo | null;
+  brief: TriageBrief | null;
+  starredBy: Array<{ login: string; starredAt: string }>;
+  decision?: Decision;
+  loading: boolean;
+  llmEnabled: boolean;
+  locale: SupportedLocale;
+  onClose: () => void;
+  onRefresh: () => void;
+  onDecide: (decision: DecisionKind, reason?: string, reasonCode?: SkipReasonCode) => void;
+  onUndo: () => void;
+  /**
+   * Move to the previous (-1) / next (+1) repo of the list the drawer was opened from.
+   * When omitted (e.g. opened from the library) the J/K shortcuts and buttons are hidden.
+   */
+  onNavigate?: (delta: -1 | 1) => void;
+  /**
+   * Saves the note and tags of an existing decision (same shape as the store's
+   * `updateDecisionNote`). Without it, note and tags are shown read-only.
+   */
+  onUpdateNote?: (repo: string, note: string, tags: string[]) => void;
+  /** Followed people: supplies names and avatar addresses for the star sources. */
+  tastemakers?: readonly Tastemaker[];
+  /** Every known repo (`state.repos`). Without it the similar tools section is hidden. */
+  repos?: Record<string, Repo>;
+  /** `repoKey` of each starred or kept repo; limits the similar tools section to them. */
+  libraryRepos?: ReadonlySet<string>;
+  /** One-line summaries in the reader's language, used by the similar tools section. */
+  summaries?: Record<string, string>;
+  /** Shows another repo in the drawer. Without it similar tools link to GitHub. */
+  onOpenRepo?: (repo: Repo) => void;
+  /** GitHub star sync record per repo; shown once this repo is kept. */
+  starSyncStatus?: Record<string, StarSyncStatus>;
+  onRetryStarSync?: (repoFullName: string) => void;
+  /** All star events: they fill the "curators" row when two repos are compared. */
+  events?: readonly StarEvent[];
+  /** Recorded daily star counts (`state.starHistory`); drawn once a repo has enough of them. */
+  starHistory?: StarHistoryMap;
+  /** Reads a README on demand over the GitHub connection; without it the preview stays local. */
+  onLoadReadme?: (repoFullName: string) => Promise<string | null>;
+}
+
+const NO_EVENTS: readonly StarEvent[] = [];
+const NO_PEOPLE: readonly Tastemaker[] = [];
+
+/**
+ * Calls `onExit` when `open` turns false, while the old DOM is still in place. Function
+ * components have no such moment, and closing has several causes (Esc, backdrop, last decision).
+ */
+class ExitWatcher extends Component<{ open: boolean; onExit: () => void; children?: ReactNode }> {
+  getSnapshotBeforeUpdate(previous: { open: boolean }): null {
+    if (previous.open && !this.props.open) this.props.onExit();
+    return null;
+  }
+
+  componentDidUpdate(): void {}
+
+  render(): ReactNode {
+    return this.props.children ?? null;
+  }
+}
+
+const REPO_KIND_KEYS: Record<RepoKind, MessageKey> = {
+  software: "drawer.repoKind.software",
+  "manifesto-or-license": "drawer.repoKind.manifesto",
+  "curated-resource": "drawer.repoKind.curated",
+  "research-or-benchmark": "drawer.repoKind.research",
+  "template-or-config": "drawer.repoKind.template",
+};
+
+const SKIP_REASON_KEYS: MessageKey[] = [
+  "drawer.skipReason.duplicate",
+  "drawer.skipReason.stack",
+  "drawer.skipReason.heavy",
+  "drawer.skipReason.notNeeded",
+];
+
+// The stored reason is a code, not a localized string. This order must stay in
+// sync with SKIP_REASON_KEYS (and with SKIP_REASON_CODES in core).
+const SKIP_REASON_CODES: SkipReasonCode[] = [
+  "duplicate",
+  "stack",
+  "heavy",
+  "notNeeded",
+];
+
+const VERDICT_META: Record<
+  TriageBrief["verdict"],
+  { labelKey: MessageKey; dotColor: string }
+> = {
+  strong_fit: {
+    labelKey: "drawer.verdict.strong_fit",
+    dotColor: "var(--status-ok)",
+  },
+  worth_checking: {
+    labelKey: "drawer.verdict.worth_checking",
+    dotColor: "var(--ink-secondary)",
+  },
+  caution: {
+    labelKey: "drawer.verdict.caution",
+    dotColor: "var(--status-warn)",
+  },
+};
+
+const CJK_PAREN_LOCALES: ReadonlySet<SupportedLocale> = new Set(["zh-TW", "zh-CN", "ja"]);
+
+/** Full-width brackets only inside CJK UI; Latin / Hangul text gets a spaced ASCII pair. */
+function parenthesize(locale: SupportedLocale, text: string): string {
+  return CJK_PAREN_LOCALES.has(locale) ? `（${text}）` : ` (${text})`;
+}
+
+/** Localized skip/keep reason, wrapped in the locale's parenthesis style. */
+function formatReasonBadge(locale: SupportedLocale, decision: Decision | undefined): string {
+  const label = formatDecisionReason(locale, decision);
+  return label ? parenthesize(locale, label) : "";
+}
+
+function formatDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return "—";
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
+}
+
+function previewInput(input: AgentTraceStep["input"]): string {
+  if (!input || Object.keys(input).length === 0) return "";
+  try {
+    const text = JSON.stringify(input);
+    return text.length > 140 ? `${text.slice(0, 139)}…` : text;
+  } catch {
+    return "";
+  }
+}
+
+function SkeletonBlock({ lines }: { lines: number[] }) {
+  return (
+    <div className="space-y-2.5" aria-hidden="true">
+      {lines.map((width, i) => (
+        <div key={i} className="skeleton-line" style={{ width: `${width}%` }} />
+      ))}
+    </div>
+  );
+}
+
+function Kbd({ children, onAccent = false }: { children: string; onAccent?: boolean }) {
+  return (
+    <kbd aria-hidden="true" className={onAccent ? "kbd-key kbd-on-accent" : "kbd-key"}>
+      {children}
+    </kbd>
+  );
+}
+
+/** Read by the toast in App, which has to stay clear of the footer's buttons. */
+const FOOTER_HEIGHT_PROPERTY = "--drawer-footer-height";
+
+const NAV_BUTTON_STYLE = { padding: "0 7px", gap: 5 } as const;
+
+const ICON_BUTTON_CLASS =
+  "btn-ghost h-7 w-7 shrink-0 [@media(hover:none)]:h-10 [@media(hover:none)]:w-10";
+
+/** How many highlights show before the reader asks for the rest. */
+const HIGHLIGHT_LIMIT = 4;
+
+function SectionHeading({ children }: { children: ReactNode }) {
+  return (
+    <h3 className="m-0 mb-2.5 text-[12px] font-semibold leading-[1.4]" style={{ color: "var(--ink-muted)" }}>
+      {children}
+    </h3>
+  );
+}
+
+function SubHeading({ children }: { children: ReactNode }) {
+  return (
+    <h4 className="m-0 mb-1 text-[12px] font-medium leading-[1.4]" style={{ color: "var(--ink-muted)" }}>
+      {children}
+    </h4>
+  );
+}
+
+/** One list style for every bulleted section of the brief. */
+function BulletList({ items }: { items: string[] }) {
+  return (
+    <ul
+      className="m-0 list-none space-y-2 p-0 text-[14.5px] leading-[1.75]"
+      style={{ color: "var(--ink-secondary)" }}
+    >
+      {items.map((item, index) => (
+        <li key={index} className="grid grid-cols-[14px_1fr]">
+          <span
+            aria-hidden="true"
+            className="mt-[0.75em] h-1 w-1 rounded-full bg-[var(--ink-faint)]"
+          />
+          <span className="min-w-0 break-words">
+            <EditorialText>{item}</EditorialText>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function IconButton({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={ICON_BUTTON_CLASS}
+      style={{ padding: 0 }}
+      aria-label={label}
+      title={label}
+    >
+      {children}
+    </button>
+  );
+}
+
+interface ListPosition {
+  index: number;
+  total: number;
+}
+
+/** Position of the repo in the list behind the drawer (Explore rows expose it to AT). */
+function readListPosition(repoName: string | null): ListPosition | null {
+  const row = repoName ? findReturnRow(repoName) : null;
+  const index = Number(row?.getAttribute("aria-posinset"));
+  const total = Number(row?.getAttribute("aria-setsize"));
+  return index > 0 && total > 0 ? { index, total } : null;
+}
+
+/** Lists that can open the drawer: Explore rows and Library saved items. */
+const DRAWER_RETURN_ROW_SELECTOR =
+  '[data-testid="repo-row"], [data-testid="library-saved-item"]';
+
+function findReturnRow(repoName: string): HTMLElement | null {
+  const rows = document.querySelectorAll<HTMLElement>(DRAWER_RETURN_ROW_SELECTOR);
+  for (const row of rows) {
+    if (row.dataset.repo === repoName) return row;
+  }
+  return null;
+}
+
+function returnRowsIn(parent: HTMLElement): HTMLElement[] {
+  return Array.from(parent.children).filter(
+    (child): child is HTMLElement =>
+      child instanceof HTMLElement && child.matches(DRAWER_RETURN_ROW_SELECTOR),
+  );
+}
+
+/** The primary control in a row that opens the triage drawer. */
+function rowOpenControl(row: HTMLElement): HTMLElement | null {
+  return (
+    row.querySelector<HTMLElement>("[data-row-open]") ??
+    row.querySelector<HTMLElement>("button:not([disabled]), a[href]")
+  );
+}
+
+function focusableListContainer(start: HTMLElement | null): HTMLElement | null {
+  let el = start;
+  while (el && el !== document.body && el !== document.documentElement) {
+    const tabindex = el.getAttribute("tabindex");
+    if (tabindex !== null) {
+      if (Number(tabindex) >= 0) return el;
+    } else if (
+      el.matches("a[href], button, input, select, textarea, summary") ||
+      el.isContentEditable
+    ) {
+      return el;
+    }
+    el = el.parentElement;
+  }
+  return null;
+}
+
+/**
+ * Note and tags of a decided repo. The note is saved on blur and on unmount
+ * (J / K, Esc), so leaving the drawer never drops typed text.
+ */
+function NoteEditor({
+  locale,
+  decision,
+  onSave,
+  noteRef,
+  tagRef,
+}: {
+  locale: SupportedLocale;
+  decision: Decision;
+  onSave: (repo: string, note: string, tags: string[]) => void;
+  noteRef: RefObject<HTMLTextAreaElement | null>;
+  tagRef: RefObject<HTMLInputElement | null>;
+}) {
+  const [note, setNote] = useState(decision.note ?? "");
+  const [tagDraft, setTagDraft] = useState("");
+  const tags = decision.tags ?? [];
+  const latest = useRef({ note, tags, saved: decision.note ?? "", onSave });
+  latest.current = { note, tags, saved: decision.note ?? "", onSave };
+
+  const commitNote = () => {
+    const current = latest.current;
+    if (current.note === current.saved) return;
+    current.onSave(decision.repo, current.note, current.tags);
+  };
+
+  useEffect(() => commitNote, []);
+
+  const addTag = () => {
+    const tag = tagDraft.trim();
+    if (!tag) return;
+    setTagDraft("");
+    if (!tags.includes(tag)) onSave(decision.repo, note, [...tags, tag]);
+  };
+
+  return (
+    <div className="space-y-2">
+      <textarea
+        ref={noteRef}
+        value={note}
+        rows={3}
+        onChange={(ev) => setNote(ev.target.value)}
+        onBlur={commitNote}
+        aria-label={t(locale, "drawer.notes.noteAria")}
+        aria-keyshortcuts="N"
+        placeholder={t(locale, "drawer.notes.placeholder")}
+        className="field-input block resize-y text-[13.5px]"
+      />
+      {tags.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {tags.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onClick={() =>
+                onSave(
+                  decision.repo,
+                  note,
+                  tags.filter((other) => other !== tag),
+                )
+              }
+              aria-label={t(locale, "drawer.tags.remove", { tag })}
+              className="btn-secondary px-2 py-0.5 text-[11.5px]"
+            >
+              #{tag}
+              <X size={10} />
+            </button>
+          ))}
+        </div>
+      )}
+      <input
+        ref={tagRef}
+        value={tagDraft}
+        onChange={(ev) => setTagDraft(ev.target.value)}
+        onKeyDown={(ev) => {
+          // Enter that only confirms an IME candidate must not add a tag.
+          if (ev.key !== "Enter" || ev.nativeEvent.isComposing) return;
+          ev.preventDefault();
+          addTag();
+        }}
+        aria-label={t(locale, "drawer.tags.aria")}
+        aria-keyshortcuts="T"
+        placeholder={t(locale, "drawer.tags.placeholder")}
+        className="field-input block text-[13px]"
+      />
+    </div>
+  );
+}
+
+export function TriageDrawer({
+  repo,
+  brief,
+  starredBy,
+  decision,
+  loading,
+  llmEnabled,
+  locale,
+  onClose,
+  onRefresh,
+  onDecide,
+  onUndo,
+  onNavigate,
+  onUpdateNote,
+  tastemakers,
+  repos,
+  libraryRepos,
+  summaries,
+  onOpenRepo,
+  starSyncStatus,
+  onRetryStarSync,
+  events = NO_EVENTS,
+  starHistory,
+  onLoadReadme,
+}: TriageDrawerProps) {
+  const [showSkipMenu, setShowSkipMenu] = useState(false);
+  // Keyed by repo so a remark typed for one repo can never be saved on another.
+  const [remark, setRemark] = useState({ repo: "", text: "" });
+  const [remarkOpen, setRemarkOpen] = useState(false);
+  const [showAllHighlights, setShowAllHighlights] = useState(false);
+  const [position, setPosition] = useState<ListPosition | null>(null);
+  const [copyState, setCopyState] = useState<{ repo: string; ok: boolean } | null>(null);
+  /** The repos walked through by way of "similar tools", and the one that walk leads to. */
+  const [trail, setTrail] = useState<{ at: string; from: Repo[] } | null>(null);
+  const [comparing, setComparing] = useState<Repo | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const [titleGone, setTitleGone] = useState(false);
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const noteRef = useRef<HTMLTextAreaElement | null>(null);
+  const tagRef = useRef<HTMLInputElement | null>(null);
+  const remarkRef = useRef<HTMLInputElement | null>(null);
+  const skipMenuRef = useRef<HTMLDivElement | null>(null);
+  const footerRef = useRef<HTMLDivElement | null>(null);
+  const activeRepoRef = useRef<string | null>(null);
+  const anchorParentRef = useRef<HTMLElement | null>(null);
+  const anchorIndexRef = useRef(-1);
+  const previousRepoRef = useRef<string | null>(null);
+  const repoName = repo?.fullName ?? null;
+
+  // Remember where the active repo's row sat so that, if a decision removes it,
+  // focus can land on the row that slides into its place (or the one before).
+  useEffect(() => {
+    const switched = previousRepoRef.current !== null;
+    previousRepoRef.current = repoName;
+    if (!repoName) return;
+    activeRepoRef.current = repoName;
+    const row = findReturnRow(repoName);
+    if (!row) {
+      // A similar tool outside the list: closing still returns to the row we came from.
+      if (switched && anchorParentRef.current?.isConnected) return;
+      anchorParentRef.current = null;
+      anchorIndexRef.current = -1;
+      return;
+    }
+    const parent = row.parentElement;
+    anchorParentRef.current = parent;
+    anchorIndexRef.current = parent ? returnRowsIn(parent).indexOf(row) : -1;
+  }, [repoName]);
+
+  const resolveReturnFocus = ({
+    previouslyFocused,
+  }: ReturnFocusContext): HTMLElement | null => {
+    const activeRepo = activeRepoRef.current;
+    if (!activeRepo) return null;
+
+    // If focus was on a control inside the active repo's row, restore it.
+    if (
+      previouslyFocused &&
+      document.contains(previouslyFocused) &&
+      !previouslyFocused.closest("[inert]")
+    ) {
+      const owningRow = previouslyFocused.closest<HTMLElement>(DRAWER_RETURN_ROW_SELECTOR);
+      if (owningRow?.dataset.repo === activeRepo) return previouslyFocused;
+    }
+
+    const row = findReturnRow(activeRepo);
+    if (row) {
+      return rowOpenControl(row) ?? focusableListContainer(row.parentElement) ?? row;
+    }
+
+    // The trigger row is gone (e.g. decided): use the neighbouring row, then
+    // the list container. Never leave focus on <body>/<main> if a row exists.
+    const parent = anchorParentRef.current;
+    const rows =
+      parent && parent.isConnected
+        ? returnRowsIn(parent)
+        : Array.from(document.querySelectorAll<HTMLElement>(DRAWER_RETURN_ROW_SELECTOR));
+    if (rows.length > 0) {
+      const requested = anchorIndexRef.current;
+      const index = requested < 0 ? 0 : Math.min(requested, rows.length - 1);
+      const neighbour = rows[index] ?? rows[rows.length - 1];
+      return (
+        rowOpenControl(neighbour) ??
+        focusableListContainer(neighbour.parentElement) ??
+        neighbour
+      );
+    }
+
+    return focusableListContainer(parent && parent.isConnected ? parent : null);
+  };
+
+  const panelRef = useDialogFocus<HTMLDivElement>(Boolean(repo), {
+    onClose,
+    getReturnFocus: resolveReturnFocus,
+  });
+
+  const playExit = () => {
+    ghostExit(backdropRef.current, [{ opacity: 1 }, { opacity: 0 }], { duration: 120 });
+    ghostExit(
+      panelRef.current,
+      [
+        { opacity: 1, transform: "translateX(0)" },
+        { opacity: 0, transform: "translateX(32px)" },
+      ],
+      { duration: 160 },
+    );
+  };
+
+  const tr = useMemo(() => createTranslator(locale), [locale]);
+
+  // Once the title has scrolled under the header, the header names the repo.
+  useEffect(() => {
+    setTitleGone(false);
+    const title = titleRef.current;
+    if (!title || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => setTitleGone(!entries[entries.length - 1].isIntersecting),
+      { root: panelRef.current, rootMargin: "-56px 0px 0px 0px" },
+    );
+    observer.observe(title);
+    return () => observer.disconnect();
+  }, [repoName, panelRef]);
+
+  const remarkText = remark.repo === repoName ? remark.text : "";
+
+  const keep = () => {
+    const reason = remarkText.trim();
+    if (reason) onDecide("keep", reason);
+    else onDecide("keep");
+    setRemark({ repo: "", text: "" });
+  };
+
+  useEffect(() => {
+    setShowSkipMenu(false);
+    setRemark({ repo: "", text: "" });
+    setRemarkOpen(false);
+    setShowAllHighlights(false);
+    setComparing(null);
+    setSharing(false);
+    // Any other way of changing repos (J / K, a decision, closing) ends the walk.
+    setTrail((prev) => (prev?.at === repoName ? prev : null));
+  }, [repoName]);
+
+  // Read after every commit: a decision reorders the list without changing this repo.
+  useLayoutEffect(() => {
+    const next = readListPosition(repoName);
+    setPosition((prev) =>
+      prev?.index === next?.index && prev?.total === next?.total ? prev : next,
+    );
+  });
+
+  // The toast sits above the footer, which grows while the remark field is open.
+  const isOpen = Boolean(repo);
+  useLayoutEffect(() => {
+    const footer = footerRef.current;
+    if (!isOpen || !footer || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => {
+      root.style.setProperty(FOOTER_HEIGHT_PROPERTY, `${footer.offsetHeight}px`);
+    });
+    observer.observe(footer);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty(FOOTER_HEIGHT_PROPERTY);
+    };
+  }, [isOpen]);
+
+  // The remark field mounts on demand (button or N) and takes the focus as it appears.
+  useEffect(() => {
+    if (remarkOpen) remarkRef.current?.focus();
+  }, [remarkOpen]);
+
+  useEffect(() => {
+    if (!showSkipMenu) return;
+    const onPointerDown = (ev: PointerEvent) => {
+      if (!skipMenuRef.current?.contains(ev.target as Node)) setShowSkipMenu(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => window.removeEventListener("pointerdown", onPointerDown);
+  }, [showSkipMenu]);
+
+  useEffect(() => {
+    if (!copyState) return;
+    const timer = window.setTimeout(() => setCopyState(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copyState]);
+
+  // New repo (J/K or auto-advance): start at the top and keep focus inside the dialog.
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel || !repoName) return;
+    panel.scrollTo({ top: 0 });
+    if (!panel.contains(document.activeElement) || document.activeElement === document.body) {
+      panel.focus({ preventScroll: true });
+    }
+  }, [repoName, panelRef]);
+
+  // Keyboard triage inside the drawer. Capture phase so Esc can close the skip menu first.
+  useEffect(() => {
+    if (!repoName) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      if (!isTopmostDialog(panelRef.current)) return;
+      const target = ev.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const key = ev.key;
+      if (key === "Escape") {
+        if (showSkipMenu) {
+          ev.preventDefault();
+          setShowSkipMenu(false);
+        }
+        return;
+      }
+      if (key === "j" || key === "J") {
+        if (!onNavigate) return;
+        ev.preventDefault();
+        onNavigate(1);
+        return;
+      }
+      if (key === "k" || key === "K") {
+        if (!onNavigate) return;
+        ev.preventDefault();
+        onNavigate(-1);
+        return;
+      }
+      if (key === "n" || key === "N" || key === "t" || key === "T") {
+        const isNote = key.toLowerCase() === "n";
+        const field = isNote ? (noteRef.current ?? remarkRef.current) : tagRef.current;
+        if (!field) {
+          if (!isNote || decision) return;
+          ev.preventDefault();
+          setRemarkOpen(true);
+          return;
+        }
+        ev.preventDefault();
+        field.focus();
+        return;
+      }
+      // Decisions never auto-repeat: holding a key must not chew through the list.
+      if (ev.repeat || decision) return;
+
+      if (key === "s" || key === "S") {
+        ev.preventDefault();
+        setShowSkipMenu(false);
+        keep();
+      } else if (key === "x" || key === "X") {
+        ev.preventDefault();
+        if (ev.shiftKey) {
+          setShowSkipMenu((open) => !open);
+        } else {
+          setShowSkipMenu(false);
+          onDecide("skip");
+        }
+      } else if (showSkipMenu && /^[1-9]$/.test(key) && Number(key) <= SKIP_REASON_KEYS.length) {
+        ev.preventDefault();
+        setShowSkipMenu(false);
+        onDecide("skip", undefined, SKIP_REASON_CODES[Number(key) - 1]);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [repoName, decision, locale, onDecide, onNavigate, panelRef, showSkipMenu, remarkText]);
+
+  if (!repo) return <ExitWatcher open={false} onExit={playExit} />;
+
+  const [owner, name] = repo.fullName.split("/", 2);
+  const verdictInfo = brief ? VERDICT_META[brief.verdict] : null;
+  const copy = {
+    agent: t(locale, "drawer.exec.agent"),
+    heuristic: t(locale, "drawer.exec.heuristic"),
+    heuristicFallback: t(locale, "drawer.exec.heuristicFallback"),
+    heuristicNote: t(locale, "drawer.exec.heuristicNote"),
+    model: t(locale, "drawer.exec.model"),
+    toolCalls: (n: number) =>
+      t(locale, n === 1 ? "drawer.exec.toolCall" : "drawer.exec.toolCalls", { count: n }),
+    duration: t(locale, "drawer.exec.duration"),
+    traceTitle: (n: number) =>
+      t(locale, n === 1 ? "drawer.exec.traceStep" : "drawer.exec.traceSteps", { count: n }),
+    truncated: t(locale, "drawer.exec.truncated"),
+    statusOk: t(locale, "drawer.exec.statusOk"),
+    statusError: t(locale, "drawer.exec.statusError"),
+    statusSkipped: t(locale, "drawer.exec.statusSkipped"),
+    prev: t(locale, "drawer.nav.prev"),
+    next: t(locale, "drawer.nav.next"),
+    analysisHeading: t(locale, "drawer.exec.analysisHeading"),
+  };
+  const trace = brief?.trace ?? [];
+  const fallbackText = brief ? describeTriageFallback(brief, locale) : "";
+  // The heuristic brief also leads its highlights with whyTrending; it has its own card here.
+  const highlights = brief?.highlights.filter((h) => h !== brief.whyTrending) ?? [];
+  const showInitialSkeleton = loading && !brief;
+
+  const copied = copyState?.repo === repo.fullName ? copyState : null;
+  const copyLabel = t(
+    locale,
+    copied ? (copied.ok ? "share.copied" : "share.failed") : "share.copy",
+  );
+  const copyShareCard = async () => {
+    const markdown = formatRepoShareMarkdown({ repo, starredBy, brief, locale });
+    try {
+      await navigator.clipboard.writeText(markdown);
+      setCopyState({ repo: repo.fullName, ok: true });
+    } catch {
+      setCopyState({ repo: repo.fullName, ok: false });
+    }
+  };
+  const visibleHighlights = showAllHighlights ? highlights : highlights.slice(0, HIGHLIGHT_LIMIT);
+  const hiddenHighlightCount = highlights.length - visibleHighlights.length;
+  const refreshLabel = loading
+    ? t(locale, "drawer.loading")
+    : llmEnabled
+      ? t(locale, "drawer.deepAnalyze")
+      : t(locale, "drawer.refreshHeuristic");
+  // Without a brief (or with only the local fallback) analysing is the obvious next step,
+  // so the button keeps its text; afterwards it is a quiet refresh icon.
+  const showRefreshText = !brief || (llmEnabled && brief.mode === "heuristic");
+  const showOriginalDescription = Boolean(
+    repo.description && brief?.oneLiner && brief.oneLiner !== repo.description,
+  );
+  const hasDetails = Boolean(brief) || repo.topics.length > 0;
+  const staleOpacity = loading ? 0.6 : 1;
+  const peopleByLogin = new Map(
+    (tastemakers ?? []).map((person) => [person.login.toLowerCase(), person]),
+  );
+  const backTo = trail?.at === repo.fullName ? trail.from[trail.from.length - 1] : undefined;
+  const openSimilar =
+    onOpenRepo &&
+    ((next: Repo) => {
+      setTrail({ at: next.fullName, from: [...(backTo ? trail!.from : []), repo] });
+      onOpenRepo(next);
+    });
+  const goBack = () => {
+    if (!backTo || !trail) return;
+    const from = trail.from.slice(0, -1);
+    setTrail(from.length > 0 ? { at: backTo.fullName, from } : null);
+    onOpenRepo?.(backTo);
+  };
+  // For You passes the newest star date for everybody; the events know each person's own.
+  const datesByLogin = new Map<string, string>();
+  for (const event of events) {
+    if (event.repo !== repo.fullName) continue;
+    const login = event.login.toLowerCase();
+    if (event.starredAt > (datesByLogin.get(login) ?? "")) datesByLogin.set(login, event.starredAt);
+  }
+  const starSources = starredBy.map((star) => ({
+    ...star,
+    starredAt: datesByLogin.get(star.login.toLowerCase()) ?? star.starredAt,
+  }));
+  const hasAnnotations = Boolean(decision?.note?.trim() || decision?.tags?.length);
+
+  return (
+    <ExitWatcher open onExit={playExit}>
+      <div className="fixed inset-0 z-40 flex justify-end">
+        {/* Backdrop: clear on wide screens, so the list beside the drawer stays readable */}
+        <div
+          ref={backdropRef}
+          className="drawer-backdrop triage-backdrop fixed inset-0"
+          onClick={onClose}
+          aria-hidden="true"
+        />
+
+        {/* Reading brief: opaque header and footer, one amber callout, details folded away */}
+        <div
+          ref={panelRef}
+          role="dialog"
+          data-testid="triage-drawer"
+          data-repo={repo.fullName}
+          aria-modal="true"
+          tabIndex={-1}
+          aria-label={t(locale, "drawer.ariaLabel", { repo: repo.fullName })}
+          className="drawer-panel relative z-10 h-full w-full max-w-[min(560px,92vw)] overflow-y-auto overscroll-contain"
+          style={{
+            background: "var(--surface)",
+            boxShadow: "var(--shadow-drawer)",
+          }}
+        >
+          <div className="flex min-h-full flex-col">
+            <div
+              data-testid="drawer-header"
+              className="sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between gap-4 border-b px-4 sm:px-6"
+              style={{ background: "var(--surface-elevated)", borderColor: "var(--divider)" }}
+            >
+              <div
+                className="flex min-w-0 flex-1 items-center gap-3 text-[12px] whitespace-nowrap"
+                style={{ color: "var(--ink-muted)" }}
+              >
+                {backTo && (
+                  <button
+                    type="button"
+                    data-testid="drawer-back"
+                    onClick={goBack}
+                    title={backTo.fullName}
+                    className="btn-ghost -ml-2 h-7 min-w-0"
+                    style={{ padding: "0 8px", fontSize: 12.5 }}
+                  >
+                    <ArrowLeft size={14} weight="regular" aria-hidden="true" className="shrink-0" />
+                    <span className="truncate">
+                      {t(locale, "drawer.nav.back", { repo: backTo.fullName.split("/")[1] })}
+                    </span>
+                  </button>
+                )}
+                {position && (
+                  <span className="tabular shrink-0">
+                    {t(locale, "drawer.nav.position", {
+                      index: position.index,
+                      total: position.total,
+                    })}
+                  </span>
+                )}
+                {/* The dialog is already named after the repo, so this stays visual */}
+                <span
+                  aria-hidden="true"
+                  data-testid="drawer-header-repo"
+                  data-shown={titleGone ? "true" : "false"}
+                  className="drawer-header-repo min-w-0 truncate text-[13px] font-medium"
+                  style={{ color: "var(--ink)" }}
+                >
+                  {repo.fullName}
+                </span>
+              </div>
+              <div className="-mr-1.5 flex shrink-0 items-center gap-1">
+                <a
+                  href={repo.htmlUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={ICON_BUTTON_CLASS}
+                  style={{ padding: 0 }}
+                  aria-label={t(locale, "explore.openRepoAria", { repo: repo.fullName })}
+                  title={t(locale, "explore.openRepoAria", { repo: repo.fullName })}
+                >
+                  <GithubLogo size={16} weight="regular" />
+                </a>
+                <IconButton label={copyLabel} onClick={() => void copyShareCard()}>
+                  {copied?.ok ? (
+                    <Check size={16} weight="bold" />
+                  ) : (
+                    <Copy size={16} weight="regular" />
+                  )}
+                </IconButton>
+                <span className="sr-only" role="status">
+                  {copied ? copyLabel : ""}
+                </span>
+                <IconButton label={SHARE_CARD_LABELS[locale]} onClick={() => setSharing(true)}>
+                  <ImageSquare size={16} weight="regular" />
+                </IconButton>
+                <IconButton label={t(locale, "drawer.closeAria")} onClick={onClose}>
+                  <X size={16} weight="regular" />
+                </IconButton>
+              </div>
+            </div>
+
+            <span className="sr-only" role="status" aria-live="polite">
+              {loading ? t(locale, "drawer.loading") : ""}
+            </span>
+            <div className="flex flex-1 flex-col gap-8 px-4 pb-8 pt-6 sm:px-6" aria-busy={loading}>
+
+              {/* Identity: 28px above the conclusion, a little closer than the other sections */}
+              <div className="-mb-1">
+                <p
+                  className="font-mono-code m-0 truncate text-[12.5px] leading-[1.4]"
+                  style={{ color: "var(--ink-muted)" }}
+                >
+                  {owner}/
+                </p>
+                <h2
+                  ref={titleRef}
+                  className="m-0 break-words text-[26px] font-semibold leading-[1.2] tracking-[-0.028em]"
+                  style={{ color: "var(--ink)" }}
+                >
+                  {name}
+                </h2>
+                <div
+                  className="tabular mt-2 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[12px]"
+                  style={{ color: "var(--ink-muted)" }}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <Star size={13} weight="regular" />
+                    {isBlankRepo(repo) ? "–" : formatStars(repo.stars)}
+                  </span>
+                  <StarSparkline
+                    locale={locale}
+                    points={starHistory?.[repo.fullName.toLowerCase()]}
+                  />
+                  {repo.language && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className="h-[7px] w-[7px] shrink-0 rounded-full"
+                        style={{ background: languageColor(repo.language) }}
+                      />
+                      {repo.language}
+                    </span>
+                  )}
+                  {repo.pushedAt && (
+                    <span>
+                      {t(locale, "drawer.lastPushed", { date: repo.pushedAt.slice(0, 10) })}
+                    </span>
+                  )}
+                  {repo.archived && (
+                    <span className="badge-subtle">
+                      <span
+                        aria-hidden="true"
+                        className="status-dot"
+                        style={{ background: "var(--status-danger)" }}
+                      />
+                      {t(locale, "drawer.archived")}
+                    </span>
+                  )}
+                  <LicenseBadge locale={locale} license={repo.license} />
+                  {decision?.decision === "keep" && (
+                    <StarSyncIndicator
+                      locale={locale}
+                      repo={repo.fullName}
+                      status={starSyncStatus?.[repo.fullName]}
+                      onRetry={onRetryStarSync}
+                    />
+                  )}
+                </div>
+              </div>
+
+              {/* 1. The one-sentence conclusion, then why it matters now */}
+              <section
+                style={
+                  { "--verdict": verdictInfo?.dotColor ?? "var(--ink-faint)" } as CSSProperties
+                }
+              >
+                <div className="mb-2 flex min-h-7 items-center gap-2">
+                  <span
+                    className="ml-[3px] inline-flex items-center gap-2.5 text-[12px] font-semibold"
+                    style={{ color: verdictInfo ? "var(--ink-secondary)" : "var(--ink-muted)" }}
+                  >
+                    <span aria-hidden="true" className="verdict-dot" />
+                    {t(locale, verdictInfo?.labelKey ?? "drawer.noBriefYet")}
+                  </span>
+                  {brief?.repoKind && (
+                    <span data-testid="drawer-repo-kind" className="badge-subtle">
+                      {t(locale, REPO_KIND_KEYS[brief.repoKind])}
+                    </span>
+                  )}
+                  <span className="ml-auto inline-flex">
+                    {showRefreshText ? (
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={onRefresh}
+                        className="btn-secondary h-7"
+                        style={{ padding: "0 10px", fontSize: 12 }}
+                      >
+                        <ArrowsClockwise
+                          size={13}
+                          weight="regular"
+                          className={loading ? "animate-spin" : ""}
+                        />
+                        {refreshLabel}
+                      </button>
+                    ) : (
+                      <IconButton label={refreshLabel} onClick={onRefresh} disabled={loading}>
+                        <ArrowsClockwise
+                          size={15}
+                          weight="regular"
+                          className={loading ? "animate-spin" : ""}
+                        />
+                      </IconButton>
+                    )}
+                  </span>
+                </div>
+
+                <p
+                  data-testid="drawer-conclusion"
+                  className="verdict-conclusion m-0 break-words text-[18px] font-medium leading-[1.65]"
+                  style={{ color: "var(--ink)", opacity: brief ? staleOpacity : 1 }}
+                >
+                  <EditorialText>
+                    {brief?.oneLiner || repo.description || t(locale, "drawer.noDescription")}
+                  </EditorialText>
+                </p>
+
+                {brief?.whyTrending && (
+                  <div
+                    data-testid="drawer-why-trending"
+                    className="callout-starlight mt-5"
+                    style={{ opacity: staleOpacity }}
+                  >
+                    <h3 className="text-starlight m-0 mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold leading-[1.4]">
+                      <TrendUp size={13} weight="bold" aria-hidden="true" />
+                      {t(locale, "drawer.whyTrending")}
+                    </h3>
+                    <p
+                      className="m-0 break-words text-[14.5px] leading-[1.75]"
+                      style={{ color: "var(--ink)" }}
+                    >
+                      <EditorialText>{brief.whyTrending}</EditorialText>
+                    </p>
+                  </div>
+                )}
+              </section>
+
+              {/* First analysis of this repo */}
+              {showInitialSkeleton && <SkeletonBlock lines={[92, 78, 86, 64]} />}
+
+              {/* 2. Highlights */}
+              {visibleHighlights.length > 0 && (
+                <section style={{ opacity: staleOpacity }}>
+                  <SectionHeading>{t(locale, "drawer.highlights")}</SectionHeading>
+                  <BulletList items={visibleHighlights} />
+                  {hiddenHighlightCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllHighlights(true)}
+                      className="ml-[14px] mt-2 cursor-pointer border-0 bg-transparent p-0 text-[12.5px] font-medium hover:underline"
+                      style={{ color: "var(--signal-accent)" }}
+                    >
+                      {t(locale, "drawer.highlightsMore", { count: hiddenHighlightCount })}
+                    </button>
+                  )}
+                </section>
+              )}
+
+              {/* 3. Community discussion */}
+              {brief?.communityBuzz && brief.communityBuzz.length > 0 && (
+                <section data-testid="drawer-community-buzz" style={{ opacity: staleOpacity }}>
+                  <SectionHeading>{t(locale, "drawer.communityBuzz")}</SectionHeading>
+                  <BulletList items={brief.communityBuzz} />
+                </section>
+              )}
+
+              {/* 4. How it relates to the reader */}
+              {(brief?.libraryComparison || starredBy.length > 0) && (
+                <section>
+                  <SectionHeading>{t(locale, "drawer.context")}</SectionHeading>
+                  <div className="space-y-4">
+                    {brief?.libraryComparison && (
+                      <div>
+                        <SubHeading>{t(locale, "drawer.libraryComparison")}</SubHeading>
+                        <p
+                          className="m-0 max-w-[68ch] break-words text-[14.5px] leading-[1.75]"
+                          style={{ color: "var(--ink-secondary)" }}
+                        >
+                          <EditorialText>{brief.libraryComparison}</EditorialText>
+                        </p>
+                      </div>
+                    )}
+                    {starredBy.length > 0 && (
+                      <div>
+                        <SubHeading>{t(locale, "drawer.starredBy")}</SubHeading>
+                        <div data-testid="drawer-starred-by" className="pt-1.5">
+                          <ResonanceTimeline
+                            locale={locale}
+                            stars={starSources}
+                            avatarUrlFor={(login) => peopleByLogin.get(login.toLowerCase())?.avatarUrl}
+                          />
+                          <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-1.5">
+                            {starSources.map((s) => {
+                              const person = peopleByLogin.get(s.login.toLowerCase());
+                              return (
+                                <a
+                                  key={s.login}
+                                  href={`https://github.com/${s.login}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="group/person inline-flex min-w-0 max-w-full items-center gap-2 text-[12.5px] no-underline"
+                                >
+                                  {person?.displayName && (
+                                    <span
+                                      className="min-w-0 truncate font-medium group-hover/person:underline"
+                                      style={{ color: "var(--ink)" }}
+                                    >
+                                      {person.displayName}
+                                    </span>
+                                  )}
+                                  <span
+                                    className="font-mono-code min-w-0 truncate group-hover/person:underline"
+                                    style={{
+                                      color: person?.displayName ? "var(--ink-secondary)" : "var(--ink)",
+                                    }}
+                                  >
+                                    @{s.login}
+                                  </span>
+                                  <span
+                                    className="tabular shrink-0 text-[12px]"
+                                    style={{ color: "var(--ink-muted)" }}
+                                    title={s.starredAt.slice(0, 10)}
+                                  >
+                                    {s.starredAt && formatRelativeTime(s.starredAt, locale)}
+                                  </span>
+                                </a>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {/* 5. The reader's own note and tags */}
+              {decision && (onUpdateNote || hasAnnotations) && (
+                <section data-testid="drawer-notes">
+                  <SectionHeading>{t(locale, "drawer.notes.heading")}</SectionHeading>
+                  {onUpdateNote ? (
+                    <NoteEditor
+                      key={decision.repo}
+                      locale={locale}
+                      decision={decision}
+                      onSave={onUpdateNote}
+                      noteRef={noteRef}
+                      tagRef={tagRef}
+                    />
+                  ) : (
+                    <>
+                      {decision.note && (
+                        <p
+                          className="m-0 whitespace-pre-wrap break-words text-[14.5px] leading-[1.75]"
+                          style={{ color: "var(--ink-secondary)" }}
+                        >
+                          {decision.note}
+                        </p>
+                      )}
+                      {decision.tags && decision.tags.length > 0 && (
+                        <div
+                          className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 font-mono-code text-[11.5px]"
+                          style={{ color: "var(--ink-muted)" }}
+                        >
+                          {decision.tags.map((tag) => (
+                            <span key={tag}>#{tag}</span>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </section>
+              )}
+
+              {/* 6. Where to look next */}
+              {repos && (
+                <SimilarStarredList
+                  locale={locale}
+                  repoFullName={repo.fullName}
+                  repos={repos}
+                  libraryRepos={libraryRepos}
+                  summaries={summaries}
+                  onOpenRepo={openSimilar}
+                  onCompare={setComparing}
+                />
+              )}
+
+              {/* 7. The source itself; nothing is requested until it is opened */}
+              <ReadmePreview
+                key={`readme:${repo.fullName}`}
+                repo={repo}
+                brief={brief}
+                locale={locale}
+                onLoadReadme={onLoadReadme}
+              />
+
+              {/* 8. Everything a second look needs: closed by default */}
+              {hasDetails && (
+                <details
+                  key={repo.fullName}
+                  data-testid="drawer-details"
+                  className="group/details border-t pt-4"
+                  style={{ borderColor: "var(--border-subtle)" }}
+                >
+                  <summary
+                    className="flex cursor-pointer list-none items-center justify-between text-[13px] font-semibold select-none [&::-webkit-details-marker]:hidden"
+                    style={{ color: "var(--ink)" }}
+                  >
+                    {t(locale, "drawer.details")}
+                    <CaretDown
+                      size={13}
+                      weight="regular"
+                      aria-hidden="true"
+                      className="group-open/details:rotate-180"
+                      style={{ color: "var(--ink-muted)" }}
+                    />
+                  </summary>
+                  <div className="mt-4 space-y-4">
+                    {brief?.healthSignal && (
+                      <div>
+                        <SubHeading>{t(locale, "drawer.health")}</SubHeading>
+                        <p
+                          className="m-0 text-[13px] leading-[1.6]"
+                          style={{ color: "var(--ink-secondary)" }}
+                        >
+                          <EditorialText>{brief.healthSignal}</EditorialText>
+                        </p>
+                      </div>
+                    )}
+
+                    {brief && brief.evidence.length > 0 && (
+                      <div>
+                        <SubHeading>{t(locale, "drawer.evidence")}</SubHeading>
+                        <div className="space-y-2">
+                          {brief.evidence.map((ev, idx) => (
+                            <div key={idx} className="text-[13px] leading-[1.6]">
+                              <div className="font-medium" style={{ color: "var(--ink-secondary)" }}>
+                                {ev.label}
+                              </div>
+                              <div className="break-words" style={{ color: "var(--ink-muted)" }}>
+                                {ev.excerpt}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {brief && (
+                      <div>
+                        <SubHeading>{copy.analysisHeading}</SubHeading>
+                        <div
+                          className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px]"
+                          style={{ color: "var(--ink-secondary)" }}
+                        >
+                          <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: "var(--ink)" }}>
+                            <span
+                              className="status-dot"
+                              style={{
+                                background:
+                                  brief.mode === "agent" ? "var(--status-ok)" : "var(--ink-faint)",
+                              }}
+                            />
+                            {brief.mode === "agent" ? copy.agent : copy.heuristic}
+                          </span>
+                          {brief.mode === "heuristic" && llmEnabled && (
+                            <span style={{ color: "var(--status-warn)" }}>{copy.heuristicFallback}</span>
+                          )}
+                          {brief.model && (
+                            <span className="inline-flex items-center gap-1.5">
+                              <span style={{ color: "var(--ink-muted)" }}>{copy.model}</span>
+                              <span className="font-mono-code text-[12px]">{brief.model}</span>
+                            </span>
+                          )}
+                          {brief.stats && (
+                            <>
+                              <span className="tabular">{copy.toolCalls(brief.stats.toolCalls)}</span>
+                              <span className="tabular inline-flex items-center gap-1.5">
+                                <span style={{ color: "var(--ink-muted)" }}>{copy.duration}</span>
+                                {formatDuration(brief.stats.durationMs)}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        {brief.mode === "heuristic" && (
+                          <p
+                            data-testid="brief-fallback"
+                            className="mt-1.5 mb-0 break-words text-[12px] leading-[1.5]"
+                            style={{ color: fallbackText ? "var(--status-warn)" : "var(--ink-muted)" }}
+                          >
+                            {fallbackText || copy.heuristicNote}
+                          </p>
+                        )}
+                        {brief.stats?.truncatedByBudget && !fallbackText && (
+                          <p
+                            className="mt-1.5 mb-0 text-[12px] leading-[1.5]"
+                            style={{ color: "var(--status-warn)" }}
+                          >
+                            {copy.truncated}
+                          </p>
+                        )}
+
+                        {trace.length > 0 && (
+                          <details className="group mt-3">
+                            <summary className="flex cursor-pointer list-none items-center justify-between text-[12px] font-medium select-none text-[var(--ink-muted)] hover:text-[var(--ink-secondary)] transition-colors duration-150">
+                              <span>{copy.traceTitle(trace.length)}</span>
+                              <CaretDown
+                                size={13}
+                                weight="regular"
+                                className="transition-transform duration-150 group-open:rotate-180"
+                              />
+                            </summary>
+                            <ol
+                              className="mt-3 m-0 list-none space-y-3 border-t pl-0 pt-3"
+                              style={{ borderColor: "var(--border-subtle)" }}
+                            >
+                              {trace.map((step) => {
+                                const statusLabel =
+                                  step.status === "ok"
+                                    ? copy.statusOk
+                                    : step.status === "error"
+                                      ? copy.statusError
+                                      : copy.statusSkipped;
+                                const statusColor =
+                                  step.status === "ok"
+                                    ? "var(--status-ok)"
+                                    : step.status === "error"
+                                      ? "var(--status-danger)"
+                                      : "var(--ink-muted)";
+                                const inputText = previewInput(step.input);
+                                return (
+                                  <li key={step.step} className="text-[12.5px]">
+                                    <div className="flex items-baseline gap-2">
+                                      <span className="tabular text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
+                                        #{step.step}
+                                      </span>
+                                      <code
+                                        className="font-mono-code text-[12px] font-medium"
+                                        style={{ color: "var(--ink)" }}
+                                      >
+                                        {step.action}
+                                      </code>
+                                      <span className="text-[11.5px] font-medium" style={{ color: statusColor }}>
+                                        {statusLabel}
+                                      </span>
+                                      <span
+                                        className="tabular ml-auto text-[11.5px]"
+                                        style={{ color: "var(--ink-muted)" }}
+                                      >
+                                        {formatDuration(step.durationMs)}
+                                      </span>
+                                    </div>
+                                    {inputText && (
+                                      <div
+                                        className="font-mono-code mt-0.5 break-all text-[11.5px]"
+                                        style={{ color: "var(--ink-muted)" }}
+                                      >
+                                        {inputText}
+                                      </div>
+                                    )}
+                                    {step.summary && (
+                                      <div
+                                        className="mt-0.5 leading-[1.5]"
+                                        style={{ color: "var(--ink-secondary)" }}
+                                      >
+                                        {step.summary}
+                                      </div>
+                                    )}
+                                  </li>
+                                );
+                              })}
+                            </ol>
+                          </details>
+                        )}
+                      </div>
+                    )}
+
+                    {showOriginalDescription && (
+                      <p
+                        className="m-0 break-words text-[13px] leading-[1.6]"
+                        style={{ color: "var(--ink-muted)" }}
+                      >
+                        <EditorialText>
+                          {t(locale, "drawer.originalDesc", { desc: repo.description })}
+                        </EditorialText>
+                      </p>
+                    )}
+
+                    {repo.topics.length > 0 && (
+                      <div>
+                        <SubHeading>{t(locale, "explore.why.topicsLabel")}</SubHeading>
+                        <div
+                          className="font-mono-code flex flex-wrap gap-x-2.5 gap-y-1 text-[12px]"
+                          style={{ color: "var(--ink-muted)" }}
+                        >
+                          {repo.topics.slice(0, 8).map((topic) => (
+                            <span key={topic}>#{topic}</span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </details>
+              )}
+            </div>
+
+            <div
+              ref={footerRef}
+              data-testid="drawer-footer"
+              className="sticky bottom-0 z-10 shrink-0 border-t"
+              style={{ background: "var(--surface-elevated)", borderColor: "var(--divider)" }}
+            >
+              {!decision && remarkOpen && (
+                <div className="px-4 pt-3 sm:px-6">
+                  <input
+                    ref={remarkRef}
+                    value={remarkText}
+                    onChange={(ev) => setRemark({ repo: repo.fullName, text: ev.target.value })}
+                    onBlur={() => {
+                      if (!remarkText.trim()) setRemarkOpen(false);
+                    }}
+                    onKeyDown={(ev) => {
+                      if (ev.key !== "Enter" || ev.repeat || ev.nativeEvent.isComposing) return;
+                      ev.preventDefault();
+                      // Leave the field so S / J / K work on the next repo.
+                      panelRef.current?.focus({ preventScroll: true });
+                      keep();
+                    }}
+                    aria-label={t(locale, "drawer.notes.remarkAria")}
+                    aria-keyshortcuts="N"
+                    placeholder={t(locale, "drawer.notes.remarkPlaceholder")}
+                    className="field-input block h-9 text-[13px]"
+                  />
+                </div>
+              )}
+
+              <div
+                data-testid="drawer-footer-bar"
+                className="flex h-[59px] items-center gap-2 px-4 max-sm:gap-1 sm:px-6"
+              >
+                {onNavigate && (
+                  <div className="-ml-2 flex shrink-0 items-center">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate(-1)}
+                      className="btn-ghost h-8"
+                      style={NAV_BUTTON_STYLE}
+                      aria-label={copy.prev}
+                      aria-keyshortcuts="K"
+                      title={`${copy.prev} (K)`}
+                    >
+                      <CaretUp size={15} weight="regular" />
+                      <span className="hidden sm:inline">
+                        <Kbd>K</Kbd>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate(1)}
+                      className="btn-ghost h-8"
+                      style={NAV_BUTTON_STYLE}
+                      aria-label={copy.next}
+                      aria-keyshortcuts="J"
+                      title={`${copy.next} (J)`}
+                    >
+                      <CaretDown size={15} weight="regular" />
+                      <span className="hidden sm:inline">
+                        <Kbd>J</Kbd>
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                {decision ? (
+                  <>
+                    <span
+                      className="ml-auto min-w-0 truncate text-[13px]"
+                      style={{ color: "var(--ink-secondary)" }}
+                    >
+                      {t(locale, "drawer.decidedStatus", {
+                        status:
+                          decision.decision === "keep"
+                            ? t(locale, "drawer.statusKeep")
+                            : t(locale, "drawer.statusSkip"),
+                      })}
+                      {formatReasonBadge(locale, decision)}
+                    </span>
+                    <button type="button" onClick={onUndo} className="btn-secondary h-9 shrink-0">
+                      {t(locale, "drawer.undoDecision")}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {!remarkOpen && (
+                      <button
+                        type="button"
+                        onClick={() => setRemarkOpen(true)}
+                        className="btn-ghost h-8 min-w-0 max-sm:min-w-8 max-sm:shrink-0"
+                        style={{ padding: "0 6px", fontSize: 12.5 }}
+                        aria-label={t(locale, "drawer.notes.addRemark")}
+                        aria-keyshortcuts="N"
+                        title={`${t(locale, "drawer.notes.addRemark")} (N)`}
+                      >
+                        <NotePencil size={15} weight="regular" className="shrink-0" />
+                        <span className="hidden truncate sm:inline">
+                          {t(locale, "drawer.notes.addRemark")}
+                        </span>
+                      </button>
+                    )}
+
+                    <div ref={skipMenuRef} className="relative ml-auto flex shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowSkipMenu(false);
+                          onDecide("skip");
+                        }}
+                        aria-keyshortcuts="X"
+                        className="btn-secondary h-9 max-sm:px-2.5!"
+                        style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
+                      >
+                        {t(locale, "drawer.skip")}
+                        <span className="hidden sm:inline">
+                          <Kbd>X</Kbd>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowSkipMenu((v) => !v)}
+                        aria-expanded={showSkipMenu}
+                        aria-keyshortcuts="Shift+X"
+                        aria-label={t(locale, "drawer.skipChooseReason")}
+                        title={`${t(locale, "drawer.skipChooseReason")} (Shift+X)`}
+                        className="btn-secondary -ml-px h-9 w-7"
+                        style={{ padding: 0, borderTopLeftRadius: 0, borderBottomLeftRadius: 0 }}
+                      >
+                        <CaretDown size={12} weight="regular" aria-hidden="true" />
+                      </button>
+                      {showSkipMenu && (
+                        <div
+                          data-testid="drawer-skip-menu"
+                          role="group"
+                          aria-label={t(locale, "drawer.skipPrompt")}
+                          className="absolute bottom-[calc(100%+8px)] right-0 z-20 w-60 rounded-[var(--radius-md)] p-1.5"
+                          style={{
+                            background: "var(--surface-elevated)",
+                            boxShadow: "var(--shadow-toast)",
+                          }}
+                        >
+                          <p
+                            aria-hidden="true"
+                            className="m-0 px-2.5 pb-1.5 pt-1 text-[12px] leading-[1.4]"
+                            style={{ color: "var(--ink-muted)" }}
+                          >
+                            {t(locale, "drawer.skipPrompt")}
+                          </p>
+                          {SKIP_REASON_KEYS.map((reasonKey, idx) => (
+                            <button
+                              key={reasonKey}
+                              type="button"
+                              onClick={() => {
+                                setShowSkipMenu(false);
+                                onDecide("skip", undefined, SKIP_REASON_CODES[idx]);
+                              }}
+                              aria-keyshortcuts={String(idx + 1)}
+                              className="btn-ghost h-8 w-full"
+                              style={{ justifyContent: "space-between" }}
+                            >
+                              {t(locale, reasonKey)}
+                              <Kbd>{String(idx + 1)}</Kbd>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={keep}
+                      aria-keyshortcuts="S"
+                      className="btn-primary h-9 shrink-0 max-sm:min-w-0 max-sm:shrink max-sm:px-2.5!"
+                    >
+                      <BookmarkSimple size={15} weight="regular" className="shrink-0 max-sm:hidden" />
+                      {/* Wraps on a phone when the label is too long for one line. */}
+                      <span className="max-sm:whitespace-normal max-sm:text-balance max-sm:leading-[1.2] max-sm:[word-break:auto-phrase]">
+                        {t(locale, "drawer.saveToLibrary")}
+                      </span>
+                      <span className="hidden sm:inline">
+                        <Kbd onAccent>S</Kbd>
+                      </span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      {comparing && (
+        <CompareDialog
+          tr={tr}
+          title={`${name} / ${comparing.fullName.split("/")[1]}`}
+          repos={[repo, comparing]}
+          events={events}
+          tastemakers={tastemakers ?? NO_PEOPLE}
+          onClose={() => setComparing(null)}
+        />
+      )}
+      {sharing && (
+        <Suspense fallback={null}>
+          <ShareCardDialog
+            repo={repo}
+            brief={brief}
+            starredBy={starredBy}
+            locale={locale}
+            onClose={() => setSharing(false)}
+          />
+        </Suspense>
+      )}
+    </ExitWatcher>
+  );
+}

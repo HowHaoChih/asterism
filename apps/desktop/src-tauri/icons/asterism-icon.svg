@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Asterism">
+  <defs>
+    <linearGradient id="bgBase" x1="0" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#1A1F2C"/>
+      <stop offset="0.42" stop-color="#131720"/>
+      <stop offset="1" stop-color="#0E1016"/>
+    </linearGradient>
+    <radialGradient id="bgLift" cx="0.5" cy="0.28" r="0.72">
+      <stop offset="0" stop-color="#2A3145" stop-opacity="0.55"/>
+      <stop offset="0.55" stop-color="#161A25" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#0B0D12" stop-opacity="0.42"/>
+    </radialGradient>
+    <linearGradient id="rimLight" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.26"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.14"/>
+    </linearGradient>
+    <radialGradient id="amberHalo" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#F5B041" stop-opacity="0.50"/>
+      <stop offset="0.40" stop-color="#F5B041" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#F5B041" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="goldCore" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#FFE6B0"/>
+      <stop offset="0.45" stop-color="#F5B041"/>
+      <stop offset="1" stop-color="#D98A22"/>
+    </linearGradient>
+    <radialGradient id="whiteHalo" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#F4F3EE" stop-opacity="0.34"/>
+      <stop offset="0.42" stop-color="#F4F3EE" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#F4F3EE" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="whiteCore" cx="0.38" cy="0.32" r="0.78">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.6" stop-color="#F4F3EE"/>
+      <stop offset="1" stop-color="#C9C7BE"/>
+    </radialGradient>
+    <radialGradient id="sparkle" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFD08A" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#FFD08A" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- obsidian rounded base -->
+  <rect x="0" y="0" width="1024" height="1024" rx="224" fill="url(#bgBase)"/>
+  <rect x="0" y="0" width="1024" height="1024" rx="224" fill="url(#bgLift)"/>
+
+  <!-- 1px inner rim micro-glow -->
+  <rect x="14" y="14" width="996" height="996" rx="211" fill="none" stroke="url(#rimLight)" stroke-width="2.5"/>
+  <rect x="26" y="26" width="972" height="972" rx="199" fill="none" stroke="#FFFFFF" stroke-opacity="0.05" stroke-width="1.5"/>
+
+  <!-- asterism trails (thin, low-alpha so they stay crisp at 16px) -->
+  <g stroke-linecap="round" fill="none">
+    <path d="M512 372 L698 512 L604 726 L368 640 Z" stroke="#C9C6BC" stroke-opacity="0.30" stroke-width="7"/>
+    <path d="M512 372 L368 640" stroke="#F5B041" stroke-opacity="0.24" stroke-width="6.5"/>
+    <path d="M512 372 L698 512" stroke="#F5B041" stop-opacity="0" stroke-opacity="0.18" stroke-width="6.5"/>
+    <path d="M304 452 L512 372" stroke="#C9C6BC" stroke-opacity="0.20" stroke-width="6"/>
+    <path d="M304 452 L368 640" stroke="#C9C6BC" stroke-opacity="0.16" stroke-width="6"/>
+  </g>
+
+  <!-- faint field dust -->
+  <g fill="#F4F3EE">
+    <circle cx="238" cy="246" r="5" fill-opacity="0.22"/>
+    <circle cx="812" cy="300" r="4" fill-opacity="0.16"/>
+    <circle cx="856" cy="648" r="6" fill-opacity="0.20"/>
+    <circle cx="196" cy="782" r="4" fill-opacity="0.15"/>
+    <circle cx="486" cy="836" r="5" fill-opacity="0.16"/>
+    <circle cx="736" cy="828" r="4" fill-opacity="0.13"/>
+    <circle cx="268" cy="592" r="3.5" fill-opacity="0.13"/>
+  </g>
+
+  <!-- secondary stars (moonlight white) -->
+  <g>
+    <circle cx="304" cy="452" r="58" fill="url(#whiteHalo)"/>
+    <circle cx="304" cy="452" r="22" fill="url(#whiteCore)"/>
+
+    <circle cx="698" cy="512" r="50" fill="url(#whiteHalo)"/>
+    <circle cx="698" cy="512" r="18" fill="url(#whiteCore)"/>
+
+    <circle cx="604" cy="726" r="42" fill="url(#whiteHalo)"/>
+    <circle cx="604" cy="726" r="14" fill="url(#whiteCore)"/>
+
+    <circle cx="368" cy="640" r="38" fill="url(#whiteHalo)"/>
+    <circle cx="368" cy="640" r="12" fill="url(#whiteCore)"/>
+  </g>
+
+  <!-- primary star (amber gold) -->
+  <g>
+    <circle cx="512" cy="372" r="150" fill="url(#amberHalo)"/>
+    <path d="M512 262 L528 356 L622 372 L528 388 L512 482 L496 388 L402 372 L496 356 Z" fill="url(#sparkle)" fill-opacity="0.5"/>
+    <circle cx="512" cy="372" r="50" fill="url(#goldCore)"/>
+    <circle cx="495" cy="354" r="14" fill="#FFF4DC" fill-opacity="0.55"/>
+  </g>
+</svg>

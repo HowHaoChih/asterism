@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-notify-signals"
+description = "Enables the desktop_notify_signals command without any pre-configured scope."
+commands.allow = ["desktop_notify_signals"]
+
+[[permission]]
+identifier = "deny-desktop-notify-signals"
+description = "Denies the desktop_notify_signals command without any pre-configured scope."
+commands.deny = ["desktop_notify_signals"]

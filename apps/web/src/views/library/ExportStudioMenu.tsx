@@ -1,0 +1,295 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  CalendarBlank,
+  CaretDown,
+  Copy,
+  DownloadSimple,
+  FileText,
+  IdentificationCard,
+  ListStar,
+  Notebook,
+  Package,
+} from "@phosphor-icons/react";
+import { formatAwesomeMarkdown, type AppConfig, type SupportedLocale } from "@asterism/core";
+import { downloadTextFile } from "../../lib/download";
+import {
+  formatObsidianMarkdownBundle,
+  formatWeeklySignalDigest,
+  type ObsidianFile,
+} from "../../store/digestExport";
+import {
+  formatAwesomeListSnippet,
+  formatLibraryMarkdownDigest,
+  type LibraryExportState,
+} from "../../store/libraryExport";
+import { Switch } from "../settings/controls";
+import { awesomeLabels, defaultGroupBy, PROFILE_ITEMS, toAwesomeItems } from "./awesome";
+import { AwesomeListDialog } from "./AwesomeListDialog";
+import type { LibraryEntry, Translate } from "./model";
+import { MENU_ITEM_CLASS, Popover } from "./Popover";
+
+/** All notes in one file. The comment before each note keeps its intended file name. */
+function joinObsidianFiles(files: readonly ObsidianFile[]): string {
+  return files.map((file) => `<!-- file: ${file.filename} -->\n${file.content}`).join("\n");
+}
+
+const PACK_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "合集分享包（匯出／匯入）…",
+  "zh-CN": "合集分享包（导出／导入）…",
+  en: "Collection Pack: export or import…",
+  ja: "コレクションパック（書き出し／読み込み）…",
+  ko: "컬렉션 팩(내보내기/가져오기)…",
+};
+
+interface ExportStudioMenuProps {
+  tr: Translate;
+  locale: SupportedLocale;
+  state: LibraryExportState;
+  /** Signal settings; the weekly digest ranks by them and is unavailable without them. */
+  getConfig: (() => AppConfig) | undefined;
+  me: string;
+  /** Everything in the current view, saved or only starred; the public lists cover both. */
+  entries: readonly LibraryEntry[];
+  /** Saved repositories of the current view. */
+  savedRepos: string[];
+  /** Skipped repositories matching the same search. */
+  skippedRepos: string[];
+  summaries: Record<string, string>;
+  /** Opens the Collection Pack studio with the repositories of the current view. */
+  onOpenPack?: (fullNames: string[]) => void;
+}
+
+export function ExportStudioMenu({
+  tr,
+  locale,
+  state,
+  getConfig,
+  me,
+  entries,
+  savedRepos,
+  skippedRepos,
+  summaries,
+  onOpenPack,
+}: ExportStudioMenuProps) {
+  const [includeSkipped, setIncludeSkipped] = useState(false);
+  const [feedback, setFeedback] = useState<"copied" | "copyFailed" | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const timerRef = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timerRef.current), []);
+
+  const awesomeItems = useMemo(
+    () => (generating ? toAwesomeItems(entries, state.repos) : []),
+    [entries, generating, state.repos],
+  );
+  // Kept apart from the public items, so that no note can reach the Awesome List.
+  const feedRepos = useMemo(
+    () =>
+      awesomeItems.map((item, index) => {
+        const { star, note, tags, summary } = entries[index];
+        const brief = state.briefs?.[star.fullName];
+        // A heuristic brief is not an AI conclusion.
+        const verdict = brief?.mode === "agent" ? tr(`drawer.verdict.${brief.verdict}`) : "";
+        return {
+          ...item,
+          tags,
+          note,
+          verdict: [verdict, summary || (verdict && brief?.oneLiner)].filter(Boolean).join("\n"),
+          savedAt: star.starredAt ?? star.keptAt,
+        };
+      }),
+    [awesomeItems, entries, state.briefs, tr],
+  );
+  // Read once per opening, like every other export.
+  const tastemakers = useMemo(
+    () => (generating ? getConfig?.().tastemakers : undefined),
+    [generating, getConfig],
+  );
+  const nothingSaved = savedRepos.length === 0;
+
+  const download = (name: string, content: string) => {
+    const date = new Date().toISOString().slice(0, 10);
+    downloadTextFile({
+      filename: `asterism-${name}-${date}.md`,
+      content,
+      mimeType: "text/markdown;charset=utf-8",
+    });
+  };
+
+  const copy = async (content: string) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setFeedback("copied");
+    } catch {
+      setFeedback("copyFailed");
+    }
+    window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setFeedback(null), 2000);
+  };
+
+  const obsidianBundle = () => {
+    // Apart from the locale given here, the formatter only reads `me` from the config.
+    const bundleState = { ...state, config: { ...(getConfig?.() as AppConfig), me } };
+    return joinObsidianFiles(formatObsidianMarkdownBundle(bundleState, { locale, savedRepos }));
+  };
+
+  const copyProfileSnippet = () => {
+    const items = toAwesomeItems(entries, state.repos);
+    const { markdown } = formatAwesomeMarkdown(items, {
+      profileSnippet: true,
+      maxItems: PROFILE_ITEMS,
+      groupBy: defaultGroupBy(items),
+      title: tr("library.awesome.profileTitle"),
+      labels: awesomeLabels(tr),
+    });
+    return copy(markdown);
+  };
+
+  const actions = [
+    {
+      key: "library.export.downloadDigest",
+      icon: FileText,
+      disabled: nothingSaved,
+      run: () =>
+        download(
+          "library",
+          formatLibraryMarkdownDigest(state, {
+            locale,
+            includeSkippedDetails: includeSkipped,
+            savedRepos,
+            skippedRepos,
+            summaries,
+          }),
+        ),
+    },
+    {
+      key: "library.export.copyAwesomeList",
+      icon: Copy,
+      disabled: nothingSaved,
+      run: () => copy(formatAwesomeListSnippet(state, { locale, savedRepos, summaries })),
+    },
+    {
+      key: "library.awesome.generate",
+      icon: ListStar,
+      disabled: entries.length === 0,
+      opensDialog: true,
+      run: () => {
+        setFeedback(null);
+        setGenerating(true);
+      },
+    },
+    {
+      key: "library.awesome.copyProfile",
+      icon: IdentificationCard,
+      disabled: entries.length === 0,
+      title: tr("library.awesome.profileHint", { count: PROFILE_ITEMS }),
+      run: copyProfileSnippet,
+    },
+    {
+      key: "library.export.weekly",
+      icon: CalendarBlank,
+      disabled: !getConfig,
+      title: getConfig ? undefined : tr("library.export.unavailable"),
+      run: () => {
+        if (!getConfig) return;
+        const weeklyState = { ...state, config: getConfig() };
+        download("weekly", formatWeeklySignalDigest(weeklyState, { locale }));
+      },
+    },
+    {
+      key: "library.export.obsidian",
+      icon: Notebook,
+      disabled: nothingSaved,
+      run: () => download("obsidian", obsidianBundle()),
+    },
+    {
+      key: "library.export.obsidianCopy",
+      icon: Copy,
+      disabled: nothingSaved,
+      run: () => copy(obsidianBundle()),
+    },
+  ] as const;
+
+  return (
+    <>
+      <Popover
+        label={tr("library.export.menu")}
+        width={272}
+        trigger={
+          <>
+            <DownloadSimple size={14} weight="regular" />
+            <span className="hidden lg:inline">{tr("library.export.menu")}</span>
+            <CaretDown size={11} weight="bold" />
+          </>
+        }
+        triggerProps={{
+          className: "btn-secondary",
+          style: { height: 32, padding: "0 10px", fontSize: 12.5 },
+          "data-testid": "library-export",
+        }}
+      >
+        {(close) => (
+          <>
+            <p className="m-0 px-2 pb-1.5 pt-1 text-[12px] tabular text-[var(--ink-muted)]">
+              {tr("library.export.scope", { count: savedRepos.length })}
+            </p>
+            {actions.map(({ key, icon: Icon, disabled, run, ...rest }) => (
+              <button
+                key={key}
+                type="button"
+                disabled={disabled}
+                title={"title" in rest ? rest.title : undefined}
+                onClick={() => {
+                  // Hands the focus to the menu button first; the dialog returns it there.
+                  if ("opensDialog" in rest) close();
+                  void run();
+                }}
+                className={MENU_ITEM_CLASS}
+              >
+                <Icon size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+                {tr(key)}
+              </button>
+            ))}
+            {onOpenPack && (
+              <button
+                type="button"
+                data-testid="library-collection-pack"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  close();
+                  onOpenPack(entries.map((entry) => entry.fullName));
+                }}
+                className={MENU_ITEM_CLASS}
+              >
+                <Package size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+                {PACK_LABEL[locale]}
+              </button>
+            )}
+            <label className="mt-1 flex cursor-pointer items-center justify-between gap-3 border-0 border-t border-solid border-[var(--divider)] px-2 pb-1 pt-2 text-[12.5px] text-[var(--ink-secondary)]">
+              {tr("library.export.includeSkipped")}
+              <Switch
+                checked={includeSkipped}
+                onChange={(event) => setIncludeSkipped(event.target.checked)}
+              />
+            </label>
+            <p role="status" className="m-0 px-2 text-[12px] text-[var(--ink)]">
+              {feedback && tr(`library.${feedback}`)}
+            </p>
+          </>
+        )}
+      </Popover>
+      {generating && (
+        <AwesomeListDialog
+          tr={tr}
+          locale={locale}
+          items={awesomeItems}
+          feedRepos={feedRepos}
+          tastemakers={tastemakers}
+          login={me}
+          onCopy={(content) => void copy(content)}
+          feedback={feedback && tr(`library.${feedback}`)}
+          onClose={() => setGenerating(false)}
+        />
+      )}
+    </>
+  );
+}

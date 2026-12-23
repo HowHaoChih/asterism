@@ -1,0 +1,2849 @@
+{
+  "me": "demo-explorer",
+  "tastemakers": [
+    {
+      "login": "antfu",
+      "note": "devtools 品味標竿",
+      "weight": 1.0
+    },
+    {
+      "login": "tw93",
+      "note": "中文圈工具選品，寶藏型",
+      "weight": 1.0
+    },
+    {
+      "login": "DIYgod",
+      "note": "開源與自架生態",
+      "weight": 1.0
+    },
+    {
+      "login": "yoheinakajima",
+      "note": "BabyAGI 作者，Agent 圈早期玩家",
+      "weight": 1.0
+    },
+    {
+      "login": "transitive-bullshit",
+      "note": "Agent 工具鏈",
+      "weight": 1.0
+    },
+    {
+      "login": "pirate",
+      "note": "browser-use / ArchiveBox",
+      "weight": 1.0
+    },
+    {
+      "login": "wong2",
+      "note": "MCP 生態",
+      "weight": 1.0
+    },
+    {
+      "login": "philschmid",
+      "note": "開源模型與部署",
+      "weight": 1.0
+    }
+  ],
+  "excludedPeople": {
+    "example-dismissed-account": "範例資料：已忽略的候選人物"
+  },
+  "repos": {
+    "521xueweihan/HelloGitHub": {
+      "fullName": "521xueweihan/HelloGitHub",
+      "description": ":octocat: 分享 GitHub 上有趣、入门级的开源项目。Share interesting, entry-level open source projects on GitHub.",
+      "language": "Python",
+      "stars": 195877,
+      "topics": [
+        "awesome",
+        "github",
+        "hellogithub",
+        "python"
+      ],
+      "createdAt": "2016-05-04T06:24:11Z",
+      "pushedAt": "2026-11-27T12:50:49Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/521xueweihan/HelloGitHub"
+    },
+    "7etsuo/banger": {
+      "fullName": "7etsuo/banger",
+      "description": "Agent skill for writing hit songs with Suno: hook-first lyrics, proven style prompts, expert settings and piano riff seeds, built on a study of hit songwriting.",
+      "language": "Python",
+      "stars": 23,
+      "topics": [
+        "agenc",
+        "agent-skills",
+        "ai-agents",
+        "ai-music",
+        "claude-code",
+        "claude-skills",
+        "codex",
+        "copilot",
+        "cursor",
+        "gemini-cli",
+        "generative-ai",
+        "grok",
+        "hit-songs",
+        "lyrics",
+        "music-generation",
+        "prompt-engineering",
+        "skills",
+        "songwriting",
+        "suno",
+        "suno-ai"
+      ],
+      "createdAt": "2026-12-02T01:33:25Z",
+      "pushedAt": "2026-12-02T03:58:15Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/7etsuo/banger"
+    },
+    "AUTOMATIC1111/stable-diffusion-webui": {
+      "fullName": "AUTOMATIC1111/stable-diffusion-webui",
+      "description": "Stable Diffusion web UI",
+      "language": "Python",
+      "stars": 165430,
+      "topics": [
+        "ai",
+        "ai-art",
+        "deep-learning",
+        "diffusion",
+        "gradio",
+        "image-generation",
+        "image2image",
+        "img2img",
+        "pytorch",
+        "stable-diffusion",
+        "text2image",
+        "torch",
+        "txt2img",
+        "unstable",
+        "upscaling",
+        "web"
+      ],
+      "createdAt": "2022-08-22T14:05:26Z",
+      "pushedAt": "2026-03-02T07:00:53Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/AUTOMATIC1111/stable-diffusion-webui"
+    },
+    "Aho1ic/nexusmail-app": {
+      "fullName": "Aho1ic/nexusmail-app",
+      "description": "A lightweight, real-time unified email client & gateway built with Go and React. Aggregates Gmail, Outlook, QQ Mail with IMAP IDLE, FTS5 search, and RESTful APIs.",
+      "language": "Go",
+      "stars": 46,
+      "topics": [],
+      "createdAt": "2026-11-27T13:39:46Z",
+      "pushedAt": "2026-12-15T13:19:51Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/Aho1ic/nexusmail-app"
+    },
+    "Azzurriii/egron": {
+      "fullName": "Azzurriii/egron",
+      "description": "An open source application firewall and network monitor for macOS.",
+      "language": "Swift",
+      "stars": 296,
+      "topics": [
+        "application-firewall",
+        "firewall",
+        "little-snitch-alternative",
+        "lulu-alternative",
+        "macos",
+        "network-extension",
+        "network-monitor",
+        "networking",
+        "open-source",
+        "privacy",
+        "security",
+        "swift",
+        "swiftui",
+        "tracker-blocker"
+      ],
+      "createdAt": "2026-11-26T14:04:37Z",
+      "pushedAt": "2026-12-16T08:37:44Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/Azzurriii/egron"
+    },
+    "Cam396/ProjectMalum": {
+      "fullName": "Cam396/ProjectMalum",
+      "description": "Project Malum (WIP): Bare-metal Apple macOS 27.2.1 (Golden Gate) on Raspberry Pi 5 (BCM2712) — Pure EL1 zero-Stage-2 binary translation + Hardware Broadcom VideoCore VII (V3D 7.1.7) 16-QPU Metal GPU acceleration",
+      "language": "Python",
+      "stars": 652,
+      "topics": [
+        "arm64",
+        "bare-metal",
+        "bcm2712",
+        "darwin",
+        "macos",
+        "metal",
+        "project-malum",
+        "raspberry-pi-5",
+        "ravynos",
+        "v3d",
+        "videocore",
+        "videocore-vii",
+        "xnu"
+      ],
+      "createdAt": "2026-11-16T06:43:54Z",
+      "pushedAt": "2026-12-17T03:33:51Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/Cam396/ProjectMalum"
+    },
+    "Hack-with-Github/Awesome-Hacking": {
+      "fullName": "Hack-with-Github/Awesome-Hacking",
+      "description": "A collection of various awesome lists for hackers, pentesters and security researchers",
+      "language": "",
+      "stars": 128435,
+      "topics": [
+        "android",
+        "awesome",
+        "bug-bounty",
+        "fuzzing",
+        "hacking",
+        "penetration-testing",
+        "pentesting-windows",
+        "reverse-engineering",
+        "security"
+      ],
+      "createdAt": "2016-03-30T15:47:10Z",
+      "pushedAt": "2026-10-27T01:45:58Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/Hack-with-Github/Awesome-Hacking"
+    },
+    "Jaciezyt/bot-avatar": {
+      "fullName": "Jaciezyt/bot-avatar",
+      "description": "A flat character avatar that turns its head and eyes toward the cursor (2.5D, WebGL)",
+      "language": "TypeScript",
+      "stars": 484,
+      "topics": [],
+      "createdAt": "2026-12-09T14:22:36Z",
+      "pushedAt": "2026-12-17T12:01:45Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/Jaciezyt/bot-avatar"
+    },
+    "KeygraphHQ/shannon": {
+      "fullName": "KeygraphHQ/shannon",
+      "description": "Shannon is an AI pentester for web applications and APIs. It analyzes your source code, identifies attack vectors, and executes real exploits to prove vulnerabilities before they reach production.",
+      "language": "TypeScript",
+      "stars": 54693,
+      "topics": [
+        "ai-penetration-testing",
+        "ai-security",
+        "api-security",
+        "appsec",
+        "ci-cd",
+        "cybersecurity",
+        "devsecops",
+        "ethical-hacking",
+        "offensive-security",
+        "owasp",
+        "penetration-testing",
+        "pentesting",
+        "pentesting-tools",
+        "red-teaming",
+        "sarif",
+        "security",
+        "security-audit",
+        "security-automation",
+        "security-testing",
+        "security-tools"
+      ],
+      "createdAt": "2025-09-27T01:51:47Z",
+      "pushedAt": "2026-12-02T09:11:25Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/KeygraphHQ/shannon"
+    },
+    "Leonxlnx/taste-skill": {
+      "fullName": "Leonxlnx/taste-skill",
+      "description": "Agent skills that give coding agents taste: art direction, reference images and a browser check instead of generic AI pages",
+      "language": "JavaScript",
+      "stars": 130197,
+      "topics": [
+        "agent-skills",
+        "ai-agents",
+        "anti-slop",
+        "claude-code",
+        "codex",
+        "cursor",
+        "design-system",
+        "frontend",
+        "landing-page",
+        "ui-design",
+        "web-design"
+      ],
+      "createdAt": "2026-02-19T21:44:05Z",
+      "pushedAt": "2026-12-17T12:46:11Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/Leonxlnx/taste-skill"
+    },
+    "NebuSec/ArtexPot": {
+      "fullName": "NebuSec/ArtexPot",
+      "description": "Honeypots that hack the hacking agent back",
+      "language": "Python",
+      "stars": 1562,
+      "topics": [],
+      "createdAt": "2026-11-30T23:33:35Z",
+      "pushedAt": "2026-12-01T15:02:46Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/NebuSec/ArtexPot"
+    },
+    "NousResearch/hermes-agent": {
+      "fullName": "NousResearch/hermes-agent",
+      "description": "The agent that grows with you",
+      "language": "Python",
+      "stars": 273766,
+      "topics": [
+        "ai",
+        "ai-agent",
+        "ai-agents",
+        "anthropic",
+        "chatgpt",
+        "claude",
+        "claude-code",
+        "codex",
+        "hermes",
+        "hermes-agent",
+        "llm",
+        "nous-research",
+        "openai"
+      ],
+      "createdAt": "2025-07-22T22:22:28Z",
+      "pushedAt": "2026-12-17T12:53:21Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/NousResearch/hermes-agent"
+    },
+    "Skyvern-AI/skyvern": {
+      "fullName": "Skyvern-AI/skyvern",
+      "description": "Automate browser based workflows with AI",
+      "language": "Python",
+      "stars": 23703,
+      "topics": [
+        "ai",
+        "api",
+        "automation",
+        "browser",
+        "browser-automation",
+        "computer",
+        "gpt",
+        "llm",
+        "playwright",
+        "powerautomate",
+        "puppeteer",
+        "python",
+        "rpa",
+        "selenium",
+        "vision",
+        "workflow"
+      ],
+      "createdAt": "2024-02-28T15:45:19Z",
+      "pushedAt": "2026-12-17T12:33:16Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/Skyvern-AI/skyvern"
+    },
+    "Stirling-Tools/Stirling-PDF": {
+      "fullName": "Stirling-Tools/Stirling-PDF",
+      "description": "#1 PDF Application on GitHub that lets you edit PDFs on any device anywhere",
+      "language": "TypeScript",
+      "stars": 99062,
+      "topics": [
+        "docker",
+        "hacktoberfest",
+        "java",
+        "pdf",
+        "pdf-converter",
+        "pdf-editor",
+        "pdf-manipulation",
+        "pdf-merger",
+        "pdf-ocr",
+        "pdf-tools",
+        "pdf-web-apps",
+        "pdfmerger",
+        "self-hosted"
+      ],
+      "createdAt": "2023-01-27T18:22:42Z",
+      "pushedAt": "2026-12-17T12:17:31Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/Stirling-Tools/Stirling-PDF"
+    },
+    "Tufalabs/tufazip": {
+      "fullName": "Tufalabs/tufazip",
+      "description": "We shrink 1 GB of Wikipedia to 105.39 MB, losslessly.",
+      "language": "Python",
+      "stars": 1056,
+      "topics": [],
+      "createdAt": "2026-09-03T12:53:22Z",
+      "pushedAt": "2026-11-21T16:15:12Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/Tufalabs/tufazip"
+    },
+    "VincentGarreau/particles.js": {
+      "fullName": "VincentGarreau/particles.js",
+      "description": "A lightweight JavaScript library for creating particles",
+      "language": "JavaScript",
+      "stars": 30165,
+      "topics": [],
+      "createdAt": "2014-09-06T14:29:47Z",
+      "pushedAt": "2024-03-28T03:21:07Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/VincentGarreau/particles.js"
+    },
+    "avelino/awesome-go": {
+      "fullName": "avelino/awesome-go",
+      "description": "A curated list of awesome Go frameworks, libraries and software",
+      "language": "Go",
+      "stars": 200050,
+      "topics": [
+        "awesome",
+        "awesome-list",
+        "go",
+        "golang",
+        "golang-library",
+        "hacktoberfest"
+      ],
+      "createdAt": "2014-07-06T13:42:15Z",
+      "pushedAt": "2026-12-17T11:35:47Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/avelino/awesome-go"
+    },
+    "browserbase/stagehand": {
+      "fullName": "browserbase/stagehand",
+      "description": "The SDK to extract data and interact with any site on the web. Get started with Claude Code, Codex, Eve, Mastra, and more.",
+      "language": "TypeScript",
+      "stars": 26351,
+      "topics": [
+        "agents",
+        "ai",
+        "ai-agents",
+        "browser-agent",
+        "browser-automation",
+        "cdp",
+        "cloud-browser",
+        "data-extraction",
+        "headless-chrome",
+        "playwright",
+        "python",
+        "typescript",
+        "web-automation",
+        "web-scraping"
+      ],
+      "createdAt": "2024-03-24T19:19:44Z",
+      "pushedAt": "2026-12-17T10:18:09Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/browserbase/stagehand"
+    },
+    "calcom/cal.diy": {
+      "fullName": "calcom/cal.diy",
+      "description": "Scheduling infrastructure for absolutely everyone.",
+      "language": "TypeScript",
+      "stars": 50918,
+      "topics": [
+        "next-auth",
+        "nextjs",
+        "open-source",
+        "postgresql",
+        "prisma",
+        "t3-stack",
+        "tailwindcss",
+        "trpc",
+        "turborepo",
+        "typescript",
+        "zod"
+      ],
+      "createdAt": "2021-03-22T13:47:42Z",
+      "pushedAt": "2026-11-13T19:35:07Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/calcom/cal.diy"
+    },
+    "cloudflare/security-audit-skill": {
+      "fullName": "cloudflare/security-audit-skill",
+      "description": "A coding-agent skill for multi-phase security audits with independently verified, machine-readable findings",
+      "language": "JavaScript",
+      "stars": 88439,
+      "topics": [],
+      "createdAt": "2026-06-18T14:08:44Z",
+      "pushedAt": "2026-12-17T12:50:39Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/cloudflare/security-audit-skill"
+    },
+    "coollabsio/coolify": {
+      "fullName": "coollabsio/coolify",
+      "description": "An open-source, self-hostable PaaS alternative to Vercel, Heroku & Netlify that lets you easily deploy static sites, databases, full-stack applications and 360+ one-click services on your own servers.",
+      "language": "PHP",
+      "stars": 68404,
+      "topics": [
+        "coolify",
+        "databases",
+        "deployment",
+        "docker",
+        "docker-compose",
+        "inertiajs",
+        "laravel",
+        "mariadb",
+        "mysql",
+        "nextjs",
+        "nodejs",
+        "php",
+        "postgres",
+        "redis",
+        "self-hosted",
+        "self-hosting",
+        "server",
+        "static-site",
+        "svelte",
+        "svelte5"
+      ],
+      "createdAt": "2021-01-25T20:54:01Z",
+      "pushedAt": "2026-12-17T10:06:26Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/coollabsio/coolify"
+    },
+    "deonmenezes/hinge-skillAll": {
+      "fullName": "deonmenezes/hinge-skillAll",
+      "description": "A Hinge writing skill for Claude Code and Codex. Draft personalized comments and replies in your own voice.",
+      "language": "",
+      "stars": 139,
+      "topics": [],
+      "createdAt": "2026-12-16T02:51:27Z",
+      "pushedAt": "2026-12-16T07:20:54Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/deonmenezes/hinge-skillAll"
+    },
+    "ds-kimi/keytremor": {
+      "fullName": "ds-kimi/keytremor",
+      "description": "Your MacBook can feel what you type: reads keystrokes from the built-in motion sensor (accelerometer + gyroscope). A browser game, the full evaluation, and defenses.",
+      "language": "Python",
+      "stars": 659,
+      "topics": [
+        "accelerometer",
+        "apple-silicon",
+        "gyroscope",
+        "keystroke-inference",
+        "macbook",
+        "machine-learning",
+        "macos",
+        "privacy",
+        "pytorch",
+        "security-research",
+        "side-channel",
+        "swift"
+      ],
+      "createdAt": "2026-12-14T05:09:41Z",
+      "pushedAt": "2026-12-16T01:40:59Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/ds-kimi/keytremor"
+    },
+    "fighting41love/funNLP": {
+      "fullName": "fighting41love/funNLP",
+      "description": "中英文敏感词、语言检测、中外手机/电话归属地/运营商查询、名字推断性别、手机号抽取、身份证抽取、邮箱抽取、中日文人名库、中文缩写库、拆字词典、词汇情感值、停用词、反动词表、暴恐词表、繁简体转换、英文模拟中文发音、汪峰歌词生成器、职业名称词库、同义词库、反义词库、否定词库、汽车品牌词库、汽车零件词库、连续英文切割、各种中文词向量、公司名字大全、古诗词库、IT词库、财经词库、成语词库、地名词库、历史名人词库、诗词词库、医学词库、饮食词库、法律词库、汽车词库、动物词库、中文聊天语料、中文谣言数据、百度中文问答数据集、句子相似度匹配算法集合、bert资源、文本生成&摘要相关工具、cocoNLP信息抽取工具、国内电话号码正则匹配、清华大学XLORE:中英文跨语言百科知识图谱、清华大学人工智能技术系列报告、自然语言生成、NLU太难了系列、自动对联数据及机器人、用户名黑名单列表、罪名法务名词及分类模型、微信公众号语料、cs224n深度学习自然语言处理课程、中文手写汉字识别、中文自然语言处理 语料/数据集、变量命名神器、分词语料库+代码、任务型对话英文数据集、ASR 语音数据集 + 基于深度学习的中文语音识别系统、笑声检测器、Microsoft多语言数字/单位/如日期时间识别包、中华新华字典数据库及api(包括常用歇后语、成语、词语和汉字)、文档图谱自动生成、SpaCy 中文模型、Common Voice语音识别数据集新版、神经网络关系抽取、基于bert的命名实体识别、关键词(Keyphrase)抽取包pke、基于医疗领域知识图谱的问答系统、基于依存句法与语义角色标注的事件三元组抽取、依存句法分析4万句高质量标注数据、cnocr：用来做中文OCR的Python3包、中文人物关系知识图谱项目、中文nlp竞赛项目及代码汇总、中文字符数据、speech-aligner: 从“人声语音”及其“语言文本”产生音素级别时间对齐标注的工具、AmpliGraph: 知识图谱表示学习(Python)库：知识图谱概念链接预测、Scattertext 文本可视化(python)、语言/知识表示工具：BERT & ERNIE、中文对比英文自然语言处理NLP的区别综述、Synonyms中文近义词工具包、HarvestText领域自适应文本挖掘工具（新词发现-情感分析-实体链接等）、word2word：(Python)方便易用的多语言词-词对集：62种语言/3,564个多语言对、语音识别语料生成工具：从具有音频/字幕的在线视频创建自动语音识别(ASR)语料库、构建医疗实体识别的模型（包含词典和语料标注）、单文档非监督的关键词抽取、Kashgari中使用gpt-2语言模型、开源的金融投资数据提取工具、文本自动摘要库TextTeaser: 仅支持英文、人民日报语料处理工具集、一些关于自然语言的基本模型、基于14W歌曲知识库的问答尝试--功能包括歌词接龙and已知歌词找歌曲以及歌曲歌手歌词三角关系的问答、基于Siamese bilstm模型的相似句子判定模型并提供训练数据集和测试数据集、用Transformer编解码模型实现的根据Hacker News文章标题自动生成评论、用BERT进行序列标记和文本分类的模板代码、LitBank：NLP数据集——支持自然语言处理和计算人文学科任务的100部带标记英文小说语料、百度开源的基准信息抽取系统、虚假新闻数据集、Facebook: LAMA语言模型分析，提供Transformer-XL/BERT/ELMo/GPT预训练语言模型的统一访问接口、CommonsenseQA：面向常识的英文QA挑战、中文知识图谱资料、数据及工具、各大公司内部里大牛分享的技术文档 PDF 或者 PPT、自然语言生成SQL语句（英文）、中文NLP数据增强（EDA）工具、英文NLP数据增强工具 、基于医药知识图谱的智能问答系统、京东商品知识图谱、基于mongodb存储的军事领域知识图谱问答项目、基于远监督的中文关系抽取、语音情感分析、中文ULMFiT-情感分析-文本分类-语料及模型、一个拍照做题程序、世界各国大规模人名库、一个利用有趣中文语料库 qingyun 训练出来的中文聊天机器人、中文聊天机器人seqGAN、省市区镇行政区划数据带拼音标注、教育行业新闻语料库包含自动文摘功能、开放了对话机器人-知识图谱-语义理解-自然语言处理工具及数据、中文知识图谱：基于百度百科中文页面-抽取三元组信息-构建中文知识图谱、masr: 中文语音识别-提供预训练模型-高识别率、Python音频数据增广库、中文全词覆盖BERT及两份阅读理解数据、ConvLab：开源多域端到端对话系统平台、中文自然语言处理数据集、基于最新版本rasa搭建的对话系统、基于TensorFlow和BERT的管道式实体及关系抽取、一个小型的证券知识图谱/知识库、复盘所有NLP比赛的TOP方案、OpenCLaP：多领域开源中文预训练语言模型仓库、UER：基于不同语料+编码器+目标任务的中文预训练模型仓库、中文自然语言处理向量合集、基于金融-司法领域(兼有闲聊性质)的聊天机器人、g2pC：基于上下文的汉语读音自动标记模块、Zincbase 知识图谱构建工具包、诗歌质量评价/细粒度情感诗歌语料库、快速转化「中文数字」和「阿拉伯数字」、百度知道问答语料库、基于知识图谱的问答系统、jieba_fast 加速版的jieba、正则表达式教程、中文阅读理解数据集、基于BERT等最新语言模型的抽取式摘要提取、Python利用深度学习进行文本摘要的综合指南、知识图谱深度学习相关资料整理、维基大规模平行文本语料、StanfordNLP 0.2.0：纯Python版自然语言处理包、NeuralNLP-NeuralClassifier：腾讯开源深度学习文本分类工具、端到端的封闭域对话系统、中文命名实体识别：NeuroNER vs. BertNER、新闻事件线索抽取、2019年百度的三元组抽取比赛：“科学空间队”源码、基于依存句法的开放域文本知识三元组抽取和知识库构建、中文的GPT2训练代码、ML-NLP - 机器学习(Machine Learning)NLP面试中常考到的知识点和代码实现、nlp4han:中文自然语言处理工具集(断句/分词/词性标注/组块/句法分析/语义分析/NER/N元语法/HMM/代词消解/情感分析/拼写检查、XLM：Facebook的跨语言预训练语言模型、用基于BERT的微调和特征提取方法来进行知识图谱百度百科人物词条属性抽取、中文自然语言处理相关的开放任务-数据集-当前最佳结果、CoupletAI - 基于CNN+Bi-LSTM+Attention 的自动对对联系统、抽象知识图谱、MiningZhiDaoQACorpus - 580万百度知道问答数据挖掘项目、brat rapid annotation tool: 序列标注工具、大规模中文知识图谱数据：1.4亿实体、数据增强在机器翻译及其他nlp任务中的应用及效果、allennlp阅读理解:支持多种数据和模型、PDF表格数据提取工具 、 Graphbrain：AI开源软件库和科研工具，目的是促进自动意义提取和文本理解以及知识的探索和推断、简历自动筛选系统、基于命名实体识别的简历自动摘要、中文语言理解测评基准，包括代表性的数据集&基准模型&语料库&排行榜、树洞 OCR 文字识别 、从包含表格的扫描图片中识别表格和文字、语声迁移、Python口语自然语言处理工具集(英文)、 similarity：相似度计算工具包，java编写、海量中文预训练ALBERT模型 、Transformers 2.0 、基于大规模音频数据集Audioset的音频增强 、Poplar：网页版自然语言标注工具、图片文字去除，可用于漫画翻译 、186种语言的数字叫法库、Amazon发布基于知识的人-人开放领域对话数据集 、中文文本纠错模块代码、繁简体转换 、 Python实现的多种文本可读性评价指标、类似于人名/地名/组织机构名的命名体识别数据集 、东南大学《知识图谱》研究生课程(资料)、. 英文拼写检查库 、 wwsearch是企业微信后台自研的全文检索引擎、CHAMELEON：深度学习新闻推荐系统元架构 、 8篇论文梳理BERT相关模型进展与反思、DocSearch：免费文档搜索引擎、 LIDA：轻量交互式对话标注工具 、aili - the fastest in-memory index in the East 东半球最快并发索引 、知识图谱车音工作项目、自然语言生成资源大全 、中日韩分词库mecab的Python接口库、中文文本摘要/关键词提取、汉字字符特征提取器 (featurizer)，提取汉字的特征（发音特征、字形特征）用做深度学习的特征、中文生成任务基准测评 、中文缩写数据集、中文任务基准测评 - 代表性的数据集-基准(预训练)模型-语料库-baseline-工具包-排行榜、PySS3：面向可解释AI的SS3文本分类器机器可视化工具 、中文NLP数据集列表、COPE - 格律诗编辑程序、doccano：基于网页的开源协同多语言文本标注工具 、PreNLP：自然语言预处理库、简单的简历解析器，用来从简历中提取关键信息、用于中文闲聊的GPT2模型：GPT2-chitchat、基于检索聊天机器人多轮响应选择相关资源列表(Leaderboards、Datasets、Papers)、(Colab)抽象文本摘要实现集锦(教程 、词语拼音数据、高效模糊搜索工具、NLP数据增广资源集、微软对话机器人框架 、 GitHub Typo Corpus：大规模GitHub多语言拼写错误/语法错误数据集、TextCluster：短文本聚类预处理模块 Short text cluster、面向语音识别的中文文本规范化、BLINK：最先进的实体链接库、BertPunc：基于BERT的最先进标点修复模型、Tokenizer：快速、可定制的文本词条化库、中文语言理解测评基准，包括代表性的数据集、基准(预训练)模型、语料库、排行榜、spaCy 医学文本挖掘与信息提取 、 NLP任务示例项目代码集、 python拼写检查库、chatbot-list - 行业内关于智能客服、聊天机器人的应用和架构、算法分享和介绍、语音质量评价指标(MOSNet, BSSEval, STOI, PESQ, SRMR)、 用138GB语料训练的法文RoBERTa预训练语言模型 、BERT-NER-Pytorch：三种不同模式的BERT中文NER实验、无道词典 - 有道词典的命令行版本，支持英汉互查和在线查询、2019年NLP亮点回顾、 Chinese medical dialogue data 中文医疗对话数据集 、最好的汉字数字(中文数字)-阿拉伯数字转换工具、 基于百科知识库的中文词语多词义/义项获取与特定句子词语语义消歧、awesome-nlp-sentiment-analysis - 情感分析、情绪原因识别、评价对象和评价词抽取、LineFlow：面向所有深度学习框架的NLP数据高效加载器、中文医学NLP公开资源整理 、MedQuAD：(英文)医学问答数据集、将自然语言数字串解析转换为整数和浮点数、Transfer Learning in Natural Language Processing (NLP) 、面向语音识别的中文/英文发音辞典、Tokenizers：注重性能与多功能性的最先进分词器、CLUENER 细粒度命名实体识别 Fine Grained Named Entity Recognition、 基于BERT的中文命名实体识别、中文谣言数据库、NLP数据集/基准任务大列表、nlp相关的一些论文及代码, 包括主题模型、词向量(Word Embedding)、命名实体识别(NER)、文本分类(Text Classificatin)、文本生成(Text Generation)、文本相似性(Text Similarity)计算等，涉及到各种与nlp相关的算法，基于keras和tensorflow 、Python文本挖掘/NLP实战示例、 Blackstone：面向非结构化法律文本的spaCy pipeline和NLP模型通过同义词替换实现文本“变脸” 、中文 预训练 ELECTREA 模型: 基于对抗学习 pretrain Chinese Model 、albert-chinese-ner - 用预训练语言模型ALBERT做中文NER 、基于GPT2的特定主题文本生成/文本增广、开源预训练语言模型合集、多语言句向量包、编码、标记和实现：一种可控高效的文本生成方法、 英文脏话大列表 、attnvis：GPT2、BERT等transformer语言模型注意力交互可视化、CoVoST：Facebook发布的多语种语音-文本翻译语料库，包括11种语言(法语、德语、荷兰语、俄语、西班牙语、意大利语、土耳其语、波斯语、瑞典语、蒙古语和中文)的语音、文字转录及英文译文、Jiagu自然语言处理工具 - 以BiLSTM等模型为基础，提供知识图谱关系抽取 中文分词 词性标注 命名实体识别 情感分析 新词发现 关键词 文本摘要 文本聚类等功能、用unet实现对文档表格的自动检测，表格重建、NLP事件提取文献资源列表 、 金融领域自然语言处理研究资源大列表、CLUEDatasetSearch - 中英文NLP数据集：搜索所有中文NLP数据集，附常用英文NLP数据集 、medical_NER - 中文医学知识图谱命名实体识别 、(哈佛)讲因果推理的免费书、知识图谱相关学习资料/数据集/工具资源大列表、Forte：灵活强大的自然语言处理pipeline工具集 、Python字符串相似性算法库、PyLaia：面向手写文档分析的深度学习工具包、TextFooler：针对文本分类/推理的对抗文本生成模块、Haystack：灵活、强大的可扩展问答(QA)框架、中文关键短语抽取工具",
+      "language": "Python",
+      "stars": 85096,
+      "topics": [],
+      "createdAt": "2018-08-21T11:20:39Z",
+      "pushedAt": "2024-05-10T07:38:24Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/fighting41love/funNLP"
+    },
+    "getumbrel/umbrel-apps": {
+      "fullName": "getumbrel/umbrel-apps",
+      "description": "The official app repository of the Umbrel App Store. Submit apps and updates here. Learn how → https://github.com/getumbrel/umbrel-apps#readme",
+      "language": "Shell",
+      "stars": 804,
+      "topics": [],
+      "createdAt": "2022-04-20T20:29:32Z",
+      "pushedAt": "2026-12-17T06:29:17Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/getumbrel/umbrel-apps"
+    },
+    "google-labs-code/stitch-skills": {
+      "fullName": "google-labs-code/stitch-skills",
+      "description": "A library of Agent Skills designed to work with the Stitch MCP server. Each skill follows the Agent Skills open standard, for compatibility with coding agents such as Antigravity, Gemini CLI, Claude Code, Cursor.",
+      "language": "TypeScript",
+      "stars": 18319,
+      "topics": [],
+      "createdAt": "2026-01-16T17:17:17Z",
+      "pushedAt": "2026-12-16T22:04:54Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/google-labs-code/stitch-skills"
+    },
+    "google/zx": {
+      "fullName": "google/zx",
+      "description": "A tool for writing better scripts",
+      "language": "JavaScript",
+      "stars": 45895,
+      "topics": [
+        "bash",
+        "child-process",
+        "cli",
+        "exec",
+        "javascript",
+        "nodejs",
+        "pipe",
+        "shell",
+        "spawn"
+      ],
+      "createdAt": "2021-05-05T05:50:01Z",
+      "pushedAt": "2026-12-11T21:43:44Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/google/zx"
+    },
+    "googleworkspace/cli": {
+      "fullName": "googleworkspace/cli",
+      "description": " Community CLI for Google Workspace APIs.",
+      "language": "Rust",
+      "stars": 32810,
+      "topics": [
+        "agent-skills",
+        "ai-agent",
+        "automation",
+        "cli",
+        "discovery-api",
+        "gemini-cli-extension",
+        "google-admin",
+        "google-api",
+        "google-calendar",
+        "google-chat",
+        "google-docs",
+        "google-drive",
+        "google-sheets",
+        "google-workspace",
+        "oauth2",
+        "rust"
+      ],
+      "createdAt": "2026-03-02T19:46:06Z",
+      "pushedAt": "2026-12-15T16:08:39Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/googleworkspace/cli"
+    },
+    "huami1314/GestaltX": {
+      "fullName": "huami1314/GestaltX",
+      "description": "An MobileGestalt editor for iOS 27.x, featuring region-code tweaks, device presets, backups.",
+      "language": "Swift",
+      "stars": 9935,
+      "topics": [],
+      "createdAt": "2026-11-09T05:15:48Z",
+      "pushedAt": "2026-12-03T05:31:49Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/huami1314/GestaltX"
+    },
+    "ianstormtaylor/slate": {
+      "fullName": "ianstormtaylor/slate",
+      "description": "A completely customizable framework for building rich text editors. (Currently in beta.)",
+      "language": "TypeScript",
+      "stars": 31763,
+      "topics": [
+        "browser",
+        "editor",
+        "framework",
+        "javascript",
+        "react",
+        "rich-text",
+        "slate",
+        "text-editor"
+      ],
+      "createdAt": "2016-06-18T01:52:42Z",
+      "pushedAt": "2026-12-16T07:42:56Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/ianstormtaylor/slate"
+    },
+    "immerjs/immer": {
+      "fullName": "immerjs/immer",
+      "description": "Create the next immutable state by mutating the current one",
+      "language": "JavaScript",
+      "stars": 28993,
+      "topics": [
+        "immutable",
+        "immutables",
+        "reducer",
+        "redux",
+        "state-tree"
+      ],
+      "createdAt": "2017-12-29T12:25:47Z",
+      "pushedAt": "2026-12-17T08:44:40Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/immerjs/immer"
+    },
+    "jaywcjlove/awesome-mac": {
+      "fullName": "jaywcjlove/awesome-mac",
+      "description": " This project is dedicated to collecting high-quality macOS software and organizing them systematically by different categories for easy search and use.",
+      "language": "Swift",
+      "stars": 121147,
+      "topics": [
+        "app",
+        "apple",
+        "application",
+        "apps",
+        "awesome",
+        "awesome-list",
+        "awesome-mac",
+        "desktop-app",
+        "desktop-application",
+        "desktop-apps",
+        "list",
+        "mac",
+        "mac-osx",
+        "macos",
+        "macos-app",
+        "macos-apps",
+        "macosx",
+        "software",
+        "swift",
+        "swiftui"
+      ],
+      "createdAt": "2016-07-17T15:33:47Z",
+      "pushedAt": "2026-12-17T04:19:17Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/jaywcjlove/awesome-mac"
+    },
+    "jdx/mise": {
+      "fullName": "jdx/mise",
+      "description": "dev tools, env vars, task runner",
+      "language": "Rust",
+      "stars": 37132,
+      "topics": [],
+      "createdAt": "2023-01-09T14:44:21Z",
+      "pushedAt": "2026-12-17T12:44:11Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/jdx/mise"
+    },
+    "kirel/detexify": {
+      "fullName": "kirel/detexify",
+      "description": "Latex Symbol Classifier Web Frontend",
+      "language": "Sass",
+      "stars": 864,
+      "topics": [],
+      "createdAt": "2009-05-28T11:21:40Z",
+      "pushedAt": "2026-05-16T11:51:24Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/kirel/detexify"
+    },
+    "kyleneideck/BackgroundMusic": {
+      "fullName": "kyleneideck/BackgroundMusic",
+      "description": "Background Music, a macOS audio utility: automatically pause your music, set individual apps' volumes and record system audio.",
+      "language": "C++",
+      "stars": 19426,
+      "topics": [
+        "audio",
+        "audio-utility",
+        "cpp",
+        "macos",
+        "objective-c"
+      ],
+      "createdAt": "2016-02-24T07:19:32Z",
+      "pushedAt": "2026-06-10T08:58:49Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/kyleneideck/BackgroundMusic"
+    },
+    "lexifina/lean-us-law": {
+      "fullName": "lexifina/lean-us-law",
+      "description": "US federal and state law in force, in Lean 4 · Part of global law",
+      "language": "Lean",
+      "stars": 402,
+      "topics": [
+        "formal-methods",
+        "law",
+        "lean4",
+        "legal-tech",
+        "open-data",
+        "united-states"
+      ],
+      "createdAt": "2026-12-05T00:45:54Z",
+      "pushedAt": "2026-12-10T02:46:42Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/lexifina/lean-us-law"
+    },
+    "lightpanda-io/browser": {
+      "fullName": "lightpanda-io/browser",
+      "description": "Lightpanda: the headless browser designed for AI and automation",
+      "language": "Zig",
+      "stars": 43430,
+      "topics": [
+        "browser",
+        "browser-automation",
+        "cdp",
+        "headless",
+        "lightpanda",
+        "playwright",
+        "puppeteer",
+        "zig"
+      ],
+      "createdAt": "2023-02-07T15:19:34Z",
+      "pushedAt": "2026-12-17T11:24:30Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/lightpanda-io/browser"
+    },
+    "louislam/uptime-kuma": {
+      "fullName": "louislam/uptime-kuma",
+      "description": "A fancy self-hosted monitoring tool",
+      "language": "JavaScript",
+      "stars": 95654,
+      "topics": [
+        "docker",
+        "monitor",
+        "monitoring",
+        "responsive",
+        "self-hosted",
+        "selfhosted",
+        "single-page-app",
+        "socket-io",
+        "uptime",
+        "uptime-monitoring",
+        "webapp",
+        "websocket"
+      ],
+      "createdAt": "2021-07-03T01:02:42Z",
+      "pushedAt": "2026-12-17T00:04:30Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/louislam/uptime-kuma"
+    },
+    "lstoll/networkrelay2tailscale": {
+      "fullName": "lstoll/networkrelay2tailscale",
+      "description": "Apple network relay terminator that bridges device traffic into a Tailscale tailnet",
+      "language": "Go",
+      "stars": 45,
+      "topics": [],
+      "createdAt": "2026-11-29T16:27:34Z",
+      "pushedAt": "2026-12-06T11:13:09Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/lstoll/networkrelay2tailscale"
+    },
+    "lstoll/networkrelayprovisioner": {
+      "fullName": "lstoll/networkrelayprovisioner",
+      "description": "ACME device-attest CA and network relay profile generator for Apple devices",
+      "language": "Go",
+      "stars": 99,
+      "topics": [],
+      "createdAt": "2026-11-29T21:22:23Z",
+      "pushedAt": "2026-12-07T09:11:47Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/lstoll/networkrelayprovisioner"
+    },
+    "made-in-common/img-auto-parallax": {
+      "fullName": "made-in-common/img-auto-parallax",
+      "description": "An <img> drop-in WebComponent that brings any photo to life with depth and parallax effects, right on the device.",
+      "language": "TypeScript",
+      "stars": 1152,
+      "topics": [
+        "depth-estimation",
+        "photo-gallery",
+        "vgpu",
+        "webcomponents",
+        "webgl",
+        "webgpu"
+      ],
+      "createdAt": "2026-11-30T07:59:14Z",
+      "pushedAt": "2026-12-17T05:13:25Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/made-in-common/img-auto-parallax"
+    },
+    "made-in-common/sketch-svg-match": {
+      "fullName": "made-in-common/sketch-svg-match",
+      "description": "Freehand sketch and visual similarity matching engine for SVG icons",
+      "language": "TypeScript",
+      "stars": 396,
+      "topics": [
+        "freehand",
+        "icon-search",
+        "matching",
+        "search",
+        "sketch",
+        "svg"
+      ],
+      "createdAt": "2026-12-09T10:50:34Z",
+      "pushedAt": "2026-12-11T04:14:10Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/made-in-common/sketch-svg-match"
+    },
+    "matryer/xbar": {
+      "fullName": "matryer/xbar",
+      "description": "Put the output from any script or program into your macOS Menu Bar (the BitBar reboot)",
+      "language": "Go",
+      "stars": 18088,
+      "topics": [
+        "bitbar",
+        "mac",
+        "macos-menu",
+        "macosx",
+        "menubar",
+        "scripting",
+        "xbar"
+      ],
+      "createdAt": "2013-11-13T21:00:12Z",
+      "pushedAt": "2024-09-10T10:18:51Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/matryer/xbar"
+    },
+    "mojs/mojs": {
+      "fullName": "mojs/mojs",
+      "description": "The motion graphics toolbelt for the web",
+      "language": "CoffeeScript",
+      "stars": 18995,
+      "topics": [
+        "animation",
+        "burst",
+        "design",
+        "es6",
+        "graphics",
+        "javascript",
+        "library",
+        "mo-js",
+        "modern",
+        "mojs",
+        "motion",
+        "motion-graphics",
+        "shape",
+        "svg",
+        "swirl",
+        "timeline",
+        "toolbelt",
+        "web",
+        "webpack"
+      ],
+      "createdAt": "2014-06-26T08:49:14Z",
+      "pushedAt": "2026-07-30T16:54:33Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/mojs/mojs"
+    },
+    "morluto/rea": {
+      "fullName": "morluto/rea",
+      "description": "Reverse engineer anything, Reimagine everything. RE anything from app behavior down to native binaries.   Discord:                  https://discord.gg/reatools",
+      "language": "TypeScript",
+      "stars": 502422,
+      "topics": [
+        "agent-skills",
+        "ai",
+        "android",
+        "claude-code",
+        "cli",
+        "cpp",
+        "dsh-plugin",
+        "html",
+        "java",
+        "javascript",
+        "linux",
+        "mcp",
+        "nodejs",
+        "python",
+        "rea",
+        "react",
+        "rust",
+        "security",
+        "touhou",
+        "typescript"
+      ],
+      "createdAt": "2026-04-14T00:51:32Z",
+      "pushedAt": "2026-12-17T12:47:22Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/morluto/rea"
+    },
+    "n8n-io/n8n": {
+      "fullName": "n8n-io/n8n",
+      "description": "Fair-code workflow automation platform with native AI capabilities. Combine visual building with custom code, self-host or cloud, 400+ integrations.",
+      "language": "TypeScript",
+      "stars": 214426,
+      "topics": [
+        "ai",
+        "apis",
+        "automation",
+        "cli",
+        "data-flow",
+        "development",
+        "integration-framework",
+        "integrations",
+        "ipaas",
+        "low-code",
+        "low-code-platform",
+        "mcp",
+        "mcp-client",
+        "mcp-server",
+        "n8n",
+        "no-code",
+        "self-hosted",
+        "typescript",
+        "workflow",
+        "workflow-automation"
+      ],
+      "createdAt": "2019-06-22T09:24:21Z",
+      "pushedAt": "2026-12-17T12:53:54Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/n8n-io/n8n"
+    },
+    "nagadomi/waifu2x": {
+      "fullName": "nagadomi/waifu2x",
+      "description": "Image Super-Resolution for Anime-Style Art",
+      "language": "Lua",
+      "stars": 28237,
+      "topics": [
+        "super-resolution",
+        "torch",
+        "waifu2x"
+      ],
+      "createdAt": "2015-05-17T07:29:15Z",
+      "pushedAt": "2023-05-04T00:50:48Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/nagadomi/waifu2x"
+    },
+    "natolambert/colloquium": {
+      "fullName": "natolambert/colloquium",
+      "description": "A markdown native slides tool for academics building with agents.",
+      "language": "Python",
+      "stars": 586,
+      "topics": [
+        "education",
+        "slides"
+      ],
+      "createdAt": "2026-02-22T19:24:54Z",
+      "pushedAt": "2026-12-08T18:03:32Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/natolambert/colloquium"
+    },
+    "nektos/act": {
+      "fullName": "nektos/act",
+      "description": "Run your GitHub Actions locally 🚀",
+      "language": "Go",
+      "stars": 72955,
+      "topics": [
+        "ci",
+        "devops",
+        "github-actions",
+        "golang"
+      ],
+      "createdAt": "2019-01-02T19:53:43Z",
+      "pushedAt": "2026-12-01T02:15:42Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/nektos/act"
+    },
+    "nwjs/nw.js": {
+      "fullName": "nwjs/nw.js",
+      "description": "Call all Node.js modules directly from DOM/WebWorker and enable a new way of writing applications with all Web technologies.",
+      "language": "JavaScript",
+      "stars": 41138,
+      "topics": [
+        "desktop",
+        "javascript",
+        "node-webkit",
+        "nodejs",
+        "nwjs",
+        "web-application-framework"
+      ],
+      "createdAt": "2012-01-04T06:21:10Z",
+      "pushedAt": "2026-12-17T06:11:45Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/nwjs/nw.js"
+    },
+    "oinkvm/oink": {
+      "fullName": "oinkvm/oink",
+      "description": "Your computers, working as one. Share keyboard, mouse, trackpad, clipboard, drag and drop and audio across Macs and PCs.",
+      "language": "Rust",
+      "stars": 4512,
+      "topics": [
+        "audio-sharing",
+        "barrier-alternative",
+        "clipboard-sync",
+        "cross-platform",
+        "drag-and-drop",
+        "keyboard-sharing",
+        "kvm",
+        "macos",
+        "mouse-sharing",
+        "productivity",
+        "rust",
+        "software-kvm",
+        "synergy-alternative",
+        "tauri",
+        "universal-control",
+        "windows"
+      ],
+      "createdAt": "2026-10-19T21:08:57Z",
+      "pushedAt": "2026-12-17T09:51:38Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/oinkvm/oink"
+    },
+    "osmates/osmates": {
+      "fullName": "osmates/osmates",
+      "description": "Run Windows, Linux and macOS virtual machines on your Mac. Let an AI agent drive them.",
+      "language": "Swift",
+      "stars": 465,
+      "topics": [
+        "ai-agents",
+        "apple-silicon",
+        "cli",
+        "hypervisor",
+        "linux",
+        "macos",
+        "mcp",
+        "mcp-server",
+        "swift",
+        "virtual-machine",
+        "virtualization",
+        "windows"
+      ],
+      "createdAt": "2026-10-08T10:11:03Z",
+      "pushedAt": "2026-12-17T12:13:34Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/osmates/osmates"
+    },
+    "papers-we-love/papers-we-love": {
+      "fullName": "papers-we-love/papers-we-love",
+      "description": "Papers from the computer science community to read and discuss.",
+      "language": "Shell",
+      "stars": 112471,
+      "topics": [
+        "awesome",
+        "computer-science",
+        "meetup",
+        "papers",
+        "programming",
+        "read-papers",
+        "theory"
+      ],
+      "createdAt": "2013-12-15T14:31:41Z",
+      "pushedAt": "2026-12-13T21:28:57Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/papers-we-love/papers-we-love"
+    },
+    "pirateface/pirateface_cli": {
+      "fullName": "pirateface/pirateface_cli",
+      "description": "Your BitTorrent swiss army knife for AI model P2P sharing",
+      "language": "Python",
+      "stars": 176,
+      "topics": [
+        "bittorrent",
+        "cli",
+        "huggingface",
+        "libtorrent",
+        "llm",
+        "machine-learning",
+        "model-distribution",
+        "p2p",
+        "python",
+        "transformers"
+      ],
+      "createdAt": "2026-10-11T15:10:20Z",
+      "pushedAt": "2026-12-17T00:35:16Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/pirateface/pirateface_cli"
+    },
+    "pithings/unkernel": {
+      "fullName": "pithings/unkernel",
+      "description": "A real Linux kernel, compiled to WebAssembly. It boots to a shell in less than a second.",
+      "language": "TypeScript",
+      "stars": 7510,
+      "topics": [],
+      "createdAt": "2026-11-12T22:06:00Z",
+      "pushedAt": "2026-12-17T11:51:14Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/pithings/unkernel"
+    },
+    "pomber/stargazer": {
+      "fullName": "pomber/stargazer",
+      "description": "Your repo reached a stars milestone? Celebrate with a video of your stargazers!",
+      "language": "TypeScript",
+      "stars": 1408,
+      "topics": [
+        "github",
+        "stars",
+        "video"
+      ],
+      "createdAt": "2021-05-30T21:47:21Z",
+      "pushedAt": "2026-11-24T17:20:21Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/pomber/stargazer"
+    },
+    "prakhar1989/awesome-courses": {
+      "fullName": "prakhar1989/awesome-courses",
+      "description": ":books: List of awesome university courses for learning Computer Science!",
+      "language": "",
+      "stars": 73705,
+      "topics": [
+        "awesome",
+        "awesome-list",
+        "computer-science",
+        "courses"
+      ],
+      "createdAt": "2014-11-15T18:36:49Z",
+      "pushedAt": "2023-05-04T12:49:34Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/prakhar1989/awesome-courses"
+    },
+    "puppeteer/puppeteer": {
+      "fullName": "puppeteer/puppeteer",
+      "description": "JavaScript API for Chrome and Firefox",
+      "language": "TypeScript",
+      "stars": 95959,
+      "topics": [
+        "automation",
+        "chrome",
+        "chromium",
+        "developer-tools",
+        "firefox",
+        "headless-chrome",
+        "node-module",
+        "testing",
+        "web"
+      ],
+      "createdAt": "2017-05-09T22:16:13Z",
+      "pushedAt": "2026-12-17T12:10:46Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/puppeteer/puppeteer"
+    },
+    "sandbox-technologies/radius": {
+      "fullName": "sandbox-technologies/radius",
+      "description": "The super-app for work.",
+      "language": "TypeScript",
+      "stars": 72,
+      "topics": [],
+      "createdAt": "2026-12-08T04:20:40Z",
+      "pushedAt": "2026-12-17T06:15:18Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/sandbox-technologies/radius"
+    },
+    "scottstts/NeDO-Web-Sim": {
+      "fullName": "scottstts/NeDO-Web-Sim",
+      "description": "A 3D deformation simulation library compatible with any Three.js project built on NeDO, a drop-in neural simulation engine.",
+      "language": "TypeScript",
+      "stars": 214,
+      "topics": [],
+      "createdAt": "2026-12-07T21:29:38Z",
+      "pushedAt": "2026-12-12T15:18:37Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/scottstts/NeDO-Web-Sim"
+    },
+    "sdmg15/Best-websites-a-programmer-should-visit": {
+      "fullName": "sdmg15/Best-websites-a-programmer-should-visit",
+      "description": ":link: Some useful websites for programmers.",
+      "language": "",
+      "stars": 76089,
+      "topics": [
+        "books",
+        "cs",
+        "hacktoberfest",
+        "links",
+        "programmer",
+        "sites"
+      ],
+      "createdAt": "2017-03-05T20:25:17Z",
+      "pushedAt": "2025-09-16T18:34:24Z",
+      "archived": true,
+      "htmlUrl": "https://github.com/sdmg15/Best-websites-a-programmer-should-visit"
+    },
+    "seemoo-lab/opendrop": {
+      "fullName": "seemoo-lab/opendrop",
+      "description": "An open Apple AirDrop implementation written in Python",
+      "language": "Python",
+      "stars": 9998,
+      "topics": [
+        "airdrop",
+        "apple",
+        "awdl",
+        "linux",
+        "macos"
+      ],
+      "createdAt": "2019-05-14T08:07:50Z",
+      "pushedAt": "2026-08-17T12:18:16Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/seemoo-lab/opendrop"
+    },
+    "shadcn-ui/ui": {
+      "fullName": "shadcn-ui/ui",
+      "description": "Composable, accessible components with thoughtful defaults. Build your own component library with code you can customize, extend, and make your own.",
+      "language": "TypeScript",
+      "stars": 130860,
+      "topics": [
+        "ai",
+        "base-ui",
+        "components",
+        "gen-ui",
+        "generative-ai",
+        "generative-ui",
+        "laravel",
+        "nextjs",
+        "radix-ui",
+        "react",
+        "react-aria",
+        "react-aria-components",
+        "shadcn",
+        "tailwindcss",
+        "tanstack",
+        "ui",
+        "vite"
+      ],
+      "createdAt": "2023-01-04T12:43:27Z",
+      "pushedAt": "2026-12-16T21:06:15Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/shadcn-ui/ui"
+    },
+    "sindresorhus/awesome": {
+      "fullName": "sindresorhus/awesome",
+      "description": "😎 Awesome lists about all kinds of interesting topics [NOTE: Pull requests are temporarily disabled until I have a chance to catch up with the existing ones]",
+      "language": "",
+      "stars": 554051,
+      "topics": [
+        "awesome",
+        "awesome-list",
+        "lists",
+        "resources",
+        "unicorns"
+      ],
+      "createdAt": "2014-07-11T13:42:37Z",
+      "pushedAt": "2026-09-02T02:10:47Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/sindresorhus/awesome"
+    },
+    "slavingia/mote": {
+      "fullName": "slavingia/mote",
+      "description": "A small, token-frugal single agent: a soul, memory, skills, git, and a tiny MCP client",
+      "language": "Python",
+      "stars": 241,
+      "topics": [],
+      "createdAt": "2026-11-23T17:31:39Z",
+      "pushedAt": "2026-12-17T10:20:46Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/slavingia/mote"
+    },
+    "stablyai/orca": {
+      "fullName": "stablyai/orca",
+      "description": "Orca lets you run a fleet of bots with your own subscription (e.g. Claude Code, Grok, Agy, Codex). Available on desktop, mobile and remote runtime.",
+      "language": "TypeScript",
+      "stars": 190886,
+      "topics": [
+        "agent-ide",
+        "ai-agents",
+        "automation",
+        "bot",
+        "claude-code",
+        "codex",
+        "ghostty",
+        "grok-bot",
+        "hermes-agent",
+        "mobile-app",
+        "muse",
+        "openclaw",
+        "opencode",
+        "orchestration",
+        "pi",
+        "runtime",
+        "swarm",
+        "terminal",
+        "worktrees",
+        "yc-backed"
+      ],
+      "createdAt": "2026-03-17T03:28:57Z",
+      "pushedAt": "2026-12-17T12:47:16Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/stablyai/orca"
+    },
+    "starship/starship": {
+      "fullName": "starship/starship",
+      "description": "☄🌌️  The minimal, blazing-fast, and infinitely customizable prompt for any shell!",
+      "language": "Rust",
+      "stars": 61188,
+      "topics": [
+        "bash",
+        "fish",
+        "fish-prompt",
+        "fish-theme",
+        "oh-my-zsh",
+        "powershell",
+        "rust",
+        "shell-prompt",
+        "starship",
+        "zsh",
+        "zsh-prompt",
+        "zsh-theme"
+      ],
+      "createdAt": "2019-04-02T03:23:12Z",
+      "pushedAt": "2026-12-17T00:16:01Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/starship/starship"
+    },
+    "std-microblock/SponsorSkipperNet": {
+      "fullName": "std-microblock/SponsorSkipperNet",
+      "description": "Local, audio-only sponsor segment detection for all streaming platforms.",
+      "language": "TypeScript",
+      "stars": 204,
+      "topics": [
+        "adblock",
+        "sponsorblock",
+        "sponsored-ads",
+        "youtube"
+      ],
+      "createdAt": "2026-12-06T03:44:37Z",
+      "pushedAt": "2026-12-17T08:56:54Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/std-microblock/SponsorSkipperNet"
+    },
+    "tauri-apps/tauri": {
+      "fullName": "tauri-apps/tauri",
+      "description": "Build smaller, faster, and more secure desktop and mobile applications with a web frontend.",
+      "language": "Rust",
+      "stars": 113754,
+      "topics": [
+        "app-framework",
+        "cross-platform",
+        "desktop",
+        "gui",
+        "high-performance",
+        "mobile",
+        "rust",
+        "web-frontend",
+        "webview"
+      ],
+      "createdAt": "2019-07-13T09:09:37Z",
+      "pushedAt": "2026-12-17T10:23:34Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/tauri-apps/tauri"
+    },
+    "trimstray/the-book-of-secret-knowledge": {
+      "fullName": "trimstray/the-book-of-secret-knowledge",
+      "description": "A collection of inspiring lists, manuals, cheatsheets, blogs, hacks, one-liners, cli/web tools and more.",
+      "language": "",
+      "stars": 266632,
+      "topics": [
+        "awesome",
+        "awesome-list",
+        "bsd",
+        "cheatsheets",
+        "devops",
+        "guidelines",
+        "hacking",
+        "hacks",
+        "howtos",
+        "linux",
+        "lists",
+        "manuals",
+        "one-liners",
+        "pentesters",
+        "resources",
+        "search-engines",
+        "security",
+        "security-researchers",
+        "sysops"
+      ],
+      "createdAt": "2018-06-23T10:43:14Z",
+      "pushedAt": "2024-11-19T14:00:38Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/trimstray/the-book-of-secret-knowledge"
+    },
+    "unocss/inspector": {
+      "fullName": "unocss/inspector",
+      "description": "Interactive dynamic inspect elements for UnoCSS",
+      "language": "Vue",
+      "stars": 32,
+      "topics": [],
+      "createdAt": "2025-09-01T09:10:28Z",
+      "pushedAt": "2026-12-16T21:31:23Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/unocss/inspector"
+    },
+    "vercel-labs/agent-desktop": {
+      "fullName": "vercel-labs/agent-desktop",
+      "description": "Computer use CLI for AI agents",
+      "language": "Rust",
+      "stars": 29186,
+      "topics": [
+        "accessibility",
+        "accessibility-api",
+        "ai-agents",
+        "automation",
+        "cli",
+        "computer-use",
+        "computer-use-agent",
+        "computer-use-agents",
+        "desktop-automation",
+        "macos",
+        "mcp",
+        "rust"
+      ],
+      "createdAt": "2026-02-19T18:00:49Z",
+      "pushedAt": "2026-12-17T00:08:48Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/vercel-labs/agent-desktop"
+    },
+    "vercel-labs/tui": {
+      "fullName": "vercel-labs/tui",
+      "description": "Fast terminal apps in TypeScript, compiled to native",
+      "language": "TypeScript",
+      "stars": 896,
+      "topics": [],
+      "createdAt": "2026-12-05T01:34:25Z",
+      "pushedAt": "2026-12-17T11:30:04Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/vercel-labs/tui"
+    },
+    "vinta/awesome-python": {
+      "fullName": "vinta/awesome-python",
+      "description": "The definitive list that answers \"I want to do X in Python, which tool should I use?\"",
+      "language": "Python",
+      "stars": 340605,
+      "topics": [
+        "awesome",
+        "awesome-list",
+        "python",
+        "python-frameworks",
+        "python-libraries",
+        "python-tools"
+      ],
+      "createdAt": "2014-06-27T21:00:06Z",
+      "pushedAt": "2026-12-10T19:51:30Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/vinta/awesome-python"
+    },
+    "vitejs/vite": {
+      "fullName": "vitejs/vite",
+      "description": "Next generation frontend tooling. It's fast!",
+      "language": "TypeScript",
+      "stars": 84525,
+      "topics": [
+        "build-tool",
+        "dev-server",
+        "frontend",
+        "hmr",
+        "vite"
+      ],
+      "createdAt": "2020-04-21T05:03:57Z",
+      "pushedAt": "2026-12-17T09:44:08Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/vitejs/vite"
+    },
+    "vuejs/vitepress": {
+      "fullName": "vuejs/vitepress",
+      "description": "Vite & Vue powered static site generator.",
+      "language": "TypeScript",
+      "stars": 18590,
+      "topics": [
+        "docs-generator",
+        "markdown",
+        "ssg",
+        "vite",
+        "vue"
+      ],
+      "createdAt": "2020-04-30T23:16:17Z",
+      "pushedAt": "2026-12-07T20:51:34Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/vuejs/vitepress"
+    },
+    "vuejs/vue": {
+      "fullName": "vuejs/vue",
+      "description": "This is the repo for Vue 2. For Vue 3, go to https://github.com/vuejs/core",
+      "language": "TypeScript",
+      "stars": 210634,
+      "topics": [
+        "framework",
+        "frontend",
+        "javascript",
+        "vue"
+      ],
+      "createdAt": "2013-07-29T03:24:51Z",
+      "pushedAt": "2024-10-10T07:24:15Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/vuejs/vue"
+    },
+    "weightspacelabs/theta": {
+      "fullName": "weightspacelabs/theta",
+      "description": "Theta - a foundation model of neural networks",
+      "language": "Python",
+      "stars": 805,
+      "topics": [
+        "hugginface",
+        "latent-space",
+        "transformers",
+        "weight-space-learning",
+        "weight-space-programming"
+      ],
+      "createdAt": "2026-12-08T11:59:52Z",
+      "pushedAt": "2026-12-16T19:36:25Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/weightspacelabs/theta"
+    },
+    "x18n-dev/x18n": {
+      "fullName": "x18n-dev/x18n",
+      "description": "Universal toolkits for linting, viewing and managing i18n for any frameworks.",
+      "language": "TypeScript",
+      "stars": 776,
+      "topics": [
+        "devframe",
+        "i18n",
+        "i18n-tool",
+        "lsp",
+        "lsp-server",
+        "mcp",
+        "vscode-extension"
+      ],
+      "createdAt": "2026-10-15T00:48:13Z",
+      "pushedAt": "2026-12-17T03:25:15Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/x18n-dev/x18n"
+    },
+    "xbox/cli": {
+      "fullName": "xbox/cli",
+      "description": "Build, release, and operate XBOX games from your terminal, scripts, and AI agents.",
+      "language": "C#",
+      "stars": 840,
+      "topics": [
+        "cli",
+        "game-development",
+        "gamedev",
+        "partner-center",
+        "playfab",
+        "winget",
+        "xbox"
+      ],
+      "createdAt": "2026-10-21T18:05:35Z",
+      "pushedAt": "2026-12-09T07:04:47Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/xbox/cli"
+    },
+    "yusen-dev/living-ascii": {
+      "fullName": "yusen-dev/living-ascii",
+      "description": "Bring a still image to life as a seamless ASCII loop — hundreds of thousands of strands swaying like a school of fish, with ASCII glyphs that turn with them. three.js + custom shaders.",
+      "language": "JavaScript",
+      "stars": 904,
+      "topics": [
+        "animation",
+        "ascii",
+        "ascii-art",
+        "claude-code",
+        "claude-skill",
+        "creative-coding",
+        "generative-art",
+        "glsl",
+        "shaders",
+        "threejs",
+        "webgl"
+      ],
+      "createdAt": "2026-11-04T02:25:38Z",
+      "pushedAt": "2026-11-04T12:01:51Z",
+      "archived": false,
+      "htmlUrl": "https://github.com/yusen-dev/living-ascii"
+    }
+  },
+  "events": [
+    {
+      "login": "transitive-bullshit",
+      "repo": "pithings/unkernel",
+      "starredAt": "2026-11-21T03:25:39Z",
+      "starsWhenSeen": 7510
+    },
+    {
+      "login": "pirate",
+      "repo": "pithings/unkernel",
+      "starredAt": "2026-11-22T22:48:44Z",
+      "starsWhenSeen": 7510
+    },
+    {
+      "login": "wong2",
+      "repo": "pithings/unkernel",
+      "starredAt": "2026-11-28T07:14:02Z",
+      "starsWhenSeen": 7510
+    },
+    {
+      "login": "antfu",
+      "repo": "x18n-dev/x18n",
+      "starredAt": "2026-10-28T06:08:23Z",
+      "starsWhenSeen": 776
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "x18n-dev/x18n",
+      "starredAt": "2026-10-28T16:59:03Z",
+      "starsWhenSeen": 776
+    },
+    {
+      "login": "wong2",
+      "repo": "x18n-dev/x18n",
+      "starredAt": "2026-11-02T12:27:55Z",
+      "starsWhenSeen": 776
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "vercel-labs/agent-desktop",
+      "starredAt": "2026-10-31T10:46:54Z",
+      "starsWhenSeen": 29186
+    },
+    {
+      "login": "DIYgod",
+      "repo": "vercel-labs/agent-desktop",
+      "starredAt": "2026-10-31T14:43:01Z",
+      "starsWhenSeen": 29186
+    },
+    {
+      "login": "wong2",
+      "repo": "vercel-labs/agent-desktop",
+      "starredAt": "2026-11-02T11:45:35Z",
+      "starsWhenSeen": 29186
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "morluto/rea",
+      "starredAt": "2026-10-05T04:46:42Z",
+      "starsWhenSeen": 502422
+    },
+    {
+      "login": "DIYgod",
+      "repo": "morluto/rea",
+      "starredAt": "2026-10-07T15:57:54Z",
+      "starsWhenSeen": 502420
+    },
+    {
+      "login": "tw93",
+      "repo": "morluto/rea",
+      "starredAt": "2026-10-10T07:30:05Z",
+      "starsWhenSeen": 502420
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "ds-kimi/keytremor",
+      "starredAt": "2026-12-15T08:00:02Z",
+      "starsWhenSeen": 659
+    },
+    {
+      "login": "pirate",
+      "repo": "ds-kimi/keytremor",
+      "starredAt": "2026-12-15T14:16:38Z",
+      "starsWhenSeen": 659
+    },
+    {
+      "login": "antfu",
+      "repo": "made-in-common/sketch-svg-match",
+      "starredAt": "2026-12-10T01:15:17Z",
+      "starsWhenSeen": 396
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "made-in-common/sketch-svg-match",
+      "starredAt": "2026-12-10T10:14:13Z",
+      "starsWhenSeen": 396
+    },
+    {
+      "login": "pirate",
+      "repo": "xbox/cli",
+      "starredAt": "2026-12-03T17:51:49Z",
+      "starsWhenSeen": 840
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "xbox/cli",
+      "starredAt": "2026-12-08T04:46:21Z",
+      "starsWhenSeen": 840
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "NebuSec/ArtexPot",
+      "starredAt": "2026-12-04T07:43:57Z",
+      "starsWhenSeen": 1561
+    },
+    {
+      "login": "pirate",
+      "repo": "NebuSec/ArtexPot",
+      "starredAt": "2026-12-04T13:25:52Z",
+      "starsWhenSeen": 1562
+    },
+    {
+      "login": "tw93",
+      "repo": "stablyai/orca",
+      "starredAt": "2026-12-01T04:27:48Z",
+      "starsWhenSeen": 190886
+    },
+    {
+      "login": "antfu",
+      "repo": "stablyai/orca",
+      "starredAt": "2026-12-02T12:18:24Z",
+      "starsWhenSeen": 190884
+    },
+    {
+      "login": "antfu",
+      "repo": "made-in-common/img-auto-parallax",
+      "starredAt": "2026-12-01T01:49:41Z",
+      "starsWhenSeen": 1152
+    },
+    {
+      "login": "DIYgod",
+      "repo": "made-in-common/img-auto-parallax",
+      "starredAt": "2026-12-01T09:24:06Z",
+      "starsWhenSeen": 1152
+    },
+    {
+      "login": "tw93",
+      "repo": "huami1314/GestaltX",
+      "starredAt": "2026-11-10T03:32:32Z",
+      "starsWhenSeen": 9935
+    },
+    {
+      "login": "DIYgod",
+      "repo": "huami1314/GestaltX",
+      "starredAt": "2026-11-20T17:00:18Z",
+      "starsWhenSeen": 9935
+    },
+    {
+      "login": "pirate",
+      "repo": "Tufalabs/tufazip",
+      "starredAt": "2026-11-19T23:26:36Z",
+      "starsWhenSeen": 1056
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "Tufalabs/tufazip",
+      "starredAt": "2026-11-20T01:29:22Z",
+      "starsWhenSeen": 1056
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "deonmenezes/hinge-skillAll",
+      "starredAt": "2026-12-17T13:29:38Z",
+      "starsWhenSeen": 139
+    },
+    {
+      "login": "antfu",
+      "repo": "unocss/inspector",
+      "starredAt": "2026-12-14T06:52:58Z",
+      "starsWhenSeen": 32
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "pirateface/pirateface_cli",
+      "starredAt": "2026-12-13T17:33:34Z",
+      "starsWhenSeen": 176
+    },
+    {
+      "login": "DIYgod",
+      "repo": "Azzurriii/egron",
+      "starredAt": "2026-12-13T05:19:01Z",
+      "starsWhenSeen": 296
+    },
+    {
+      "login": "DIYgod",
+      "repo": "Aho1ic/nexusmail-app",
+      "starredAt": "2026-12-13T05:16:04Z",
+      "starsWhenSeen": 46
+    },
+    {
+      "login": "pirate",
+      "repo": "lstoll/networkrelayprovisioner",
+      "starredAt": "2026-12-12T22:28:48Z",
+      "starsWhenSeen": 99
+    },
+    {
+      "login": "pirate",
+      "repo": "lstoll/networkrelay2tailscale",
+      "starredAt": "2026-12-12T22:28:45Z",
+      "starsWhenSeen": 45
+    },
+    {
+      "login": "wong2",
+      "repo": "Cam396/ProjectMalum",
+      "starredAt": "2026-12-12T08:38:14Z",
+      "starsWhenSeen": 652
+    },
+    {
+      "login": "wong2",
+      "repo": "slavingia/mote",
+      "starredAt": "2026-12-12T08:14:47Z",
+      "starsWhenSeen": 241
+    },
+    {
+      "login": "pirate",
+      "repo": "getumbrel/umbrel-apps",
+      "starredAt": "2026-12-11T18:48:10Z",
+      "starsWhenSeen": 804
+    },
+    {
+      "login": "DIYgod",
+      "repo": "std-microblock/SponsorSkipperNet",
+      "starredAt": "2026-12-11T16:22:01Z",
+      "starsWhenSeen": 204
+    },
+    {
+      "login": "DIYgod",
+      "repo": "Jaciezyt/bot-avatar",
+      "starredAt": "2026-12-11T07:57:15Z",
+      "starsWhenSeen": 484
+    },
+    {
+      "login": "antfu",
+      "repo": "kirel/detexify",
+      "starredAt": "2026-12-11T03:02:54Z",
+      "starsWhenSeen": 864
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "vercel-labs/tui",
+      "starredAt": "2026-12-10T10:17:15Z",
+      "starsWhenSeen": 896
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "yusen-dev/living-ascii",
+      "starredAt": "2026-12-10T09:51:56Z",
+      "starsWhenSeen": 904
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "weightspacelabs/theta",
+      "starredAt": "2026-12-09T18:40:44Z",
+      "starsWhenSeen": 805
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "sandbox-technologies/radius",
+      "starredAt": "2026-12-09T10:56:46Z",
+      "starsWhenSeen": 72
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "7etsuo/banger",
+      "starredAt": "2026-12-09T10:54:30Z",
+      "starsWhenSeen": 23
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "lexifina/lean-us-law",
+      "starredAt": "2026-12-09T10:48:19Z",
+      "starsWhenSeen": 402
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "natolambert/colloquium",
+      "starredAt": "2026-12-08T18:53:24Z",
+      "starsWhenSeen": 586
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "scottstts/NeDO-Web-Sim",
+      "starredAt": "2026-12-08T13:49:59Z",
+      "starsWhenSeen": 214
+    },
+    {
+      "login": "tw93",
+      "repo": "osmates/osmates",
+      "starredAt": "2026-12-08T13:32:30Z",
+      "starsWhenSeen": 465
+    },
+    {
+      "login": "pirate",
+      "repo": "matryer/xbar",
+      "starredAt": "2018-04-23T02:37:02Z",
+      "starsWhenSeen": 18088
+    },
+    {
+      "login": "tw93",
+      "repo": "matryer/xbar",
+      "starredAt": "2023-01-05T11:26:11Z",
+      "starsWhenSeen": 18088
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "matryer/xbar",
+      "starredAt": "2016-01-14T17:06:54Z",
+      "starsWhenSeen": 18088
+    },
+    {
+      "login": "pirate",
+      "repo": "tauri-apps/tauri",
+      "starredAt": "2023-06-13T01:48:48Z",
+      "starsWhenSeen": 113754
+    },
+    {
+      "login": "tw93",
+      "repo": "tauri-apps/tauri",
+      "starredAt": "2022-02-09T11:24:22Z",
+      "starsWhenSeen": 113755
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "tauri-apps/tauri",
+      "starredAt": "2021-04-14T07:24:58Z",
+      "starsWhenSeen": 113755
+    },
+    {
+      "login": "pirate",
+      "repo": "googleworkspace/cli",
+      "starredAt": "2026-03-05T17:55:10Z",
+      "starsWhenSeen": 32810
+    },
+    {
+      "login": "tw93",
+      "repo": "googleworkspace/cli",
+      "starredAt": "2026-03-05T04:36:43Z",
+      "starsWhenSeen": 32810
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "googleworkspace/cli",
+      "starredAt": "2026-03-05T05:05:43Z",
+      "starsWhenSeen": 32810
+    },
+    {
+      "login": "pirate",
+      "repo": "seemoo-lab/opendrop",
+      "starredAt": "2019-08-19T23:26:39Z",
+      "starsWhenSeen": 9998
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "seemoo-lab/opendrop",
+      "starredAt": "2019-08-22T04:29:19Z",
+      "starsWhenSeen": 9998
+    },
+    {
+      "login": "DIYgod",
+      "repo": "seemoo-lab/opendrop",
+      "starredAt": "2022-05-11T18:49:49Z",
+      "starsWhenSeen": 9998
+    },
+    {
+      "login": "pirate",
+      "repo": "puppeteer/puppeteer",
+      "starredAt": "2017-12-01T21:52:56Z",
+      "starsWhenSeen": 95959
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "puppeteer/puppeteer",
+      "starredAt": "2017-08-17T22:31:49Z",
+      "starsWhenSeen": 95959
+    },
+    {
+      "login": "DIYgod",
+      "repo": "puppeteer/puppeteer",
+      "starredAt": "2017-08-17T09:07:16Z",
+      "starsWhenSeen": 95959
+    },
+    {
+      "login": "pirate",
+      "repo": "nwjs/nw.js",
+      "starredAt": "2024-03-30T04:03:40Z",
+      "starsWhenSeen": 41138
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "nwjs/nw.js",
+      "starredAt": "2016-06-12T20:58:01Z",
+      "starsWhenSeen": 41138
+    },
+    {
+      "login": "DIYgod",
+      "repo": "nwjs/nw.js",
+      "starredAt": "2016-02-26T09:42:21Z",
+      "starsWhenSeen": 41138
+    },
+    {
+      "login": "pirate",
+      "repo": "n8n-io/n8n",
+      "starredAt": "2024-03-06T10:29:20Z",
+      "starsWhenSeen": 214425
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "n8n-io/n8n",
+      "starredAt": "2019-10-08T20:00:28Z",
+      "starsWhenSeen": 214425
+    },
+    {
+      "login": "DIYgod",
+      "repo": "n8n-io/n8n",
+      "starredAt": "2022-05-27T15:05:44Z",
+      "starsWhenSeen": 214425
+    },
+    {
+      "login": "pirate",
+      "repo": "ianstormtaylor/slate",
+      "starredAt": "2019-11-28T19:21:35Z",
+      "starsWhenSeen": 31763
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "ianstormtaylor/slate",
+      "starredAt": "2026-08-18T13:53:12Z",
+      "starsWhenSeen": 31763
+    },
+    {
+      "login": "DIYgod",
+      "repo": "ianstormtaylor/slate",
+      "starredAt": "2022-08-28T21:20:47Z",
+      "starsWhenSeen": 31763
+    },
+    {
+      "login": "pirate",
+      "repo": "google/zx",
+      "starredAt": "2021-05-07T09:31:24Z",
+      "starsWhenSeen": 45895
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "google/zx",
+      "starredAt": "2021-05-09T23:00:46Z",
+      "starsWhenSeen": 45895
+    },
+    {
+      "login": "DIYgod",
+      "repo": "google/zx",
+      "starredAt": "2021-05-17T09:06:13Z",
+      "starsWhenSeen": 45895
+    },
+    {
+      "login": "tw93",
+      "repo": "vitejs/vite",
+      "starredAt": "2020-05-17T11:02:08Z",
+      "starsWhenSeen": 84525
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "vitejs/vite",
+      "starredAt": "2021-02-08T00:07:52Z",
+      "starsWhenSeen": 84525
+    },
+    {
+      "login": "DIYgod",
+      "repo": "vitejs/vite",
+      "starredAt": "2021-10-24T20:21:44Z",
+      "starsWhenSeen": 84525
+    },
+    {
+      "login": "tw93",
+      "repo": "kyleneideck/BackgroundMusic",
+      "starredAt": "2021-02-18T10:58:01Z",
+      "starsWhenSeen": 19426
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "kyleneideck/BackgroundMusic",
+      "starredAt": "2021-03-25T00:13:14Z",
+      "starsWhenSeen": 19426
+    },
+    {
+      "login": "DIYgod",
+      "repo": "kyleneideck/BackgroundMusic",
+      "starredAt": "2023-04-03T23:24:04Z",
+      "starsWhenSeen": 19426
+    },
+    {
+      "login": "tw93",
+      "repo": "shadcn-ui/ui",
+      "starredAt": "2024-07-28T14:04:32Z",
+      "starsWhenSeen": 130859
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "shadcn-ui/ui",
+      "starredAt": "2023-07-15T08:01:41Z",
+      "starsWhenSeen": 130860
+    },
+    {
+      "login": "DIYgod",
+      "repo": "shadcn-ui/ui",
+      "starredAt": "2023-01-24T19:09:38Z",
+      "starsWhenSeen": 130859
+    },
+    {
+      "login": "pirate",
+      "repo": "vuejs/vue",
+      "starredAt": "2019-03-14T22:52:23Z",
+      "starsWhenSeen": 210634
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "vuejs/vue",
+      "starredAt": "2018-05-05T16:48:40Z",
+      "starsWhenSeen": 210634
+    },
+    {
+      "login": "DIYgod",
+      "repo": "vuejs/vue",
+      "starredAt": "2018-06-15T11:09:58Z",
+      "starsWhenSeen": 210634
+    },
+    {
+      "login": "pirate",
+      "repo": "vuejs/vitepress",
+      "starredAt": "2025-02-19T00:25:19Z",
+      "starsWhenSeen": 18590
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "vuejs/vitepress",
+      "starredAt": "2026-03-18T19:17:27Z",
+      "starsWhenSeen": 18590
+    },
+    {
+      "login": "DIYgod",
+      "repo": "vuejs/vitepress",
+      "starredAt": "2022-02-10T22:04:54Z",
+      "starsWhenSeen": 18590
+    },
+    {
+      "login": "pirate",
+      "repo": "starship/starship",
+      "starredAt": "2024-02-22T02:50:17Z",
+      "starsWhenSeen": 61188
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "starship/starship",
+      "starredAt": "2025-06-22T20:49:00Z",
+      "starsWhenSeen": 61188
+    },
+    {
+      "login": "DIYgod",
+      "repo": "starship/starship",
+      "starredAt": "2022-03-15T19:08:34Z",
+      "starsWhenSeen": 61188
+    },
+    {
+      "login": "pirate",
+      "repo": "nagadomi/waifu2x",
+      "starredAt": "2016-07-18T20:42:07Z",
+      "starsWhenSeen": 28237
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "nagadomi/waifu2x",
+      "starredAt": "2020-01-13T17:47:42Z",
+      "starsWhenSeen": 28237
+    },
+    {
+      "login": "DIYgod",
+      "repo": "nagadomi/waifu2x",
+      "starredAt": "2018-08-11T07:36:45Z",
+      "starsWhenSeen": 28237
+    },
+    {
+      "login": "pirate",
+      "repo": "immerjs/immer",
+      "starredAt": "2018-04-08T16:27:05Z",
+      "starsWhenSeen": 28993
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "immerjs/immer",
+      "starredAt": "2018-04-15T03:01:51Z",
+      "starsWhenSeen": 28993
+    },
+    {
+      "login": "DIYgod",
+      "repo": "immerjs/immer",
+      "starredAt": "2023-01-16T18:28:40Z",
+      "starsWhenSeen": 28993
+    },
+    {
+      "login": "pirate",
+      "repo": "VincentGarreau/particles.js",
+      "starredAt": "2020-03-27T08:56:04Z",
+      "starsWhenSeen": 30165
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "VincentGarreau/particles.js",
+      "starredAt": "2017-08-20T16:29:03Z",
+      "starsWhenSeen": 30165
+    },
+    {
+      "login": "DIYgod",
+      "repo": "VincentGarreau/particles.js",
+      "starredAt": "2015-07-19T08:38:58Z",
+      "starsWhenSeen": 30165
+    },
+    {
+      "login": "pirate",
+      "repo": "nektos/act",
+      "starredAt": "2019-01-15T23:46:55Z",
+      "starsWhenSeen": 72955
+    },
+    {
+      "login": "tw93",
+      "repo": "nektos/act",
+      "starredAt": "2022-11-02T09:28:26Z",
+      "starsWhenSeen": 72955
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "nektos/act",
+      "starredAt": "2022-11-27T22:07:12Z",
+      "starsWhenSeen": 72955
+    },
+    {
+      "login": "pirate",
+      "repo": "jdx/mise",
+      "starredAt": "2026-04-24T03:10:35Z",
+      "starsWhenSeen": 37132
+    },
+    {
+      "login": "tw93",
+      "repo": "jdx/mise",
+      "starredAt": "2026-05-25T02:18:11Z",
+      "starsWhenSeen": 37132
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "jdx/mise",
+      "starredAt": "2024-12-09T04:11:43Z",
+      "starsWhenSeen": 37132
+    },
+    {
+      "login": "pirate",
+      "repo": "coollabsio/coolify",
+      "starredAt": "2025-01-18T01:47:13Z",
+      "starsWhenSeen": 68404
+    },
+    {
+      "login": "tw93",
+      "repo": "coollabsio/coolify",
+      "starredAt": "2024-09-01T12:25:55Z",
+      "starsWhenSeen": 68404
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "coollabsio/coolify",
+      "starredAt": "2024-06-07T22:36:48Z",
+      "starsWhenSeen": 68404
+    },
+    {
+      "login": "pirate",
+      "repo": "calcom/cal.diy",
+      "starredAt": "2021-04-24T18:33:05Z",
+      "starsWhenSeen": 50918
+    },
+    {
+      "login": "tw93",
+      "repo": "calcom/cal.diy",
+      "starredAt": "2026-09-06T14:29:58Z",
+      "starsWhenSeen": 50918
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "calcom/cal.diy",
+      "starredAt": "2021-12-19T22:26:06Z",
+      "starsWhenSeen": 50918
+    },
+    {
+      "login": "pirate",
+      "repo": "browserbase/stagehand",
+      "starredAt": "2025-01-09T22:03:24Z",
+      "starsWhenSeen": 26351
+    },
+    {
+      "login": "tw93",
+      "repo": "browserbase/stagehand",
+      "starredAt": "2025-04-24T05:46:00Z",
+      "starsWhenSeen": 26351
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "browserbase/stagehand",
+      "starredAt": "2024-10-29T20:00:47Z",
+      "starsWhenSeen": 26351
+    },
+    {
+      "login": "pirate",
+      "repo": "Skyvern-AI/skyvern",
+      "starredAt": "2024-03-19T23:57:51Z",
+      "starsWhenSeen": 23703
+    },
+    {
+      "login": "tw93",
+      "repo": "Skyvern-AI/skyvern",
+      "starredAt": "2025-11-07T13:24:35Z",
+      "starsWhenSeen": 23703
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "Skyvern-AI/skyvern",
+      "starredAt": "2024-05-29T04:17:18Z",
+      "starsWhenSeen": 23703
+    },
+    {
+      "login": "pirate",
+      "repo": "lightpanda-io/browser",
+      "starredAt": "2025-06-12T18:29:07Z",
+      "starsWhenSeen": 43429
+    },
+    {
+      "login": "tw93",
+      "repo": "lightpanda-io/browser",
+      "starredAt": "2026-03-30T15:00:26Z",
+      "starsWhenSeen": 43428
+    },
+    {
+      "login": "DIYgod",
+      "repo": "lightpanda-io/browser",
+      "starredAt": "2025-01-25T14:12:23Z",
+      "starsWhenSeen": 43428
+    },
+    {
+      "login": "tw93",
+      "repo": "pomber/stargazer",
+      "starredAt": "2023-06-29T08:56:20Z",
+      "starsWhenSeen": 1408
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "pomber/stargazer",
+      "starredAt": "2023-06-01T03:07:12Z",
+      "starsWhenSeen": 1408
+    },
+    {
+      "login": "DIYgod",
+      "repo": "pomber/stargazer",
+      "starredAt": "2021-07-03T08:58:13Z",
+      "starsWhenSeen": 1408
+    },
+    {
+      "login": "tw93",
+      "repo": "mojs/mojs",
+      "starredAt": "2018-10-14T13:27:06Z",
+      "starsWhenSeen": 18995
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "mojs/mojs",
+      "starredAt": "2017-01-25T09:23:33Z",
+      "starsWhenSeen": 18995
+    },
+    {
+      "login": "DIYgod",
+      "repo": "mojs/mojs",
+      "starredAt": "2015-12-29T00:07:27Z",
+      "starsWhenSeen": 18995
+    },
+    {
+      "login": "tw93",
+      "repo": "AUTOMATIC1111/stable-diffusion-webui",
+      "starredAt": "2023-02-26T05:30:26Z",
+      "starsWhenSeen": 165430
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "AUTOMATIC1111/stable-diffusion-webui",
+      "starredAt": "2023-04-28T23:09:03Z",
+      "starsWhenSeen": 165430
+    },
+    {
+      "login": "DIYgod",
+      "repo": "AUTOMATIC1111/stable-diffusion-webui",
+      "starredAt": "2022-10-14T01:17:42Z",
+      "starsWhenSeen": 165430
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "sindresorhus/awesome",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 554051
+    },
+    {
+      "login": "antfu",
+      "repo": "sindresorhus/awesome",
+      "starredAt": "2015-11-21T11:34:41Z",
+      "starsWhenSeen": 554047
+    },
+    {
+      "login": "DIYgod",
+      "repo": "sindresorhus/awesome",
+      "starredAt": "2015-05-21T07:32:32Z",
+      "starsWhenSeen": 554048
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "sindresorhus/awesome",
+      "starredAt": "2016-02-14T19:25:44Z",
+      "starsWhenSeen": 554051
+    },
+    {
+      "login": "pirate",
+      "repo": "sindresorhus/awesome",
+      "starredAt": "2019-02-20T19:05:58Z",
+      "starsWhenSeen": 554051
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "vinta/awesome-python",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 340605
+    },
+    {
+      "login": "antfu",
+      "repo": "vinta/awesome-python",
+      "starredAt": "2015-10-21T13:53:08Z",
+      "starsWhenSeen": 340605
+    },
+    {
+      "login": "DIYgod",
+      "repo": "vinta/awesome-python",
+      "starredAt": "2015-03-22T02:22:00Z",
+      "starsWhenSeen": 340605
+    },
+    {
+      "login": "pirate",
+      "repo": "vinta/awesome-python",
+      "starredAt": "2014-07-07T22:15:23Z",
+      "starsWhenSeen": 340605
+    },
+    {
+      "login": "wong2",
+      "repo": "vinta/awesome-python",
+      "starredAt": "2014-07-02T07:01:42Z",
+      "starsWhenSeen": 340605
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "louislam/uptime-kuma",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 95654
+    },
+    {
+      "login": "DIYgod",
+      "repo": "louislam/uptime-kuma",
+      "starredAt": "2022-07-08T20:17:13Z",
+      "starsWhenSeen": 95653
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "louislam/uptime-kuma",
+      "starredAt": "2022-12-27T09:51:10Z",
+      "starsWhenSeen": 95653
+    },
+    {
+      "login": "pirate",
+      "repo": "louislam/uptime-kuma",
+      "starredAt": "2021-08-04T01:36:36Z",
+      "starsWhenSeen": 95654
+    },
+    {
+      "login": "wong2",
+      "repo": "louislam/uptime-kuma",
+      "starredAt": "2024-11-07T06:35:09Z",
+      "starsWhenSeen": 95654
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "Leonxlnx/taste-skill",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 130197
+    },
+    {
+      "login": "tw93",
+      "repo": "Leonxlnx/taste-skill",
+      "starredAt": "2026-04-27T14:45:36Z",
+      "starsWhenSeen": 130196
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "Leonxlnx/taste-skill",
+      "starredAt": "2026-05-28T15:11:27Z",
+      "starsWhenSeen": 130196
+    },
+    {
+      "login": "philschmid",
+      "repo": "Leonxlnx/taste-skill",
+      "starredAt": "2026-03-05T09:36:57Z",
+      "starsWhenSeen": 130197
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "Stirling-Tools/Stirling-PDF",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 99062
+    },
+    {
+      "login": "DIYgod",
+      "repo": "Stirling-Tools/Stirling-PDF",
+      "starredAt": "2024-07-28T11:06:44Z",
+      "starsWhenSeen": 99062
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "Stirling-Tools/Stirling-PDF",
+      "starredAt": "2026-01-25T23:15:20Z",
+      "starsWhenSeen": 99062
+    },
+    {
+      "login": "pirate",
+      "repo": "Stirling-Tools/Stirling-PDF",
+      "starredAt": "2024-05-04T06:29:27Z",
+      "starsWhenSeen": 99062
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "521xueweihan/HelloGitHub",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 195877
+    },
+    {
+      "login": "antfu",
+      "repo": "521xueweihan/HelloGitHub",
+      "starredAt": "2019-12-02T14:52:12Z",
+      "starsWhenSeen": 195877
+    },
+    {
+      "login": "tw93",
+      "repo": "521xueweihan/HelloGitHub",
+      "starredAt": "2022-07-28T01:34:24Z",
+      "starsWhenSeen": 195877
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "NousResearch/hermes-agent",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 273766
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "NousResearch/hermes-agent",
+      "starredAt": "2026-03-10T15:22:04Z",
+      "starsWhenSeen": 273763
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "avelino/awesome-go",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 200050
+    },
+    {
+      "login": "pirate",
+      "repo": "avelino/awesome-go",
+      "starredAt": "2014-07-07T22:15:21Z",
+      "starsWhenSeen": 200050
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "Hack-with-Github/Awesome-Hacking",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 128435
+    },
+    {
+      "login": "pirate",
+      "repo": "Hack-with-Github/Awesome-Hacking",
+      "starredAt": "2018-05-26T22:15:55Z",
+      "starsWhenSeen": 128435
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "jaywcjlove/awesome-mac",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 121147
+    },
+    {
+      "login": "pirate",
+      "repo": "jaywcjlove/awesome-mac",
+      "starredAt": "2022-12-19T18:58:20Z",
+      "starsWhenSeen": 121147
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "papers-we-love/papers-we-love",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 112471
+    },
+    {
+      "login": "pirate",
+      "repo": "papers-we-love/papers-we-love",
+      "starredAt": "2015-02-12T19:35:34Z",
+      "starsWhenSeen": 112471
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "cloudflare/security-audit-skill",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 88439
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "cloudflare/security-audit-skill",
+      "starredAt": "2026-09-14T18:24:47Z",
+      "starsWhenSeen": 88437
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "KeygraphHQ/shannon",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 54693
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "KeygraphHQ/shannon",
+      "starredAt": "2026-02-07T01:34:13Z",
+      "starsWhenSeen": 54692
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "google-labs-code/stitch-skills",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 18319
+    },
+    {
+      "login": "transitive-bullshit",
+      "repo": "google-labs-code/stitch-skills",
+      "starredAt": "2026-03-21T20:18:55Z",
+      "starsWhenSeen": 18319
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "oinkvm/oink",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 4512
+    },
+    {
+      "login": "tw93",
+      "repo": "oinkvm/oink",
+      "starredAt": "2026-12-13T15:39:49Z",
+      "starsWhenSeen": 4512
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "trimstray/the-book-of-secret-knowledge",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 266632
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "fighting41love/funNLP",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 85096
+    },
+    {
+      "login": "DIYgod",
+      "repo": "fighting41love/funNLP",
+      "starredAt": "2020-09-09T06:24:10Z",
+      "starsWhenSeen": 85096
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "sdmg15/Best-websites-a-programmer-should-visit",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 76089
+    },
+    {
+      "login": "antfu",
+      "repo": "sdmg15/Best-websites-a-programmer-should-visit",
+      "starredAt": "2017-06-06T16:44:33Z",
+      "starsWhenSeen": 76089
+    },
+    {
+      "login": "pirate",
+      "repo": "sdmg15/Best-websites-a-programmer-should-visit",
+      "starredAt": "2017-06-14T21:59:43Z",
+      "starsWhenSeen": 76089
+    },
+    {
+      "login": "demo-explorer",
+      "repo": "prakhar1989/awesome-courses",
+      "starredAt": "2026-11-20T08:00:00Z",
+      "starsWhenSeen": 73705
+    },
+    {
+      "login": "wong2",
+      "repo": "prakhar1989/awesome-courses",
+      "starredAt": "2014-12-26T08:31:13Z",
+      "starsWhenSeen": 73705
+    }
+  ],
+  "summaries": {
+    "7etsuo/banger": "供 AI 代理與歌曲創作者用 Suno 創作熱門歌曲的技能包",
+    "Aho1ic/nexusmail-app": "為多郵箱使用者打造的輕量即時統一郵件客戶端與閘道",
+    "Azzurriii/egron": "供 macOS 使用者使用的開源應用程式防火牆與網路監控工具。",
+    "Cam396/ProjectMalum": "讓 Raspberry Pi 5 裸機執行 macOS，並以 VideoCore VII 加速 Metal 圖形。",
+    "Jaciezyt/bot-avatar": "為網頁使用者提供會隨游標轉動頭部與眼睛的 2.5D WebGL 扁平角色頭像",
+    "NebuSec/ArtexPot": "讓駭客代理反遭攻擊的蜜罐，給資安研究人員使用。",
+    "Tufalabs/tufazip": "讓使用者無損壓縮維基百科資料，將 1 GB 縮至 105.39 MB",
+    "deonmenezes/hinge-skillAll": "供 Claude Code 與 Codex 使用者以個人語氣撰寫 Hinge 互動回覆的寫作技能。",
+    "ds-kimi/keytremor": "此專案利用 MacBook 感測器讀取打字側通道，含瀏覽器遊戲、評估與防禦，供安全研究者使用。",
+    "getumbrel/umbrel-apps": "Umbrel 應用商店的官方 App 儲存庫，供開發者提交應用與更新。",
+    "huami1314/GestaltX": "供 iOS 27.x 使用者編輯 MobileGestalt，調整區域代碼、套用裝置預設並進行備份。",
+    "kirel/detexify": "LaTeX 符號分類器網頁前端，供使用者辨識 LaTeX 符號",
+    "lexifina/lean-us-law": "以 Lean 4 編碼美國聯邦與州現行法律，供法律科技與形式化方法研究者使用",
+    "lstoll/networkrelay2tailscale": "將 Apple 裝置流量橋接至 Tailscale 私有網路的終端工具",
+    "lstoll/networkrelayprovisioner": "為 Apple 裝置用戶生成 ACME 裝置證明 CA 與網路中繼設定檔",
+    "made-in-common/img-auto-parallax": "讓照片透過深度與視差效果活起來，適用於網頁開發者。",
+    "made-in-common/sketch-svg-match": "讓使用者以手繪草稿搜尋並比對相似的 SVG 圖示",
+    "morluto/rea": "跨平台逆向工程工具，從應用程式行為深入剖析至原生二進位檔。",
+    "natolambert/colloquium": "供學術工作者與 AI 代理協作製作的 Markdown 原生簡報工具。",
+    "osmates/osmates": "在 Mac 上執行 Windows、Linux 與 macOS 虛擬機，讓 AI 代理操作。",
+    "pirateface/pirateface_cli": "命令列工具，讓AI模型使用者透過BitTorrent點對點分享模型。",
+    "pithings/unkernel": "將真實 Linux 核心編譯成 WebAssembly，使用者不到一秒即可進入殼層。",
+    "sandbox-technologies/radius": "Radius 是一款供工作者使用的超級應用程式。",
+    "scottstts/NeDO-Web-Sim": "可嵌入 Three.js 專案的三維形變模擬函式庫，基於 NeDO 神經模擬引擎。",
+    "slavingia/mote": "為需要節省 token 的使用者提供整合靈魂、記憶、技能、Git 與微型 MCP 客戶端的小型單一代理。",
+    "stablyai/orca": "Orca 讓使用者透過自身訂閱，在桌機、手機及遠端執行多個 AI 代理。",
+    "std-microblock/SponsorSkipperNet": "供所有串流平台使用者在本機以純音訊偵測贊助片段。",
+    "unocss/inspector": "讓 UnoCSS 使用者能以互動方式動態檢查元素。",
+    "vercel-labs/tui": "讓開發者以 TypeScript 打造快速終端應用，並編譯為原生程式",
+    "weightspacelabs/theta": "Theta 是神經網路基礎模型，供研究",
+    "xbox/cli": "讓遊戲開發者透過終端機、腳本與 AI 代理建置、發行及營運 Xbox 遊戲。",
+    "yusen-dev/living-ascii": "讓靜態圖片變成流暢 ASCII 動畫，適合創作者探索生成藝術。"
+  },
+  "suggestions": [
+    {
+      "login": "simonw",
+      "followed": false,
+      "costar": 2,
+      "vouched": 3,
+      "overlap": 2,
+      "recent": 34,
+      "score": 7.5,
+      "shared": [
+        "NousResearch/hermes-agent",
+        "Stirling-Tools/Stirling-PDF"
+      ],
+      "updated_at": "2026-12-18T06:59:20Z"
+    },
+    {
+      "login": "sindresorhus",
+      "followed": false,
+      "costar": 2,
+      "vouched": 4,
+      "overlap": 2,
+      "recent": 29,
+      "score": 6.8,
+      "shared": [
+        "louislam/uptime-kuma",
+        "Leonxlnx/taste-skill"
+      ],
+      "updated_at": "2026-12-18T06:59:20Z"
+    },
+    {
+      "login": "mitchellh",
+      "followed": false,
+      "costar": 1,
+      "vouched": 3,
+      "overlap": 1,
+      "recent": 19,
+      "score": 5.4,
+      "shared": [
+        "oinkvm/oink"
+      ],
+      "updated_at": "2026-12-18T06:59:20Z"
+    },
+    {
+      "login": "BurntSushi",
+      "followed": false,
+      "costar": 1,
+      "vouched": 3,
+      "overlap": 1,
+      "recent": 16,
+      "score": 4.9,
+      "shared": [
+        "oinkvm/oink"
+      ],
+      "updated_at": "2026-12-18T06:59:20Z"
+    },
+    {
+      "login": "dtolnay",
+      "followed": false,
+      "costar": 1,
+      "vouched": 2,
+      "overlap": 1,
+      "recent": 14,
+      "score": 4.2,
+      "shared": [
+        "KeygraphHQ/shannon"
+      ],
+      "updated_at": "2026-12-18T06:59:20Z"
+    },
+    {
+      "login": "charliermarsh",
+      "followed": false,
+      "costar": 1,
+      "vouched": 2,
+      "overlap": 1,
+      "recent": 22,
+      "score": 3.8,
+      "shared": [
+        "NousResearch/hermes-agent"
+      ],
+      "updated_at": "2026-12-18T06:59:20Z"
+    }
+  ]
+}

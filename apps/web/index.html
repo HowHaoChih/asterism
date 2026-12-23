@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#08090c" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#efece6" media="(prefers-color-scheme: light)" />
+    <title>Asterism</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230c0d10'/%3E%3Crect x='.75' y='.75' width='30.5' height='30.5' rx='6.25' fill='none' stroke='%23fff' stroke-opacity='.14' stroke-width='1.5'/%3E%3Cg transform='translate(4 4.6)'%3E%3Cpath d='M9.6 11 6 17M14.4 11 18 17M8 19.4H16' stroke='%23f2f1ec' stroke-opacity='.5' stroke-width='1.25' stroke-linecap='round'/%3E%3Cpath d='M12 1Q13.21 5.29 17.5 6.5Q13.21 7.71 12 12Q10.79 7.71 6.5 6.5Q10.79 5.29 12 1Z' fill='%23f5b041'/%3E%3Ccircle cx='4.6' cy='19.4' r='2' fill='%23f2f1ec'/%3E%3Ccircle cx='19.4' cy='19.4' r='2' fill='%23f2f1ec'/%3E%3C/g%3E%3C/svg%3E"
+    />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("asterism_theme");
+          if (t === "light" || t === "dark") {
+            document.documentElement.setAttribute("data-theme", t);
+          }
+        } catch (_) {}
+      })();
+    </script>
+    <script>
+      // Same rule as detectBrowserLocale() in src/i18n/index.ts, before the first paint.
+      (function () {
+        var lang = null;
+        try {
+          var stored = (localStorage.getItem("asterism_ui_language") || "").trim();
+          if (/^(zh-TW|zh-CN|en|ja|ko)$/.test(stored)) lang = stored;
+        } catch (_) {}
+        var tags =
+          navigator.languages && navigator.languages.length
+            ? navigator.languages
+            : [navigator.language || ""];
+        for (var i = 0; !lang && i < tags.length; i++) {
+          var parts = tags[i].trim().toLowerCase().split(/[-_]/);
+          if (/^(en|ja|ko)$/.test(parts[0])) lang = parts[0];
+          else if (parts[0] === "zh") {
+            var traditional = /-(hant|tw|hk|mo)(-|$)/.test(parts.join("-"));
+            lang = traditional && parts.indexOf("hans") < 0 ? "zh-TW" : "zh-CN";
+          }
+        }
+        document.documentElement.lang = lang || "en";
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
