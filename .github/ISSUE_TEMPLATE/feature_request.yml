@@ -1,13 +1,28 @@
 name: Feature Request
-description: Propose a new feature, signal heuristic, or improvement for Asterism
+description: Propose a new feature or an improvement for Asterism
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing an idea! English and Chinese are both welcome. Start with the problem; the solution can stay rough.
+
+        **This issue will be public.** Never paste a real GitHub token, LLM API key, private Gist ID or personal data, including in mockups and screenshots.
+
   - type: textarea
     id: problem
     attributes:
       label: Problem or use case
-      description: Describe the workflow gap or curation problem you want to solve.
+      description: What are you trying to do, when does the problem occur, and what gets in the way?
+    validations:
+      required: true
+
+  - type: textarea
+    id: value
+    attributes:
+      label: Expected value
+      description: Who would benefit, and what would become easier or possible?
     validations:
       required: true
 
@@ -15,7 +30,7 @@ body:
     id: proposal
     attributes:
       label: Proposed solution
-      description: Describe how you envision this feature working.
+      description: How could this work? A rough outline is enough.
     validations:
       required: true
 
@@ -24,12 +39,30 @@ body:
     attributes:
       label: Area
       options:
-        - Signals & Discovery (Consensus / Gems / Taste Diff / Trending)
-        - Deep Triage Agent & Taste Memory
-        - LLM Providers & Protocols
-        - Local Bridge & Security
-        - Web UI & i18n
-        - Documentation & DX
+        - Signals and discovery (Consensus, Hidden Gems, For You, Trending)
+        - Triage agent and taste memory
+        - Library, stars and collections
+        - Sync, backup and export
+        - LLM providers and protocols
+        - Local bridge and security
+        - Desktop app
+        - Web UI and accessibility
+        - Translations
+        - Documentation and developer experience
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: local_first
+    attributes:
+      label: Local-first fit
+      description: Asterism keeps user data on the user's machine and has no telemetry or hosted backend.
+      options:
+        - It works entirely on the user's machine
+        - It uses only GitHub or the LLM provider the user configured
+        - It needs another service or sends data somewhere new (explain below)
+        - Not sure
     validations:
       required: true
 
@@ -37,7 +70,7 @@ body:
     id: alternatives
     attributes:
       label: Alternatives considered
-      description: Any workarounds or alternative designs you considered.
+      description: Workarounds you use today, or other designs you thought about.
     validations:
       required: false
 
@@ -45,6 +78,16 @@ body:
     id: context
     attributes:
       label: Additional context
-      description: Mockups, examples, or references that help explain the request.
+      description: Mockups, examples, links, or details about data that would leave the user's machine.
     validations:
       required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the existing issues and did not find this idea.
+          required: true
+        - label: I removed all tokens, API keys, private Gist IDs and personal data.
+          required: true

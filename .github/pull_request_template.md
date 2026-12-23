@@ -1,29 +1,42 @@
 ## Summary
 
-<!-- Describe what this PR changes and why. -->
+<!-- What changed, and why? Note any breaking change or migration of stored data, or write "none". -->
+
+**Breaking changes or data migration:**
 
 ## Related Issue
 
-<!-- Closes #123 -->
+<!-- For example: Closes #123. Discuss large features in an issue first. -->
 
-## Type of Change
+## Test Plan
 
-- [ ] Bug fix
-- [ ] New feature
-- [ ] Security hardening
-- [ ] Refactor / performance
-- [ ] Documentation / templates
-- [ ] Tests
+<!-- List the commands you ran, their results, and any manual checks. -->
 
-## Verification
+- [ ] `pnpm typecheck`, `pnpm test`, `pnpm eval` and `pnpm build` pass
+- [ ] UI or flow changes: `pnpm e2e` passes
+- [ ] Changes under `apps/desktop`: `pnpm desktop:check` passes
+- [ ] Dependency changes: `pnpm audit --prod` reports no vulnerabilities
 
-- [ ] `pnpm typecheck` passes
-- [ ] `pnpm test` passes (offline fixture tests, no live API calls)
-- [ ] `pnpm build` passes
-- [ ] `pnpm e2e` passes (for UI or user-flow changes)
-- [ ] `pnpm desktop:check` passes (for changes under `apps/desktop`, requires Rust)
+## Checklist
 
-## Security & Privacy Checklist
+<!-- Tick what you checked. Delete any group that does not apply. -->
 
-- [ ] No secrets, tokens, `.env`, or personal `config/follow.json` files are included
-- [ ] If modifying `apps/web/server/local-bridge.ts`, localhost-only, SSRF/DNS, redirect, response-size, and credential-origin boundaries remain enforced with tests
+**Every pull request**
+
+- [ ] It has one clear goal, and I have reviewed, understood and tested every line
+- [ ] No tokens, API keys, `.env`, `config/follow.json` or personal data in the diff, logs or screenshots
+- [ ] Documentation is updated if behavior, commands or security rules changed
+
+**UI, accessibility and translations**
+
+- [ ] Screenshots attached: light, dark and 390px wide
+- [ ] WCAG AA contrast, keyboard access, and accessible names that contain the visible label
+- [ ] No sideways scrolling at 390px, and no `dangerouslySetInnerHTML`
+- [ ] New or changed text is in all five languages (`zh-TW`, `zh-CN`, `en`, `ja`, `ko`)
+- [ ] The main bundle chunk did not grow, or the reason is explained above
+
+**Network, credentials and stored data**
+
+- [ ] Requests stay inside the existing SSRF, DNS pinning, redirect and GraphQL allowlist rules
+- [ ] The local bridge and the desktop proxy enforce the same rules, with tests for both
+- [ ] No credential is written to app state, caches, backups, the sync Gist or exports
