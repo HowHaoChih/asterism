@@ -1,0 +1,492 @@
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Archive, ArrowDown, ClockCounterClockwise, Warning } from "@phosphor-icons/react";
+import type { AsterismState, SupportedLocale } from "@asterism/core";
+import {
+  createDesktopStateBackup,
+  getDesktopStorageHealth,
+  isTauriRuntime,
+  listDesktopStateBackups,
+  readDesktopStateBackup,
+  restoreDesktopStateBackup,
+  type DesktopStateBackup,
+  type DesktopStorageHealth,
+} from "../../adapters/tauri";
+import { lazyView } from "../../lib/lazyView";
+import { prefersReducedMotion } from "../../lib/motion";
+import { flushAutosave, reloadAfterRestore } from "../../store/backupRestoreFlow";
+import { previewRestore } from "./backupPreview";
+import { SettingsGroup, SettingsRow } from "./controls";
+import { sectionAnchorId } from "./SettingsNav";
+
+const BackupRestoreModal = lazyView(() =>
+  import("../../components/BackupRestoreModal").then((m) => m.BackupRestoreModal),
+);
+
+interface SectionCopy {
+  title: string;
+  desc: string;
+  state: string;
+  cache: string;
+  snapshots: string;
+  revision: string;
+  none: string;
+  loading: string;
+  healthFailed: string;
+  retry: string;
+  corrupt: string;
+  create: string;
+  creating: string;
+  created: string;
+  manage: string;
+  actions: string;
+  actionsDesc: string;
+  restored: string;
+  webTitle: string;
+  webDesc: string;
+  webAction: string;
+  error: {
+    list: string;
+    noState: string;
+    notFound: string;
+    damaged: string;
+    create: string;
+    restore: string;
+  };
+}
+
+const COPY: Record<SupportedLocale, SectionCopy> = {
+  "zh-TW": {
+    title: "本機快照與儲存",
+    desc: "快照只存在這台裝置上，還原前可先查看差異。",
+    state: "狀態檔",
+    cache: "快取",
+    snapshots: "快照",
+    revision: "修訂版號",
+    none: "無",
+    loading: "正在讀取儲存狀態…",
+    healthFailed: "無法讀取儲存狀態。",
+    retry: "重新讀取",
+    corrupt: "先前有一份無法讀取的狀態檔，已另外保留在資料夾中。",
+    create: "立即建立快照",
+    creating: "建立中…",
+    created: "已建立快照。",
+    manage: "管理與還原備份",
+    actions: "快照備份",
+    actionsDesc: "每天自動保存一份，保留最近 5 份。",
+    restored: "已還原快照，正在重新載入…",
+    webTitle: "自動輪替快照是桌面版專屬功能",
+    webDesc: "在瀏覽器中，請匯出 JSON 檔來備份，需要時再匯入。",
+    webAction: "前往匯出與匯入",
+    error: {
+      list: "無法讀取快照清單，請再試一次。",
+      noState: "目前還沒有已儲存的資料可以備份。",
+      notFound: "這份快照已不存在，請選擇其他快照。",
+      damaged: "這份快照已損壞或版本不支援，無法還原。目前的資料沒有變動。",
+      create: "無法建立快照，請再試一次。",
+      restore: "無法還原快照，目前的資料沒有變動。",
+    },
+  },
+  "zh-CN": {
+    title: "本地快照与存储",
+    desc: "快照只保存在这台设备上，还原前可先查看差异。",
+    state: "状态文件",
+    cache: "缓存",
+    snapshots: "快照",
+    revision: "修订版本号",
+    none: "无",
+    loading: "正在读取存储状态…",
+    healthFailed: "无法读取存储状态。",
+    retry: "重新读取",
+    corrupt: "之前有一份无法读取的状态文件，已另外保留在数据目录中。",
+    create: "立即创建快照",
+    creating: "创建中…",
+    created: "已创建快照。",
+    manage: "管理与还原备份",
+    actions: "快照备份",
+    actionsDesc: "每天自动保存一份，保留最近 5 份。",
+    restored: "已还原快照，正在重新加载…",
+    webTitle: "自动轮换快照是桌面版专属功能",
+    webDesc: "在浏览器中，请导出 JSON 文件来备份，需要时再导入。",
+    webAction: "前往导出与导入",
+    error: {
+      list: "无法读取快照列表，请重试。",
+      noState: "目前还没有已保存的数据可以备份。",
+      notFound: "这份快照已不存在，请选择其他快照。",
+      damaged: "这份快照已损坏或版本不受支持，无法还原。当前数据没有变化。",
+      create: "无法创建快照，请重试。",
+      restore: "无法还原快照，当前数据没有变化。",
+    },
+  },
+  en: {
+    title: "Local snapshots",
+    desc: "Snapshots stay on this device. You can see what changes before you restore one.",
+    state: "State file",
+    cache: "Cache",
+    snapshots: "Snapshots",
+    revision: "Revision",
+    none: "None",
+    loading: "Reading the storage status…",
+    healthFailed: "Could not read the storage status.",
+    retry: "Read again",
+    corrupt: "An unreadable state file was found earlier and set aside in the data folder.",
+    create: "Create snapshot now",
+    creating: "Creating…",
+    created: "Snapshot created.",
+    manage: "Manage and restore",
+    actions: "Snapshot backups",
+    actionsDesc: "One is saved automatically each day. The last 5 are kept.",
+    restored: "Snapshot restored. Reloading…",
+    webTitle: "Automatic snapshots are a desktop app feature",
+    webDesc: "In the browser, export a JSON file as your backup and import it when you need it.",
+    webAction: "Go to export and import",
+    error: {
+      list: "Could not read the list of snapshots. Try again.",
+      noState: "There is no saved data to back up yet.",
+      notFound: "This snapshot no longer exists. Choose another one.",
+      damaged: "This snapshot is damaged or not supported, so it cannot be restored. Your current data is unchanged.",
+      create: "Could not create the snapshot. Try again.",
+      restore: "Could not restore the snapshot. Your current data is unchanged.",
+    },
+  },
+  ja: {
+    title: "ローカルスナップショット",
+    desc: "スナップショットはこの端末だけに保存されます。復元の前に変更内容を確認できます。",
+    state: "状態ファイル",
+    cache: "キャッシュ",
+    snapshots: "スナップショット",
+    revision: "リビジョン",
+    none: "なし",
+    loading: "ストレージの状態を読み込んでいます…",
+    healthFailed: "ストレージの状態を読み込めませんでした。",
+    retry: "再読み込み",
+    corrupt: "以前に読み込めない状態ファイルが見つかり、データフォルダに別途保管されています。",
+    create: "今すぐスナップショットを作成",
+    creating: "作成中…",
+    created: "スナップショットを作成しました。",
+    manage: "バックアップの管理と復元",
+    actions: "スナップショットのバックアップ",
+    actionsDesc: "1 日 1 回自動で保存し、直近 5 件を保持します。",
+    restored: "スナップショットを復元しました。再読み込みしています…",
+    webTitle: "自動スナップショットはデスクトップ版専用の機能です",
+    webDesc: "ブラウザでは JSON ファイルを書き出してバックアップし、必要なときに読み込んでください。",
+    webAction: "書き出しと読み込みへ移動",
+    error: {
+      list: "スナップショットの一覧を読み込めませんでした。もう一度お試しください。",
+      noState: "バックアップできる保存済みデータがまだありません。",
+      notFound: "このスナップショットはもうありません。別のものを選んでください。",
+      damaged: "このスナップショットは破損しているか未対応のため、復元できません。現在のデータは変更されていません。",
+      create: "スナップショットを作成できませんでした。もう一度お試しください。",
+      restore: "スナップショットを復元できませんでした。現在のデータは変更されていません。",
+    },
+  },
+  ko: {
+    title: "로컬 스냅샷",
+    desc: "스냅샷은 이 기기에만 저장됩니다. 복원하기 전에 변경 내용을 확인할 수 있습니다.",
+    state: "상태 파일",
+    cache: "캐시",
+    snapshots: "스냅샷",
+    revision: "리비전",
+    none: "없음",
+    loading: "저장소 상태를 읽는 중…",
+    healthFailed: "저장소 상태를 읽지 못했습니다.",
+    retry: "다시 읽기",
+    corrupt: "이전에 읽을 수 없는 상태 파일이 발견되어 데이터 폴더에 따로 보관했습니다.",
+    create: "지금 스냅샷 만들기",
+    creating: "만드는 중…",
+    created: "스냅샷을 만들었습니다.",
+    manage: "백업 관리 및 복원",
+    actions: "스냅샷 백업",
+    actionsDesc: "하루에 한 번 자동으로 저장하고 최근 5개를 보관합니다.",
+    restored: "스냅샷을 복원했습니다. 다시 불러오는 중…",
+    webTitle: "자동 스냅샷은 데스크톱 앱 전용 기능입니다",
+    webDesc: "브라우저에서는 JSON 파일로 내보내 백업하고 필요할 때 가져오세요.",
+    webAction: "내보내기 및 가져오기로 이동",
+    error: {
+      list: "스냅샷 목록을 읽지 못했습니다. 다시 시도하세요.",
+      noState: "아직 백업할 저장된 데이터가 없습니다.",
+      notFound: "이 스냅샷은 더 이상 없습니다. 다른 스냅샷을 선택하세요.",
+      damaged: "이 스냅샷은 손상되었거나 지원되지 않아 복원할 수 없습니다. 현재 데이터는 그대로입니다.",
+      create: "스냅샷을 만들지 못했습니다. 다시 시도하세요.",
+      restore: "스냅샷을 복원하지 못했습니다. 현재 데이터는 그대로입니다.",
+    },
+  },
+};
+
+export function backupSectionTitle(locale: SupportedLocale): string {
+  return COPY[locale].title;
+}
+
+function formatBytes(bytes: number, locale: SupportedLocale): string {
+  const units = ["B", "KB", "MB", "GB"];
+  let value = Math.max(0, bytes);
+  let unit = 0;
+  // Rounding can reach the next unit: 1048575 bytes are 1 MB, not 1024 KB.
+  while (unit < units.length - 1 && Math.round(value * 10) / 10 >= 1024) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)} ${units[unit]}`;
+}
+
+/** The text for a `backup_*` code; the native message is in English and not for the reader. */
+function errorText(copy: SectionCopy, action: "create" | "restore", code: string): string {
+  switch (code) {
+    case "backup_no_state":
+      return copy.error.noState;
+    case "backup_not_found":
+      return copy.error.notFound;
+    case "backup_invalid_data":
+    case "backup_unsupported":
+    case "backup_too_large":
+      return action === "restore" ? copy.error.damaged : copy.error.create;
+    default:
+      return copy.error[action];
+  }
+}
+
+export function BackupSection({ state, locale }: { state: AsterismState; locale: SupportedLocale }) {
+  return isTauriRuntime() ? <DesktopBackups state={state} locale={locale} /> : <WebBackups locale={locale} />;
+}
+
+function WebBackups({ locale }: { locale: SupportedLocale }) {
+  const copy = COPY[locale];
+  const goToData = () => {
+    const target = document.getElementById(sectionAnchorId("data"));
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  };
+  return (
+    <SettingsGroup title={copy.title}>
+      <SettingsRow label={copy.webTitle} desc={copy.webDesc} control="fit" testId="backup-web">
+        <div className="flex justify-end">
+          <button
+            type="button"
+            data-testid="backup-go-to-data"
+            onClick={goToData}
+            className="btn-secondary"
+            style={{ height: 32 }}
+          >
+            <ArrowDown size={14} weight="regular" aria-hidden />
+            {copy.webAction}
+          </button>
+        </div>
+      </SettingsRow>
+    </SettingsGroup>
+  );
+}
+
+type Status = { kind: "ok" | "error"; text: string };
+
+function DesktopBackups({ state, locale }: { state: AsterismState; locale: SupportedLocale }) {
+  const copy = COPY[locale];
+  // `undefined` while reading, `null` when the shell could not answer.
+  const [health, setHealth] = useState<DesktopStorageHealth | null | undefined>(undefined);
+  const [snapshots, setSnapshots] = useState<DesktopStateBackup[]>([]);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<"create" | "open" | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const mounted = useRef(true);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const readHealth = useCallback(async () => {
+    const next = await getDesktopStorageHealth();
+    if (mounted.current) setHealth(next);
+  }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    void readHealth();
+    return () => {
+      mounted.current = false;
+    };
+  }, [readHealth]);
+
+  /** Returns the error to show, or null after a success. */
+  const createSnapshot = async (): Promise<string | null> => {
+    await flushAutosave();
+    const result = await createDesktopStateBackup();
+    if (!result.ok) return errorText(copy, "create", result.code);
+    await readHealth();
+    return null;
+  };
+
+  const handleCreate = async () => {
+    if (busy) return;
+    setBusy("create");
+    setStatus(null);
+    const error = await createSnapshot();
+    setBusy(null);
+    setStatus(error ? { kind: "error", text: error } : { kind: "ok", text: copy.created });
+  };
+
+  const handleOpen = async () => {
+    if (busy) return;
+    setBusy("open");
+    setStatus(null);
+    setModalError(null);
+    // Listed first, so the dialog does not claim for a moment that there are no snapshots.
+    const [list] = await Promise.all([
+      listDesktopStateBackups(),
+      BackupRestoreModal.preload().catch(() => {}),
+    ]);
+    setBusy(null);
+    if (!list) {
+      setStatus({ kind: "error", text: copy.error.list });
+      return;
+    }
+    setSnapshots(list);
+    setOpen(true);
+  };
+
+  const refreshList = async () => {
+    const list = await listDesktopStateBackups();
+    if (list) setSnapshots(list);
+    return list !== null;
+  };
+
+  const handleModalCreate = async () => {
+    setModalError(null);
+    const error = await createSnapshot();
+    if (error) setModalError(error);
+    else if (!(await refreshList())) setModalError(copy.error.list);
+  };
+
+  const handleInspect = async (id: string) => {
+    const content = await readDesktopStateBackup(id);
+    if (!content.ok) throw new Error(content.code);
+    return previewRestore(stateRef.current, content.state, locale);
+  };
+
+  const handleRestore = async (id: string) => {
+    setModalError(null);
+    // The native side snapshots the saved state first; it must include the latest changes.
+    await flushAutosave();
+    const result = await restoreDesktopStateBackup(id);
+    if (!result.ok) {
+      setModalError(errorText(copy, "restore", result.code));
+      await refreshList();
+      return;
+    }
+    setOpen(false);
+    setStatus({ kind: "ok", text: copy.restored });
+    reloadAfterRestore();
+  };
+
+  const metrics: Array<[id: string, label: string, value: string, detail?: string]> = health
+    ? [
+        ["state", copy.state, health.stateExists ? formatBytes(health.stateBytes, locale) : copy.none],
+        ["cache", copy.cache, formatBytes(health.cacheTotalBytes, locale)],
+        [
+          "snapshots",
+          copy.snapshots,
+          `${health.backupCount} / ${health.maxBackups}`,
+          health.backupCount > 0 ? formatBytes(health.backupTotalBytes, locale) : undefined,
+        ],
+        ["revision", copy.revision, health.stateRevision == null ? copy.none : String(health.stateRevision)],
+      ]
+    : [];
+
+  return (
+    <>
+      <SettingsGroup title={copy.title} desc={copy.desc}>
+        <div className="px-4 py-3" data-testid="storage-health" aria-busy={health === undefined}>
+          {health ? (
+            <dl className="m-0 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+              {metrics.map(([id, label, value, detail]) => (
+                <div key={id} className="min-w-0" data-testid={`storage-health-${id}`}>
+                  <dt className="text-[12px] text-[var(--ink-muted)]">{label}</dt>
+                  <dd className="tabular m-0 mt-0.5 text-[13px] font-medium">
+                    {value}
+                    {detail && (
+                      <span className="ml-1.5 text-[12px] font-normal text-[var(--ink-muted)]">{detail}</span>
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-[var(--ink-muted)]">
+              <span>{health === undefined ? copy.loading : copy.healthFailed}</span>
+              {health === null && (
+                <button
+                  type="button"
+                  data-testid="storage-health-retry"
+                  onClick={() => void readHealth()}
+                  className="btn-secondary"
+                  style={{ height: 32 }}
+                >
+                  {copy.retry}
+                </button>
+              )}
+            </div>
+          )}
+          {health?.hasCorruptState && (
+            <p
+              data-testid="storage-health-corrupt"
+              className="m-0 mt-3 flex items-start gap-1.5 text-[12px] leading-[1.5] text-[var(--ink-secondary)]"
+            >
+              <Warning size={14} aria-hidden className="mt-0.5 shrink-0 text-[var(--status-warn)]" />
+              <span className="min-w-0">{copy.corrupt}</span>
+            </p>
+          )}
+        </div>
+
+        <SettingsRow label={copy.actions} desc={copy.actionsDesc} control="fit">
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              data-testid="backup-create"
+              // Not `disabled`, which would drop the keyboard focus.
+              aria-disabled={busy !== null || undefined}
+              onClick={() => void handleCreate()}
+              className="btn-secondary"
+              style={{ height: 32 }}
+            >
+              <Archive size={14} weight="regular" aria-hidden />
+              {busy === "create" ? copy.creating : copy.create}
+            </button>
+            <button
+              type="button"
+              data-testid="backup-manage"
+              aria-disabled={busy !== null || undefined}
+              aria-haspopup="dialog"
+              onClick={() => void handleOpen()}
+              className="btn-secondary"
+              style={{ height: 32 }}
+            >
+              <ClockCounterClockwise size={14} weight="regular" aria-hidden />
+              {copy.manage}
+            </button>
+          </div>
+          <div role="status" aria-live="polite" data-testid="backup-status">
+            {status && (
+              <p
+                className="m-0 mt-1.5 text-[12px] leading-[1.5] sm:text-right"
+                style={{ color: status.kind === "error" ? "var(--status-danger)" : "var(--ink-secondary)" }}
+              >
+                {status.text}
+              </p>
+            )}
+          </div>
+        </SettingsRow>
+      </SettingsGroup>
+
+      {open && (
+        <Suspense fallback={null}>
+          <BackupRestoreModal
+            open
+            snapshots={snapshots}
+            errorMessage={modalError}
+            locale={locale}
+            onCreateSnapshot={handleModalCreate}
+            onInspectSnapshot={handleInspect}
+            onRestoreSnapshot={handleRestore}
+            onClose={() => setOpen(false)}
+          />
+        </Suspense>
+      )}
+    </>
+  );
+}

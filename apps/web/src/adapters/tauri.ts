@@ -671,8 +671,29 @@ export async function listDesktopStateBackups(
   return Array.isArray(raw) ? raw.map(parseStateBackup).filter((entry) => entry !== null) : null;
 }
 
-/** Snapshots the saved state now. Only the newest five snapshots are kept. It never rejects. */
+export type DesktopBackupContent = { ok: true; state: AsterismState } | DesktopBackupFailure;
+
+/**
+ * Reads the state inside a snapshot without changing anything, to preview a restore. The state is
+ * as it was saved: normalize it before use. It never rejects.
+ */
+export async function readDesktopStateBackup(
+  id: string,
+  source?: InvokeSource,
+): Promise<DesktopBackupContent> {
+  return runBackupCommand(async (invoke) => {
+    const stored = unwrapStoredState(await invoke<unknown>("read_state_backup", { id }));
+    if (!stored) throw new Error("backup_invalid_data: the snapshot holds no state");
+    return { ok: true as const, state: stored.state };
+  }, source);
+}
+
+/**
+ * Snapshots the saved state now, after any save that is still running. Only the newest five
+ * snapshots are kept. It never rejects.
+ */
 export async function createDesktopStateBackup(source?: InvokeSource): Promise<DesktopBackupResult> {
+  await Promise.allSettled([...savesInFlight]);
   return runBackupCommand(async (invoke) => {
     const backup = parseStateBackup(await invoke<unknown>("create_state_backup"));
     if (!backup) throw new Error("Unexpected answer from the desktop shell.");
@@ -730,6 +751,8 @@ export async function getDesktopRuntimeInfo(
 export interface DesktopStorageHealth {
   stateExists: boolean;
   stateBytes: number;
+  /** Null until the state was read or saved in this session, and for a state without one. */
+  stateRevision: number | null;
   /** An unreadable state was set aside earlier. The current state may be fine. */
   hasCorruptState: boolean;
   backupCount: number;

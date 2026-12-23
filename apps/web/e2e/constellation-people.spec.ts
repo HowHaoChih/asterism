@@ -311,7 +311,7 @@ test.describe("Settings: index and folded sections", () => {
     for (const viewport of [{ width: 1152, height: 768 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(viewport);
       await expect(nav).toBeInViewport({ ratio: 1 });
-      await expect(nav.getByRole("link")).toHaveCount(6);
+      await expect(nav.getByRole("link")).toHaveCount(7);
       await expect(dots).toHaveCount(3);
       for (const dot of await dots.all()) await expect(dot).toBeInViewport({ ratio: 1 });
       const layout = await readSettingsLayout(page);
@@ -338,6 +338,7 @@ test.describe("Settings: index and folded sections", () => {
       ["settings-nav-gist", "off"],
       ["settings-nav-ai", "off"],
       ["settings-nav-rules", null],
+      ["settings-nav-backup", null],
       ["settings-nav-data", null],
     ]);
 

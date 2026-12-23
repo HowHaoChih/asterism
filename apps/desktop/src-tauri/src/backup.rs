@@ -383,6 +383,11 @@ pub fn read_backup(backup_dir: &Path, id: &str) -> Result<Vec<u8>, BackupError> 
     read_limited(&backup_dir.join(id))?.ok_or(BackupError::NotFound)
 }
 
+/// Reads one snapshot as a document, applying the same content checks as a restore.
+pub fn read_backup_document(backup_dir: &Path, id: &str) -> Result<Value, BackupError> {
+    parse_payload(&read_backup(backup_dir, id)?)
+}
+
 /// Replaces `state_file` with a snapshot. The current state is backed up first, and that entry is
 /// returned so the restore can be undone; `None` means there was no usable state to keep.
 ///

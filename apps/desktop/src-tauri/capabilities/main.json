@@ -13,6 +13,7 @@
     "allow-storage-get-cache",
     "allow-storage-set-cache",
     "allow-list-state-backups",
+    "allow-read-state-backup",
     "allow-create-state-backup",
     "allow-restore-state-backup",
     "allow-compact-storage",
