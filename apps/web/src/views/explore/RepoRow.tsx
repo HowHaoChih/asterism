@@ -10,9 +10,11 @@ import {
 } from "@phosphor-icons/react";
 import type { DecisionKind, SupportedLocale } from "@asterism/core";
 import { EditorialText } from "../../components/EditorialText";
+import { CuratorPreviewTrigger } from "../../components/CuratorPreviewTrigger";
 import { AvatarStack } from "../../components/UserAvatar";
 import { t } from "../../i18n";
 import { formatRelativeTime, formatStars, languageColor } from "../../lib/format";
+import type { CuratorPreviewLookup } from "../../lib/curatorPreview";
 import type { StarSyncStatus } from "../../store/githubStarSync";
 import { isBlankRepo } from "../../store/quickCapture";
 import {
@@ -57,6 +59,9 @@ interface RepoRowProps {
   onToggleChecked?: (repo: string) => void;
   /** Known avatar addresses by lower-case login. Must be referentially stable. */
   avatarUrls?: ReadonlyMap<string, string>;
+  /** Both must be referentially stable. */
+  getCuratorPreview?: CuratorPreviewLookup;
+  onFilterByCurator?: (login: string) => void;
   /** GitHub star sync record; pass it for kept repos only. */
   starSync?: StarSyncStatus;
   onRetryStarSync?: (repo: string) => void;
@@ -126,6 +131,8 @@ function RepoRowImpl({
   isChecked = false,
   onToggleChecked,
   avatarUrls,
+  getCuratorPreview,
+  onFilterByCurator,
   starSync,
   onRetryStarSync,
 }: RepoRowProps) {
@@ -146,6 +153,12 @@ function RepoRowImpl({
   const showConsensusBadge = row.kind === "consensus" && row.starredBy.length >= 2;
   const repoLabel = (label: string) => `${label}: ${row.repoFullName}`;
   const tabIndex = rowTabIndex(isSelected);
+  const curatorCard = {
+    locale,
+    people: starrers,
+    getPreview: getCuratorPreview,
+    onFilterByCurator,
+  };
   const briefLabel = row.hasBrief ? t(locale, "explore.viewBrief") : t(locale, "explore.deepBrief");
 
   const whyLabel = t(locale, "explore.why.button");
@@ -344,11 +357,14 @@ function RepoRowImpl({
           {newBadge}
 
           {showConsensusBadge && (
-            <span className="badge-signal" title={handleTitle}>
-              {t(locale, "explore.consensusCount", {
-                count: row.starredBy.length,
-              })}
-            </span>
+            // For the pointer only: the pictures below open the same card from the keyboard.
+            <CuratorPreviewTrigger {...curatorCard} tabIndex={-1}>
+              <span className="badge-signal" title={getCuratorPreview ? undefined : handleTitle}>
+                {t(locale, "explore.consensusCount", {
+                  count: row.starredBy.length,
+                })}
+              </span>
+            </CuratorPreviewTrigger>
           )}
 
           {row.repo.archived && (
@@ -517,11 +533,14 @@ function RepoRowImpl({
               style={{ color: "var(--ink-muted)" }}
             >
               {/* The stack names every login, in its title and to assistive tech */}
-              <AvatarStack
-                items={starrers}
-                size={18}
-                className="[--avatar-cut:var(--surface-canvas)]"
-              />
+              <CuratorPreviewTrigger {...curatorCard} tabIndex={tabIndex}>
+                <AvatarStack
+                  items={starrers}
+                  size={18}
+                  tooltip={!getCuratorPreview}
+                  className="[--avatar-cut:var(--surface-canvas)]"
+                />
+              </CuratorPreviewTrigger>
               {latestStarredAt && (
                 <span className="tabular" title={latestStarredAt.slice(0, 10)}>
                   {formatRelativeTime(latestStarredAt, locale)}

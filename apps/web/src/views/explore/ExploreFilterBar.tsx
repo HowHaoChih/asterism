@@ -193,6 +193,10 @@ export function ExploreFilterBar({
           }}
         >
           <option value="">{t(locale, "explore.allLanguages")}</option>
+          {/* A saved filter can ask for a language this list does not have */}
+          {language && !availableLanguages.includes(language) && (
+            <option value={language}>{language}</option>
+          )}
           {availableLanguages.map((lang) => (
             <option key={lang} value={lang}>
               {lang}

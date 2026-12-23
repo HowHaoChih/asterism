@@ -45,6 +45,7 @@ import {
   type ReturnFocusContext,
 } from "../hooks/useDialogFocus";
 import { createTranslator, t, type MessageKey } from "../i18n";
+import type { CuratorPreviewLookup } from "../lib/curatorPreview";
 import { formatRelativeTime, formatStars, languageColor } from "../lib/format";
 import { lazyView } from "../lib/lazyView";
 import { ghostExit } from "../lib/motion";
@@ -57,6 +58,7 @@ import { formatRepoShareMarkdown } from "../views/explore/shareCard";
 import { CompareDialog } from "../views/library/CompareDialog";
 import { EditorialText } from "./EditorialText";
 import { ReadmePreview } from "./ReadmePreview";
+import { CuratorPreviewTrigger } from "./CuratorPreviewTrigger";
 import { SimilarStarredList } from "./SimilarStarredList";
 import { StarSparkline } from "./StarSparkline";
 import "../views/explore/explore.css";
@@ -99,6 +101,10 @@ interface TriageDrawerProps {
   onUpdateNote?: (repo: string, note: string, tags: string[]) => void;
   /** Followed people: supplies names and avatar addresses for the star sources. */
   tastemakers?: readonly Tastemaker[];
+  /** With it, every curator opens a preview card instead of being a plain GitHub link. */
+  getCuratorPreview?: CuratorPreviewLookup;
+  /** The card's "only this curator" action; the caller closes the drawer. */
+  onFilterByCurator?: (login: string) => void;
   /** Every known repo (`state.repos`). Without it the similar tools section is hidden. */
   repos?: Record<string, Repo>;
   /** `repoKey` of each starred or kept repo; limits the similar tools section to them. */
@@ -466,6 +472,8 @@ export function TriageDrawer({
   onNavigate,
   onUpdateNote,
   tastemakers,
+  getCuratorPreview,
+  onFilterByCurator,
   repos,
   libraryRepos,
   summaries,
@@ -1135,14 +1143,10 @@ export function TriageDrawer({
                           <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-1.5">
                             {starSources.map((s) => {
                               const person = peopleByLogin.get(s.login.toLowerCase());
-                              return (
-                                <a
-                                  key={s.login}
-                                  href={`https://github.com/${s.login}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="group/person inline-flex min-w-0 max-w-full items-center gap-2 text-[12.5px] no-underline"
-                                >
+                              const personClass =
+                                "group/person inline-flex min-w-0 max-w-full items-center gap-2 text-[12.5px] no-underline";
+                              const label = (
+                                <>
                                   {person?.displayName && (
                                     <span
                                       className="min-w-0 truncate font-medium group-hover/person:underline"
@@ -1166,6 +1170,27 @@ export function TriageDrawer({
                                   >
                                     {s.starredAt && formatRelativeTime(s.starredAt, locale)}
                                   </span>
+                                </>
+                              );
+                              return getCuratorPreview ? (
+                                <CuratorPreviewTrigger
+                                  key={s.login}
+                                  locale={locale}
+                                  people={[{ login: s.login, avatarUrl: person?.avatarUrl }]}
+                                  getPreview={getCuratorPreview}
+                                  onFilterByCurator={onFilterByCurator}
+                                >
+                                  <span className={`${personClass} min-h-6`}>{label}</span>
+                                </CuratorPreviewTrigger>
+                              ) : (
+                                <a
+                                  key={s.login}
+                                  href={`https://github.com/${s.login}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={personClass}
+                                >
+                                  {label}
                                 </a>
                               );
                             })}

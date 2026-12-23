@@ -42,6 +42,7 @@ import type { QuickCaptureSubmission } from "./components/QuickCaptureDialog";
 import { SafetyConfirmDialog } from "./components/SafetyConfirmDialog";
 import { Sidebar, type NavTab } from "./components/Sidebar";
 import { useDialogFocus } from "./hooks/useDialogFocus";
+import { useCuratorPreview } from "./hooks/useCuratorPreview";
 import { useStableCallback } from "./hooks/useStableCallback";
 import { createTranslator, t, type MessageKey } from "./i18n";
 import { lazyView, preloadLazyViews } from "./lib/lazyView";
@@ -814,6 +815,8 @@ function AppShell() {
     [anchorDate, exploreSettings.sinceDays],
   );
 
+  const getCuratorPreview = useCuratorPreview(app.state, anchorDate);
+
   const activeSubTab = activeTab === "explore" ? exploreSubTab : null;
   const consensusActive = activeSubTab === "consensus";
   const gemsActive = activeSubTab === "gems";
@@ -1032,6 +1035,16 @@ function AppShell() {
   );
 
   const handleCloseDrawer = useCallback(() => setDrawerState(null), []);
+  const [curatorRequest, setCuratorRequest] = useState<string | null>(null);
+  const clearCuratorRequest = useCallback(() => setCuratorRequest(null), []);
+  /** From the drawer: shows what one curator recommends, wherever the drawer was opened. */
+  const handleFilterByCurator = (login: string) => {
+    setDrawerState(null);
+    // Trending comes from the search, not from curators.
+    if (exploreSubTab === "trending") setExploreSubTab("consensus");
+    setActiveTab("explore");
+    setCuratorRequest(login);
+  };
   /** After a failed drawer: also unmounts the boundary, which would keep showing the error. */
   const handleDiscardDrawer = useCallback(() => {
     setDrawerState(null);
@@ -1356,6 +1369,9 @@ function AppShell() {
                   onDismissSyncError={app.dismissSyncError}
                   starSyncStatus={starSyncStatus}
                   onRetryStarSync={stableRetryStarSync}
+                  getCuratorPreview={getCuratorPreview}
+                  curatorRequest={curatorRequest}
+                  onCuratorRequestHandled={clearCuratorRequest}
                   drawerOpen={Boolean(drawerState)}
                   drawerRepoName={drawerState?.repoFullName ?? null}
                   registerDrawerNavigator={registerDrawerNavigator}
@@ -1490,6 +1506,8 @@ function AppShell() {
               libraryRepos={drawerLibraryRepos}
               summaries={app.activeSummaries}
               tastemakers={app.state.config.tastemakers}
+              getCuratorPreview={getCuratorPreview}
+              onFilterByCurator={handleFilterByCurator}
               events={app.state.events}
               starHistory={app.state.starHistory}
               onOpenRepo={handleOpenSimilarRepo}
