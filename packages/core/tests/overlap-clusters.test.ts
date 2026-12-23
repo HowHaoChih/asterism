@@ -548,23 +548,156 @@ describe("computeRepoOverlapSimilarity", () => {
   });
 });
 
-describe("detectOverlapClusters: performance", () => {
-  it("handles a thousand starred projects in time", () => {
-    const library: OverlapCandidateRepo[] = [];
-    for (let family = 0; family < 20; family++) {
-      for (let index = 0; index < 50; index++) {
-        library.push(
-          repo("syn/topic" + family + "-unit-" + index, {
-            description:
-              "topic" + family + " engine unit " + index + " for topic" + family + " workloads",
-            topics: ["topic" + family, "topic" + family + "-unit-" + index],
-            language: "TypeScript",
-            stars: 100 + index * 7,
-            pushedAt: daysAgo(index % 200),
-          }),
-        );
+/** Families of near-identical projects: every family is one dense clique of pairs. */
+function familyLibrary(families: number, size: number): OverlapCandidateRepo[] {
+  const library: OverlapCandidateRepo[] = [];
+  for (let family = 0; family < families; family++) {
+    for (let index = 0; index < size; index++) {
+      library.push(
+        repo("syn/topic" + family + "-unit-" + index, {
+          description:
+            "topic" + family + " engine unit " + index + " for topic" + family + " workloads",
+          topics: ["topic" + family, "topic" + family + "-unit-" + index],
+          stars: 100 + index * 7,
+          pushedAt: daysAgo(index % 200),
+        }),
+      );
+    }
+  }
+  return library;
+}
+
+function seededRandom(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  };
+}
+
+/** A library with a long-tailed vocabulary: a few words everywhere, most of them rare. */
+function longTailLibrary(count: number): OverlapCandidateRepo[] {
+  const random = seededRandom(7);
+  const word = (size: number) => Math.floor(size ** random()) - 1;
+  return Array.from({ length: count }, (_, index) =>
+    repo("owner" + (index % 700) + "/w" + word(3000) + "-" + index, {
+      description: Array.from({ length: 12 }, () => "w" + word(3000)).join(" "),
+      topics: Array.from({ length: 5 }, () => "t" + word(600)),
+      language: ["Go", "Rust", "TypeScript", null][index % 4],
+      stars: Math.floor(10 ** (random() * 5)),
+      pushedAt: daysAgo(Math.floor(random() * 900)),
+    }),
+  );
+}
+
+function shuffled<T>(items: readonly T[], seed: number): T[] {
+  const random = seededRandom(seed);
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j]!, out[i]!];
+  }
+  return out;
+}
+
+/**
+ * Fastest of a few cold runs. Features are cached per repository object, so each run
+ * gets fresh ones; the minimum keeps a busy machine from failing the test.
+ */
+function coldRunMs(library: readonly OverlapCandidateRepo[], runs = 5): number {
+  let best = Number.POSITIVE_INFINITY;
+  for (let run = 0; run < runs; run++) {
+    const fresh = library.map((entry) => ({ ...entry }));
+    const started = performance.now();
+    detectOverlapClusters(fresh, { referenceDate: new Date(NOW) });
+    best = Math.min(best, performance.now() - started);
+  }
+  return best;
+}
+
+/** Room for several 5,000-star runs in one test on a slow shared CI runner. */
+const LARGE_LIBRARY_TIMEOUT_MS = 30_000;
+
+describe("detectOverlapClusters: pairing on large libraries", () => {
+  it("never joins projects that no chain of strong pairs links", () => {
+    // Reference: every pair compared directly.
+    const library = longTailLibrary(240);
+    const bar = 0.5;
+    const parent = library.map((_, index) => index);
+    const find = (x: number): number => (parent[x] === x ? x : find(parent[x]!));
+    for (let i = 0; i < library.length; i++) {
+      for (let j = i + 1; j < library.length; j++) {
+        if (computeRepoOverlapSimilarity(library[i]!, library[j]!).score >= bar) {
+          parent[find(j)] = find(i);
+        }
       }
     }
+    const clusters = detectOverlapClusters(library, {
+      minSimilarity: bar,
+      maxClusters: 1000,
+      maxMembersPerCluster: 100,
+      referenceDate: new Date(NOW),
+    });
+    expect(clusters.length).toBeGreaterThan(0);
+    const position = new Map(library.map((entry, index) => [entry.fullName, index]));
+    for (const cluster of clusters) {
+      const roots = cluster.members.map((member) => find(position.get(member.fullName)!));
+      expect(new Set(roots).size).toBe(1);
+    }
+  });
+
+  it("counts a generic topic in the score without letting it open a pair", () => {
+    // Everyone carries "common". Two words alone score about 0.13; with it, about 0.55.
+    const library = Array.from({ length: 30 }, (_, index) =>
+      repo("acme/n" + index, {
+        topics: ["common"],
+        description:
+          (index < 2 ? "alpha9 beta9 " : "") +
+          Array.from({ length: 8 }, (_unused, word) => "u" + index + "x" + word).join(" "),
+      }),
+    );
+    const clusters = detectOverlapClusters(library, { referenceDate: new Date(NOW) });
+    expect(clusters).toHaveLength(1);
+    expect(clusters[0]!.members.map((member) => member.fullName)).toEqual(["acme/n0", "acme/n1"]);
+  });
+
+  it("returns the same 5,000-star result in any order", () => {
+    for (const library of [familyLibrary(20, 250), longTailLibrary(5000)]) {
+      const options = { referenceDate: new Date(NOW), maxClusters: 1000 };
+      const expected = detectOverlapClusters(library, options);
+      expect(expected.length).toBeGreaterThan(0);
+      expect(detectOverlapClusters([...library].reverse(), options)).toEqual(expected);
+      expect(detectOverlapClusters(shuffled(library, 11), options)).toEqual(expected);
+    }
+  }, LARGE_LIBRARY_TIMEOUT_MS);
+
+  it("numbers clusters with equal ids the same in any order", () => {
+    // Different concepts, one slug: the symbols are dropped from both.
+    const pair = (owner: string, topic: string) =>
+      [1, 2].map((n) => repo(owner + "/x" + n, { topics: [topic], language: null }));
+    const library = [...pair("beta", "kit9##"), ...pair("alpha", "kit9#")];
+    const options = { referenceDate: new Date(NOW) };
+    const forward = detectOverlapClusters(library, options);
+    expect(forward.map((cluster) => cluster.id)).toEqual(["kit9", "kit9-2"]);
+    expect(detectOverlapClusters([...library].reverse(), options)).toEqual(forward);
+  });
+
+  it("keeps one family per cluster at 5,000 stars", () => {
+    const clusters = detectOverlapClusters(familyLibrary(20, 250), {
+      referenceDate: new Date(NOW),
+    });
+    expect(clusters).toHaveLength(20);
+    for (const cluster of clusters) {
+      const families = cluster.members.map((member) => member.fullName.split("-")[0]);
+      expect(new Set(families).size).toBe(1);
+      expect(cluster.members).toHaveLength(6);
+    }
+  });
+});
+
+describe("detectOverlapClusters: performance", () => {
+  it("handles a thousand starred projects in time", () => {
+    const library = familyLibrary(20, 50);
     const started = performance.now();
     const clusters = detectOverlapClusters(library, { referenceDate: new Date(NOW) });
     const elapsed = performance.now() - started;
@@ -579,4 +712,18 @@ describe("detectOverlapClusters: performance", () => {
     }
     expect(elapsed).toBeLessThan(500);
   });
+
+  // The limits leave headroom for shared CI runners. They catch a return to quadratic
+  // pairing, not small slowdowns.
+  it("scans 1,000 cold stars within 300 ms", () => {
+    expect(coldRunMs(familyLibrary(20, 50), 8)).toBeLessThan(300);
+  });
+
+  it.each([
+    ["dense families", () => familyLibrary(20, 250)],
+    ["a few huge families", () => familyLibrary(4, 1250)],
+    ["a long-tailed vocabulary", () => longTailLibrary(5000)],
+  ])("scans 5,000 cold stars within 1,500 ms: %s", (_name, build) => {
+    expect(coldRunMs(build())).toBeLessThan(1500);
+  }, LARGE_LIBRARY_TIMEOUT_MS);
 });
