@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
   ArrowsClockwise,
+  Article,
+  BookOpen,
   BookmarkSimple,
   CardsThree,
   Compass,
@@ -28,6 +30,7 @@ import {
 import { useDialogFocus } from "../hooks/useDialogFocus";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { t } from "../i18n";
+import { ARTICLE_SCOUT_LABEL, READING_QUEUE_LABEL } from "../lib/curationLabels";
 import { formatStars, languageColor } from "../lib/format";
 import { ghostExit } from "../lib/motion";
 import { highlightRanges, rankByAbbreviation } from "../lib/paletteFuzzy";
@@ -45,7 +48,9 @@ export type PaletteActionId =
   | "shortcuts"
   | "zen"
   | "passport"
-  | "pack";
+  | "pack"
+  | "scout"
+  | "queue";
 
 export interface PaletteAction {
   id: PaletteActionId;
@@ -404,6 +409,8 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     zen: "Zen Focus Triage",
     passport: "Taste Passport",
     pack: "Collection Pack: export or import",
+    scout: ARTICLE_SCOUT_LABEL.en,
+    queue: READING_QUEUE_LABEL.en,
   },
   "zh-TW": {
     title: "命令面板",
@@ -427,6 +434,8 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     zen: "專注分診（Zen Focus Triage）",
     passport: "品味護照（Taste Passport）",
     pack: "合集分享包（Collection Pack）",
+    scout: ARTICLE_SCOUT_LABEL["zh-TW"],
+    queue: READING_QUEUE_LABEL["zh-TW"],
   },
   "zh-CN": {
     title: "命令面板",
@@ -450,6 +459,8 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     zen: "专注分诊（Zen Focus Triage）",
     passport: "品味护照（Taste Passport）",
     pack: "合集分享包（Collection Pack）",
+    scout: ARTICLE_SCOUT_LABEL["zh-CN"],
+    queue: READING_QUEUE_LABEL["zh-CN"],
   },
   ja: {
     title: "コマンドパレット",
@@ -473,6 +484,8 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     zen: "集中トリアージ（Zen Focus Triage）",
     passport: "テイストパスポート（Taste Passport）",
     pack: "コレクションパック（Collection Pack）",
+    scout: ARTICLE_SCOUT_LABEL.ja,
+    queue: READING_QUEUE_LABEL.ja,
   },
   ko: {
     title: "명령 팔레트",
@@ -496,6 +509,8 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     zen: "집중 분류 (Zen Focus Triage)",
     passport: "취향 여권 (Taste Passport)",
     pack: "컬렉션 팩 (Collection Pack)",
+    scout: ARTICLE_SCOUT_LABEL.ko,
+    queue: READING_QUEUE_LABEL.ko,
   },
 };
 
@@ -511,6 +526,8 @@ const ACTION_ICONS: Record<PaletteActionId, typeof Compass> = {
   zen: CardsThree,
   passport: IdentificationCard,
   pack: Package,
+  scout: Article,
+  queue: BookOpen,
 };
 
 const ACTION_IDS = Object.keys(ACTION_ICONS) as PaletteActionId[];

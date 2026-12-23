@@ -44,6 +44,7 @@ import { Sidebar, type NavTab } from "./components/Sidebar";
 import { useDialogFocus } from "./hooks/useDialogFocus";
 import { useCuratorPreview } from "./hooks/useCuratorPreview";
 import { useStableCallback } from "./hooks/useStableCallback";
+import { useReadingQueue } from "./hooks/useReadingQueue";
 import { createTranslator, t, type MessageKey } from "./i18n";
 import { lazyView, preloadLazyViews } from "./lib/lazyView";
 import { ghostExit } from "./lib/motion";
@@ -96,6 +97,13 @@ const QuickCaptureDialog = lazyView(() =>
 
 const CollectionPackHost = lazyView(() =>
   import("./components/CollectionPackHost").then((m) => m.CollectionPackHost),
+);
+
+const ArticleScoutHost = lazyView(() =>
+  import("./components/ArticleScoutHost").then((m) => m.ArticleScoutHost),
+);
+const ReadingQueueHost = lazyView(() =>
+  import("./components/ReadingQueueHost").then((m) => m.ReadingQueueHost),
 );
 
 type LocaleText = Record<SupportedLocale, string>;
@@ -559,6 +567,8 @@ function AppShell() {
   const [showCapture, setShowCapture] = useState(false);
   /** The open Collection Pack studio; without names it exports the whole library. */
   const [pack, setPack] = useState<{ fullNames?: string[] } | null>(null);
+  const [tool, setTool] = useState<"scout" | "queue" | null>(null);
+  const readingQueue = useReadingQueue();
   /** A dialog that lives in a view, asked for in the palette before that view is there. */
   const [requested, setRequested] = useState<"zen" | "passport" | null>(null);
   const clearRequest = useCallback(() => setRequested(null), []);
@@ -1056,8 +1066,12 @@ function AppShell() {
   const handleCloseCapture = useCallback(() => setShowCapture(false), []);
   const handleOpenPack = useCallback((fullNames: string[]) => setPack({ fullNames }), []);
   const handleClosePack = useCallback(() => setPack(null), []);
-  const handleCapture = ({ repos: picked, ...rest }: QuickCaptureSubmission) =>
+  const handleOpenScout = useCallback(() => setTool("scout"), []);
+  const handleOpenQueue = useCallback(() => setTool("queue"), []);
+  const handleCloseTool = useCallback(() => setTool(null), []);
+  const handleCapture = ({ repos: picked, ...rest }: QuickCaptureSubmission) => {
     captureRepos({ fullNames: picked.map((repo) => repo.fullName), ...rest });
+  };
   const captureRepos = (input: QuickCaptureInput) => {
     const { destination } = input;
     const { added } = app.quickCapture(input);
@@ -1068,6 +1082,7 @@ function AppShell() {
         .replace("{count}", String(added.length))
         .replace("{tab}", t(locale, destination === "library" ? "nav.library" : "explore.tab.trending")),
     );
+    return added.length;
   };
 
   const handlePaletteOpenRepo = (
@@ -1084,6 +1099,7 @@ function AppShell() {
     else if (id === "theme") handleToggleTheme();
     else if (id === "shortcuts") setShowShortcuts(true);
     else if (id === "pack") setPack({});
+    else if (id === "scout" || id === "queue") setTool(id);
     else if (id === "zen" || id === "passport") {
       setActiveTab(id === "zen" ? "explore" : "people");
       setRequested(id);
@@ -1103,6 +1119,7 @@ function AppShell() {
     setShowPalette(false);
     setShowCapture(false);
     setPack(null);
+    setTool(null);
     setActiveTab(action.view);
   });
   useEffect(() => {
@@ -1319,6 +1336,8 @@ function AppShell() {
         onOpenShortcuts={() => setShowShortcuts(true)}
         onOpenSearch={() => setShowPalette(true)}
         onQuickCapture={handleOpenCapture}
+        onOpenReadingQueue={handleOpenQueue}
+        readingQueueCount={readingQueue.pending}
         locale={locale}
         onSetUiLanguage={(lang) => app.setUiLanguage(lang)}
       />
@@ -1414,6 +1433,7 @@ function AppShell() {
                   affinities={peopleAffinities}
                   passportRequested={requested === "passport"}
                   onPassportOpened={clearRequest}
+                  onOpenScout={handleOpenScout}
                   reflecting={app.reflecting}
                   discoveryProgress={app.discoveryProgress}
                   onAddTastemaker={stableAddTastemaker}
@@ -1571,6 +1591,35 @@ function AppShell() {
               onCapture={captureRepos}
               onClose={handleClosePack}
             />
+          </Suspense>
+        </AppErrorBoundary>
+      )}
+
+      {tool && (
+        <AppErrorBoundary locale={locale} onClose={handleCloseTool}>
+          <Suspense fallback={null}>
+            {tool === "scout" ? (
+              <ArticleScoutHost
+                locale={locale}
+                onCapture={captureRepos}
+                onFollow={app.addTastemaker}
+                onNotify={app.showToast}
+                onClose={handleCloseTool}
+              />
+            ) : (
+              <ReadingQueueHost
+                locale={locale}
+                items={readingQueue.items}
+                onUpdate={readingQueue.update}
+                repos={repos}
+                recentRepoKeys={recentRepoKeys}
+                onOpenRepo={(fullName) => {
+                  setTool(null);
+                  handleOpenRepo(fullName);
+                }}
+                onClose={handleCloseTool}
+              />
+            )}
           </Suspense>
         </AppErrorBoundary>
       )}

@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import {
   ArrowCounterClockwise,
   ArrowsClockwise,
+  Article,
   CaretDown,
   Compass,
   Fingerprint,
@@ -33,6 +34,7 @@ import {
 } from "../store/demoLocale";
 import type { FollowSyncState } from "../store/githubFollowSync";
 import { translateCode } from "../i18n/coreErrors";
+import { ARTICLE_SCOUT_LABEL } from "../lib/curationLabels";
 import { formatRelativeTime, languageColor } from "../lib/format";
 import { lazyView } from "../lib/lazyView";
 import { ColdStartCard } from "./coldstart/ColdStartCard";
@@ -146,6 +148,8 @@ export interface PeopleViewProps {
   /** Set by the command palette: opens the passport once, then reports back. */
   passportRequested?: boolean;
   onPassportOpened?: () => void;
+  /** Opens the article scout. Without it the button is left out. */
+  onOpenScout?: () => void;
   reflecting: boolean;
   discoveryProgress?: DiscoveryProgress;
   onAddTastemaker: (login: string, note: string, weight?: number) => boolean;
@@ -183,6 +187,7 @@ function PeopleViewInner({
   affinities,
   passportRequested,
   onPassportOpened,
+  onOpenScout,
   reflecting,
   discoveryProgress,
   onAddTastemaker,
@@ -431,17 +436,33 @@ function PeopleViewInner({
         <div className="page-shell">
           <div className="page-header-row">
             <h1 className="heading-page">{tr("people.title")}</h1>
-            {subTab === "following" && (
+            {subTab !== "taste" && (
               <div className="flex min-w-0 items-center gap-2">
-                <ExportMenu tr={tr} tastemakers={tastemakers} />
-                {/* The cold-start card owns the primary action while it is shown. */}
-                <span ref={addRef} className="contents">
-                  <AddPersonPopover
-                    tr={tr}
-                    primary={!showColdStart}
-                    onAdd={(login, note) => onAddTastemaker(login, note, 1.0)}
-                  />
-                </span>
+                {subTab === "following" && <ExportMenu tr={tr} tastemakers={tastemakers} />}
+                {onOpenScout && (
+                  <button
+                    type="button"
+                    data-testid="open-article-scout"
+                    aria-haspopup="dialog"
+                    title={ARTICLE_SCOUT_LABEL[locale]}
+                    onClick={onOpenScout}
+                    className="btn-secondary h-[30px] shrink-0"
+                    style={{ padding: "0 10px", fontSize: 12.5 }}
+                  >
+                    <Article size={15} weight="regular" aria-hidden="true" />
+                    <span className="max-sm:sr-only">{ARTICLE_SCOUT_LABEL[locale]}</span>
+                  </button>
+                )}
+                {subTab === "following" && (
+                  // The cold-start card owns the primary action while it is shown.
+                  <span ref={addRef} className="contents">
+                    <AddPersonPopover
+                      tr={tr}
+                      primary={!showColdStart}
+                      onAdd={(login, note) => onAddTastemaker(login, note, 1.0)}
+                    />
+                  </span>
+                )}
               </div>
             )}
             {subTab === "taste" && (
