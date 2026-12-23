@@ -12,9 +12,9 @@
 //! Symbolic links (and Windows junctions) are never followed, and errors carry neither paths nor
 //! file content.
 //!
-//! Everything takes plain directories and the current time as arguments. No webview command
-//! exposes this module yet. A caller that restores over a live `state.json` must keep
-//! [`crate::storage::JsonStore`] from writing it at the same time.
+//! Everything takes plain directories and the current time as arguments. The webview reaches it
+//! only through [`crate::storage::JsonStore`], whose lock keeps saves away from a running backup
+//! or restore.
 
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
@@ -54,9 +54,29 @@ pub enum BackupError {
     TooLarge,
     /// Empty, truncated, not UTF-8, not JSON, or JSON that is not an object.
     InvalidJson,
+    /// The state is wrapped in metadata this version cannot carry on from.
+    UnsupportedState,
+    /// There is no saved state to back up.
+    NoState,
     SymlinkRejected,
     /// A short description of the failure, without paths or file content.
     Io(String),
+}
+
+impl BackupError {
+    /// Stable code for the webview, which shows its own translated text.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::InvalidId => "backup_invalid_id",
+            Self::NotFound => "backup_not_found",
+            Self::TooLarge => "backup_too_large",
+            Self::InvalidJson => "backup_invalid_data",
+            Self::UnsupportedState => "backup_unsupported",
+            Self::NoState => "backup_no_state",
+            Self::SymlinkRejected => "backup_link_refused",
+            Self::Io(_) => "backup_io",
+        }
+    }
 }
 
 impl std::fmt::Display for BackupError {
@@ -66,6 +86,8 @@ impl std::fmt::Display for BackupError {
             Self::NotFound => f.write_str("backup not found"),
             Self::TooLarge => f.write_str("backup exceeds the size limit"),
             Self::InvalidJson => f.write_str("backup is not a JSON object"),
+            Self::UnsupportedState => f.write_str("state metadata is not supported"),
+            Self::NoState => f.write_str("there is no saved state to back up"),
             Self::SymlinkRejected => f.write_str("symbolic links are not allowed"),
             Self::Io(reason) => write!(f, "backup I/O failed: {reason}"),
         }
@@ -130,12 +152,16 @@ fn check_size(bytes: u64) -> Result<(), BackupError> {
 
 /// Checks that the app could load `bytes` as a state document. It parses into a [`Value`] like
 /// storage does: a cheaper syntax check would pass numbers and nesting that loading refuses.
-fn check_payload(bytes: &[u8]) -> Result<(), BackupError> {
+fn parse_payload(bytes: &[u8]) -> Result<Value, BackupError> {
     check_size(bytes.len() as u64)?;
     match serde_json::from_slice::<Value>(bytes) {
-        Ok(Value::Object(_)) => Ok(()),
+        Ok(value @ Value::Object(_)) => Ok(value),
         _ => Err(BackupError::InvalidJson),
     }
+}
+
+fn check_payload(bytes: &[u8]) -> Result<(), BackupError> {
+    parse_payload(bytes).map(|_| ())
 }
 
 /// Metadata of the path itself, `None` when nothing is there. Links are refused.
@@ -334,6 +360,19 @@ pub fn restore_backup_atomic(
     id: &str,
     now_unix_ms: u64,
 ) -> Result<Option<BackupEntry>, BackupError> {
+    restore_backup_with(backup_dir, state_file, id, now_unix_ms, |bytes, _| Ok(bytes))
+}
+
+/// Like [`restore_backup_atomic`], but writes what `prepare` makes of the snapshot. It gets the
+/// snapshot's bytes and the same document parsed, and an error from it ends the restore before
+/// anything is written.
+pub fn restore_backup_with(
+    backup_dir: &Path,
+    state_file: &Path,
+    id: &str,
+    now_unix_ms: u64,
+    prepare: impl FnOnce(Vec<u8>, Value) -> Result<Vec<u8>, BackupError>,
+) -> Result<Option<BackupEntry>, BackupError> {
     validate_backup_id(id)?;
     let (Some(state_dir), Some(state_name)) =
         (state_file.parent(), state_file.file_name().and_then(|name| name.to_str()))
@@ -342,8 +381,11 @@ pub fn restore_backup_atomic(
     };
 
     let _writer = lock_writer();
-    let snapshot = read_backup(backup_dir, id)?;
-    check_payload(&snapshot)?;
+    let bytes = read_backup(backup_dir, id)?;
+    let document = parse_payload(&bytes)?;
+    let restored = prepare(bytes, document)?;
+    // Loading refuses a larger document, even if only the preparation made it so.
+    check_size(restored.len() as u64)?;
 
     // A state that cannot be read, or is too large to back up, ends the restore here: it may be
     // intact, and replacing it could not be undone.
@@ -352,7 +394,7 @@ pub fn restore_backup_atomic(
         Some(bytes) => Some(write_backup(backup_dir, &bytes, now_unix_ms)?),
         None => None,
     };
-    write_atomic(state_dir, state_name, &snapshot)?;
+    write_atomic(state_dir, state_name, &restored)?;
 
     // Rotation waits until the state is replaced, since it may remove the snapshot being restored.
     log_cleanup(rotate(backup_dir, protective.as_ref().map_or(id, |entry| &entry.id)));

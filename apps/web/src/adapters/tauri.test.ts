@@ -16,14 +16,17 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: listenMock }));
 
 import {
+  createDesktopStateBackup,
   fetchTauriBootstrap,
   getDesktopRuntimeInfo,
   installTauriExternalLinkHandler,
   isTauriRuntime,
+  listDesktopStateBackups,
   listenDesktopTrayActions,
   notifyDesktopSignals,
   openDesktopDataDir,
   openExternalUrl,
+  restoreDesktopStateBackup,
   setDesktopGlobalShortcut,
   setDesktopTraySummary,
   setDesktopUnreadBadge,
@@ -748,6 +751,118 @@ describe("data folder, global shortcut and runtime info", () => {
       code: "shortcut_failed",
       message: "ipc: closed",
     });
+  });
+});
+
+describe("state backups", () => {
+  const entry = { id: "state-backup-1700000000000.json", sizeBytes: 42, createdUnixMs: 1_700_000_000_000 };
+
+  it("calls nothing outside the Tauri runtime", async () => {
+    invokeMock.mockReset();
+    const unavailable = { ok: false, code: "backup_unavailable" };
+    expect(await listDesktopStateBackups()).toBeNull();
+    expect(await createDesktopStateBackup()).toMatchObject(unavailable);
+    expect(await restoreDesktopStateBackup(entry.id)).toMatchObject(unavailable);
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("lists snapshots and drops malformed entries", async () => {
+    const { fn, calls } = fakeInvoke({
+      list_state_backups: () => [entry, null, "x", { id: 1 }, { ...entry, sizeBytes: "42" }],
+    });
+    expect(await listDesktopStateBackups(fn)).toEqual([entry]);
+    expect(calls.map((c) => c.cmd)).toEqual(["list_state_backups"]);
+    expect(await listDesktopStateBackups(fakeInvoke({ list_state_backups: () => "x" }).fn)).toBeNull();
+  });
+
+  it("resolves to null when listing fails", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await listDesktopStateBackups(fakeInvoke({}).fn)).toBeNull();
+    warnSpy.mockRestore();
+  });
+
+  it("creates and restores snapshots", async () => {
+    const { fn, calls } = fakeInvoke({
+      create_state_backup: () => entry,
+      restore_state_backup: () => ({ undo: entry, revision: 8 }),
+    });
+    expect(await createDesktopStateBackup(fn)).toEqual({ ok: true, backup: entry });
+    expect(await restoreDesktopStateBackup(entry.id, fn)).toEqual({ ok: true, undo: entry, revision: 8 });
+    expect(calls[1]).toEqual({ cmd: "restore_state_backup", args: { id: entry.id } });
+    const first = fakeInvoke({ restore_state_backup: () => ({ undo: null, revision: 1 }) }).fn;
+    expect(await restoreDesktopStateBackup(entry.id, first)).toEqual({ ok: true, undo: null, revision: 1 });
+  });
+
+  it("splits the error code from the message and reports unexpected answers", async () => {
+    const failing = (error: string) =>
+      fakeInvoke({
+        restore_state_backup: () => {
+          throw error;
+        },
+      }).fn;
+    expect(await restoreDesktopStateBackup("x", failing("backup_invalid_id: invalid backup id"))).toEqual({
+      ok: false,
+      code: "backup_invalid_id",
+      message: "invalid backup id",
+    });
+    expect(await restoreDesktopStateBackup("x", failing("boom"))).toEqual({
+      ok: false,
+      code: "backup_failed",
+      message: "boom",
+    });
+    const odd = fakeInvoke({ create_state_backup: () => null, restore_state_backup: () => ({}) }).fn;
+    expect(await createDesktopStateBackup(odd)).toMatchObject({ ok: false, code: "backup_failed" });
+    expect(await restoreDesktopStateBackup("x", odd)).toMatchObject({ ok: false, code: "backup_failed" });
+  });
+
+  it("waits for a running save and its mirror, and holds back later saves", async () => {
+    const order: string[] = [];
+    let finishMirror = (): void => undefined;
+    let finishRestore = (): void => undefined;
+    const { fn } = fakeInvoke({
+      storage_save_state: () => void order.push("save"),
+      restore_state_backup: () => {
+        order.push("restore");
+        return new Promise((resolve) => {
+          finishRestore = () => resolve({ undo: null, revision: 9 });
+        });
+      },
+    });
+    const mirror = new MemoryStoragePort();
+    vi.spyOn(mirror, "saveState").mockImplementation(() => {
+      order.push("mirror");
+      return new Promise((resolve) => {
+        finishMirror = resolve;
+      });
+    });
+    const port = new TauriStoragePort(fn, mirror);
+    const settle = () => new Promise((resolve) => realSetTimeout(resolve, 0));
+
+    const first = port.saveState(createDemoState());
+    await settle();
+    const restore = restoreDesktopStateBackup(entry.id, fn);
+    const second = port.saveState(createDemoState());
+    await settle();
+    expect(order).toEqual(["save", "mirror"]);
+
+    finishMirror();
+    await first;
+    await settle();
+    expect(order).toEqual(["save", "mirror", "restore"]);
+
+    finishRestore();
+    expect(await restore).toMatchObject({ ok: true, revision: 9 });
+    await settle();
+    expect(order).toEqual(["save", "mirror", "restore", "save", "mirror"]);
+    finishMirror();
+    await second;
+  });
+
+  it("lets saves continue after a failed restore", async () => {
+    const { fn, calls } = fakeInvoke({ storage_save_state: () => undefined });
+    expect(await restoreDesktopStateBackup(entry.id, fn)).toMatchObject({ ok: false });
+    await new TauriStoragePort(fn, new MemoryStoragePort()).saveState(createDemoState());
+    expect(calls.at(-1)?.cmd).toBe("storage_save_state");
   });
 });
 
