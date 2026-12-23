@@ -191,9 +191,15 @@ describe("App wiring", () => {
   it("gives the drawer every star event", async () => {
     await openApp();
     expect(shell.drawer).not.toHaveBeenCalled();
-    fireEvent.keyDown(document.body, { key: "Enter" });
-    // The drawer loads on demand: on a busy machine the key can come before its preload.
-    await waitFor(() => expect(shell.drawer).toHaveBeenCalled(), { timeout: 10_000 });
+    // The rows can show before the effect that listens for keys has run, and such an early key is
+    // lost. The drawer loads on demand too. So press until it is there.
+    await waitFor(
+      () => {
+        if (shell.drawer.mock.calls.length === 0) fireEvent.keyDown(document.body, { key: "Enter" });
+        expect(shell.drawer).toHaveBeenCalled();
+      },
+      { timeout: 10_000 },
+    );
     const { events } = shell.drawer.mock.lastCall![0] as { events: StarEvent[] };
     expect(events.length).toBeGreaterThan(0);
     expect(events).toHaveLength((shell.state as AsterismState).events.length);
