@@ -30,6 +30,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::backup::{self, BackupEntry, BackupError};
+use crate::window_state::STATE_FILE as WINDOW_STATE_FILE;
 
 const STATE_FILE: &str = "state.json";
 const CORRUPT_STATE_FILE: &str = "state.corrupt.json";
@@ -125,6 +126,118 @@ pub struct RestoredState {
     pub undo: Option<BackupEntry>,
     /// Revision given to the restored state.
     pub revision: u64,
+}
+
+/// Size and condition of the stored files. Holds only numbers and flags, no path, file name or
+/// content, so it can be pasted into a public issue.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageHealthReport {
+    pub state_exists: bool,
+    pub state_bytes: u64,
+    /// An unreadable state was set aside earlier. The current state may be fine.
+    pub has_corrupt_state: bool,
+    /// Snapshots that can be listed for a restore, and their size.
+    pub backup_count: usize,
+    pub backup_total_bytes: u64,
+    pub max_backups: usize,
+    pub cache_entry_count: usize,
+    pub cache_total_bytes: u64,
+    pub cache_max_entries: usize,
+    pub cache_max_bytes: u64,
+    /// Temp files of interrupted writes. The window geometry is written without the store lock, so
+    /// a write of it that is still running counts for a moment.
+    pub temp_file_count: usize,
+}
+
+/// Size of a regular file, `None` when there is none. Links are not followed and count as none.
+fn regular_file_size(path: &Path) -> std::io::Result<Option<u64>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => Ok(meta.is_file().then_some(meta.len())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Calls `visit` with the name and size of each regular file in `dir`. A missing folder has none,
+/// and links in it are skipped.
+fn visit_files(dir: &Path, mut visit: impl FnMut(&str, u64)) -> std::io::Result<()> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        // Does not follow links. A file that vanished in the meantime does not count.
+        match entry.metadata() {
+            Ok(meta) if meta.is_file() => visit(&name, meta.len()),
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+/// Whether `path` itself is a folder, not a link to one.
+fn is_plain_dir(path: &Path) -> std::io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => Ok(meta.is_dir()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Measures the files under `root` without changing any. Links inside `root` are never followed;
+/// `root` itself may be one, since the OS or the user chose where it is.
+///
+/// A missing file or folder counts as empty. One that cannot be read is an error, because zeros
+/// would look like an empty store.
+pub fn storage_health(root: &Path, limits: &CacheLimits) -> Result<StorageHealthReport, BackupError> {
+    let mut report = StorageHealthReport {
+        max_backups: backup::MAX_BACKUPS,
+        cache_max_entries: limits.max_entries,
+        cache_max_bytes: limits.max_total_bytes,
+        ..StorageHealthReport::default()
+    };
+    let state = regular_file_size(&root.join(STATE_FILE))?;
+    report.state_exists = state.is_some();
+    report.state_bytes = state.unwrap_or(0);
+    report.has_corrupt_state = regular_file_size(&root.join(CORRUPT_STATE_FILE))?.is_some();
+
+    let mut temps = 0;
+    visit_files(root, |name, _| {
+        let target = temp_target(name);
+        temps += usize::from(target.is_some_and(|t| [STATE_FILE, WINDOW_STATE_FILE].contains(&t)));
+    })?;
+
+    let backup_dir = root.join(BACKUP_DIR);
+    if is_plain_dir(&backup_dir)? {
+        for entry in backup::list_backups(&backup_dir)? {
+            report.backup_count += 1;
+            report.backup_total_bytes = report.backup_total_bytes.saturating_add(entry.size_bytes);
+        }
+        visit_files(&backup_dir, |name, _| {
+            let target = temp_target(name);
+            temps += usize::from(target.is_some_and(|t| backup::validate_backup_id(t).is_ok()));
+        })?;
+    }
+
+    let cache_dir = root.join(CACHE_DIR);
+    if is_plain_dir(&cache_dir)? {
+        visit_files(&cache_dir, |name, size| {
+            if is_cache_file_name(name) {
+                report.cache_entry_count += 1;
+                report.cache_total_bytes = report.cache_total_bytes.saturating_add(size);
+            } else if temp_target(name).is_some_and(is_cache_file_name) {
+                temps += 1;
+            }
+        })?;
+    }
+    report.temp_file_count = temps;
+    Ok(report)
 }
 
 struct CachedFile {
@@ -552,6 +665,13 @@ impl JsonStore {
         let undo = backup::restore_backup_with(&self.backup_dir(), &state_file, id, now, prepare)?;
         inner.seen = version;
         Ok(RestoredState { undo, revision: version.revision })
+    }
+
+    /// Measures the stored files. The lock keeps a running write from counting as a leftover.
+    pub fn health(&self) -> Result<StorageHealthReport, String> {
+        let _guard = self.lock();
+        // `BackupError` carries only the kind of an I/O error, never a path.
+        storage_health(&self.root, &self.limits).map_err(|e| format!("storage health check failed: {e}"))
     }
 
     /// Every crash leaves a temp file under a new process id, each as large as the state.
@@ -1548,5 +1668,358 @@ mod tests {
         assert!(restored["undo"]["createdUnixMs"].is_u64());
         let user_dir = dir.path().file_name().unwrap().to_str().unwrap();
         assert!(!restored.to_string().contains(user_dir));
+    }
+
+    // --- health report ---
+
+    const SNAPSHOT: &str = "state-backup-1700000000000.json";
+    const CACHED: &str = "0123456789abcdef.json";
+
+    fn health(dir: &tempfile::TempDir) -> StorageHealthReport {
+        storage_health(dir.path(), &CacheLimits::default()).unwrap()
+    }
+
+    /// The report of an empty store.
+    fn empty_report() -> StorageHealthReport {
+        StorageHealthReport {
+            max_backups: backup::MAX_BACKUPS,
+            cache_max_entries: MAX_CACHE_ENTRIES,
+            cache_max_bytes: MAX_CACHE_TOTAL_BYTES,
+            ..StorageHealthReport::default()
+        }
+    }
+
+    /// Writes `len` bytes to `path` below the data folder.
+    fn plant(dir: &tempfile::TempDir, path: &str, len: usize) {
+        let path = dir.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, vec![b'x'; len]).unwrap();
+    }
+
+    /// Returns false where Windows refuses to create file links without extra rights.
+    fn link_file(target: &Path, link: &Path) -> bool {
+        #[cfg(unix)]
+        return std::os::unix::fs::symlink(target, link).map(|()| true).unwrap();
+        #[cfg(windows)]
+        return std::os::windows::fs::symlink_file(target, link).is_ok();
+    }
+
+    /// Links a folder. Windows uses a junction, which needs no extra rights.
+    fn link_dir(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        #[cfg(windows)]
+        {
+            let mut mklink = std::process::Command::new("cmd");
+            let made = mklink.args(["/C", "mklink", "/J"]).arg(link).arg(target).output().unwrap();
+            assert!(made.status.success());
+        }
+    }
+
+    #[test]
+    fn health_of_an_empty_folder_is_zero() {
+        assert_eq!(health(&tempfile::tempdir().unwrap()), empty_report());
+    }
+
+    #[test]
+    fn health_of_a_missing_folder_is_zero_and_creates_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("missing");
+        assert_eq!(storage_health(&root, &CacheLimits::default()), Ok(empty_report()));
+        assert!(!root.exists());
+    }
+
+    #[test]
+    fn health_measures_the_saved_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        store.save_state(&json!({ "n": 1 })).unwrap();
+        let expected = StorageHealthReport { state_exists: true, state_bytes: 7, ..empty_report() };
+        assert_eq!(store.health(), Ok(expected));
+    }
+
+    #[test]
+    fn health_reports_an_empty_state_file_as_existing() {
+        let dir = tempfile::tempdir().unwrap();
+        plant(&dir, STATE_FILE, 0);
+        assert_eq!(health(&dir), StorageHealthReport { state_exists: true, ..empty_report() });
+    }
+
+    #[test]
+    fn health_does_not_take_a_folder_for_a_state_file() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join(STATE_FILE)).unwrap();
+        fs::create_dir(dir.path().join(CORRUPT_STATE_FILE)).unwrap();
+        assert_eq!(health(&dir), empty_report());
+    }
+
+    #[test]
+    fn health_flags_a_state_that_was_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        plant(&dir, STATE_FILE, 9);
+        assert!(!store.health().unwrap().has_corrupt_state);
+        assert_eq!(store.load_state(), Ok(None));
+        assert_eq!(store.health(), Ok(StorageHealthReport { has_corrupt_state: true, ..empty_report() }));
+    }
+
+    #[test]
+    fn health_keeps_the_corrupt_flag_after_a_new_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        plant(&dir, STATE_FILE, 9);
+        store.save_state(&json!({})).unwrap();
+        let report = store.health().unwrap();
+        assert!(report.state_exists && report.has_corrupt_state);
+    }
+
+    #[test]
+    fn health_counts_what_the_backup_list_shows() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        store.save_state(&json!({ "n": 1 })).unwrap();
+        for _ in 0..backup::MAX_BACKUPS + 2 {
+            store.create_backup().unwrap();
+        }
+        let listed = store.list_backups().unwrap();
+        let report = store.health().unwrap();
+        assert_eq!(report.backup_count, backup::MAX_BACKUPS);
+        assert_eq!(report.backup_count, listed.len());
+        assert_eq!(report.backup_total_bytes, listed.iter().map(|b| b.size_bytes).sum::<u64>());
+    }
+
+    #[test]
+    fn health_ignores_foreign_and_empty_backup_files() {
+        let dir = tempfile::tempdir().unwrap();
+        plant(&dir, "backups/notes.json", 50);
+        plant(&dir, "backups/state-backup-1.json", 50);
+        plant(&dir, &format!("backups/{SNAPSHOT}"), 0);
+        fs::create_dir(dir.path().join("backups/state-backup-1700000000001.json")).unwrap();
+        assert_eq!(health(&dir), empty_report());
+    }
+
+    #[test]
+    fn health_measures_the_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        for key in ["a", "b", "c"] {
+            store.set_cache(key, &json!({ "body": key })).unwrap();
+        }
+        let report = store.health().unwrap();
+        let on_disk: u64 =
+            fs::read_dir(dir.path().join(CACHE_DIR)).unwrap().map(|e| e.unwrap().metadata().unwrap().len()).sum();
+        assert_eq!((report.cache_entry_count, report.cache_total_bytes), (3, on_disk));
+    }
+
+    #[test]
+    fn health_ignores_foreign_cache_files() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["readme.txt", "0123.json", "0123456789ABCDEF.json", "0123456789abcdef.json.bak"] {
+            plant(&dir, &format!("cache/{name}"), 10);
+        }
+        plant(&dir, &format!("cache/nested/{CACHED}"), 10);
+        assert_eq!(health(&dir), empty_report());
+    }
+
+    #[test]
+    fn health_reports_the_limits_in_use() {
+        let dir = tempfile::tempdir().unwrap();
+        let limits = CacheLimits { max_entries: 3, max_total_bytes: 99, max_entry_bytes: 9 };
+        let report = JsonStore::with_cache_limits(dir.path().to_path_buf(), limits).health().unwrap();
+        assert_eq!((report.cache_max_entries, report.cache_max_bytes), (3, 99));
+        assert_eq!(report.max_backups, 5);
+    }
+
+    #[test]
+    fn health_reports_a_cache_above_its_limits_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        plant(&dir, &format!("cache/{CACHED}"), 10);
+        plant(&dir, "cache/fedcba9876543210.json", 10);
+        let limits = CacheLimits { max_entries: 1, max_total_bytes: 5, max_entry_bytes: 5 };
+        let report = storage_health(dir.path(), &limits).unwrap();
+        assert_eq!((report.cache_entry_count, report.cache_total_bytes), (2, 20));
+    }
+
+    #[test]
+    fn health_counts_leftover_temp_files_in_every_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        plant(&dir, ".state.json.1.tmp", 5);
+        plant(&dir, ".state.json.22.tmp", 5);
+        plant(&dir, ".window-state.json.1.tmp", 5);
+        plant(&dir, &format!("backups/.{SNAPSHOT}.1.tmp"), 5);
+        plant(&dir, &format!("cache/.{CACHED}.1.tmp"), 5);
+        assert_eq!(health(&dir), StorageHealthReport { temp_file_count: 5, ..empty_report() });
+    }
+
+    #[test]
+    fn health_ignores_foreign_temp_files() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a.tmp", ".other.json.1.tmp", ".state.json.tmp", ".state.json.x.tmp", "state.json.1.tmp"] {
+            plant(&dir, name, 5);
+            plant(&dir, &format!("backups/{name}"), 5);
+            plant(&dir, &format!("cache/{name}"), 5);
+        }
+        fs::create_dir(dir.path().join(".state.json.1.tmp")).unwrap();
+        assert_eq!(health(&dir), empty_report());
+    }
+
+    #[test]
+    fn health_changes_no_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = SystemTime::now() - 2 * STALE_TEMP_AGE;
+        let files = [
+            STATE_FILE.to_string(),
+            ".state.json.1.tmp".to_string(),
+            format!("backups/.{SNAPSHOT}.1.tmp"),
+            format!("cache/{CACHED}"),
+            format!("cache/.{CACHED}.1.tmp"),
+        ];
+        for name in &files {
+            plant(&dir, name, 5);
+            File::options().write(true).open(dir.path().join(name)).unwrap().set_modified(old).unwrap();
+        }
+        let before = store_in(&dir).health().unwrap();
+        assert_eq!(before.temp_file_count, 3);
+        assert_eq!(store_in(&dir).health(), Ok(before));
+        for name in &files {
+            let path = dir.path().join(name);
+            assert_eq!(fs::read(&path).unwrap(), b"xxxxx", "{name}");
+            assert_eq!(epoch_ms(fs::metadata(&path).unwrap().modified().unwrap()), epoch_ms(old), "{name}");
+        }
+    }
+
+    #[test]
+    fn health_skips_linked_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        plant(&outside, "target", 1000);
+        fs::create_dir(dir.path().join(BACKUP_DIR)).unwrap();
+        fs::create_dir(dir.path().join(CACHE_DIR)).unwrap();
+        for name in [
+            STATE_FILE.to_string(),
+            CORRUPT_STATE_FILE.to_string(),
+            ".state.json.1.tmp".to_string(),
+            format!("backups/{SNAPSHOT}"),
+            format!("backups/.{SNAPSHOT}.1.tmp"),
+            format!("cache/{CACHED}"),
+            format!("cache/.{CACHED}.1.tmp"),
+        ] {
+            if !link_file(&outside.path().join("target"), &dir.path().join(name)) {
+                return;
+            }
+        }
+        assert_eq!(health(&dir), empty_report());
+    }
+
+    #[test]
+    fn health_skips_dangling_links() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [STATE_FILE, CORRUPT_STATE_FILE, BACKUP_DIR, CACHE_DIR] {
+            if !link_file(&dir.path().join("nowhere"), &dir.path().join(name)) {
+                return;
+            }
+        }
+        assert_eq!(health(&dir), empty_report());
+    }
+
+    #[test]
+    fn health_does_not_enter_linked_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        plant(&outside, SNAPSHOT, 10);
+        plant(&outside, CACHED, 10);
+        plant(&outside, &format!(".{CACHED}.1.tmp"), 10);
+        link_dir(outside.path(), &dir.path().join(BACKUP_DIR));
+        link_dir(outside.path(), &dir.path().join(CACHE_DIR));
+        assert_eq!(health(&dir), empty_report());
+    }
+
+    #[test]
+    fn health_works_when_the_data_folder_itself_is_a_link() {
+        let real = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        plant(&real, STATE_FILE, 10);
+        let root = other.path().join("data");
+        link_dir(real.path(), &root);
+        let report = storage_health(&root, &CacheLimits::default()).unwrap();
+        assert_eq!(report.state_bytes, 10);
+    }
+
+    #[test]
+    fn health_treats_files_in_place_of_folders_as_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        plant(&dir, BACKUP_DIR, 10);
+        plant(&dir, CACHE_DIR, 10);
+        assert_eq!(health(&dir), empty_report());
+    }
+
+    #[test]
+    fn health_errors_carry_no_path() {
+        let dir = tempfile::tempdir().unwrap();
+        plant(&dir, "ghp_secret_folder", 1);
+        // Listing a file fails everywhere, but Windows reports a path below one as missing.
+        let error = JsonStore::new(dir.path().join("ghp_secret_folder")).health().unwrap_err();
+        assert!(error.starts_with("storage health check failed: "), "{error}");
+        assert!(!error.contains("ghp_"), "{error}");
+        assert!(!error.contains(dir.path().file_name().unwrap().to_str().unwrap()), "{error}");
+    }
+
+    #[test]
+    fn health_json_has_only_the_documented_numbers_and_flags() {
+        let dir = tempfile::tempdir().unwrap();
+        plant(&dir, STATE_FILE, 10);
+        plant(&dir, CORRUPT_STATE_FILE, 10);
+        plant(&dir, &format!("backups/{SNAPSHOT}"), 20);
+        plant(&dir, &format!("cache/{CACHED}"), 30);
+        plant(&dir, ".state.json.1.tmp", 10);
+        assert_eq!(
+            serde_json::to_value(health(&dir)).unwrap(),
+            json!({
+                "stateExists": true,
+                "stateBytes": 10,
+                "hasCorruptState": true,
+                "backupCount": 1,
+                "backupTotalBytes": 20,
+                "maxBackups": 5,
+                "cacheEntryCount": 1,
+                "cacheTotalBytes": 30,
+                "cacheMaxEntries": 2000,
+                "cacheMaxBytes": 134_217_728,
+                "tempFileCount": 1,
+            })
+        );
+    }
+
+    #[test]
+    fn health_json_reveals_neither_the_home_folder_nor_stored_data() {
+        let home = tempfile::tempdir().unwrap();
+        let store = JsonStore::new(home.path().join("alice").join("dev.asterism.desktop"));
+        store.save_state(&json!({ "token": "ghp_secret_value", "notes": "private" })).unwrap();
+        store.create_backup().unwrap();
+        store.set_cache("https://api.github.com/?token=ghp_secret_value", &json!({ "body": "private" })).unwrap();
+        let report = store.health().unwrap();
+        assert_eq!((report.backup_count, report.cache_entry_count), (1, 1));
+        let text = serde_json::to_string(&report).unwrap().to_lowercase();
+        let home_name = home.path().file_name().unwrap().to_str().unwrap().to_lowercase();
+        for private in [home_name.as_str(), "alice", "ghp_", "token", "secret", "private", "github", "/", "\\"] {
+            assert!(!text.contains(private), "{private}");
+        }
+    }
+
+    #[test]
+    fn health_waits_for_a_running_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        std::thread::scope(|scope| {
+            let writer = scope.spawn(|| {
+                for n in 0..30 {
+                    store.save_state(&json!({ "n": n })).unwrap();
+                }
+            });
+            while !writer.is_finished() {
+                assert_eq!(store.health().unwrap().temp_file_count, 0);
+            }
+        });
+        assert!(store.health().unwrap().state_exists);
     }
 }
