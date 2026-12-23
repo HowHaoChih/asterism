@@ -18,7 +18,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { Check, Copy, DownloadSimple, Paperclip, Warning, X } from "@phosphor-icons/react";
+import { Check, Copy, DownloadSimple, Info, Paperclip, Warning, X } from "@phosphor-icons/react";
 import { useDialogFocus } from "../hooks/useDialogFocus";
 import { downloadTextFile } from "../lib/download";
 
@@ -132,6 +132,8 @@ export interface PackDialogStrings {
   copyFailed: string;
   download: string;
   emptyExport: string;
+  /** Shown when the pack cannot hold everything; takes {exported} and {total}. */
+  exportLimit: string;
   pasteLabel: string;
   pastePlaceholder: string;
   fileLabel: string;
@@ -170,6 +172,7 @@ export const PACK_STRINGS: Record<PackDialogLocale, PackDialogStrings> = {
     copyFailed: "複製失敗，請允許使用剪貼簿。",
     download: "下載分享包",
     emptyExport: "尚未選取任何專案，先挑幾個再匯出。",
+    exportLimit: "每份分享包有數量上限：本次匯出前 {exported} 筆，總計 {total} 筆。",
     pasteLabel: "貼上分享包 JSON",
     pastePlaceholder: "把別人分享的 asterism.pack.v1 JSON 貼在這裡。",
     fileLabel: "選擇 .json 檔案",
@@ -212,6 +215,7 @@ export const PACK_STRINGS: Record<PackDialogLocale, PackDialogStrings> = {
     copyFailed: "复制失败，请允许使用剪贴板。",
     download: "下载分享包",
     emptyExport: "还没有选取任何项目，先挑几个再导出。",
+    exportLimit: "每份分享包有数量上限：本次导出前 {exported} 个，总计 {total} 个。",
     pasteLabel: "粘贴分享包 JSON",
     pastePlaceholder: "把别人分享的 asterism.pack.v1 JSON 粘贴到这里。",
     fileLabel: "选择 .json 文件",
@@ -254,6 +258,7 @@ export const PACK_STRINGS: Record<PackDialogLocale, PackDialogStrings> = {
     copyFailed: "Copy failed. Allow clipboard access and try again.",
     download: "Download pack",
     emptyExport: "No repository selected yet. Pick a few before exporting.",
+    exportLimit: "A pack has a size limit: this one exports the first {exported} of {total} repositories.",
     pasteLabel: "Paste a pack JSON",
     pastePlaceholder: "Paste somebody else's asterism.pack.v1 JSON here.",
     fileLabel: "Choose a .json file",
@@ -296,6 +301,7 @@ export const PACK_STRINGS: Record<PackDialogLocale, PackDialogStrings> = {
     copyFailed: "コピーできませんでした。クリップボードの使用を許可してください。",
     download: "パックをダウンロード",
     emptyExport: "まだプロジェクトが選ばれていません。いくつか選んでから出力してください。",
+    exportLimit: "パックには件数の上限があります。全 {total} 件のうち先頭の {exported} 件を出力します。",
     pasteLabel: "パックの JSON を貼り付け",
     pastePlaceholder: "他の人が共有した asterism.pack.v1 JSON をここに貼り付けます。",
     fileLabel: ".json ファイルを選ぶ",
@@ -338,6 +344,7 @@ export const PACK_STRINGS: Record<PackDialogLocale, PackDialogStrings> = {
     copyFailed: "복사하지 못했습니다. 클립보드 사용을 허용하세요.",
     download: "팩 다운로드",
     emptyExport: "아직 선택한 프로젝트가 없습니다. 몇 개 고른 뒤 내보내세요.",
+    exportLimit: "팩에 담을 수 있는 수에는 제한이 있습니다. 전체 {total}개 중 처음 {exported}개를 내보냅니다.",
     pasteLabel: "팩 JSON 붙여넣기",
     pastePlaceholder: "다른 사람이 공유한 asterism.pack.v1 JSON을 붙여넣으세요.",
     fileLabel: ".json 파일 선택",
@@ -496,6 +503,15 @@ export function normalizePackItems(items: readonly PackRepoItem[]): PackRepoItem
   return out;
 }
 
+/** How many distinct, valid repositories were offered, before the cap. */
+export function countPackItems(items: readonly PackRepoItem[]): number {
+  const seen = new Set<string>();
+  for (const item of items ?? []) {
+    if (isValidPackFullName(item?.fullName)) seen.add(item.fullName.toLowerCase());
+  }
+  return seen.size;
+}
+
 /** The canonical JSON form: two-space indent, one trailing newline. */
 export function serializePackJson(bundle: PackPreviewSuccess["bundle"]): string {
   return `${JSON.stringify(bundle, null, 2)}\n`;
@@ -612,7 +628,8 @@ export function CollectionPackDialog({
   onConfirmImport,
   onClose,
 }: CollectionPackDialogProps) {
-  const strings = PACK_STRINGS[resolvePackLocale(locale)];
+  const packLocale = resolvePackLocale(locale);
+  const strings = PACK_STRINGS[packLocale];
   const [tab, setTab] = useState<PackDialogTab>(initialTab);
   const [title, setTitle] = useState(defaultTitle);
   const [summary, setSummary] = useState("");
@@ -685,6 +702,13 @@ export function CollectionPackDialog({
 
   const items = useMemo(() => exportItems ?? [], [exportItems]);
   const isEmpty = items.length === 0;
+  const limitNotice = useMemo(() => {
+    const total = countPackItems(items);
+    if (total <= PACK_MAX_ITEMS) return null;
+    return strings.exportLimit
+      .replace("{exported}", PACK_MAX_ITEMS.toLocaleString(packLocale))
+      .replace("{total}", total.toLocaleString(packLocale));
+  }, [items, packLocale, strings.exportLimit]);
 
   const preview: PackPreviewResult | null = useMemo(() => {
     const text = rawImport.trim();
@@ -967,6 +991,18 @@ export function CollectionPackDialog({
                 </div>
               </fieldset>
 
+              {limitNotice ? (
+                <p
+                  id="collection-pack-export-limit"
+                  data-testid="collection-pack-export-limit"
+                  className="m-0 flex items-start gap-2 rounded-[var(--radius-md)] border border-solid border-[var(--border)] px-3 py-2.5 text-[12.5px] leading-[1.5]"
+                  style={{ background: "var(--surface-subtle)", color: "var(--ink-secondary)" }}
+                >
+                  <Info size={15} aria-hidden="true" className="mt-0.5 shrink-0" />
+                  <span className="min-w-0 tabular">{limitNotice}</span>
+                </p>
+              ) : null}
+
               {isEmpty ? (
                 <p
                   className="m-0 rounded-[var(--radius-md)] border border-solid border-[var(--border)] px-3 py-3 text-[12.5px]"
@@ -1144,6 +1180,7 @@ export function CollectionPackDialog({
                 type="button"
                 onClick={() => void copyExport()}
                 disabled={isEmpty}
+                aria-describedby={limitNotice ? "collection-pack-export-limit" : undefined}
                 className={`btn-secondary ${ACTION_CLASS}`}
               >
                 {copyStatus === "copied" ? (
@@ -1157,6 +1194,7 @@ export function CollectionPackDialog({
                 type="button"
                 onClick={downloadExport}
                 disabled={isEmpty}
+                aria-describedby={limitNotice ? "collection-pack-export-limit" : undefined}
                 className={`btn-primary ${ACTION_CLASS}`}
               >
                 <DownloadSimple size={15} aria-hidden="true" />

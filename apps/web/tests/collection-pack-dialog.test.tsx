@@ -7,8 +7,10 @@ import {
   CollectionPackDialog,
   PACK_LOCALES,
   PACK_MAX_BYTES,
+  PACK_MAX_ITEMS,
   PACK_STRINGS,
   buildPackBundle,
+  countPackItems,
   isPackTooLarge,
   normalizePackItems,
   packFilename,
@@ -302,6 +304,65 @@ describe("CollectionPackDialog — export", () => {
     expect(exportPreview()).toContain("<b>bold</b> title");
     expect(dialog().querySelector("script")).toBeNull();
     expect(dialog().querySelector("b")).toBeNull();
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Export limit                                                                */
+/* -------------------------------------------------------------------------- */
+
+describe("CollectionPackDialog — export limit", () => {
+  const many = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({ fullName: `acme/repo-${index}` }));
+  const notice = () => screen.queryByTestId("collection-pack-export-limit");
+
+  it("stays quiet while everything fits", () => {
+    renderDialog({ exportItems: many(PACK_MAX_ITEMS) });
+    expect(notice()).toBeNull();
+    expect(button("Download pack").hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("appears from the first repository that is left out", () => {
+    renderDialog({ exportItems: many(PACK_MAX_ITEMS + 1) });
+    expect(notice()?.textContent).toContain("first 500 of 501 repositories");
+  });
+
+  it("reports the number the pack really carries", () => {
+    renderDialog({ exportItems: many(1234) });
+    expect(JSON.parse(exportPreview()).items).toHaveLength(500);
+    expect(notice()?.textContent).toContain("500 of 1,234");
+  });
+
+  it.each([
+    ["zh-TW", "本次匯出前 500 筆，總計 1,234 筆"],
+    ["zh-CN", "本次导出前 500 个，总计 1,234 个"],
+    ["en", "the first 500 of 1,234 repositories"],
+    ["ja", "全 1,234 件のうち先頭の 500 件"],
+    ["ko", "전체 1,234개 중 처음 500개"],
+  ] as const)("explains the limit in %s", (locale, text) => {
+    renderDialog({ locale, exportItems: many(1234) });
+    expect(notice()?.textContent).toContain(text);
+    expect(notice()?.textContent).not.toMatch(/[{}]/);
+  });
+
+  it("ignores duplicates and malformed names", () => {
+    const items = [...many(PACK_MAX_ITEMS), { fullName: "ACME/repo-1" }, { fullName: "broken" }];
+    expect(countPackItems(items)).toBe(PACK_MAX_ITEMS);
+    renderDialog({ exportItems: items });
+    expect(notice()).toBeNull();
+  });
+
+  it("describes the export buttons without interrupting as an alert", () => {
+    renderDialog({ exportItems: many(501) });
+    for (const name of ["Copy pack", "Download pack"]) {
+      expect(button(name).getAttribute("aria-describedby")).toBe(notice()!.id);
+    }
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("belongs to the export tab only", () => {
+    renderDialog({ exportItems: many(501), initialTab: "import" });
+    expect(notice()?.closest('[role="tabpanel"]')?.hasAttribute("hidden")).toBe(true);
   });
 });
 

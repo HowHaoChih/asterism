@@ -10,9 +10,10 @@
  * - Feature vectors are weighted token bags built from topics (heaviest), personal
  *   tags, the repository name and the description. The language is a weak separate
  *   signal: it nudges the score but never clusters two unrelated projects.
- * - Pairing is pruned with an inverted index, so a library of a few thousand
- *   starred projects never costs an O(N^2) sweep. Tokens carried by more than a
- *   quarter of the library are treated as noise and never open a pair.
+ * - Pairing walks an inverted index held in flat typed arrays, one repository at a
+ *   time, so memory stays linear in the library however many pairs a popular topic
+ *   opens. Tokens carried by more than a quarter of the library are treated as
+ *   noise and never open a pair.
  * - Clustering is greedy and order independent: the same input always produces the
  *   same clusters, the same members and the same primary pick.
  */
@@ -97,18 +98,25 @@ const GENERIC_TOKEN_RATIO = 0.25;
  * a small library without a single cluster.
  */
 const GENERIC_MIN_REPOS = 20;
-/** Beyond this many members a cluster is scored on its edges instead of all pairs. */
+/**
+ * Up to this many members, a cluster must also hold together on average over all its
+ * pairs. A larger one is held together by its edges, which all pass the threshold.
+ */
 const FULL_PAIRWISE_LIMIT = 32;
 
 /** The nudge two projects of the same language get; far below the cluster threshold. */
 const LANGUAGE_BONUS = 0.04;
 
-const TOPIC_WEIGHT = 3;
-const TOPIC_PART_WEIGHT = 1.6;
-const TAG_WEIGHT = 2.2;
-const TAG_PART_WEIGHT = 1.2;
-const NAME_WEIGHT = 1.6;
-const DESCRIPTION_WEIGHT = 1;
+/**
+ * Field weights in fifths (a topic counts 3, a description word 1). Whole numbers
+ * keep every dot product exact, so a score never depends on the summation order.
+ */
+const TOPIC_WEIGHT = 15;
+const TOPIC_PART_WEIGHT = 8;
+const TAG_WEIGHT = 11;
+const TAG_PART_WEIGHT = 6;
+const NAME_WEIGHT = 8;
+const DESCRIPTION_WEIGHT = 5;
 
 /** Stars are log scaled, so the ceiling is reached far beyond a realistic library. */
 const STAR_CEILING = 100_000;
@@ -213,6 +221,8 @@ interface RepoFeatures {
   /** The tokens that came from a topic, used to open a pair on their own. */
   topicTokens: Set<string>;
   language: string;
+  /** Euclidean length of the token weights. */
+  norm: number;
 }
 
 const featureCache = new WeakMap<object, RepoFeatures>();
@@ -257,14 +267,14 @@ function extractFeatures(repo: OverlapCandidateRepo): RepoFeatures {
 
   const language = typeof repo?.language === "string" ? repo.language.trim().toLowerCase() : "";
 
-  const features: RepoFeatures = { tokens, topicTokens, language };
+  const features: RepoFeatures = { tokens, topicTokens, language, norm: normOf(tokens) };
   featureCache.set(repo as unknown as object, features);
   return features;
 }
 
-function normOf(features: RepoFeatures): number {
+function normOf(tokens: ReadonlyMap<string, number>): number {
   let sum = 0;
-  for (const weight of features.tokens.values()) sum += weight * weight;
+  for (const weight of tokens.values()) sum += weight * weight;
   return Math.sqrt(sum);
 }
 
@@ -278,32 +288,35 @@ function roundTo(value: number, digits: number): number {
   return Math.round(value * factor) / factor;
 }
 
-interface PairScore {
-  score: number;
-  sharedConcepts: string[];
+/** Weighted cosine from its parts, with the language as a weak extra nudge. */
+function cosineScore(dot: number, normA: number, normB: number, sameLanguage: boolean): number {
+  const cosine = normA > 0 && normB > 0 ? dot / (normA * normB) : 0;
+  return clamp(sameLanguage ? cosine + LANGUAGE_BONUS : cosine, 0, 1);
 }
 
-/** Weighted cosine of two token bags, with the language as a weak extra nudge. */
-function scoreFeatures(a: RepoFeatures, b: RepoFeatures): PairScore {
+/** The similarity of two token bags, without naming what they share. */
+function similarityOf(a: RepoFeatures, b: RepoFeatures): number {
   const [small, large] =
     a.tokens.size <= b.tokens.size ? [a.tokens, b.tokens] : [b.tokens, a.tokens];
   let dot = 0;
-  const shared: { token: string; weight: number }[] = [];
   for (const [token, weight] of small) {
     const other = large.get(token);
-    if (other === undefined) continue;
-    dot += weight * other;
-    shared.push({ token, weight: weight * other });
+    if (other !== undefined) dot += weight * other;
   }
-  const normA = normOf(a);
-  const normB = normOf(b);
-  let score = normA > 0 && normB > 0 ? dot / (normA * normB) : 0;
-  if (a.language && a.language === b.language) score += LANGUAGE_BONUS;
-  score = clamp(score, 0, 1);
+  return cosineScore(dot, a.norm, b.norm, a.language !== "" && a.language === b.language);
+}
+
+/** The tokens two bags share, heaviest first. */
+function sharedTokensOf(a: RepoFeatures, b: RepoFeatures): string[] {
+  const shared: { token: string; weight: number }[] = [];
+  for (const [token, weight] of a.tokens) {
+    const other = b.tokens.get(token);
+    if (other !== undefined) shared.push({ token, weight: weight * other });
+  }
   shared.sort((x, y) =>
     y.weight === x.weight ? compareTokens(x.token, y.token) : y.weight - x.weight,
   );
-  return { score, sharedConcepts: shared.map((entry) => entry.token) };
+  return shared.map((entry) => entry.token);
 }
 
 /**
@@ -317,10 +330,11 @@ export function computeRepoOverlapSimilarity(
   a: OverlapCandidateRepo,
   b: OverlapCandidateRepo,
 ): { score: number; sharedConcepts: string[] } {
-  const result = scoreFeatures(extractFeatures(a), extractFeatures(b));
+  const featuresA = extractFeatures(a);
+  const featuresB = extractFeatures(b);
   return {
-    score: roundTo(result.score, 4),
-    sharedConcepts: result.sharedConcepts.slice(0, MAX_PAIR_CONCEPTS),
+    score: roundTo(similarityOf(featuresA, featuresB), 4),
+    sharedConcepts: sharedTokensOf(featuresA, featuresB).slice(0, MAX_PAIR_CONCEPTS),
   };
 }
 
@@ -464,6 +478,207 @@ function slugOf(text: string): string {
   return slug || "cluster";
 }
 
+/** Mean similarity over every pair of the given repositories. */
+function meanSimilarityOf(features: readonly RepoFeatures[]): number {
+  let sum = 0;
+  let pairs = 0;
+  for (let x = 0; x < features.length; x++) {
+    for (let y = x + 1; y < features.length; y++) {
+      sum += similarityOf(features[x]!, features[y]!);
+      pairs += 1;
+    }
+  }
+  return pairs === 0 ? 0 : sum / pairs;
+}
+
+interface TokenIndex {
+  /** Repository i owns the entries from offsets[i] up to offsets[i + 1]. */
+  offsets: Int32Array;
+  tokenIds: Int32Array;
+  weights: Int32Array;
+  /** 1 when the entry came from a topic. */
+  fromTopic: Uint8Array;
+  /** How many repositories carry each token. */
+  frequency: Int32Array;
+}
+
+/** Gives every token a number and lays all token bags out in flat arrays. */
+function indexTokens(features: readonly RepoFeatures[]): TokenIndex {
+  const offsets = new Int32Array(features.length + 1);
+  features.forEach((feature, i) => {
+    offsets[i + 1] = offsets[i]! + feature.tokens.size;
+  });
+  const total = offsets[features.length]!;
+  const tokenIds = new Int32Array(total);
+  const weights = new Int32Array(total);
+  const fromTopic = new Uint8Array(total);
+  const frequency = new Int32Array(total);
+  const ids = new Map<string, number>();
+  let entry = 0;
+  for (const feature of features) {
+    for (const [token, weight] of feature.tokens) {
+      let id = ids.get(token);
+      if (id === undefined) {
+        id = ids.size;
+        ids.set(token, id);
+      }
+      tokenIds[entry] = id;
+      weights[entry] = weight;
+      fromTopic[entry] = feature.topicTokens.has(token) ? 1 : 0;
+      frequency[id] = frequency[id]! + 1;
+      entry += 1;
+    }
+  }
+  return { offsets, tokenIds, weights, fromTopic, frequency: frequency.slice(0, ids.size) };
+}
+
+/**
+ * The groups of two or more repositories linked by overlap, as ascending indexes.
+ *
+ * Repositories are taken one at a time. Walking the postings of its tokens adds up
+ * the evidence and the dot product against every later repository in reusable
+ * arrays, so no pair is ever stored. Generic tokens never open a pair but still
+ * count in its score; they are added only when they could lift it over the bar.
+ */
+function connectedComponents(
+  features: readonly RepoFeatures[],
+  minSimilarity: number,
+): number[][] {
+  const count = features.length;
+  const { offsets, tokenIds, weights, fromTopic, frequency } = indexTokens(features);
+
+  // Tokens carried by more than a quarter of the library describe no group.
+  const genericSlot = new Int32Array(frequency.length).fill(-1);
+  let genericCount = 0;
+  for (let id = 0; id < frequency.length; id++) {
+    const carriers = frequency[id]!;
+    if (carriers / count > GENERIC_TOKEN_RATIO && carriers >= GENERIC_MIN_REPOS) {
+      genericSlot[id] = genericCount;
+      genericCount += 1;
+    }
+  }
+
+  // Postings: for every token, the repositories carrying it in ascending order.
+  const postingStart = new Int32Array(frequency.length + 1);
+  for (let id = 0; id < frequency.length; id++) {
+    postingStart[id + 1] = postingStart[id]! + frequency[id]!;
+  }
+  const cursor = postingStart.slice(0, frequency.length);
+  const postingRepo = new Int32Array(tokenIds.length);
+  const postingWeight = new Int32Array(tokenIds.length);
+  const postingTopic = new Uint8Array(tokenIds.length);
+  // One row of generic token weights per repository, and the length of that row.
+  const genericWeights = new Uint8Array(count * genericCount);
+  const genericNorm = new Float64Array(count);
+  for (let i = 0; i < count; i++) {
+    let genericSquares = 0;
+    for (let entry = offsets[i]!; entry < offsets[i + 1]!; entry++) {
+      const id = tokenIds[entry]!;
+      const weight = weights[entry]!;
+      const at = cursor[id]!;
+      cursor[id] = at + 1;
+      postingRepo[at] = i;
+      postingWeight[at] = weight;
+      postingTopic[at] = fromTopic[entry]!;
+      const slot = genericSlot[id]!;
+      if (slot >= 0) {
+        genericWeights[i * genericCount + slot] = weight;
+        genericSquares += weight * weight;
+      }
+    }
+    genericNorm[i] = Math.sqrt(genericSquares);
+  }
+
+  const parent = new Int32Array(count);
+  for (let i = 0; i < count; i++) parent[i] = i;
+  const find = (x: number): number => {
+    let node = x;
+    while (parent[node] !== node) {
+      parent[node] = parent[parent[node]!]!;
+      node = parent[node]!;
+    }
+    return node;
+  };
+
+  const languageIds = new Map<string, number>([["", 0]]);
+  const language = Int32Array.from(features, (feature) => {
+    const known = languageIds.get(feature.language);
+    if (known !== undefined) return known;
+    const id = languageIds.size;
+    languageIds.set(feature.language, id);
+    return id;
+  });
+  const norm = Float64Array.from(features, (feature) => feature.norm);
+
+  // Rewound cursors: each repository steps past itself, leaving only later ones.
+  cursor.set(postingStart.subarray(0, frequency.length));
+  // One shared word is noise (1 point); two words or one shared topic (2) are a signal.
+  const evidence = new Int32Array(count);
+  const dots = new Int32Array(count);
+  const touched = new Int32Array(count);
+
+  for (let i = 0; i < count; i++) {
+    let touchedCount = 0;
+    for (let entry = offsets[i]!; entry < offsets[i + 1]!; entry++) {
+      const id = tokenIds[entry]!;
+      if (genericSlot[id]! >= 0) continue;
+      const from = cursor[id]! + 1;
+      cursor[id] = from;
+      const to = postingStart[id + 1]!;
+      const weight = weights[entry]!;
+      const topic = fromTopic[entry]!;
+      for (let at = from; at < to; at++) {
+        const j = postingRepo[at]!;
+        const seen = evidence[j]!;
+        if (seen === 0) {
+          touched[touchedCount] = j;
+          touchedCount += 1;
+        }
+        evidence[j] = seen + 1 + (topic & postingTopic[at]!);
+        dots[j] = dots[j]! + weight * postingWeight[at]!;
+      }
+    }
+
+    const normI = norm[i]!;
+    const genericNormI = genericNorm[i]!;
+    const languageI = language[i]!;
+    const row = i * genericCount;
+    let rootI = find(i);
+    for (let k = 0; k < touchedCount; k++) {
+      const j = touched[k]!;
+      const points = evidence[j]!;
+      let dot = dots[j]!;
+      evidence[j] = 0;
+      dots[j] = 0;
+      if (points < 2) continue;
+      const sameLanguage = languageI !== 0 && languageI === language[j];
+      const normJ = norm[j]!;
+      // Cauchy-Schwarz: the generic part can never exceed the product of its lengths.
+      const ceiling = dot + genericNormI * genericNorm[j]! + 1e-6;
+      if (cosineScore(ceiling, normI, normJ, sameLanguage) < minSimilarity) continue;
+      const rootJ = find(j);
+      if (rootI === rootJ) continue;
+      const other = j * genericCount;
+      for (let slot = 0; slot < genericCount; slot++) {
+        dot += genericWeights[row + slot]! * genericWeights[other + slot]!;
+      }
+      if (cosineScore(dot, normI, normJ, sameLanguage) < minSimilarity) continue;
+      const root = Math.min(rootI, rootJ);
+      parent[Math.max(rootI, rootJ)] = root;
+      rootI = root;
+    }
+  }
+
+  const components = new Map<number, number[]>();
+  for (let i = 0; i < count; i++) {
+    const root = find(i);
+    const list = components.get(root);
+    if (list) list.push(i);
+    else components.set(root, [i]);
+  }
+  return [...components.values()].filter((members) => members.length >= 2);
+}
+
 /**
  * Finds the groups of starred projects that are functionally the same thing, and
  * names the one project to keep in each group.
@@ -486,137 +701,22 @@ export function detectOverlapClusters(
 
   const states = unique
     .map((repo) => prepare(repo, nowMs))
-    .filter((state): state is RepoState => state !== null);
+    .filter((state): state is RepoState => state !== null)
+    // Name order, so equal ids are numbered the same whatever order the library is in.
+    .sort((a, b) => compareTokens(a.key, b.key));
   if (states.length < 2) return [];
 
-  const count = states.length;
-
-  // Inverted index: token to the repositories carrying it.
-  const postings = new Map<string, number[]>();
-  for (let i = 0; i < count; i++) {
-    for (const token of states[i]!.features.tokens.keys()) {
-      const list = postings.get(token);
-      if (list) list.push(i);
-      else postings.set(token, [i]);
-    }
-  }
-
-  // Tokens carried by more than a quarter of the library describe no group.
-  const generic = new Set<string>();
-  for (const [token, list] of postings) {
-    if (list.length / count > GENERIC_TOKEN_RATIO && list.length >= GENERIC_MIN_REPOS) {
-      generic.add(token);
-    }
-  }
-
-  // Candidate pairs, gathered from the index instead of an O(N^2) sweep.
-  const candidates = new Map<number, { shared: number; topic: boolean }>();
-  for (const [token, list] of postings) {
-    if (generic.has(token) || list.length < 2) continue;
-    for (let x = 0; x < list.length; x++) {
-      const i = list[x]!;
-      for (let y = x + 1; y < list.length; y++) {
-        const j = list[y]!;
-        const key = i * count + j;
-        let entry = candidates.get(key);
-        if (!entry) {
-          entry = { shared: 0, topic: false };
-          candidates.set(key, entry);
-        }
-        entry.shared += 1;
-        if (
-          !entry.topic &&
-          states[i]!.features.topicTokens.has(token) &&
-          states[j]!.features.topicTokens.has(token)
-        ) {
-          entry.topic = true;
-        }
-      }
-    }
-  }
-
-  const scores = new Map<number, number>();
-  const edges = new Map<number, number[]>();
-  for (const [key, entry] of candidates) {
-    // One shared word is noise; one shared topic is a signal.
-    if (entry.shared < 2 && !entry.topic) continue;
-    const i = Math.floor(key / count);
-    const j = key % count;
-    const score = scoreFeatures(states[i]!.features, states[j]!.features).score;
-    if (score < minSimilarity) continue;
-    scores.set(key, score);
-    const list = edges.get(i);
-    if (list) list.push(j);
-    else edges.set(i, [j]);
-  }
-
-  // Connected components of the overlap graph.
-  const parent: number[] = [];
-  for (let i = 0; i < count; i++) parent.push(i);
-  const find = (x: number): number => {
-    let root = x;
-    while (parent[root] !== root) root = parent[root]!;
-    let walk = x;
-    while (parent[walk] !== root) {
-      const next = parent[walk]!;
-      parent[walk] = root;
-      walk = next;
-    }
-    return root;
-  };
-  const union = (a: number, b: number): void => {
-    const rootA = find(a);
-    const rootB = find(b);
-    if (rootA !== rootB) parent[Math.max(rootA, rootB)] = Math.min(rootA, rootB);
-  };
-  for (const key of scores.keys()) {
-    union(Math.floor(key / count), key % count);
-  }
-
-  const components = new Map<number, number[]>();
-  for (let i = 0; i < count; i++) {
-    const root = find(i);
-    const list = components.get(root);
-    if (list) list.push(i);
-    else components.set(root, [i]);
-  }
+  const components = connectedComponents(states.map((state) => state.features), minSimilarity);
 
   const clusters: OverlapCluster[] = [];
   const usedIds = new Set<string>();
 
-  for (const members of components.values()) {
-    if (members.length < 2) continue;
-
-    // Average similarity over the whole component; a chain of weak links must not
-    // pass as a group.
-    let sum = 0;
-    let pairs = 0;
+  for (const members of components) {
+    // A chain of weak links must not pass as a group.
     if (members.length <= FULL_PAIRWISE_LIMIT) {
-      for (let x = 0; x < members.length; x++) {
-        for (let y = x + 1; y < members.length; y++) {
-          const cached = scores.get(members[x]! * count + members[y]!);
-          sum +=
-            cached ??
-            scoreFeatures(states[members[x]!]!.features, states[members[y]!]!.features).score;
-          pairs += 1;
-        }
-      }
-    } else {
-      for (const member of members) {
-        for (const other of edges.get(member) ?? []) {
-          if (other > member) {
-            const cached = scores.get(member * count + other);
-            if (cached !== undefined) {
-              sum += cached;
-              pairs += 1;
-            }
-          }
-        }
-      }
+      const average = meanSimilarityOf(members.map((index) => states[index]!.features));
+      if (average < minSimilarity) continue;
     }
-    if (pairs === 0) continue;
-    const componentAverage = sum / pairs;
-    if (componentAverage < minSimilarity) continue;
 
     const drafts: MemberDraft[] = members.map((index) => {
       const state = states[index]!;
@@ -632,15 +732,7 @@ export function detectOverlapClusters(
     const maxStars = kept.reduce((max, draft) => Math.max(max, draft.state.stars), 0);
 
     // Reported similarity: the mean pairwise similarity of the kept members.
-    let memberSum = 0;
-    let memberPairs = 0;
-    for (let x = 0; x < kept.length; x++) {
-      for (let y = x + 1; y < kept.length; y++) {
-        memberSum += scoreFeatures(kept[x]!.state.features, kept[y]!.state.features).score;
-        memberPairs += 1;
-      }
-    }
-    const averageSimilarity = memberPairs === 0 ? componentAverage : memberSum / memberPairs;
+    const averageSimilarity = meanSimilarityOf(kept.map((draft) => draft.state.features));
 
     const membersOut: OverlapClusterMember[] = kept.map((draft, index) => {
       const reasons = [...draft.reasons];
