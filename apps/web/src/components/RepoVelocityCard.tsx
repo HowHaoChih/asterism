@@ -7,17 +7,17 @@ import {
   TrendUp,
   type Icon,
 } from "@phosphor-icons/react";
-import { normalizeLocale, type SupportedLocale } from "@asterism/core";
-// Imported by path because the core index does not export this module yet.
 import {
   MAX_MILESTONE_DAYS,
   averageDailyGainOver,
   computeRepoVelocity,
+  normalizeLocale,
   type RepoVelocityMilestone,
   type RepoVelocityPoint,
   type StarSnapshotPoint,
+  type SupportedLocale,
   type VelocityPhase,
-} from "../../../../packages/core/src/repoVelocity.ts";
+} from "@asterism/core";
 
 export interface RepoVelocityCardProps {
   snapshots: readonly StarSnapshotPoint[];

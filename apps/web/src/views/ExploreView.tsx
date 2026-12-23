@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { CardsThree, Newspaper } from "@phosphor-icons/react";
 import { type DecisionKind, type LlmPort, type SupportedLocale } from "@asterism/core";
@@ -17,6 +18,14 @@ import { tabPanelProps } from "../components/TabList";
 import { t } from "../i18n";
 import { lazyView } from "../lib/lazyView";
 import { captureFlipRects, ghostExit, playFlip } from "../lib/motion";
+import {
+  completeOnboardingStep,
+  createDefaultOnboardingState,
+  getOnboardingSnapshot,
+  subscribeOnboarding,
+  type OnboardingStepId,
+} from "../lib/onboarding";
+import type { TopicFilter } from "../lib/topicFilter";
 import { useProgressiveWindow } from "../lib/useProgressiveWindow";
 import { BatchActionBar } from "./explore/BatchActionBar";
 import {
@@ -65,6 +74,9 @@ import type {
 const WeeklyDigestModal = lazyView(() =>
   import("../components/WeeklyDigestModal").then((m) => m.WeeklyDigestModal),
 );
+const OnboardingPanel = lazyView(() =>
+  import("./explore/OnboardingPanel").then((m) => m.OnboardingPanel),
+);
 const ZenTriageModal = lazyView(() =>
   import("./explore/ZenTriageModal").then((m) => m.ZenTriageModal),
 );
@@ -83,6 +95,9 @@ export type { DrawerNavigator, ExploreSubTab, TrendingScope } from "./explore/ty
 
 /** Keys that drive the list; after one of them a resting cursor no longer counts as hovering. */
 const LIST_KEYS = new Set(["j", "k", "s", "x", "z", "v", "arrowdown", "arrowup"]);
+
+/** Followed people the checklist asks for. */
+const ONBOARDING_CURATORS = 3;
 
 /** Decisions from here on count as this session's (the page load, not each visit of the tab). */
 const SESSION_STARTED_AT = Date.now();
@@ -115,6 +130,9 @@ export function ExploreView({
   getCuratorPreview,
   curatorRequest,
   onCuratorRequestHandled,
+  topicRequest,
+  onTopicRequestHandled,
+  onOnboardingStep,
   drawerOpen,
   drawerRepoName = null,
   registerDrawerNavigator,
@@ -166,6 +184,10 @@ export function ExploreView({
   const listRef = useRef<HTMLUListElement | null>(null);
   const selectedIndexRef = useRef(0);
   const lastPointerRef = useRef({ x: -1, y: -1 });
+  /** The topic asked for from the trends, until a tab with its repositories is found. */
+  const topicSearchRef = useRef<(TopicFilter & { from: ExploreSubTab; retried: boolean }) | null>(
+    null,
+  );
   /** Pointer events are ignored until this timestamp after a keyboard-driven move. */
   const keyboardNavUntilRef = useRef(0);
 
@@ -341,6 +363,7 @@ export function ExploreView({
     if (rowsRef.current.every((row) => decisionsRef.current[row.repoFullName])) return;
     clearChecked();
     setZenOpen(true);
+    completeOnboardingStep("try_zen_triage");
   }, [clearChecked]);
 
   useEffect(() => {
@@ -390,6 +413,31 @@ export function ExploreView({
     filterByCurator(curatorRequest);
     onCuratorRequestHandled?.();
   }, [curatorRequest, filterByCurator, onCuratorRequestHandled]);
+  useEffect(() => {
+    if (!topicRequest) return;
+    // Any other filter would hide part of what the trend counted.
+    setLanguage(topicRequest.language);
+    setQuery(topicRequest.query);
+    setOnlyNew(false);
+    setCurator("");
+    topicSearchRef.current = { ...topicRequest, from: subTab, retried: false };
+    focusListQuietly();
+    onTopicRequestHandled?.();
+  }, [topicRequest, subTab, focusListQuietly, onTopicRequestHandled]);
+
+  // A trend counts every curator, so its repositories may all be on the other curator tab: look
+  // there before showing an empty list, and come back when both are empty.
+  useLayoutEffect(() => {
+    const search = topicSearchRef.current;
+    if (!search || language !== search.language || deferredQuery !== search.query) return;
+    if (visibleRows.length === 0 && !search.retried) {
+      search.retried = true;
+      onSubTabChange(search.from === "gems" ? "consensus" : "gems");
+      return;
+    }
+    topicSearchRef.current = null;
+    if (visibleRows.length === 0) onSubTabChange(search.from);
+  }, [visibleRows, language, deferredQuery, onSubTabChange]);
 
   /** Keyboard-driven selection: scroll into view, mount the page it lives on, shield from hover. */
   const moveSelection = useCallback((next: number) => {
@@ -714,6 +762,21 @@ export function ExploreView({
     onOpenDrawer(repoFullName, starredBy);
   };
 
+  const savedOnboarding = useSyncExternalStore(subscribeOnboarding, getOnboardingSnapshot);
+  const followsEnough = state.config.mode === "live" && tastemakers.length >= ONBOARDING_CURATORS;
+  // Somebody who already follows curators and never touched the checklist does not need it.
+  const showOnboarding =
+    onOnboardingStep !== undefined &&
+    (savedOnboarding ? !savedOnboarding.dismissed : !followsEnough);
+  const onboardingCollapsed = savedOnboarding?.collapsed ?? true;
+  const recordedSteps = (savedOnboarding ?? createDefaultOnboardingState()).completedSteps;
+  const handleOnboardingStep = (step: OnboardingStepId) => {
+    if (step !== "try_zen_triage") onOnboardingStep?.(step);
+    else if (visibleRows.length > 0) openZen();
+    // Without a list there is nothing to triage yet; curators fill it.
+    else onOnboardingStep?.("follow_curators");
+  };
+
   const handleShowAll = () => {
     onSettingsChange({ sinceDays: null });
     setLanguage("");
@@ -825,6 +888,28 @@ export function ExploreView({
           onGoSettings={onGoSettings}
           onDismiss={() => setDismissedBanner(true)}
         />
+      )}
+
+      {/* One folded line until it is opened; it scrolls away like the notice above */}
+      {showOnboarding && (
+        <div className="page-shell py-1">
+          <AppErrorBoundary locale={locale}>
+            <Suspense
+              fallback={onboardingCollapsed ? <div aria-hidden="true" className="h-8 [@media(hover:none)]:h-11" /> : null}
+            >
+              <OnboardingPanel
+                locale={locale}
+                collapsed={onboardingCollapsed}
+                completed={{
+                  ...recordedSteps,
+                  connect_github: hasGithubToken,
+                  follow_curators: followsEnough,
+                }}
+                onActionStep={handleOnboardingStep}
+              />
+            </Suspense>
+          </AppErrorBoundary>
+        </div>
       )}
 
       {/* Filters stay in reach: they stick right under the 96px page header */}

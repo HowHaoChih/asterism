@@ -8,23 +8,23 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import {
   computeTopicTrends,
   type TopicSignalEventInput,
-} from "../../../packages/core/src/topicTrends";
+  type TopicTrendReport,
+  type TopicTrendRow,
+  type TopicTrendWindowDays,
+} from "@asterism/core";
 import {
   TopicTrendMatrix,
   formatTrendDelta,
   matrixCopy,
   trendSparkPoints,
   type TopicTrendMatrixProps,
-  type TopicTrendReportView,
-  type TopicTrendRowView,
-  type TopicTrendWindow,
 } from "../src/components/TopicTrendMatrix";
 
 afterEach(cleanup);
 
 const LOCALES = ["zh-TW", "zh-CN", "en", "ja", "ko"] as const;
 
-const row = (topic: string, overrides: Partial<TopicTrendRowView> = {}): TopicTrendRowView => ({
+const row = (topic: string, overrides: Partial<TopicTrendRow> = {}): TopicTrendRow => ({
   topic,
   currentCount: 6,
   previousCount: 5,
@@ -45,9 +45,9 @@ const ROWS = [
 ];
 
 const makeReport = (
-  rows: readonly TopicTrendRowView[] = ROWS,
-  windowDays: TopicTrendWindow = 30,
-): TopicTrendReportView => ({
+  rows: TopicTrendRow[] = ROWS,
+  windowDays: TopicTrendWindowDays = 30,
+): TopicTrendReport => ({
   windowDays,
   totalEventsInWindow: 24,
   breakoutTopics: rows.filter((item) => item.state === "breakout"),
@@ -58,8 +58,8 @@ const renderMatrix = (props: Partial<TopicTrendMatrixProps> = {}) =>
   render(<TopicTrendMatrix report={makeReport()} {...props} />);
 
 /** A host that answers a window change the way the app will. */
-function Host({ onWindowChange }: { onWindowChange?: (days: TopicTrendWindow) => void }) {
-  const [days, setDays] = useState<TopicTrendWindow>(7);
+function Host({ onWindowChange }: { onWindowChange?: (days: TopicTrendWindowDays) => void }) {
+  const [days, setDays] = useState<TopicTrendWindowDays>(7);
   return (
     <TopicTrendMatrix
       report={makeReport([row(`topic-of-${days}`)], days)}
@@ -71,12 +71,13 @@ function Host({ onWindowChange }: { onWindowChange?: (days: TopicTrendWindow) =>
   );
 }
 
-const tab = (name: string) => screen.getByRole("tab", { name });
+const windowButtons = () =>
+  within(screen.getByRole("group", { name: /./ })).getAllByRole("button");
+const windowButton = (name: string) => screen.getByRole("button", { name });
 const rowButtons = () => screen.getAllByTestId("topic-trend-row");
-const selectedTabs = () =>
-  screen
-    .getAllByRole("tab")
-    .filter((item) => item.getAttribute("aria-selected") === "true")
+const selectedWindows = () =>
+  windowButtons()
+    .filter((item) => item.getAttribute("aria-pressed") === "true")
     .map((item) => item.textContent);
 
 describe("figures", () => {
@@ -112,11 +113,11 @@ describe("figures", () => {
 });
 
 describe("empty states", () => {
-  it("explains an empty period and keeps the tabs reachable", () => {
+  it("explains an empty period and keeps the periods reachable", () => {
     renderMatrix({ report: makeReport([]) });
     expect(screen.getByTestId("topic-trend-empty").textContent).toBe(matrixCopy("en").empty);
     expect(screen.queryAllByTestId("topic-trend-row")).toHaveLength(0);
-    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    expect(windowButtons()).toHaveLength(3);
   });
 
   it("says so when nothing breaks out", () => {
@@ -126,13 +127,11 @@ describe("empty states", () => {
   });
 });
 
-describe("window tabs", () => {
+describe("window switch", () => {
   it("offers 7d, 30d and 90d and selects the window of the report", () => {
     renderMatrix();
-    expect(within(screen.getByRole("tablist")).getAllByRole("tab").map((t) => t.textContent)).toEqual(
-      ["7d", "30d", "90d"],
-    );
-    expect(selectedTabs()).toEqual(["30d"]);
+    expect(windowButtons().map((t) => t.textContent)).toEqual(["7d", "30d", "90d"]);
+    expect(selectedWindows()).toEqual(["30d"]);
   });
 
   it.each([
@@ -141,46 +140,23 @@ describe("window tabs", () => {
   ] as const)("asks for the %s report on click", (name, days) => {
     const onWindowChange = vi.fn();
     render(<Host onWindowChange={onWindowChange} />);
-    fireEvent.click(tab(name));
+    fireEvent.click(windowButton(name));
     expect(onWindowChange.mock.calls).toEqual([[days]]);
-    expect(selectedTabs()).toEqual([name]);
+    expect(selectedWindows()).toEqual([name]);
     expect(rowButtons()[0].dataset.topic).toBe(`topic-of-${days}`);
   });
 
   it("does not ask again for the current window", () => {
     const onWindowChange = vi.fn();
     renderMatrix({ onWindowChange });
-    fireEvent.click(tab("30d"));
+    fireEvent.click(windowButton("30d"));
     expect(onWindowChange).not.toHaveBeenCalled();
   });
 
-  it("moves right with the arrow key and wraps around", () => {
-    render(<Host />);
-    for (const [from, to] of [
-      ["7d", "30d"],
-      ["30d", "90d"],
-      ["90d", "7d"],
-    ]) {
-      fireEvent.keyDown(tab(from), { key: "ArrowRight" });
-      expect(selectedTabs()).toEqual([to]);
-      expect(document.activeElement).toBe(tab(to));
-    }
-  });
-
-  it("moves left with the arrow key and wraps around", () => {
-    render(<Host />);
-    fireEvent.keyDown(tab("7d"), { key: "ArrowLeft" });
-    expect(selectedTabs()).toEqual(["90d"]);
-    fireEvent.keyDown(tab("90d"), { key: "ArrowLeft" });
-    expect(selectedTabs()).toEqual(["30d"]);
-  });
-
-  it("is one tab stop and labels its panel", () => {
+  it("adds no page tabs and keeps every period reachable with Tab", () => {
     renderMatrix();
-    expect(screen.getAllByRole("tab").map((t) => t.tabIndex)).toEqual([-1, 0, -1]);
-    const panel = screen.getByRole("tabpanel");
-    expect(panel.getAttribute("aria-labelledby")).toBe(tab("30d").id);
-    expect(tab("30d").getAttribute("aria-controls")).toBe(panel.id);
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(windowButtons().map((button) => button.tabIndex)).toEqual([0, 0, 0]);
   });
 });
 
@@ -266,7 +242,7 @@ describe("topics", () => {
     const report = computeTopicTrends(events, { windowDays: 7, referenceDate: "2026-12-24" });
     renderMatrix({ report });
     expect(screen.getByTestId("topic-trend-breakout").textContent).toContain("ai-agents");
-    expect(selectedTabs()).toEqual(["7d"]);
+    expect(selectedWindows()).toEqual(["7d"]);
   });
 });
 
@@ -275,7 +251,7 @@ describe("locales", () => {
     const copy = matrixCopy(locale);
     renderMatrix({ locale });
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(copy.title);
-    expect(screen.getByRole("tablist").getAttribute("aria-label")).toBe(copy.windows);
+    expect(screen.getByRole("group").getAttribute("aria-label")).toBe(copy.windows);
     const badges = screen.getAllByTestId("topic-trend-badge");
     for (const [i, state] of (["breakout", "rising", "steady", "cooling"] as const).entries()) {
       expect(badges[i].textContent).toContain(copy.state[state]);

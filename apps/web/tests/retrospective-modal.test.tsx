@@ -8,7 +8,7 @@ import {
   computeCurationRetrospective,
   formatRetrospectiveMarkdown,
   type RetrospectiveEventInput,
-} from "../../../packages/core/src/curationRetrospective.ts";
+} from "@asterism/core";
 import { RETROSPECTIVE_STRINGS, RetrospectiveModal } from "../src/components/RetrospectiveModal";
 
 afterEach(() => {

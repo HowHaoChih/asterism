@@ -40,3 +40,6 @@ export * from "./newsletterDigest.ts";
 export * from "./licenseAdvisor.ts";
 export * from "./curatorDiscoveryParser.ts";
 export * from "./comparisonExport.ts";
+export * from "./topicTrends.ts";
+export * from "./repoVelocity.ts";
+export * from "./curationRetrospective.ts";

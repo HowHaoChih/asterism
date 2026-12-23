@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SUPPORTED_LOCALES } from "@asterism/core";
 import { RepoVelocityCard } from "../src/components/RepoVelocityCard";
-import type { StarSnapshotPoint } from "../../../packages/core/src/repoVelocity.ts";
+import type { StarSnapshotPoint } from "@asterism/core";
 
 afterEach(() => {
   cleanup();

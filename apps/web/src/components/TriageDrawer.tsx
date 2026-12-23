@@ -25,7 +25,7 @@ import {
   TrendUp,
   X,
 } from "@phosphor-icons/react";
-import { describeTriageFallback } from "@asterism/core";
+import { assessLicense, describeTriageFallback } from "@asterism/core";
 import type {
   AgentTraceStep,
   Decision,
@@ -35,6 +35,7 @@ import type {
   SkipReasonCode,
   StarEvent,
   StarHistoryMap,
+  StarHistoryPoint,
   SupportedLocale,
   Tastemaker,
   TriageBrief,
@@ -52,11 +53,13 @@ import { ghostExit } from "../lib/motion";
 import { formatDecisionReason } from "../lib/skipReasons";
 import type { StarSyncStatus } from "../store/githubStarSync";
 import { isBlankRepo } from "../store/quickCapture";
-import { LicenseBadge, StarSyncIndicator } from "../views/explore/RepoMeta";
+import { StarSyncIndicator } from "../views/explore/RepoMeta";
 import { ResonanceTimeline } from "../views/explore/ResonanceTrack";
 import { formatRepoShareMarkdown } from "../views/explore/shareCard";
 import { CompareDialog } from "../views/library/CompareDialog";
+import { AppErrorBoundary } from "./AppErrorBoundary";
 import { EditorialText } from "./EditorialText";
+import { LicenseBadge } from "./LicenseBadge";
 import { ReadmePreview } from "./ReadmePreview";
 import { CuratorPreviewTrigger } from "./CuratorPreviewTrigger";
 import { SimilarStarredList } from "./SimilarStarredList";
@@ -66,6 +69,10 @@ import "../views/explore/explore.css";
 /** `React.lazy`, so the card generator is only fetched once somebody opens it. */
 const ShareCardDialog = lazyView(() =>
   import("./ShareCardDialog").then((m) => m.ShareCardDialog),
+);
+
+const RepoVelocityCard = lazyView(() =>
+  import("./RepoVelocityCard").then((m) => m.RepoVelocityCard),
 );
 
 /** Repeats the dialog's title; the rest of its copy loads with the dialog. */
@@ -454,6 +461,42 @@ function NoteEditor({
         className="field-input block text-[13px]"
       />
     </div>
+  );
+}
+
+/** The tier of a known license. An absent one may just not be fetched yet, so nothing is claimed. */
+function RepoLicense({ locale, license }: { locale: SupportedLocale; license?: string }) {
+  if (!license) return null;
+  const { tier, normalizedSpdx } = assessLicense(license, locale);
+  return (
+    <LicenseBadge
+      locale={locale}
+      tier={tier}
+      license={normalizedSpdx === "UNKNOWN" ? license : normalizedSpdx}
+    />
+  );
+}
+
+/** Growth from recorded days only, once there are two of them. */
+function RepoVelocity({
+  locale,
+  points,
+}: {
+  locale: SupportedLocale;
+  points: readonly StarHistoryPoint[] | undefined;
+}) {
+  const snapshots = useMemo(() => {
+    // A clock that ran ahead may have left days that have not come yet.
+    const today = new Date().toISOString().slice(0, 10);
+    return (points ?? []).filter(({ d }) => d <= today).map(({ d, s }) => ({ date: d, stars: s }));
+  }, [points]);
+  if (snapshots.length < 2) return null;
+  return (
+    <AppErrorBoundary locale={locale}>
+      <Suspense fallback={<div aria-hidden="true" className="min-h-[320px]" />}>
+        <RepoVelocityCard snapshots={snapshots} locale={locale} />
+      </Suspense>
+    </AppErrorBoundary>
   );
 }
 
@@ -997,7 +1040,7 @@ export function TriageDrawer({
                       {t(locale, "drawer.archived")}
                     </span>
                   )}
-                  <LicenseBadge locale={locale} license={repo.license} />
+                  <RepoLicense locale={locale} license={repo.license} />
                   {decision?.decision === "keep" && (
                     <StarSyncIndicator
                       locale={locale}
@@ -1114,6 +1157,12 @@ export function TriageDrawer({
                   <BulletList items={brief.communityBuzz} />
                 </section>
               )}
+
+              <RepoVelocity
+                key={`velocity:${repo.fullName}`}
+                locale={locale}
+                points={starHistory?.[repo.fullName.toLowerCase()]}
+              />
 
               {/* 4. How it relates to the reader */}
               {(brief?.libraryComparison || starredBy.length > 0) && (

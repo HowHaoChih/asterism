@@ -1,5 +1,10 @@
 import { useMemo } from "react";
 import { CaretDown, CaretUp, Check, Star } from "@phosphor-icons/react";
+import {
+  ONBOARDING_STEP_IDS,
+  ONBOARDING_TOTAL_STEPS,
+  type OnboardingStepId,
+} from "../lib/onboarding";
 
 /* ============================================================================
  * OnboardingChecklistCard — 五步上手進度引導卡
@@ -9,39 +14,12 @@ import { CaretDown, CaretUp, Check, Star } from "@phosphor-icons/react";
  *    `collapsed` and `dismissed`, and calls back through the props.
  *  - Every visible string is bundled for zh-TW / zh-CN / en / ja / ko, so the
  *    card never mutates the shared i18n table.
- *  - Storage access is guarded: private-mode quota errors and SecurityError
- *    never break the interface.
+ *  - Progress and storage live in `lib/onboarding.ts`.
  * ========================================================================== */
 
 /* -------------------------------------------------------------------------- */
 /* Public types                                                               */
 /* -------------------------------------------------------------------------- */
-
-export type OnboardingStepId =
-  | "connect_github"
-  | "follow_curators"
-  | "try_zen_triage"
-  | "try_command_search"
-  | "create_passport_or_backup";
-
-/** The five steps, in the order a new user should walk them. */
-export const ONBOARDING_STEP_IDS: readonly OnboardingStepId[] = [
-  "connect_github",
-  "follow_curators",
-  "try_zen_triage",
-  "try_command_search",
-  "create_passport_or_backup",
-];
-
-export const ONBOARDING_TOTAL_STEPS = ONBOARDING_STEP_IDS.length;
-
-export const ONBOARDING_STORAGE_KEY = "asterism:onboarding-checklist";
-
-export interface OnboardingProgressState {
-  dismissed: boolean;
-  collapsed: boolean;
-  completedSteps: Record<OnboardingStepId, boolean>;
-}
 
 export interface OnboardingChecklistCardProps {
   /** Which steps are already done. Anything missing counts as "not done". */
@@ -58,114 +36,6 @@ export interface OnboardingChecklistCardProps {
   /** Fired by the hide controls: the card should stop showing for good. */
   onDismiss: () => void;
   className?: string;
-}
-
-/* -------------------------------------------------------------------------- */
-/* Persistence helpers                                                        */
-/* -------------------------------------------------------------------------- */
-
-function defaultStorage(): Storage | null {
-  try {
-    const candidate = (globalThis as { localStorage?: Storage }).localStorage;
-    return candidate ?? null;
-  } catch {
-    // Touching localStorage can throw SecurityError in hardened contexts.
-    return null;
-  }
-}
-
-export function createDefaultOnboardingState(): OnboardingProgressState {
-  return {
-    dismissed: false,
-    collapsed: false,
-    completedSteps: {
-      connect_github: false,
-      follow_curators: false,
-      try_zen_triage: false,
-      try_command_search: false,
-      create_passport_or_backup: false,
-    },
-  };
-}
-
-/**
- * Keeps only the five known step ids with boolean values. Unknown keys
- * (including `__proto__`) are dropped, so a hostile or corrupted payload can
- * never reach the object prototype.
- */
-function sanitizeCompletedSteps(input: unknown): Record<OnboardingStepId, boolean> {
-  const safe = createDefaultOnboardingState().completedSteps;
-  if (!input || typeof input !== "object" || Array.isArray(input)) return safe;
-  const source = input as Record<string, unknown>;
-  for (const id of ONBOARDING_STEP_IDS) {
-    const value = source[id];
-    if (typeof value === "boolean") safe[id] = value;
-  }
-  return safe;
-}
-
-function sanitizeState(state: OnboardingProgressState): OnboardingProgressState {
-  return {
-    dismissed: state?.dismissed === true,
-    collapsed: state?.collapsed === true,
-    completedSteps: sanitizeCompletedSteps(state?.completedSteps),
-  };
-}
-
-/**
- * Reads the persisted checklist. Any failure — no storage, a throwing
- * storage, broken JSON, a payload of the wrong shape — safely falls back to a
- * fresh, empty checklist.
- */
-export function readOnboardingState(
-  storage?: Pick<Storage, "getItem"> | null,
-): OnboardingProgressState {
-  const target = storage === undefined ? defaultStorage() : storage;
-  if (!target) return createDefaultOnboardingState();
-
-  let raw: string | null = null;
-  try {
-    raw = target.getItem(ONBOARDING_STORAGE_KEY);
-  } catch {
-    return createDefaultOnboardingState();
-  }
-  if (typeof raw !== "string" || raw.length === 0) {
-    return createDefaultOnboardingState();
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return createDefaultOnboardingState();
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return createDefaultOnboardingState();
-  }
-
-  const record = parsed as Record<string, unknown>;
-  return {
-    dismissed: record.dismissed === true,
-    collapsed: record.collapsed === true,
-    completedSteps: sanitizeCompletedSteps(record.completedSteps),
-  };
-}
-
-/**
- * Persists the checklist. Storage failures (quota, private mode, a throwing
- * stub) are swallowed so the interface never breaks.
- */
-export function writeOnboardingState(
-  state: OnboardingProgressState,
-  storage?: Pick<Storage, "setItem"> | null,
-): void {
-  const target = storage === undefined ? defaultStorage() : storage;
-  if (!target) return;
-  try {
-    target.setItem(ONBOARDING_STORAGE_KEY, JSON.stringify(sanitizeState(state)));
-  } catch {
-    // Persistence is best-effort; the UI keeps working without it.
-  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -342,7 +212,7 @@ export const ONBOARDING_MESSAGES: Record<OnboardingLocale, OnboardingMessages> =
     steps: {
       connect_github: {
         title: "GitHub アカウントを接続",
-        description: "スターとフォローをつなげれば、タイムパポートに実データが入ります。",
+        description: "スターとフォローをつなげれば、テイストパスポートに実データが入ります。",
         action: "GitHub に接続",
       },
       follow_curators: {
@@ -362,7 +232,7 @@ export const ONBOARDING_MESSAGES: Record<OnboardingLocale, OnboardingMessages> =
       },
       create_passport_or_backup: {
         title: "パスポートかバックアップを作る",
-        description: "オープソースの味覚パスポートを生成、またはローカル保存。",
+        description: "オープンソースのテイストパスポートを生成、またはローカル保存。",
         action: "パスポートを作る",
       },
     },
@@ -504,23 +374,32 @@ export function OnboardingChecklistCard({
         data-collapsed="true"
         data-complete={isComplete ? "true" : "false"}
         aria-label={messages.title}
-        className={`card-surface flex w-full min-w-0 items-center gap-2 px-3 py-2 ${className}`}
+        className={`card-surface flex w-full min-w-0 items-center gap-2 py-0.5 pl-3 pr-1 ${className}`}
       >
-        {progressBar}
-        <span className="tabular shrink-0 text-[11.5px] text-[var(--ink-muted)]">{progressText}</span>
+        <span className="min-w-0 truncate text-[12.5px] font-medium text-[var(--ink)]">
+          {messages.title}
+        </span>
+        <div className="flex min-w-6 max-w-40 flex-1 items-center max-sm:hidden">{progressBar}</div>
+        <span className="tabular mr-auto shrink-0 text-[11.5px] text-[var(--ink-muted)]">
+          <span className="max-sm:hidden">{progressText}</span>
+          {/* A phone only has room for the figures */}
+          <span className="sm:hidden">
+            {done}/{ONBOARDING_TOTAL_STEPS}
+          </span>
+        </span>
         <button
           type="button"
-          className="btn-ghost shrink-0"
+          className="btn-ghost h-7 shrink-0 [@media(hover:none)]:h-10"
           onClick={() => onToggleCollapse?.()}
           aria-expanded={false}
           data-testid="onboarding-toggle-collapse"
         >
-          <CaretDown size={14} aria-hidden="true" />
+          <CaretDown size={14} aria-hidden="true" className="max-sm:hidden" />
           {messages.expand}
         </button>
         <button
           type="button"
-          className="btn-ghost shrink-0"
+          className="btn-ghost h-7 shrink-0 [@media(hover:none)]:h-10"
           onClick={onDismiss}
           data-testid="onboarding-dismiss"
         >
@@ -551,7 +430,7 @@ export function OnboardingChecklistCard({
             className="btn-ghost"
             onClick={() => onToggleCollapse?.()}
             aria-expanded={true}
-            aria-controls="onboarding-checklist-steps"
+            aria-controls={isComplete ? undefined : "onboarding-checklist-steps"}
             data-testid="onboarding-toggle-collapse"
           >
             <CaretUp size={14} aria-hidden="true" />

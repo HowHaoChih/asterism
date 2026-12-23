@@ -7,18 +7,20 @@ import { fileURLToPath } from "node:url";
 import {
   ONBOARDING_LOCALES,
   ONBOARDING_MESSAGES,
-  ONBOARDING_STORAGE_KEY,
-  ONBOARDING_STEP_IDS,
-  ONBOARDING_TOTAL_STEPS,
   OnboardingChecklistCard,
   countCompletedSteps,
+  resolveOnboardingLocale,
+  type OnboardingChecklistCardProps,
+} from "../src/components/OnboardingChecklistCard";
+import {
+  ONBOARDING_STEP_IDS,
+  ONBOARDING_STORAGE_KEY,
+  ONBOARDING_TOTAL_STEPS,
   createDefaultOnboardingState,
   readOnboardingState,
-  resolveOnboardingLocale,
   writeOnboardingState,
-  type OnboardingChecklistCardProps,
   type OnboardingStepId,
-} from "../src/components/OnboardingChecklistCard";
+} from "../src/lib/onboarding";
 
 afterEach(cleanup);
 

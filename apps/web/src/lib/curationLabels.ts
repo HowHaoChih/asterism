@@ -16,3 +16,11 @@ export const ARTICLE_SCOUT_LABEL: Record<SupportedLocale, string> = {
   ja: "記事から探す",
   ko: "아티클에서 찾기",
 };
+
+export const RECAP_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "探索回顧",
+  "zh-CN": "探索回顾",
+  en: "Observatory Recap",
+  ja: "探索の振り返り",
+  ko: "탐색 회고",
+};

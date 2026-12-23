@@ -1,37 +1,16 @@
-import { Fragment, memo, useId, useState } from "react";
-import { TabList, tabPanelProps } from "./TabList";
-
-/**
- * The shapes match the report of the core trend engine (`topicTrends.ts`) but are declared here,
- * like in OverlapClustersPanel: the matrix is a pure view and never computes a trend itself.
- */
-export type TopicTrendWindow = 7 | 30 | 90;
-export type TopicMomentum = "breakout" | "rising" | "steady" | "cooling";
-
-export interface TopicTrendRowView {
-  topic: string;
-  currentCount: number;
-  previousCount: number;
-  deltaPercent: number;
-  uniqueCurators: number;
-  uniqueRepos: number;
-  state: TopicMomentum;
-  sparkline: readonly number[];
-  topRepos: readonly string[];
-}
-
-export interface TopicTrendReportView {
-  windowDays: TopicTrendWindow;
-  totalEventsInWindow: number;
-  breakoutTopics: readonly TopicTrendRowView[];
-  rows: readonly TopicTrendRowView[];
-}
+import { Fragment, memo, useState } from "react";
+import type {
+  TopicMomentumState,
+  TopicTrendReport,
+  TopicTrendRow,
+  TopicTrendWindowDays,
+} from "@asterism/core";
 
 export interface TopicTrendMatrixProps {
-  /** Its `windowDays` is the selected tab. */
-  report: TopicTrendReportView;
+  /** Its `windowDays` is the pressed period. */
+  report: TopicTrendReport;
   /** Asks the host for the report of another window. */
-  onWindowChange?: (windowDays: TopicTrendWindow) => void;
+  onWindowChange?: (windowDays: TopicTrendWindowDays) => void;
   onSelectTopic?: (topic: string) => void;
   /** The topic the host filters by at the moment. */
   selectedTopic?: string | null;
@@ -41,7 +20,7 @@ export interface TopicTrendMatrixProps {
   className?: string;
 }
 
-const WINDOWS: readonly TopicTrendWindow[] = [7, 30, 90];
+const WINDOWS: readonly TopicTrendWindowDays[] = [7, 30, 90];
 const DEFAULT_MAX_VISIBLE = 12;
 const MAX_BREAKOUT_CHIPS = 6;
 const MAX_REPOS = 3;
@@ -62,7 +41,7 @@ interface MatrixCopy {
   topics: string;
   empty: string;
   total: (n: number) => string;
-  state: Record<TopicMomentum, string>;
+  state: Record<TopicMomentumState, string>;
   isNew: string;
   stars: (current: number, previous: number) => string;
   curators: (n: number) => string;
@@ -169,7 +148,7 @@ export function matrixCopy(locale?: string): MatrixCopy {
   return locale && Object.hasOwn(COPY, locale) ? COPY[locale] : COPY.en;
 }
 
-const MOMENTUM: Record<TopicMomentum, { symbol: string; ink: string; fill: string }> = {
+const MOMENTUM: Record<TopicMomentumState, { symbol: string; ink: string; fill: string }> = {
   breakout: { symbol: "▲", ink: "var(--starlight-ink)", fill: "var(--starlight-soft)" },
   rising: { symbol: "▲", ink: "var(--status-ok)", fill: "var(--status-ok-soft)" },
   steady: { symbol: "•", ink: "var(--ink-secondary)", fill: "var(--surface-active)" },
@@ -178,7 +157,7 @@ const MOMENTUM: Record<TopicMomentum, { symbol: string; ink: string; fill: strin
 
 /** The change as text. Without a baseline there is no percentage, so the topic is called new. */
 export function formatTrendDelta(
-  row: Pick<TopicTrendRowView, "deltaPercent" | "previousCount">,
+  row: Pick<TopicTrendRow, "deltaPercent" | "previousCount">,
   isNew: string,
 ): string {
   if (row.previousCount === 0) return isNew;
@@ -202,7 +181,7 @@ export function trendSparkPoints(values: readonly number[]): { x: number; y: num
   }));
 }
 
-function TrendSparkline({ row }: { row: TopicTrendRowView }) {
+function TrendSparkline({ row }: { row: TopicTrendRow }) {
   const points = trendSparkPoints(row.sparkline);
   const line = points.map(({ x, y }) => `${x},${y}`).join(" ");
   const last = points[points.length - 1];
@@ -235,7 +214,7 @@ function TrendSparkline({ row }: { row: TopicTrendRowView }) {
   );
 }
 
-function MomentumBadge({ row, copy }: { row: TopicTrendRowView; copy: MatrixCopy }) {
+function MomentumBadge({ row, copy }: { row: TopicTrendRow; copy: MatrixCopy }) {
   const { symbol, ink, fill } = MOMENTUM[row.state];
   return (
     <span
@@ -261,11 +240,9 @@ function TopicTrendMatrixInner({
   className = "",
 }: TopicTrendMatrixProps) {
   const copy = matrixCopy(locale);
-  const panelPrefix = useId();
   const [expanded, setExpanded] = useState(false);
 
   const { rows, windowDays } = report;
-  const activeTab = `${windowDays}d`;
   const limit = maxVisibleRows >= 1 ? Math.floor(maxVisibleRows) : DEFAULT_MAX_VISIBLE;
   const visible = expanded ? rows : rows.slice(0, limit);
   const breakouts = report.breakoutTopics.slice(0, MAX_BREAKOUT_CHIPS);
@@ -286,20 +263,36 @@ function TopicTrendMatrixInner({
             {copy.subtitle}
           </p>
         </div>
-        <TabList
-          ariaLabel={copy.windows}
-          items={WINDOWS.map((days) => ({ id: `${days}d`, label: `${days}d` }))}
-          activeId={activeTab}
-          onSelect={(id) => {
-            const days = WINDOWS.find((candidate) => `${candidate}d` === id);
-            if (days && days !== windowDays) onWindowChange?.(days);
-          }}
-          panelIdPrefix={panelPrefix}
-          className="flex shrink-0 gap-5"
-        />
+        {/* A filter like the Explore periods, not page tabs */}
+        <div
+          role="group"
+          aria-label={copy.windows}
+          className="inline-flex shrink-0 gap-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-active)] p-[3px]"
+        >
+          {WINDOWS.map((days) => {
+            const active = days === windowDays;
+            return (
+              <button
+                key={days}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  if (!active) onWindowChange?.(days);
+                }}
+                className={`btn-press h-7 cursor-pointer rounded-[var(--radius-xs)] border-0 px-3 text-[12.5px] font-medium tabular-nums [@media(hover:none)]:h-10 ${
+                  active
+                    ? "bg-[var(--segment-active-bg)] text-[var(--ink)] shadow-[inset_0_0_0_1px_var(--border-strong)]"
+                    : "bg-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                }`}
+              >
+                {`${days}d`}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <div {...tabPanelProps(panelPrefix, activeTab)} className="min-w-0">
+      <div className="min-w-0">
         {rows.length === 0 ? (
           <p
             className="card-surface m-0 px-6 py-8 text-center text-[13px]"

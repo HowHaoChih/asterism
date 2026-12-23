@@ -9,6 +9,8 @@
 } from "@asterism/core";
 import type { ListDensity } from "../../components/ListDensityToggle";
 import type { CuratorPreviewLookup } from "../../lib/curatorPreview";
+import type { OnboardingStepId } from "../../lib/onboarding";
+import type { TopicFilter } from "../../lib/topicFilter";
 import type { StarSyncStatus } from "../../store/githubStarSync";
 
 export type ExploreSubTab = "consensus" | "gems" | "for_you" | "trending";
@@ -124,6 +126,11 @@ export interface ExploreViewProps {
   /** Asks for the signals of one curator only (from the drawer); reported back once applied. */
   curatorRequest?: string | null;
   onCuratorRequestHandled?: () => void;
+  /** Asks for one language or topic only (from the topic trends); reported back once applied. */
+  topicRequest?: TopicFilter | null;
+  onTopicRequestHandled?: () => void;
+  /** Leads to a step of the checklist outside Explore. Without it the checklist is left out. */
+  onOnboardingStep?: (step: OnboardingStepId) => void;
   drawerOpen: boolean;
   /** Repo currently shown in the triage drawer (if any). */
   drawerRepoName?: string | null;

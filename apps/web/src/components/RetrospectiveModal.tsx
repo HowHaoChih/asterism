@@ -9,14 +9,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Binoculars, CaretLeft, CaretRight, Check, Copy, Star, X } from "@phosphor-icons/react";
-import { normalizeLocale, type SupportedLocale } from "@asterism/core";
-// Not part of the `@asterism/core` index yet, so this reads the module directly.
 import {
   RETROSPECTIVE_PERIODS,
   formatRetrospectiveMarkdown,
+  normalizeLocale,
   type RetrospectivePeriodDays,
   type RetrospectiveSummary,
-} from "../../../../packages/core/src/curationRetrospective.ts";
+  type SupportedLocale,
+} from "@asterism/core";
 import { isTopmostDialog, useDialogFocus } from "../hooks/useDialogFocus";
 import { formatStars, languageColor } from "../lib/format";
 import { UserAvatar } from "./UserAvatar";
