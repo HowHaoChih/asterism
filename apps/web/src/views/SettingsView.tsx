@@ -3,6 +3,7 @@ import { resolveLlmProtocol } from "@asterism/core";
 import { isTauriRuntime } from "../adapters/tauri";
 import { createTranslator } from "../i18n";
 import { lazyView } from "../lib/lazyView";
+import { BackupSection, backupSectionTitle } from "./settings/BackupSection";
 import { DataSection } from "./settings/DataSection";
 import { DesktopSection } from "./settings/DesktopSection";
 import { GistSyncSection } from "./settings/GistSyncSection";
@@ -90,6 +91,7 @@ export function SettingsView({
     { id: "ai", label: tr("settings.nav.ai"), health: health.ai ?? "off" },
     { id: "rules", label: tr("settings.nav.rules") },
     ...(isDesktop ? [{ id: "desktop", label: tr("settings.desktop.title") }] : []),
+    { id: "backup", label: backupSectionTitle(locale) },
     // A recovery backup means changes that could not be saved.
     { id: "data", label: tr("settings.nav.data"), health: recoveryBackups.length > 0 ? "error" : undefined },
   ];
@@ -193,6 +195,9 @@ export function SettingsView({
                 />
               </SettingsAnchor>
             )}
+            <SettingsAnchor id="backup">
+              <BackupSection state={state} locale={locale} />
+            </SettingsAnchor>
             <SettingsAnchor id="data">
               <div className="space-y-8">
                 {/* Local dev / preview only */}

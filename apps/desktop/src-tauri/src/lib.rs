@@ -14,9 +14,9 @@
 //! ([`shortcut`]), `desktop_open_data_dir`, `desktop_runtime_info`, `get_storage_health`
 //! and `export_diagnostics_report` for local diagnostics ([`diagnostics`]), and main window geometry
 //! persistence ([`window_state`]).
-//! `list_state_backups`, `create_state_backup` and `restore_state_backup` manage the rotating
-//! state snapshots ([`backup`]), and `compact_storage` frees disk space ([`compaction`]). Only one instance runs at a time; a second launch shows the
-//! first one.
+//! `list_state_backups`, `read_state_backup`, `create_state_backup` and `restore_state_backup`
+//! manage the rotating state snapshots ([`backup`]), and `compact_storage` frees disk space
+//! ([`compaction`]). Only one instance runs at a time; a second launch shows the first one.
 
 // Release builds abort on panic, so one unchecked shortcut would take down the whole app.
 #![cfg_attr(
@@ -375,6 +375,13 @@ async fn list_state_backups(state: State<'_, AppState>) -> Result<Vec<BackupEntr
     state.store.list_backups().map_err(describe_backup_error)
 }
 
+/// Reads one snapshot, so the webview can show what a restore would change. It holds nothing that
+/// `storage_load_state` would not return after that restore.
+#[tauri::command]
+async fn read_state_backup(state: State<'_, AppState>, id: String) -> Result<Value, String> {
+    state.store.read_backup(&id).map_err(describe_backup_error)
+}
+
 /// Snapshots the saved state now.
 #[tauri::command]
 async fn create_state_backup(state: State<'_, AppState>) -> Result<BackupEntry, String> {
@@ -487,6 +494,7 @@ pub fn run() {
             storage_get_cache,
             storage_set_cache,
             list_state_backups,
+            read_state_backup,
             create_state_backup,
             restore_state_backup,
             compact_storage,
@@ -653,7 +661,7 @@ mod tests {
             capability["permissions"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
         let mut expected: Vec<String> =
             declared_commands().iter().map(|name| format!("allow-{}", name.replace('_', "-"))).collect();
-        assert_eq!(expected.len(), 25, "update the command lists in the documentation too");
+        assert_eq!(expected.len(), 26, "update the command lists in the documentation too");
         expected.extend(["core:event:allow-listen", "core:event:allow-unlisten"].map(String::from));
         granted.sort_unstable();
         expected.sort_unstable();
@@ -668,7 +676,7 @@ mod tests {
             ("README.md", include_str!("../../README.md")),
         ];
         for (file, text) in docs {
-            assert!(text.contains("25 native commands"), "{file}");
+            assert!(text.contains("26 native commands"), "{file}");
             for name in declared_commands() {
                 assert!(text.contains(&format!("`{name}")), "{file} does not mention {name}");
             }

@@ -27,6 +27,7 @@ import {
   installTauriExternalLinkHandler,
   isTauriRuntime,
   listDesktopStateBackups,
+  readDesktopStateBackup,
   listenDesktopTrayActions,
   notifyDesktopSignals,
   openDesktopDataDir,
@@ -764,6 +765,7 @@ describe("storage health", () => {
   const report: DesktopStorageHealth = {
     stateExists: true,
     stateBytes: 2048,
+    stateRevision: 12,
     hasCorruptState: false,
     backupCount: 2,
     backupTotalBytes: 4096,
@@ -888,6 +890,7 @@ describe("state backups", () => {
     invokeMock.mockReset();
     const unavailable = { ok: false, code: "backup_unavailable" };
     expect(await listDesktopStateBackups()).toBeNull();
+    expect(await readDesktopStateBackup(entry.id)).toMatchObject(unavailable);
     expect(await createDesktopStateBackup()).toMatchObject(unavailable);
     expect(await restoreDesktopStateBackup(entry.id)).toMatchObject(unavailable);
     expect(invokeMock).not.toHaveBeenCalled();
@@ -918,6 +921,21 @@ describe("state backups", () => {
     expect(calls[1]).toEqual({ cmd: "restore_state_backup", args: { id: entry.id } });
     const first = fakeInvoke({ restore_state_backup: () => ({ undo: null, revision: 1 }) }).fn;
     expect(await restoreDesktopStateBackup(entry.id, first)).toEqual({ ok: true, undo: null, revision: 1 });
+  });
+
+  it("reads the state inside a snapshot, with or without an envelope", async () => {
+    const state = createDemoState();
+    const enveloped = { __asterismEnvelope: 1, revision: 3, savedAt: 5, state };
+    const { fn, calls } = fakeInvoke({ read_state_backup: () => enveloped });
+    expect(await readDesktopStateBackup(entry.id, fn)).toEqual({ ok: true, state });
+    expect(calls).toEqual([{ cmd: "read_state_backup", args: { id: entry.id } }]);
+    const legacy = fakeInvoke({ read_state_backup: () => state }).fn;
+    expect(await readDesktopStateBackup(entry.id, legacy)).toEqual({ ok: true, state });
+    const foreign = fakeInvoke({ read_state_backup: () => ({ hello: 1 }) }).fn;
+    expect(await readDesktopStateBackup(entry.id, foreign)).toMatchObject({
+      ok: false,
+      code: "backup_invalid_data",
+    });
   });
 
   it("splits the error code from the message and reports unexpected answers", async () => {

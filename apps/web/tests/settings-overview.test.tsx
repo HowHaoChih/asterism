@@ -211,7 +211,7 @@ describe("health index", () => {
       <Harness locale={locale} onPushGistSync={vi.fn()} onPullGistSync={vi.fn()} />,
     );
     const links = [...view.getByTestId("settings-nav").querySelectorAll("a")];
-    expect(links).toHaveLength(6);
+    expect(links).toHaveLength(7);
     for (const link of links) {
       expect(document.querySelector(link.getAttribute("href") ?? "")).toBeTruthy();
     }

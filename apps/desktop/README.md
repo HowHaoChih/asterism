@@ -8,7 +8,7 @@ Vite `local-bridge` dev server.
 | --- | --- | --- |
 | `HttpPort` | `desktop_http_request`: reqwest, no CORS limits, request and response headers (ETag) passed through; `desktop_http_cancel` aborts an in-flight request by id | `src-tauri/src/http.rs`, `security.rs`, `lib.rs` |
 | `StoragePort` | `storage_load_state` / `storage_save_state` / `storage_get_cache` / `storage_set_cache`: JSON documents in the OS app data dir (`state.json` with a revision envelope, `cache/<fnv1a64>.json`), written atomically (temp file, fsync, rename) under a write lock; `storage_save_state` takes `expected_revision` for compare-and-swap | `src-tauri/src/storage.rs` |
-| State backups | `list_state_backups`, `create_state_backup`, `restore_state_backup`: rotating snapshots of `state.json` in `backups/`, addressed by id and never by path | `src-tauri/src/backup.rs`, `storage.rs` |
+| State backups | `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`: rotating snapshots of `state.json` in `backups/`, addressed by id and never by path | `src-tauri/src/backup.rs`, `storage.rs` |
 | Storage compaction | `compact_storage`: removes expired cache files, orphaned temp files and surplus snapshots on request | `src-tauri/src/compaction.rs`, `storage.rs` |
 | `SecretPort` | `secret_get` / `secret_set` / `secret_clear`: OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service) via `keyring`; the webview `localStorage` copy is a fallback only if the keychain command fails | `src-tauri/src/secrets.rs` |
 | Window | `desktop_set_window_badge`: shows the unread signal count in the window title (`Asterism (5 new)`); window geometry is saved to `window-state.json` in the app data dir | `src-tauri/src/badge.rs`, `window_state.rs` |
@@ -46,10 +46,10 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   caller-supplied key (Settings, manual mode) always takes precedence, and nothing is injected
   alongside it.
 - **Least-privilege IPC.** `build.rs` declares an app manifest, so each custom command is opt-in.
-  `capabilities/main.json` grants only the 25 native commands to the `main` window
+  `capabilities/main.json` grants only the 26 native commands to the `main` window
   (`desktop_bootstrap`, `desktop_ollama_models`, `desktop_http_request`, `desktop_http_cancel`,
   `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache`,
-  `list_state_backups`, `create_state_backup`, `restore_state_backup`, `compact_storage`,
+  `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`, `compact_storage`,
   `get_storage_health`,
   `secret_get`, `secret_set`, `secret_clear`, `desktop_set_window_badge`, `desktop_open_external_url`,
   `desktop_notify_signals`, `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_open_data_dir`,
@@ -227,6 +227,7 @@ public issue.
 interface DesktopStorageHealth {
   stateExists: boolean;
   stateBytes: number;
+  stateRevision: number | null; // null until the state was read or saved in this session
   hasCorruptState: boolean;  // state.corrupt.json exists: an unreadable state was set aside
   backupCount: number;       // snapshots that list_state_backups shows
   backupTotalBytes: number;
@@ -243,8 +244,8 @@ interface DesktopStorageHealth {
   would look like an empty store.
 - Symbolic links and junctions inside the data dir are skipped, so a linked `backups/` or `cache/`
   counts as empty. Files that Asterism did not name are not counted.
-- `getDesktopStorageHealth` in `apps/web/src/adapters/tauri.ts` wraps the command. No screen shows
-  the report yet.
+- `getDesktopStorageHealth` in `apps/web/src/adapters/tauri.ts` wraps the command. Settings →
+  Local Snapshots shows the report.
 
 ## Storage compaction
 
@@ -350,6 +351,8 @@ does, the media query reports the dark startup theme, not the OS setting.
   on demand.
 - **Atomic rotation.** A snapshot is written to a temp file, `fsync`ed and renamed. The oldest ones
   are removed only after that, and only files with names the app generates.
+- **Preview.** `read_state_backup(id)` returns one snapshot without changing anything. Settings
+  compares it with the current data and shows what a restore would change.
 - **Restore.** `restore_state_backup(id)` holds the store lock from start to finish. It checks the
   snapshot, snapshots the current state so the restore can be undone, then replaces `state.json`
   atomically. If it fails, a readable state stays as it was.
