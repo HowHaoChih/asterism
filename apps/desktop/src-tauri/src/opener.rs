@@ -13,6 +13,7 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 
 use url::{Host, Url};
 
+use crate::diagnostics;
 use crate::security::is_private_or_metadata_host;
 
 /// Longest URL forwarded to the OS launcher, before and after normalization.
@@ -81,7 +82,7 @@ fn raw_authority(raw: &str) -> Option<&str> {
 
 /// Characters that render as nothing or reorder the text around them. Host names lose them
 /// during normalization.
-fn is_invisible(c: char) -> bool {
+pub(crate) fn is_invisible(c: char) -> bool {
     matches!(c,
         '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}'
         | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
@@ -141,7 +142,11 @@ fn is_public_name(name: &str) -> bool {
 pub fn open_external(raw: &str) -> Result<(), String> {
     let url = validate_external_open_url(raw)?;
     tauri_plugin_opener::open_url(url.as_str(), None::<&str>)
-        .map_err(|e| format!("open external URL failed: {e}"))
+        .map_err(|e| {
+            // The error can quote the link, so only the fact is recorded.
+            diagnostics::record_error("opener", "link_open_failed", "The system could not open a link.");
+            format!("open external URL failed: {e}")
+        })
 }
 
 #[cfg(test)]

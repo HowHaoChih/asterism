@@ -11,8 +11,9 @@
 //! `desktop_notify_signals` for native notifications ([`notifications`]),
 //! `desktop_set_window_theme` for the title bar theme ([`theme`]), the system tray and its
 //! `desktop_set_tray_summary` tooltip ([`tray`]), the optional `desktop_set_global_shortcut`
-//! ([`shortcut`]), `desktop_open_data_dir`, `desktop_runtime_info` and `get_storage_health` for
-//! local diagnostics ([`diagnostics`]), and main window geometry persistence ([`window_state`]).
+//! ([`shortcut`]), `desktop_open_data_dir`, `desktop_runtime_info`, `get_storage_health`
+//! and `export_diagnostics_report` for local diagnostics ([`diagnostics`]), and main window geometry
+//! persistence ([`window_state`]).
 //! `list_state_backups`, `create_state_backup` and `restore_state_backup` manage the rotating
 //! state snapshots ([`backup`]). Only one instance runs at a time; a second launch shows the
 //! first one.
@@ -59,16 +60,19 @@ use serde_json::Value;
 use tauri::{Manager, State};
 
 use backup::{BackupEntry, BackupError};
+use diagnostics::track;
 use follow_config::{FollowConfigSummary, ParsedFollowConfig};
 use secrets::{KeyringBackend, SecretBackend};
 use storage::{JsonStore, RestoredState};
 
 const OLLAMA_TAGS_TIMEOUT: Duration = Duration::from_millis(800);
 const MAX_REQUEST_ID_BYTES: usize = 128;
+const REQUEST_CANCELLED: &str = "Request cancelled.";
 
-/// Logs a warning to stderr. `eprintln!` panics when the write fails, which happens when the
-/// terminal or pipe the app was started from is gone.
-pub(crate) fn log_warning(message: std::fmt::Arguments<'_>) {
+/// Logs a warning to stderr and adds it to the diagnostics report. `eprintln!` panics when the
+/// write fails, which happens when the terminal or pipe the app was started from is gone.
+pub(crate) fn log_warning(subsystem: &'static str, code: &'static str, message: std::fmt::Arguments<'_>) {
+    diagnostics::record_error(subsystem, code, &message.to_string());
     write_warning(&mut std::io::stderr(), message);
 }
 
@@ -78,7 +82,7 @@ fn write_warning(out: &mut dyn std::io::Write, message: std::fmt::Arguments<'_>)
 
 /// Ends a launch that cannot continue, without the crash that a panic would be.
 fn fail_startup(error: &dyn std::fmt::Display) -> ! {
-    log_warning(format_args!("Asterism could not start: {error}"));
+    log_warning("app", "startup_failed", format_args!("Asterism could not start: {error}"));
     std::process::exit(1)
 }
 
@@ -144,7 +148,7 @@ fn cancel_request(state: &AppState, id: &str) -> bool {
 /// it can quote the data being processed.
 fn describe_task_failure(error: &tauri::Error) -> String {
     match error {
-        tauri::Error::JoinError(e) if e.is_cancelled() => "Request cancelled.".to_string(),
+        tauri::Error::JoinError(e) if e.is_cancelled() => REQUEST_CANCELLED.to_string(),
         _ => "Native request failed: internal error.".to_string(),
     }
 }
@@ -255,6 +259,37 @@ async fn desktop_http_request(
     req: http::NativeHttpRequest,
     request_id: Option<String>,
 ) -> Result<http::NativeHttpResponse, String> {
+    let result = run_http_request(&state, req, request_id).await;
+    if let Some((code, message)) = result.as_ref().err().and_then(|e| http_failure_event(e)) {
+        diagnostics::record_error("http", code, message);
+    }
+    result
+}
+
+/// Code and text of a failed request for the diagnostics report. The error itself can name a
+/// host, a header or an environment variable the user chose, so it is only sorted into a group.
+/// `None` for a request the webview cancelled.
+fn http_failure_event(error: &str) -> Option<(&'static str, &'static str)> {
+    if error == REQUEST_CANCELLED {
+        return None;
+    }
+    let is_upstream = error.starts_with("Native upstream error: ");
+    Some(if error.contains("resolved to a blocked") {
+        ("http_blocked_address", "The host name points to a blocked address.")
+    } else if is_upstream && error.contains("DNS resolution") {
+        ("http_dns_failed", "The host name could not be resolved.")
+    } else if is_upstream {
+        ("http_network_failed", "The connection failed or timed out.")
+    } else {
+        ("http_not_completed", "The request was refused or could not be completed.")
+    })
+}
+
+async fn run_http_request(
+    state: &AppState,
+    req: http::NativeHttpRequest,
+    request_id: Option<String>,
+) -> Result<http::NativeHttpResponse, String> {
     let needs_follow = req.auth.as_ref().map(|a| a.kind) == Some(security::AuthKind::Llm);
     let (follow, env) = if needs_follow {
         let (parsed, _) = state.follow_config();
@@ -273,7 +308,7 @@ async fn desktop_http_request(
     };
     let (task, _entry) = match request_id {
         Some(id) => {
-            let (task, entry) = start_request(&state, id, spawn)?;
+            let (task, entry) = start_request(state, id, spawn)?;
             (task, Some(entry))
         }
         None => (spawn(), None),
@@ -289,7 +324,7 @@ async fn desktop_http_cancel(state: State<'_, AppState>, request_id: String) -> 
 
 #[tauri::command]
 async fn storage_load_state(state: State<'_, AppState>) -> Result<Option<Value>, String> {
-    state.store.load_state()
+    track("storage", "state_load_failed", state.store.load_state())
 }
 
 #[tauri::command]
@@ -299,21 +334,22 @@ async fn storage_save_state(
     expected_revision: Option<u64>,
 ) -> Result<(), String> {
     // `expected_revision` is optional so older webviews keep their unconditional write.
-    state.store.save_state_checked(&value, expected_revision)
+    track("storage", "state_save_failed", state.store.save_state_checked(&value, expected_revision))
 }
 
 #[tauri::command]
 async fn storage_get_cache(state: State<'_, AppState>, key: String) -> Result<Option<Value>, String> {
-    state.store.get_cache(&key)
+    track("storage", "cache_read_failed", state.store.get_cache(&key))
 }
 
 #[tauri::command]
 async fn storage_set_cache(state: State<'_, AppState>, key: String, entry: Value) -> Result<(), String> {
-    state.store.set_cache(&key, &entry)
+    track("storage", "cache_write_failed", state.store.set_cache(&key, &entry))
 }
 
-/// `<code>: <message>`, like the shortcut errors.
+/// Records the error and returns it as `<code>: <message>`, like the shortcut errors.
 fn describe_backup_error(error: BackupError) -> String {
+    diagnostics::record_error("backup", error.code(), &error.to_string());
     format!("{}: {error}", error.code())
 }
 
@@ -338,25 +374,26 @@ async fn restore_state_backup(state: State<'_, AppState>, id: String) -> Result<
 
 #[tauri::command]
 async fn secret_get(state: State<'_, AppState>, key: String) -> Result<String, String> {
-    secrets::get_secret(state.secrets.as_ref(), &key)
+    track("secrets", "secret_read_failed", secrets::get_secret(state.secrets.as_ref(), &key))
 }
 
 #[tauri::command]
 async fn secret_set(state: State<'_, AppState>, key: String, value: String) -> Result<(), String> {
-    secrets::set_secret(state.secrets.as_ref(), &key, &value)
+    track("secrets", "secret_write_failed", secrets::set_secret(state.secrets.as_ref(), &key, &value))
 }
 
 #[tauri::command]
 async fn secret_clear(state: State<'_, AppState>, key: String) -> Result<(), String> {
-    secrets::clear_secret(state.secrets.as_ref(), &key)
+    track("secrets", "secret_clear_failed", secrets::clear_secret(state.secrets.as_ref(), &key))
 }
 
 #[tauri::command]
 async fn desktop_set_window_badge(window: tauri::WebviewWindow, count: u32) -> Result<(), String> {
     tray::set_unread(window.app_handle(), count);
-    window
+    let result = window
         .set_title(&badge::format_window_title(count))
-        .map_err(|e| format!("set window title failed: {e}"))
+        .map_err(|e| format!("set window title failed: {e}"));
+    track("window", "window_title_failed", result)
 }
 
 /// Opens an `http`/`https` link in the default browser; every other input is refused.
@@ -377,7 +414,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     });
     if let Some(window) = app.get_webview_window(window_state::MAIN_WINDOW_LABEL) {
         if let Err(e) = window.set_theme(Some(theme::STARTUP_THEME)) {
-            log_warning(format_args!("could not set the startup window theme: {e}"));
+            log_warning(
+                "window",
+                "window_theme_failed",
+                format_args!("could not set the startup theme: {e}"),
+            );
         }
     }
     // Restores the main window's size, position, and maximized state.
@@ -433,6 +474,7 @@ pub fn run() {
             create_state_backup,
             restore_state_backup,
             diagnostics::get_storage_health,
+            diagnostics::export_diagnostics_report,
             secret_get,
             secret_set,
             secret_clear,
@@ -579,7 +621,7 @@ mod tests {
             capability["permissions"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
         let mut expected: Vec<String> =
             declared_commands().iter().map(|name| format!("allow-{}", name.replace('_', "-"))).collect();
-        assert_eq!(expected.len(), 23, "update the command lists in the documentation too");
+        assert_eq!(expected.len(), 24, "update the command lists in the documentation too");
         expected.extend(["core:event:allow-listen", "core:event:allow-unlisten"].map(String::from));
         granted.sort_unstable();
         expected.sort_unstable();
@@ -594,11 +636,42 @@ mod tests {
             ("README.md", include_str!("../../README.md")),
         ];
         for (file, text) in docs {
-            assert!(text.contains("23 native commands"), "{file}");
+            assert!(text.contains("24 native commands"), "{file}");
             for name in declared_commands() {
                 assert!(text.contains(&format!("`{name}")), "{file} does not mention {name}");
             }
         }
+    }
+
+    #[test]
+    fn redteam_failed_requests_are_recorded_without_their_details() {
+        for (error, code) in [
+            ("Native upstream error: DNS resolution failed for 'nas.corp': no such host", "http_dns_failed"),
+            ("Native upstream error: DNS resolution returned no addresses for 'nas.corp'.", "http_dns_failed"),
+            (
+                "Native upstream error: Target host 'nas.corp' resolved to a blocked private, loopback, or metadata IP address.",
+                "http_blocked_address",
+            ),
+            ("Native upstream error: error sending request for url (https://nas.corp/x)", "http_network_failed"),
+            ("Environment variable 'NAS.CORP_KEY' is not permitted.", "http_not_completed"),
+            ("", "http_not_completed"),
+        ] {
+            let (found, message) = http_failure_event(error).unwrap();
+            assert_eq!(found, code, "{error}");
+            assert!(!message.to_lowercase().contains("nas"), "{message}");
+        }
+        assert_eq!(http_failure_event("Request cancelled."), None);
+    }
+
+    #[test]
+    fn the_dns_errors_are_still_worded_as_the_report_expects() {
+        let resolver: security::DnsResolver = std::sync::Arc::new(|_: &str| Box::pin(async { Ok(vec![]) }));
+        let url = url::Url::parse("https://nas.example/").unwrap();
+        let env = security::EnvMap::new();
+        let check = security::validate_target_with_dns(&url, None, &env, &resolver);
+        let error = tauri::async_runtime::block_on(check).unwrap_err();
+        let (code, _) = http_failure_event(&format!("Native upstream error: {error}")).unwrap();
+        assert_eq!(code, "http_dns_failed");
     }
 
     #[test]

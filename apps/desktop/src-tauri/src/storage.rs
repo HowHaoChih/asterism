@@ -346,7 +346,7 @@ fn epoch_ms(time: SystemTime) -> u64 {
         .unwrap_or(0)
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     epoch_ms(SystemTime::now())
 }
 
@@ -564,7 +564,11 @@ impl JsonStore {
             Document::Missing => Ok(None),
             _ => {
                 if let Err(e) = fs::rename(&path, self.root.join(CORRUPT_STATE_FILE)) {
-                    crate::log_warning(format_args!("could not set the corrupt state file aside: {e}"));
+                    crate::log_warning(
+                        "storage",
+                        "state_set_aside_failed",
+                        format_args!("could not set the corrupt state file aside: {e}"),
+                    );
                 }
                 Ok(None)
             }
@@ -590,7 +594,11 @@ impl JsonStore {
         if let Some(current) = &current {
             // The user's save matters more than a snapshot of the state before it.
             if let Err(e) = self.auto_backup(current, bytes.len() as u64, now_ms()) {
-                crate::log_warning(format_args!("automatic state backup failed: {e}"));
+                crate::log_warning(
+                    "backup",
+                    "auto_backup_failed",
+                    format_args!("automatic state backup failed: {e}"),
+                );
             }
         }
         atomic_write(&self.root.join(STATE_FILE), &bytes).map_err(|e| format!("storage write failed: {e}"))?;

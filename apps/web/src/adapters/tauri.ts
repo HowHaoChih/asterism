@@ -746,6 +746,41 @@ export async function getDesktopStorageHealth(
   return readShellCommand<DesktopStorageHealth>("get_storage_health", source);
 }
 
+/** A native failure; mirrors `DiagnosticEvent` in `diagnostics.rs`. */
+export interface DesktopDiagnosticEvent {
+  timestampUnixMs: number;
+  /** `storage`, `backup`, `http`, ... */
+  subsystem: string;
+  /** `state_save_failed`, ... */
+  code: string;
+  /** Already redacted, at most 240 characters. */
+  message: string;
+}
+
+/**
+ * Everything a bug report needs; mirrors `DiagnosticsReport` in `diagnostics.rs`. The native side
+ * redacts it, so it can be pasted into a public issue as JSON.
+ */
+export interface DesktopDiagnosticsReport {
+  generatedUnixMs: number;
+  appVersion: string;
+  /** `windows`, `macos` or `linux`. */
+  os: string;
+  /** `x86_64`, `aarch64`, ... */
+  arch: string;
+  /** Null when the files could not be measured; `recentErrors` then says why. */
+  storageHealth: DesktopStorageHealth | null;
+  /** Failures since the app started, oldest first, at most 50. */
+  recentErrors: DesktopDiagnosticEvent[];
+}
+
+/** Resolves to null outside the desktop shell and on failure; it never rejects. */
+export async function exportDesktopDiagnosticsReport(
+  source?: InvokeSource,
+): Promise<DesktopDiagnosticsReport | null> {
+  return readShellCommand<DesktopDiagnosticsReport>("export_diagnostics_report", source);
+}
+
 const TRAY_ACTION_EVENT = "asterism:tray-action";
 const TRAY_VIEWS = ["explore", "library", "people"] as const;
 

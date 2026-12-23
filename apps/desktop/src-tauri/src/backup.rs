@@ -297,7 +297,7 @@ fn rotate(backup_dir: &Path, newest_id: &str) -> Result<(), BackupError> {
 /// logged rather than returned. The next backup tries again.
 fn log_cleanup(result: Result<(), BackupError>) {
     if let Err(e) = result {
-        crate::log_warning(format_args!("backup cleanup failed: {e}"));
+        crate::log_warning("backup", "backup_cleanup_failed", format_args!("backup cleanup failed: {e}"));
     }
 }
 
