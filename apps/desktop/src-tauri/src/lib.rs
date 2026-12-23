@@ -12,7 +12,8 @@
 //! `desktop_set_window_theme` for the title bar theme ([`theme`]), the system tray and its
 //! `desktop_set_tray_summary` tooltip ([`tray`]), the optional `desktop_set_global_shortcut`
 //! ([`shortcut`]), `desktop_open_data_dir` and `desktop_runtime_info` for local diagnostics
-//! ([`diagnostics`]), and main window geometry persistence ([`window_state`]). Only one instance runs at a time; a second launch shows the first one.
+//! ([`diagnostics`]), and main window geometry persistence ([`window_state`]). Rotating state
+//! snapshots ([`backup`]) are not exposed to the webview yet. Only one instance runs at a time; a second launch shows the first one.
 
 // Release builds abort on panic, so one unchecked shortcut would take down the whole app.
 #![cfg_attr(
@@ -30,6 +31,7 @@
     )
 )]
 
+pub mod backup;
 pub mod badge;
 pub mod diagnostics;
 pub mod follow_config;
