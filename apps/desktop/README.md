@@ -17,7 +17,7 @@ Vite `local-bridge` dev server.
 | Notifications | `desktop_notify_signals`: native OS notifications for new signals; the title and body are sanitized (control characters and bidi overrides stripped, length capped) before the OS sees them | `src-tauri/src/notifications.rs` |
 | Links | `desktop_open_external_url`: opens `http`/`https` links in the default browser through `tauri-plugin-opener`; a click handler and `window.open` wrapper in `adapters/tauri.ts` route links there | `src-tauri/src/opener.rs` |
 | Global shortcut | `desktop_set_global_shortcut`: optional system-wide shortcut that toggles the main window; none is registered by default | `src-tauri/src/shortcut.rs` |
-| Diagnostics | `desktop_open_data_dir`: opens the app data dir in the system file manager; `desktop_runtime_info`: read-only version, platform, and tray facts; `get_storage_health`: read-only counts and sizes of the stored files | `src-tauri/src/diagnostics.rs`, `storage.rs` |
+| Diagnostics | `desktop_open_data_dir`: opens the app data dir in the system file manager; `desktop_runtime_info`: read-only version, platform, and tray facts; `get_storage_health`: read-only counts and sizes of the stored files; `export_diagnostics_report`: redacted JSON report for bug reports | `src-tauri/src/diagnostics.rs`, `storage.rs` |
 | Bootstrap | `desktop_bootstrap`, `desktop_ollama_models`: env var names/booleans, `follow.json`, local Ollama models, `dataDir`, version/runtime metadata | `src-tauri/src/lib.rs`, `follow_config.rs` |
 
 The web app picks the adapter in `apps/web/src/adapters/index.ts`. When
@@ -45,13 +45,13 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   caller-supplied key (Settings, manual mode) always takes precedence, and nothing is injected
   alongside it.
 - **Least-privilege IPC.** `build.rs` declares an app manifest, so each custom command is opt-in.
-  `capabilities/main.json` grants only the 23 native commands to the `main` window
+  `capabilities/main.json` grants only the 24 native commands to the `main` window
   (`desktop_bootstrap`, `desktop_ollama_models`, `desktop_http_request`, `desktop_http_cancel`,
   `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache`,
   `list_state_backups`, `create_state_backup`, `restore_state_backup`, `get_storage_health`,
   `secret_get`, `secret_set`, `secret_clear`, `desktop_set_window_badge`, `desktop_open_external_url`,
   `desktop_notify_signals`, `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_open_data_dir`,
-  `desktop_set_global_shortcut`, `desktop_runtime_info`), plus
+  `desktop_set_global_shortcut`, `desktop_runtime_info`, `export_diagnostics_report`), plus
   `core:event:allow-listen` and `core:event:allow-unlisten` for the tray menu actions.
   `core:default` and all other plugin/permission surfaces are omitted, so the webview cannot emit
   events or call Tauri window, filesystem, or shell APIs.
@@ -243,6 +243,40 @@ interface DesktopStorageHealth {
   counts as empty. Files that Asterism did not name are not counted.
 - `getDesktopStorageHealth` in `apps/web/src/adapters/tauri.ts` wraps the command. No screen shows
   the report yet.
+
+## Diagnostics report
+
+`export_diagnostics_report()` collects what a bug report needs. It takes no arguments, writes
+nothing and sends nothing.
+
+```ts
+interface DesktopDiagnosticsReport {
+  generatedUnixMs: number;
+  appVersion: string;                         // "0.1.0"
+  os: string;                                 // "windows" | "macos" | "linux"
+  arch: string;                               // "x86_64" | "aarch64" | ...
+  storageHealth: DesktopStorageHealth | null; // null when the files could not be measured
+  recentErrors: {                             // oldest first, at most 50
+    timestampUnixMs: number;
+    subsystem: string;                        // "storage", "backup", "http", ...
+    code: string;                             // "state_save_failed", ...
+    message: string;                          // at most 240 characters
+  }[];
+}
+```
+
+- `recentErrors` holds failed commands and the warnings that also go to stderr. The list lives in
+  memory only: it is never written to disk and is empty after a restart. The 51st error replaces the
+  oldest one.
+- Messages are cleaned before they are stored. A URL becomes `<url>`, the home folder `~`, any other
+  account name `<user>`, and known credential formats, `Bearer` values and unbroken runs of 32 or
+  more letters and digits `[REDACTED]`. Control and invisible characters are removed.
+- Failed HTTP requests, links and notifications are recorded with a fixed text, because their errors
+  can name a host, a repository or a person. Cancelled requests are not recorded.
+- In Rust, add a failure with `log_warning`, `track` or `record_error`. Never pass text the user
+  wrote or chose: the redaction cannot recognize it.
+- `exportDesktopDiagnosticsReport` in `apps/web/src/adapters/tauri.ts` wraps the command. No screen
+  shows the report yet.
 
 ## Window theme
 

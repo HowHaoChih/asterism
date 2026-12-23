@@ -272,7 +272,11 @@ impl WindowStateKeeper {
         let current = self.lock();
         if let Some(state) = current.as_ref() {
             if let Err(err) = save_window_state(&self.dir, state) {
-                crate::log_warning(format_args!("could not save window state: {err}"));
+                crate::log_warning(
+                    "window",
+                    "window_state_save_failed",
+                    format_args!("could not save window state: {err}"),
+                );
             }
         }
     }

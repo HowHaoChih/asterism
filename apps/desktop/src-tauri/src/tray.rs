@@ -219,7 +219,7 @@ fn restore_window<W: Restorable>(window: &W) -> Vec<String> {
 pub fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         for failure in restore_window(&window) {
-            crate::log_warning(format_args!("{failure}"));
+            crate::log_warning("window", "window_show_failed", format_args!("{failure}"));
         }
     }
 }
@@ -248,7 +248,11 @@ fn run_tray_action<R: Runtime>(app: &AppHandle<R>, action: TrayAction) {
             show_main_window(app);
             if let Some(payload) = tray_action_payload(action) {
                 if let Err(e) = app.emit(TRAY_ACTION_EVENT, payload) {
-                    crate::log_warning(format_args!("could not send the tray action: {e}"));
+                    crate::log_warning(
+                        "tray",
+                        "tray_action_failed",
+                        format_args!("could not send the tray action: {e}"),
+                    );
                 }
             }
         }
@@ -288,7 +292,11 @@ pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEven
     save_window_state(app);
     api.prevent_close();
     if let Err(e) = window.hide() {
-        crate::log_warning(format_args!("could not hide the main window: {e}"));
+        crate::log_warning(
+            "window",
+            "window_hide_failed",
+            format_args!("could not hide the main window: {e}"),
+        );
     }
 }
 
@@ -303,7 +311,13 @@ pub fn set_unread<R: Runtime>(app: &AppHandle<R>, unread: u32) {
     }
     match tray.set_tooltip(Some(format_tray_tooltip(unread, None))) {
         Ok(()) => *shown = Some(unread),
-        Err(e) => crate::log_warning(format_args!("could not update the tray tooltip: {e}")),
+        Err(e) => {
+            crate::log_warning(
+                "tray",
+                "tray_tooltip_failed",
+                format_args!("could not update the tray tooltip: {e}"),
+            );
+        }
     }
 }
 
@@ -317,8 +331,10 @@ pub async fn desktop_set_tray_summary(
 ) -> Result<(), String> {
     let Some(tray) = app.tray_by_id(TRAY_ID) else { return Ok(()) };
     let mut shown = SHOWN_UNREAD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    tray.set_tooltip(Some(format_tray_tooltip(unread_count, status_text.as_deref())))
-        .map_err(|e| format!("set tray tooltip failed: {e}"))?;
+    let result = tray
+        .set_tooltip(Some(format_tray_tooltip(unread_count, status_text.as_deref())))
+        .map_err(|e| format!("set tray tooltip failed: {e}"));
+    crate::diagnostics::track("tray", "tray_tooltip_failed", result)?;
     *shown = Some(unread_count);
     Ok(())
 }
@@ -386,7 +402,11 @@ fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 /// tray support only get a warning.
 pub fn init<R: Runtime>(app: &AppHandle<R>) -> bool {
     if !tray_library_available() {
-        crate::log_warning(format_args!("system tray unavailable: no appindicator library found"));
+        crate::log_warning(
+            "tray",
+            "tray_library_missing",
+            format_args!("system tray unavailable: no appindicator library found"),
+        );
         TRAY_AVAILABLE.store(false, Ordering::SeqCst);
         return false;
     }
@@ -396,7 +416,7 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) -> bool {
             true
         }
         Err(e) => {
-            crate::log_warning(format_args!("system tray unavailable: {e}"));
+            crate::log_warning("tray", "tray_init_failed", format_args!("system tray unavailable: {e}"));
             TRAY_AVAILABLE.store(false, Ordering::SeqCst);
             false
         }

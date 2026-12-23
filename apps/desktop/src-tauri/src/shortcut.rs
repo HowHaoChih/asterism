@@ -200,7 +200,13 @@ fn swap_shortcut(
             if let Some(old) = previous {
                 match registrar.register(&old) {
                     Ok(()) => *current = Some(old),
-                    Err(e) => crate::log_warning(format_args!("could not restore the global shortcut: {e}")),
+                    Err(e) => {
+                        crate::log_warning(
+                            "shortcut",
+                            "shortcut_restore_failed",
+                            format_args!("could not restore the global shortcut: {e}"),
+                        );
+                    }
                 }
             }
             return Err(e);
@@ -288,7 +294,11 @@ fn toggle_main_window<R: Runtime>(app: &AppHandle<R>) {
         ToggleAction::Minimize => window.minimize(),
     };
     if let Err(e) = result {
-        crate::log_warning(format_args!("could not put the main window away: {e}"));
+        crate::log_warning(
+            "window",
+            "window_hide_failed",
+            format_args!("could not put the main window away: {e}"),
+        );
     }
 }
 
@@ -308,11 +318,19 @@ fn session_supported() -> bool {
 pub fn init<R: Runtime>(app: &AppHandle<R>) {
     app.manage(ShortcutKeeper::default());
     if !session_supported() {
-        crate::log_warning(format_args!("global shortcuts unavailable: not an X11 session"));
+        crate::log_warning(
+            "shortcut",
+            "shortcut_unsupported",
+            format_args!("global shortcuts unavailable: not an X11 session"),
+        );
         return;
     }
     if let Err(e) = app.plugin(tauri_plugin_global_shortcut::Builder::new().build()) {
-        crate::log_warning(format_args!("global shortcuts unavailable: {e}"));
+        crate::log_warning(
+            "shortcut",
+            "shortcut_init_failed",
+            format_args!("global shortcuts unavailable: {e}"),
+        );
     }
 }
 
@@ -329,7 +347,11 @@ pub async fn desktop_set_global_shortcut(
     app: AppHandle,
     shortcut: Option<String>,
 ) -> Result<Option<String>, String> {
-    let next = requested_shortcut(shortcut.as_deref())?;
+    crate::diagnostics::track("shortcut", "shortcut_change_failed", set_shortcut(&app, shortcut.as_deref()))
+}
+
+fn set_shortcut(app: &AppHandle, shortcut: Option<&str>) -> Result<Option<String>, String> {
+    let next = requested_shortcut(shortcut)?;
     let unavailable = || error(ERR_UNAVAILABLE, "Global shortcuts are not available on this system.");
     let Some(plugin) = app.try_state::<GlobalShortcut<tauri::Wry>>() else {
         // Nothing can be registered, so clearing has already succeeded.

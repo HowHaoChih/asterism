@@ -75,11 +75,15 @@ Two things this allowlist does not do:
   - Snapshots and restores are written to a temp file, synced to disk and renamed, so a crash leaves either the old file or the new one. Older snapshots are removed only after the new one is in place.
   - A restore snapshots the current state first. The restored state always gets a higher revision than any state seen in the session, so a window with older data is refused with a conflict instead of saving over it.
 - **Storage health**: `get_storage_health` only reads. It returns counts, sizes and flags, never paths, file names or content, and does not follow links inside the data folder.
-- The webview can call only the 23 native commands granted in `capabilities/main.json`, plus subscribe to tray menu events. It has no Tauri filesystem, shell or window APIs. The commands are:
+- **Diagnostics report**: `export_diagnostics_report` returns the app version, platform, storage health and the last 50 native errors as JSON for a public issue. It takes no arguments and sends nothing.
+  - The errors live in memory only. They are never written to disk and are gone when the app closes.
+  - Each message is cleaned before it is stored: URLs, account names in home folder paths, known credential formats and long opaque values are replaced, control and invisible characters are removed, and the text is cut to 240 characters.
+  - Failed HTTP requests, links and notifications are recorded with a fixed text only, because their errors can name a host, a repository or a person. Read a report before you post it: pattern matching cannot recognize every possible secret.
+- The webview can call only the 24 native commands granted in `capabilities/main.json`, plus subscribe to tray menu events. It has no Tauri filesystem, shell or window APIs. The commands are:
   - HTTP and startup: `desktop_bootstrap`, `desktop_ollama_models`, `desktop_http_request`, `desktop_http_cancel`
   - Storage: `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache`, `list_state_backups`, `create_state_backup`, `restore_state_backup`, `get_storage_health`
   - Secrets: `secret_get`, `secret_set`, `secret_clear`
-  - Window and system: `desktop_set_window_badge`, `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_set_global_shortcut`, `desktop_notify_signals`, `desktop_open_external_url`, `desktop_open_data_dir`, `desktop_runtime_info`
+  - Window and system: `desktop_set_window_badge`, `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_set_global_shortcut`, `desktop_notify_signals`, `desktop_open_external_url`, `desktop_open_data_dir`, `desktop_runtime_info`, `export_diagnostics_report`
 - `desktop_open_data_dir` takes no path and can open only the app's own data folder. `desktop_set_global_shortcut` registers nothing until a shortcut is chosen and refuses reserved combinations. `desktop_runtime_info` returns no environment variables, tokens or keys.
 - Manually entered secrets are stored in the OS keychain, with webview `localStorage` as the fallback if a keychain command fails.
 

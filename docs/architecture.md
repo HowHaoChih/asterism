@@ -125,7 +125,7 @@ When running locally via Vite dev (`pnpm dev`) or preview (`pnpm start` / `pnpm 
 
 ## 4. Desktop Native (Tauri v2)
 
-[`apps/desktop`](../apps/desktop/README.md) wraps the same `apps/web` UI in a Tauri v2 shell. The desktop app does not depend on the Vite `local-bridge` dev server: `apps/web/src/adapters/tauri.ts` binds the three core ports to Rust commands registered in `apps/desktop/src-tauri/src/lib.rs` (23 native commands, declared in `build.rs` and granted to the `main` window in `capabilities/main.json`):
+[`apps/desktop`](../apps/desktop/README.md) wraps the same `apps/web` UI in a Tauri v2 shell. The desktop app does not depend on the Vite `local-bridge` dev server: `apps/web/src/adapters/tauri.ts` binds the three core ports to Rust commands registered in `apps/desktop/src-tauri/src/lib.rs` (24 native commands, declared in `build.rs` and granted to the `main` window in `capabilities/main.json`):
 
 | Command | Port / purpose | Module |
 | --- | --- | --- |
@@ -133,6 +133,7 @@ When running locally via Vite dev (`pnpm dev`) or preview (`pnpm start` / `pnpm 
 | `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache` | `StoragePort`: `state.json` + `cache/<fnv1a64>.json`, atomic writes, revision CAS via `expected_revision` | `storage.rs` |
 | `list_state_backups`, `create_state_backup`, `restore_state_backup` | Rotating snapshots of `state.json`, addressed by id and never by path | `backup.rs`, `storage.rs` |
 | `get_storage_health` | Read-only counts and sizes of the state, snapshots, HTTP cache and leftover temp files, without paths, file names or content | `diagnostics.rs`, `storage.rs` |
+| `export_diagnostics_report` | Version, platform, storage health and the last 50 native errors as JSON for a public issue; the errors are redacted and kept in memory only | `diagnostics.rs` |
 | `secret_get`, `secret_set`, `secret_clear` | `SecretPort`: OS Keychain via `keyring` | `secrets.rs` |
 | `desktop_bootstrap`, `desktop_ollama_models` | Bootstrap metadata (`available`, `runtime`, `version`, `detectedEnvVars`, `hasGithubToken`, `followConfig`, `followConfigPath`, `ollamaModels`, `dataDir`, `secretStore`) and direct Ollama model discovery | `lib.rs`, `follow_config.rs` |
 | `desktop_set_window_badge` | Unread signal count in the native window title | `badge.rs` |

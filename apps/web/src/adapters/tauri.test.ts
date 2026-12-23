@@ -17,6 +17,8 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: listenMock }));
 
 import {
   createDesktopStateBackup,
+  type DesktopDiagnosticsReport,
+  exportDesktopDiagnosticsReport,
   fetchTauriBootstrap,
   getDesktopRuntimeInfo,
   getDesktopStorageHealth,
@@ -787,6 +789,45 @@ describe("storage health", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     expect(await getDesktopStorageHealth(fakeInvoke({}).fn)).toBeNull();
     expect(await getDesktopStorageHealth(fakeInvoke({ get_storage_health: () => null }).fn)).toBeNull();
+    warnSpy.mockRestore();
+  });
+});
+
+describe("diagnostics report", () => {
+  const report: DesktopDiagnosticsReport = {
+    generatedUnixMs: 1_700_000_000_500,
+    appVersion: "0.1.0",
+    os: "windows",
+    arch: "x86_64",
+    storageHealth: null,
+    recentErrors: [
+      {
+        timestampUnixMs: 1_700_000_000_000,
+        subsystem: "storage",
+        code: "state_save_failed",
+        message: "storage write failed: disk full",
+      },
+    ],
+  };
+
+  it("calls nothing outside the Tauri runtime", async () => {
+    invokeMock.mockReset();
+    expect(await exportDesktopDiagnosticsReport()).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("returns the native report and passes no arguments", async () => {
+    const { fn, calls } = fakeInvoke({ export_diagnostics_report: () => report });
+    expect(await exportDesktopDiagnosticsReport(fn)).toEqual(report);
+    expect(calls).toEqual([{ cmd: "export_diagnostics_report", args: undefined }]);
+  });
+
+  it("resolves to null when the command fails or answers nothing", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await exportDesktopDiagnosticsReport(fakeInvoke({}).fn)).toBeNull();
+    const silent = fakeInvoke({ export_diagnostics_report: () => null }).fn;
+    expect(await exportDesktopDiagnosticsReport(silent)).toBeNull();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
     warnSpy.mockRestore();
   });
 });

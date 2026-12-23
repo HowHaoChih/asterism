@@ -50,7 +50,15 @@ pub async fn desktop_notify_signals(app: AppHandle, title: String, body: String)
     }
     notification
         .show()
-        .map_err(|e| format!("show notification failed: {e}"))?;
+        .map_err(|e| {
+            // The error can quote the notification, so only the fact is recorded.
+            crate::diagnostics::record_error(
+                "notifications",
+                "notification_failed",
+                "The system refused a notification.",
+            );
+            format!("show notification failed: {e}")
+        })?;
     Ok(true)
 }
 

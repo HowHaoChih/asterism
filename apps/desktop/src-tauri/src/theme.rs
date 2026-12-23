@@ -23,9 +23,8 @@ pub fn parse_window_theme(theme: &str) -> Result<Option<Theme>, String> {
 #[tauri::command]
 pub async fn desktop_set_window_theme(window: tauri::WebviewWindow, theme: String) -> Result<(), String> {
     let theme = parse_window_theme(&theme)?;
-    window
-        .set_theme(theme)
-        .map_err(|e| format!("set window theme failed: {e}"))
+    let result = window.set_theme(theme).map_err(|e| format!("set window theme failed: {e}"));
+    crate::diagnostics::track("window", "window_theme_failed", result)
 }
 
 #[cfg(test)]
