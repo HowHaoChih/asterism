@@ -60,6 +60,13 @@ export default defineConfig({
               test: /packages[\\/]core[\\/]src[\\/](?:curatorTrustSignals|curationMilestones|topicGraph)\./,
               priority: 25,
             },
+            // The import and export engines import no other module, so they split off vendor-core
+            // without a cycle and keep it below the 500 kB warning.
+            {
+              name: "core-exchange",
+              test: /packages[\\/]core[\\/]src[\\/](?:notesVaultExport|studyScheduleExport|comparisonExport|collectionBundle|newsletterDigest|starImporter|bookmarkImporter)\./,
+              priority: 25,
+            },
             // Workspace core is aliased to its source; pulling it into its own chunk keeps the
             // app entry small. Core never imports React, so this introduces no circular
             // dependency. The demo snapshot is dynamically imported and must stay in its own
