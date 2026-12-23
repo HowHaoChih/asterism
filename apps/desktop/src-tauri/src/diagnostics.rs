@@ -379,6 +379,11 @@ pub(crate) fn record_error(subsystem: &'static str, code: &'static str, message:
     RECENT_ERRORS.record(subsystem, code, message, home.as_deref().map(Path::to_string_lossy).as_deref());
 }
 
+#[cfg(test)]
+pub(crate) fn recent_errors() -> Vec<DiagnosticEvent> {
+    RECENT_ERRORS.snapshot()
+}
+
 /// Records the error of a command, if any, and passes the result on unchanged.
 pub(crate) fn track<T>(
     subsystem: &'static str,

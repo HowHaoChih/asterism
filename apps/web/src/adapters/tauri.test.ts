@@ -16,6 +16,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: listenMock }));
 
 import {
+  compactStorage,
   createDesktopStateBackup,
   type DesktopDiagnosticsReport,
   exportDesktopDiagnosticsReport,
@@ -35,6 +36,7 @@ import {
   setDesktopTraySummary,
   setDesktopUnreadBadge,
   setDesktopWindowTheme,
+  type StorageCompactionReport,
   TauriHttpPort,
   TauriSecretPort,
   TauriStoragePort,
@@ -789,6 +791,53 @@ describe("storage health", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     expect(await getDesktopStorageHealth(fakeInvoke({}).fn)).toBeNull();
     expect(await getDesktopStorageHealth(fakeInvoke({ get_storage_health: () => null }).fn)).toBeNull();
+    warnSpy.mockRestore();
+  });
+});
+
+describe("storage compaction", () => {
+  const report: StorageCompactionReport = {
+    maxAgeDays: 30,
+    removedCacheFiles: 4,
+    removedTempFiles: 1,
+    prunedBackupFiles: 0,
+    freedBytes: 4096,
+    remainingCacheBytes: 900,
+    remainingBackupCount: 5,
+  };
+
+  it("calls nothing outside the Tauri runtime", async () => {
+    invokeMock.mockReset();
+    expect(await compactStorage()).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("returns the native report and leaves the default age to the native side", async () => {
+    const { fn, calls } = fakeInvoke({ compact_storage: () => report });
+    expect(await compactStorage(undefined, fn)).toEqual(report);
+    expect(calls).toEqual([{ cmd: "compact_storage", args: { maxAgeDays: null } }]);
+  });
+
+  it.each([
+    [7, 7],
+    [7.9, 7],
+    [0, 1],
+    [-5, 1],
+    [365, 365],
+    [366, 365],
+    [Infinity, 365],
+    [NaN, null],
+  ])("turns an age of %s days into %s", async (given, sent) => {
+    const { fn, calls } = fakeInvoke({ compact_storage: () => report });
+    await compactStorage(given, fn);
+    expect(calls[0].args).toEqual({ maxAgeDays: sent });
+  });
+
+  it("resolves to null when the command fails or answers nothing", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await compactStorage(30, fakeInvoke({}).fn)).toBeNull();
+    expect(await compactStorage(30, fakeInvoke({ compact_storage: () => null }).fn)).toBeNull();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
     warnSpy.mockRestore();
   });
 });
