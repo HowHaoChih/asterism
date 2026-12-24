@@ -17,6 +17,7 @@
  */
 import { redactForPublic } from "./awesomeExport.ts";
 import { SECRET_PLACEHOLDER } from "./gistSync.ts";
+import { parseUtcInstant } from "./isoTime.ts";
 
 export type DigestLocale = "zh-TW" | "zh-CN" | "en" | "ja" | "ko";
 
@@ -597,7 +598,7 @@ export function parseDigestDate(value: unknown): number | null {
   if (typeof value === "string") {
     const trimmed = value.trim();
     if (!trimmed) return null;
-    const ms = Date.parse(trimmed);
+    const ms = parseUtcInstant(trimmed) ?? Date.parse(trimmed);
     return Number.isFinite(ms) ? ms : null;
   }
   return null;
@@ -766,17 +767,22 @@ function sortCandidates(items: Candidate[], mode: "signal" | "fresh"): Candidate
 }
 
 function sortReleases(items: DigestReleaseInput[]): DigestReleaseInput[] {
-  return items.slice().sort((a, b) => {
-    const ab = a.isBreaking === true ? 1 : 0;
-    const bb = b.isBreaking === true ? 1 : 0;
-    if (ab !== bb) return bb - ab;
-    const at = parseDigestDate(a.publishedAt) ?? -Infinity;
-    const bt = parseDigestDate(b.publishedAt) ?? -Infinity;
-    if (at !== bt) return bt > at ? 1 : -1;
-    const byName = compareStrings(a.repoFullName.toLowerCase(), b.repoFullName.toLowerCase());
-    if (byName !== 0) return byName;
-    return compareStrings(a.tagName, b.tagName);
-  });
+  // Read once: a comparison happens many times per release.
+  return items
+    .map((item) => ({
+      item,
+      breaking: item.isBreaking === true ? 1 : 0,
+      at: parseDigestDate(item.publishedAt) ?? -Infinity,
+      name: item.repoFullName.toLowerCase(),
+    }))
+    .sort((a, b) => {
+      if (a.breaking !== b.breaking) return b.breaking - a.breaking;
+      if (a.at !== b.at) return b.at > a.at ? 1 : -1;
+      const byName = compareStrings(a.name, b.name);
+      if (byName !== 0) return byName;
+      return compareStrings(a.item.tagName, b.item.tagName);
+    })
+    .map(({ item }) => item);
 }
 
 /** How many "words" a text is worth. Chinese and Japanese characters count one each. */

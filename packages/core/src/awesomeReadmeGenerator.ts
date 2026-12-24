@@ -23,6 +23,7 @@ import {
   shortenPublicLine,
 } from "./awesomeExport.ts";
 import { SECRET_PLACEHOLDER } from "./gistSync.ts";
+import { wellFormed } from "./textScan.ts";
 
 /* ------------------------------------------------------------------ *
  * Public types
@@ -173,8 +174,7 @@ class TextCleaner {
   /** A safe line, not yet escaped. */
   line(value: unknown, maxLength: number): string {
     if (typeof value !== "string" || value === "") return "";
-    // Half of a surrogate pair has no UTF-8 form.
-    const text = shortenPublicLine(publicLine(value.replace(/\p{Cs}/gu, "")), maxLength);
+    const text = shortenPublicLine(publicLine(wellFormed(value)), maxLength);
     // What the shortening cut off is not in the document, so it is not worth a warning.
     if (text.includes(SECRET_PLACEHOLDER)) {
       this.masked += Math.max(0, countPlaceholders(text) - countPlaceholders(value));
@@ -317,10 +317,12 @@ function sharedTopics(
   const topicsOf = new Map<Entry, Set<string>>();
   const counts = new Map<string, number>();
   for (const entry of entries) {
-    const topics = new Set(cleanNames(entry.repo.topics, cleaner).map((t) => t.toLowerCase()));
-    for (const topic of topics) {
-      if (GENERIC_TOPICS.has(topic)) topics.delete(topic);
-      else counts.set(topic, (counts.get(topic) ?? 0) + 1);
+    const topics = new Set<string>();
+    for (const name of cleanNames(entry.repo.topics, cleaner)) {
+      const topic = name.toLowerCase();
+      if (GENERIC_TOPICS.has(topic) || topics.has(topic)) continue;
+      topics.add(topic);
+      counts.set(topic, (counts.get(topic) ?? 0) + 1);
     }
     topicsOf.set(entry, topics);
   }

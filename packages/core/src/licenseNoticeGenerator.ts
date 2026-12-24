@@ -21,6 +21,7 @@ import {
 } from "./awesomeReadmeGenerator.ts";
 import { SECRET_PLACEHOLDER } from "./gistSync.ts";
 import { normalizeSpdxId } from "./graphql.ts";
+import { wellFormed } from "./textScan.ts";
 
 /* ------------------------------------------------------------------ *
  * Public types
@@ -656,8 +657,7 @@ class TextCleaner {
   /** A safe line without addresses, not yet escaped. */
   line(value: unknown, maxLength: number): string {
     if (typeof value !== "string" || value === "") return "";
-    // Half of a surrogate pair has no UTF-8 form.
-    const line = shortenPublicLine(publicLine(value.replace(/\p{Cs}/gu, "")), maxLength);
+    const line = shortenPublicLine(publicLine(wellFormed(value)), maxLength);
     if (line.includes(SECRET_PLACEHOLDER)) this.masked += line.split(SECRET_PLACEHOLDER).length - 1;
     return dropAddresses(line);
   }
@@ -678,8 +678,9 @@ function homepageHost(value: unknown): string | null {
     if (username || password || !/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*[a-z0-9]$/.test(host)) return null;
     // The project itself is already linked.
     if (host === "github.com") return null;
-    // A credential would be one label. Scanning them one by one spares ordinary hosts the full rules.
-    if (host.split(".").some((label) => publicLine(label) !== label)) return null;
+    // A credential would be one label. Scanning them one by one spares ordinary hosts the full rules,
+    // and a label of letters, digits and hyphens is too short for every rule below 15 characters.
+    if (host.split(".").some((label) => label.length >= 15 && publicLine(label) !== label)) return null;
     return host;
   } catch {
     return null;

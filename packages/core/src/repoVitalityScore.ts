@@ -21,6 +21,7 @@
  */
 
 import { normalizeLocale } from "./i18n.ts";
+import { parseUtcInstant } from "./isoTime.ts";
 
 /** Letter grade of a vitality score. */
 export type VitalityGrade = "A+" | "A" | "B" | "C" | "D" | "F";
@@ -345,7 +346,7 @@ function parseTimestamp(value: unknown): number | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   if (!trimmed) return null;
-  const parsed = Date.parse(trimmed);
+  const parsed = parseUtcInstant(trimmed) ?? Date.parse(trimmed);
   return Number.isFinite(parsed) ? parsed : null;
 }
 

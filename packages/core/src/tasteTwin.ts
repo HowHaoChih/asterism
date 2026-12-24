@@ -14,6 +14,7 @@ import { redactForPublic } from "./awesomeExport.ts";
 import { normalizeLocale, type SupportedLocale } from "./i18n.ts";
 import { canonicalizeTopic, isCuratedListRepo } from "./signals.ts";
 import { extractGithubRepoFromUrl, parseStarImport, STAR_IMPORT_ERROR_CODES } from "./starImporter.ts";
+import { evenSpaces } from "./textScan.ts";
 import type { Repo } from "./types.ts";
 
 /* ------------------------------------------------------------------ *
@@ -183,7 +184,7 @@ export function parseTasteTwinLogin(raw: unknown): string | null {
 }
 
 const textOf = (value: unknown, maxLength: number): string =>
-  typeof value === "string" ? value.slice(0, maxLength).replace(UNSAFE_CHARS, " ").replace(/\s+/g, " ").trim() : "";
+  typeof value === "string" ? evenSpaces(value.slice(0, maxLength).replace(UNSAFE_CHARS, " ")).trim() : "";
 
 const starsOf = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : null;
@@ -398,24 +399,37 @@ function followItems(
   }
   if (twinLogin) taken.add(twinLogin.toLowerCase());
 
-  const people = new Map<string, { kind: "curator" | "maker"; login: string; keys: Set<string> }>();
-  const add = (kind: "curator" | "maker", login: string, key: string) => {
+  type Person = { kind: "curator" | "maker"; login: string; keys: Set<string> };
+  const people = new Map<string, Person>();
+  /** Null for a login that is not suggested. */
+  const personOf = (kind: "curator" | "maker", login: string): Person | null => {
     const id = login.toLowerCase();
-    if (taken.has(id) || !LOGIN_RE.test(login)) return;
+    if (taken.has(id) || !LOGIN_RE.test(login)) return null;
     let person = people.get(`${kind}:${id}`);
     if (!person) people.set(`${kind}:${id}`, (person = { kind, login, keys: new Set() }));
     // One login in two casings: the choice must not depend on the order.
     if (login < person.login) person.login = login;
-    person.keys.add(key);
+    return person;
   };
   for (const curator of options.curators ?? []) {
     if (!curator || typeof curator.login !== "string" || !Array.isArray(curator.repos)) continue;
+    // Looked up at the first match, because somebody without one is not in the list.
+    let person: Person | null | undefined;
     for (const name of curator.repos as readonly unknown[]) {
       const key = typeof name === "string" ? name.trim().toLowerCase() : "";
-      if (theirs.has(key)) add("curator", curator.login.trim(), key);
+      if (!theirs.has(key)) continue;
+      if (person === undefined) person = personOf("curator", curator.login.trim());
+      if (person === null) break;
+      person.keys.add(key);
     }
   }
-  for (const [key, repo] of theirs) add("maker", ownerOf(repo.fullName), key);
+  const makers = new Map<string, Person | null>();
+  for (const [key, repo] of theirs) {
+    const owner = ownerOf(repo.fullName);
+    let person = makers.get(owner);
+    if (person === undefined) makers.set(owner, (person = personOf("maker", owner)));
+    person?.keys.add(key);
+  }
 
   for (const kind of ["curator", "maker"] as const) {
     items.push(

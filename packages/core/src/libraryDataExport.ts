@@ -19,6 +19,8 @@ import {
 } from "./awesomeReadmeGenerator.ts";
 import { mayContainSecret, SECRET_PLACEHOLDER } from "./gistSync.ts";
 import { normalizeSpdxId } from "./graphql.ts";
+import { parseUtcInstant } from "./isoTime.ts";
+import { wellFormed } from "./textScan.ts";
 
 /* ------------------------------------------------------------------ *
  * Public types
@@ -324,21 +326,35 @@ const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
  * depend on the machine, and so is a day the month does not have.
  */
 function isoDate(value: string): string | null {
+  // Almost every date is in UTC already, and a library has thousands of them.
+  const common = parseUtcInstant(value);
+  // Services write the start of 1970 or the year 1 for "never".
+  if (common !== null) {
+    if (common < 1000) return null;
+    return value.length === 20 ? value : `${value.length === 10 ? `${value}T00:00:00` : value.slice(0, 19)}Z`;
+  }
   const match = ISO_DATE.exec(value);
   if (!match) return null;
   const [, year, month, day, time = "00:00", seconds = ":00", zone = "Z"] = match;
   const leapDay = month === "02" && Number(year) % 4 === 0 && (Number(year) % 100 !== 0 || Number(year) % 400 === 0);
   // An impossible month has no days at all.
   if (Number(day) < 1 || Number(day) > (MONTH_DAYS[Number(month) - 1] ?? 0) + Number(leapDay)) return null;
-  // Almost every date is in UTC already, and a library has thousands of them.
   let date = `${year}-${month}-${day}T${time}${seconds}Z`;
   if (zone !== "Z") {
     const utc = new Date(date.slice(0, -1) + zone);
     if (utc.getTime() < 0) return null;
     date = `${utc.toISOString().slice(0, 19)}Z`;
   }
-  // Services write the start of 1970 or the year 1 for "never".
   return date > "1970-01-01T00:00:00Z" ? date : null;
+}
+
+/** What a short name becomes in the file. */
+interface CleanName {
+  /** Null when there is nothing to show. */
+  text: string | null;
+  /** The same name as a topic: commas and semicolons separate the topics in a CSV cell. */
+  topic: string;
+  masked: boolean;
 }
 
 /** Reads the values of one export and counts what it had to change. */
@@ -347,7 +363,7 @@ class ValueReader {
   shortened = 0;
   masked = 0;
   /** The same few languages, licenses and topics repeat thousands of times. */
-  private readonly names = new Map<string, string>();
+  private readonly names = new Map<string, CleanName>();
 
   read(record: LibraryDataRecord, column: LibraryDataColumn): LibraryDataValue {
     switch (column) {
@@ -356,9 +372,9 @@ class ValueReader {
       case "note":
         return this.text(typeof record.note === "string" ? publicBlock(record.note) : "");
       case "language":
-        return this.name(record.language);
+        return this.name(record.language)?.text ?? null;
       case "license":
-        return this.name(normalizeSpdxId(record.license));
+        return this.name(normalizeSpdxId(record.license))?.text ?? null;
       case "topics":
         return this.topics(record.topics);
       case "stars":
@@ -378,33 +394,33 @@ class ValueReader {
   }
 
   private text(clean: string): string | null {
-    this.masked += clean.split(SECRET_PLACEHOLDER).length - 1;
+    if (clean.includes(SECRET_PLACEHOLDER)) this.masked += clean.split(SECRET_PLACEHOLDER).length - 1;
     const text = shortenPublicLine(clean, MAX_TEXT_LENGTH);
     if (text !== clean) this.shortened++;
     return text || null;
   }
 
-  /** A short name, or null when it held a credential: a masked name says nothing. */
-  private name(value: unknown): string | null {
+  /** A short name without text when it held a credential: a masked name says nothing. */
+  private name(value: unknown): CleanName | null {
     if (typeof value !== "string" || value === "") return null;
     let name = this.names.get(value);
     if (name === undefined) {
-      name = publicLine(wellFormed(value));
+      const line = publicLine(wellFormed(value));
+      const masked = line.includes(SECRET_PLACEHOLDER);
+      const text = masked ? null : shortenPublicLine(line, MAX_NAME_LENGTH) || null;
+      name = { text, topic: text === null ? "" : text.replace(/[\s,;]+/g, " ").trim(), masked };
       this.names.set(value, name);
     }
-    if (name.includes(SECRET_PLACEHOLDER)) {
-      this.masked++;
-      return null;
-    }
-    return shortenPublicLine(name, MAX_NAME_LENGTH) || null;
+    // Counted every time, although it is only cleaned once.
+    if (name.masked) this.masked++;
+    return name;
   }
 
   private topics(value: unknown): string[] {
     if (!Array.isArray(value)) return [];
     const topics = new Set<string>();
     for (const item of value as unknown[]) {
-      // Commas and semicolons separate the topics in a CSV cell.
-      const topic = this.name(item)?.replace(/[\s,;]+/g, " ").trim();
+      const topic = this.name(item)?.topic;
       if (topic) topics.add(topic);
       if (topics.size === MAX_TOPICS) break;
     }
@@ -426,9 +442,6 @@ class ValueReader {
     return date;
   }
 }
-
-/** Half of a surrogate pair has no UTF-8 form. */
-const wellFormed = (text: string) => text.replace(/\p{Cs}/gu, "");
 
 /** Like `publicLine`, but keeps the line breaks and the indentation. */
 function publicBlock(value: string): string {
@@ -557,9 +570,13 @@ function csvCell(value: LibraryDataValue | undefined): string {
 
 /** RFC 4180: a header line, CRLF after every record, and quotes where a cell needs them. */
 export function formatLibraryDataCsv({ columns, rows }: LibraryDataExport): string {
-  return [columns.join(","), ...rows.map((row) => columns.map((column) => csvCell(row[column])).join(","))]
-    .map((line) => `${line}\r\n`)
-    .join("");
+  const lines = [columns.join(",")];
+  for (const row of rows) {
+    let line = "";
+    for (let i = 0; i < columns.length; i++) line += (i > 0 ? "," : "") + csvCell(row[columns[i]!]);
+    lines.push(line);
+  }
+  return `${lines.join("\r\n")}\r\n`;
 }
 
 /** Every row has all columns, in the order of `columns`. What is unknown is `null`, or `[]` for topics. */

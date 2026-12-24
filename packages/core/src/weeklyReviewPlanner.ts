@@ -24,6 +24,7 @@ import {
   resolveCurationHabitLocale,
   type CurationHabitLocale,
 } from "./curationHabitGoals.ts";
+import { isoDay } from "./isoTime.ts";
 import { analyzeReleaseImpact } from "./releaseImpact.ts";
 import {
   scoreRepoVitality,
@@ -685,7 +686,7 @@ function resolveReferenceMs(value: WeeklyReviewOptions["referenceDate"]): number
   return typeof ms === "number" && ms >= 0 && ms <= MAX_REFERENCE_MS ? ms : Date.now();
 }
 
-const dateKey = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+const dateKey = (ms: number): string => isoDay(Math.floor(ms / DAY_MS));
 
 function startOfWeek(ms: number): number {
   const day = Math.floor(ms / DAY_MS);

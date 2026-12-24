@@ -540,28 +540,28 @@ export function buildContributionBlueprints(
 ): ContributionBlueprintBatch {
   const now = resolveNow(options.now);
   const skipped = { invalid: 0, duplicate: 0 };
-  const sorted: ContributionBlueprint[] = [];
+  const sorted: Array<{ key: string; blueprint: ContributionBlueprint }> = [];
   for (const repo of Array.isArray(repos) ? repos : []) {
     const blueprint = build(repo, now);
-    if (blueprint) sorted.push(blueprint);
+    if (blueprint) sorted.push({ key: blueprint.fullName.toLowerCase(), blueprint });
     else skipped.invalid += 1;
   }
   sorted.sort(
     (a, b) =>
-      b.score - a.score ||
-      compareText(a.fullName.toLowerCase(), b.fullName.toLowerCase()) ||
-      compareText(JSON.stringify(a), JSON.stringify(b)),
+      b.blueprint.score - a.blueprint.score ||
+      compareText(a.key, b.key) ||
+      compareText(JSON.stringify(a.blueprint), JSON.stringify(b.blueprint)),
   );
   const seen = new Set<string>();
-  const items = sorted.filter(({ fullName }) => {
-    const key = fullName.toLowerCase();
+  const items: ContributionBlueprint[] = [];
+  for (const { key, blueprint } of sorted) {
     if (seen.has(key)) {
       skipped.duplicate += 1;
-      return false;
+      continue;
     }
     seen.add(key);
-    return true;
-  });
+    items.push(blueprint);
+  }
   return { items, skipped };
 }
 

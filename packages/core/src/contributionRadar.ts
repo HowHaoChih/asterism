@@ -11,7 +11,9 @@
  *   are removed and anything shaped like a credential is replaced before it reaches a report.
  */
 import { redactForPublic } from "./awesomeExport.ts";
+import { isoInstant, parseUtcInstant } from "./isoTime.ts";
 import { normalizeLocale, type SupportedLocale } from "./i18n.ts";
+import { evenSpaces } from "./textScan.ts";
 
 /* ------------------------------------------------------------------ *
  * Types
@@ -158,7 +160,7 @@ function cut(text: string, max: number): string {
 
 const visibleText = (value: unknown): string =>
   typeof value === "string"
-    ? cut(value, MAX_RAW).replace(HIDDEN_CHARS, "").replace(CONTROL_CHARS, " ").replace(/\s+/g, " ").trim()
+    ? evenSpaces(cut(value, MAX_RAW).replace(HIDDEN_CHARS, "").replace(CONTROL_CHARS, " ")).trim()
     : "";
 
 function publicText(value: unknown, max: number): string {
@@ -184,7 +186,7 @@ export function parseContributionIssueUrl(
 
 function timeOf(value: unknown, latest = Infinity): number | null {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}/.test(value)) return null;
-  const ms = Date.parse(value);
+  const ms = parseUtcInstant(value) ?? Date.parse(value);
   return Number.isFinite(ms) && ms > 0 && ms <= latest ? ms : null;
 }
 
@@ -285,8 +287,8 @@ function readIssue(raw: unknown, context: Context): Issue | keyof ContributionRa
     labels: [...names].slice(0, MAX_LABELS),
     language: publicText(repo?.language, 40) || publicText(raw.language, 40),
     comments: commentsOf(raw),
-    createdAt: createdAt === null ? null : new Date(createdAt).toISOString(),
-    updatedAt: updated === null ? null : new Date(updated).toISOString(),
+    createdAt: createdAt === null ? null : isoInstant(createdAt),
+    updatedAt: updated === null ? null : isoInstant(updated),
     author: LOGIN_RE.test(author) && isKnownPublicName(author, context) ? author : "",
     starred: repo?.starred === true,
     taken:
@@ -376,17 +378,18 @@ function rate({ kinds, updated, ...issue }: Issue, now: number): ContributionOpp
 }
 
 function rank(items: readonly ContributionOpportunity[]): ContributionOpportunity[] {
-  const sorted = [...items].sort(
-    (a, b) =>
-      b.score - a.score ||
-      compare(b.updatedAt ?? "", a.updatedAt ?? "") ||
-      compare(a.fullName.toLowerCase(), b.fullName.toLowerCase()) ||
-      a.number - b.number,
-  );
+  const sorted = items
+    .map((item) => ({ item, key: item.fullName.toLowerCase() }))
+    .sort(
+      ({ item: a, key: keyA }, { item: b, key: keyB }) =>
+        b.score - a.score ||
+        compare(b.updatedAt ?? "", a.updatedAt ?? "") ||
+        compare(keyA, keyB) ||
+        a.number - b.number,
+    );
   const seen = new Map<string, number>();
   return sorted
-    .map((item) => {
-      const key = item.fullName.toLowerCase();
+    .map(({ item, key }) => {
       const index = seen.get(key) ?? 0;
       seen.set(key, index + 1);
       return { item, round: Math.floor(index / PER_REPO_ROUND) };

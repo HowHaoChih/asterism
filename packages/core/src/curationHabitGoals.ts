@@ -16,6 +16,7 @@
  *   the default targets. Completion percentages are always clamped to 0..100.
  * - Five locales ship built in and anything else falls back to English.
  */
+import { parseUtcInstant } from "./isoTime.ts";
 
 export const CURATION_HABIT_LOCALES = ["zh-TW", "zh-CN", "en", "ja", "ko"] as const;
 export type CurationHabitLocale = (typeof CURATION_HABIT_LOCALES)[number];
@@ -473,6 +474,9 @@ export function parseCurationHabitTimestamp(value: unknown): number | null {
   if (typeof value !== "string") return null;
   const text = value.trim();
   if (text.length < 10 || text.length > 40) return null;
+  // Almost every date in a library has one of the common forms, and there are thousands of them.
+  const common = parseUtcInstant(text);
+  if (common !== null) return common;
   const match = TIMESTAMP_RE.exec(text);
   if (!match) return null;
   const year = Number(match[1]);
