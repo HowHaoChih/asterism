@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowsClockwise,
+  Binoculars,
   BookOpen,
   BookmarkSimple,
   CaretUpDown,
@@ -23,7 +24,7 @@ import {
   type SyncProgress,
 } from "@asterism/core";
 import { t, type MessageKey } from "../i18n";
-import { READING_QUEUE_LABEL } from "../lib/curationLabels";
+import { READING_QUEUE_LABEL, SIGNAL_WATCHLIST_LABEL } from "../lib/curationLabels";
 import { formatRelativeTime } from "../lib/format";
 import { AsterismLogo } from "./AsterismLogo";
 import { isApplePlatform, paletteShortcutLabel } from "./CommandPalette";
@@ -79,6 +80,10 @@ interface SidebarProps {
   onOpenReadingQueue?: () => void;
   /** Projects in the reading queue that are not finished yet. */
   readingQueueCount?: number;
+  /** Opens the signal watchlist. Without it the entry is left out. */
+  onOpenWatchlist?: () => void;
+  /** Alerts of the watch rules that are not marked as read yet. */
+  unreadAlertCount?: number;
   locale: SupportedLocale;
   onSetUiLanguage: (lang: SupportedLocale) => void;
 }
@@ -98,7 +103,16 @@ const HEADER_ICON_BUTTON = "btn-ghost h-10 w-10 min-w-8";
 const NO_PADDING = { padding: 0 } as const;
 
 /** A nav counter; with `flashOnIncrease` it turns amber for a moment whenever it goes up. */
-function NavCount({ value, flashOnIncrease }: { value: number; flashOnIncrease: boolean }) {
+function NavCount({
+  value,
+  max = Infinity,
+  flashOnIncrease,
+}: {
+  value: number;
+  /** Larger values show as "99+". */
+  max?: number;
+  flashOnIncrease: boolean;
+}) {
   const [seen, setSeen] = useState({ value, flashes: 0 });
   if (seen.value !== value) {
     const rose = flashOnIncrease && value > seen.value;
@@ -112,7 +126,7 @@ function NavCount({ value, flashOnIncrease }: { value: number; flashOnIncrease: 
       className={`tabular text-[11.5px] font-[450] ${seen.flashes > 0 ? "count-flash" : ""}`}
       style={{ color: "var(--ink-muted)" }}
     >
-      {value}
+      {value > max ? `${max}+` : value}
     </span>
   );
 }
@@ -173,6 +187,8 @@ export function Sidebar({
   onQuickCapture,
   onOpenReadingQueue,
   readingQueueCount = 0,
+  onOpenWatchlist,
+  unreadAlertCount = 0,
   locale,
   onSetUiLanguage,
 }: SidebarProps) {
@@ -333,6 +349,25 @@ export function Sidebar({
               />
               <span className="min-w-0 flex-1 truncate">{READING_QUEUE_LABEL[locale]}</span>
               <NavCount value={readingQueueCount} flashOnIncrease />
+            </button>
+          )}
+          {onOpenWatchlist && (
+            <button
+              type="button"
+              data-testid="open-signal-watchlist"
+              aria-haspopup="dialog"
+              onClick={onOpenWatchlist}
+              className="btn-press nav-item row-interactive mt-0.5 flex h-8 w-full cursor-pointer items-center gap-2.5 px-2.5 text-left text-[13px] [@media(hover:none)]:h-10"
+            >
+              <Binoculars
+                size={17}
+                weight="regular"
+                aria-hidden="true"
+                className="shrink-0"
+                style={{ color: "var(--ink-muted)" }}
+              />
+              <span className="min-w-0 flex-1 truncate">{SIGNAL_WATCHLIST_LABEL[locale]}</span>
+              <NavCount value={unreadAlertCount} max={99} flashOnIncrease />
             </button>
           )}
         </div>
