@@ -704,7 +704,7 @@ describe("NotesJournalSearchModal", () => {
 
     it("renders the Japanese copy", () => {
       renderModal({ locale: "ja" });
-      expect(screen.getByTestId("notes-journal-search-title").textContent).toBe("星標ノート全文検索");
+      expect(screen.getByTestId("notes-journal-search-title").textContent).toBe("スターノート全文検索");
       expect(screen.getByTestId("notes-journal-search-only-open-todos").textContent).toContain(
         "未完了",
       );

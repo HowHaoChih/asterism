@@ -25,6 +25,14 @@ export const SIGNAL_WATCHLIST_LABEL: Record<SupportedLocale, string> = {
   ko: "시그널 워치리스트",
 };
 
+export const NOTES_SEARCH_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "搜尋星標筆記",
+  "zh-CN": "搜索星标笔记",
+  en: "Search starred notes",
+  ja: "スターノートを検索",
+  ko: "스타 노트 검색",
+};
+
 export const RECAP_LABEL: Record<SupportedLocale, string> = {
   "zh-TW": "探索回顧",
   "zh-CN": "探索回顾",

@@ -6,14 +6,14 @@
  * the surface for that report: it takes the query, filters it by language, tag and open
  * to-do items, and shows every hit with its matching text highlighted in place.
  *
- * It is a pure view. The shapes below mirror the core module one to one but are declared
- * here on purpose, so the web bundle never depends on an engine that has not landed yet.
+ * It is a pure view: NotesJournalSearchHost runs the engine and hands the report over. The
+ * shapes below are what the view needs, declared here so that it does not depend on the engine.
  * The five-locale copy lives here as well, so the shared message catalogue stays untouched.
  *
  * Untrusted note text is rendered as React text nodes, never as markup: the snippet is
  * rebuilt segment by segment, so a note that contains HTML shows up as text.
  */
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckSquare, MagnifyingGlass, Note, X } from "@phosphor-icons/react";
 import { useDialogFocus } from "../hooks/useDialogFocus";
@@ -38,8 +38,8 @@ export interface NoteSearchHitView {
   tags: readonly string[];
   /** When the note was last written, as an ISO string. */
   updatedAt: string | null;
-  /** How well the note matched the query. */
-  score: number;
+  /** How well the note matched the query; null hides it, as without words there is no match. */
+  score: number | null;
   /** The matched text, split into matching and surrounding pieces. */
   snippetSegments: readonly HighlightSegmentView[];
   /** How many open to-do items (`- [ ]`) the note still carries. */
@@ -213,9 +213,9 @@ const COPY: Record<NotesJournalSearchLocale, NotesJournalSearchCopy> = {
     tagFilter: "Tag filter",
     allLanguages: "All languages",
     allTags: "All tags",
-    indexed: (count) => `${count} notes indexed`,
-    hits: (count) => `${count} notes matched`,
-    openTodosTotal: (count) => `${count} open todos`,
+    indexed: (count) => `${count} ${count === 1 ? "note" : "notes"} indexed`,
+    hits: (count) => `${count} ${count === 1 ? "note" : "notes"} matched`,
+    openTodosTotal: (count) => `${count} open ${count === 1 ? "todo" : "todos"}`,
     results: "Matching notes",
     openRepo: (name) => `Open ${name}`,
     openTodos: (count) => `${count} open`,
@@ -228,10 +228,10 @@ const COPY: Record<NotesJournalSearchLocale, NotesJournalSearchCopy> = {
     clearFilters: "Clear filters",
   },
   ja: {
-    title: "星標ノート全文検索",
+    title: "スターノート全文検索",
     subtitle:
-      "スターしたすべてのプロジェクトの個人メモと読了目標をその場で検索し、一致した箇所をその場で強調表示します。",
-    close: "星標ノート全文検索を閉じる",
+      "スターしたすべてのプロジェクトの個人メモと読書の目的をその場で検索し、一致した箇所をその場で強調表示します。",
+    close: "スターノート全文検索を閉じる",
     search: "ノート本文を検索",
     searchPlaceholder: "キーワード、空白区切りで複数語、フレーズは二重引用符で囲みます",
     clearQuery: "検索語をクリア",
@@ -250,7 +250,7 @@ const COPY: Record<NotesJournalSearchLocale, NotesJournalSearchCopy> = {
     languageUnknown: "言語未設定",
     score: (value) => `関連度 ${value}`,
     emptyNotes:
-      "ライブラリにはまだ個人メモがありません。スターしたプロジェクトに読了メモを書いて、ログを始めましょう。",
+      "ライブラリにはまだ個人メモがありません。スターしたプロジェクトに読書メモを書いて、ログを始めましょう。",
     emptyResults: "条件に合うノートはありません。別のキーワードを試すか、絞り込みを緩めてください。",
     clearFilters: "絞り込みを解除",
   },
@@ -310,7 +310,7 @@ export function resolveNotesJournalSearchLocale(locale?: string | null): NotesJo
  * Path traversal, extra slashes, schemes and whitespace are rejected, so the name can never
  * become a URL or a file path by accident.
  */
-const REPO_FULL_NAME = /^[A-Za-z0-9][A-Za-z0-9-_.]{0,99}\/[A-Za-z0-9][A-Za-z0-9-_.]{0,99}$/;
+const REPO_FULL_NAME = /^[A-Za-z0-9][A-Za-z0-9-_.]{0,99}\/[A-Za-z0-9-_.]{1,100}$/;
 
 /** True when the name can safely be treated as `owner/repo`. */
 export function isSafeRepoFullName(fullName: string | null | undefined): fullName is string {
@@ -378,6 +378,11 @@ function NotesJournalSearchPanel({
   const t = COPY[activeLocale];
   const id = useId();
   const panelRef = useDialogFocus<HTMLDivElement>(true, { onClose });
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const focusSearch = () => inputRef.current?.focus({ preventScroll: true });
+
+  // Declared after useDialogFocus: the hook has to record the opener before focus moves.
+  useEffect(focusSearch, []);
 
   const [query, setQuery] = useState<string>(report?.query ?? "");
   const [language, setLanguage] = useState<string | null>(null);
@@ -427,6 +432,8 @@ function NotesJournalSearchPanel({
     setTag(next.tag);
     setOnlyWithOpenTodos(next.onlyWithOpenTodos);
     onQueryChange(next);
+    // The pressed button disappears together with the filters.
+    focusSearch();
   }, [onQueryChange]);
 
   const hits: readonly NoteSearchHitView[] = Array.isArray(report?.hits) ? report.hits : [];
@@ -484,6 +491,7 @@ function NotesJournalSearchPanel({
                   className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--ink-muted)]"
                 />
                 <input
+                  ref={inputRef}
                   id={`${id}-query`}
                   data-testid="notes-journal-search-query"
                   type="search"
@@ -497,7 +505,11 @@ function NotesJournalSearchPanel({
               <button
                 type="button"
                 data-testid="notes-journal-search-clear-query"
-                onClick={() => change({ query: "" })}
+                onClick={() => {
+                  change({ query: "" });
+                  // The button is disabled from now on and cannot keep the focus.
+                  focusSearch();
+                }}
                 disabled={query.length === 0}
                 aria-label={t.clearQuery}
                 title={t.clearQuery}
@@ -522,11 +534,11 @@ function NotesJournalSearchPanel({
               </button>
 
               {languages.length > 0 ? (
-                <>
+                <div className="flex min-w-0 max-w-full items-center gap-2">
                   <label
                     id={`${id}-language-label`}
                     htmlFor={`${id}-language`}
-                    className="text-[12.5px] text-[var(--ink-secondary)]"
+                    className="shrink-0 text-[12.5px] text-[var(--ink-secondary)]"
                   >
                     {t.languageFilter}
                   </label>
@@ -538,7 +550,7 @@ function NotesJournalSearchPanel({
                       change({ language: event.target.value === "" ? null : event.target.value })
                     }
                     aria-labelledby={`${id}-language-label`}
-                    className="field-input h-9 w-auto max-w-full py-0 text-[12.5px]"
+                    className="field-input h-9 w-auto min-w-0 max-w-full py-0 text-[12.5px]"
                   >
                     <option value="">{t.allLanguages}</option>
                     {languages.map((entry) => (
@@ -547,15 +559,15 @@ function NotesJournalSearchPanel({
                       </option>
                     ))}
                   </select>
-                </>
+                </div>
               ) : null}
 
               {tags.length > 0 ? (
-                <>
+                <div className="flex min-w-0 max-w-full items-center gap-2">
                   <label
                     id={`${id}-tag-label`}
                     htmlFor={`${id}-tag`}
-                    className="text-[12.5px] text-[var(--ink-secondary)]"
+                    className="shrink-0 text-[12.5px] text-[var(--ink-secondary)]"
                   >
                     {t.tagFilter}
                   </label>
@@ -565,7 +577,7 @@ function NotesJournalSearchPanel({
                     value={tag ?? ""}
                     onChange={(event) => change({ tag: event.target.value === "" ? null : event.target.value })}
                     aria-labelledby={`${id}-tag-label`}
-                    className="field-input h-9 w-auto max-w-full py-0 text-[12.5px]"
+                    className="field-input h-9 w-auto min-w-0 max-w-full py-0 text-[12.5px]"
                   >
                     <option value="">{t.allTags}</option>
                     {tags.map((entry) => (
@@ -574,12 +586,13 @@ function NotesJournalSearchPanel({
                       </option>
                     ))}
                   </select>
-                </>
+                </div>
               ) : null}
             </div>
           </div>
 
           <div
+            role="status"
             data-testid="notes-journal-search-kpis"
             className="tabular mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-[var(--ink-secondary)]"
           >
@@ -676,7 +689,7 @@ function NotesJournalSearchPanel({
                         <span
                           key={`${tagName}-${tagIndex}`}
                           data-testid={`notes-journal-search-tag-${index}-${tagIndex}`}
-                          className="badge-subtle shrink-0"
+                          className="badge-subtle max-w-full whitespace-normal [overflow-wrap:anywhere]"
                         >
                           {tagName}
                         </span>
@@ -720,12 +733,14 @@ function NotesJournalSearchPanel({
                       >
                         {t.doneTodos(doneTodos)}
                       </span>
-                      <span
-                        data-testid={`notes-journal-search-score-${index}`}
-                        className="text-[11.5px] text-[var(--ink-muted)]"
-                      >
-                        {t.score(safeJournalScore(hit?.score))}
-                      </span>
+                      {hit?.score === null ? null : (
+                        <span
+                          data-testid={`notes-journal-search-score-${index}`}
+                          className="text-[11.5px] text-[var(--ink-muted)]"
+                        >
+                          {t.score(safeJournalScore(hit?.score))}
+                        </span>
+                      )}
                       {hit?.updatedAt ? (
                         <span
                           data-testid={`notes-journal-search-updated-${index}`}
