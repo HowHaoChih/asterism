@@ -49,8 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Weekly upgrade brief in Release Radar with real release intervals.
 - Import of browser bookmarks, sectioned Awesome Lists and GitHub Star Lists, with a preview first.
   Folder, section and list names can become tags. Star Lists can also become or fill collections.
-- New exports: Awesome List README, static web page, RSS 2.0, JSON Feed 1.1, CSV, JSON, Obsidian or
-  Logseq vault, third-party license notices, comparison tables, and weekly or monthly digests.
+- New exports: Awesome List README, static web page, RSS 2.0, Atom 1.0, JSON Feed 1.1, CSV,
+  JSON, Obsidian or Logseq vault, third-party license notices, comparison tables, and weekly or
+  monthly digests.
 
 #### Interface, Settings & Desktop
 
@@ -90,6 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when a text selection ends outside of it.
 - The notice about an unavailable shortcut no longer disappears when the list refreshes.
 - Deep triage no longer starts another round of tools when its time is up.
+- The getting-started progress bar no longer animates when reduced motion is on.
 
 ### Security
 
@@ -106,8 +108,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Known Limitations
 
-- The reading queue, review progress, reading log and watchlist stay on the device. Neither the JSON
-  backup nor Gist sync includes them.
+- The reading queue, review progress, reading log, watchlist and other device-only records stay on
+  the device. Neither the JSON backup nor Gist sync includes them.
 - The supply-chain check cannot read security policies or advisories yet, so it always asks you to
   check both. Scores are a starting point, not a security audit or legal advice.
 - Release intervals need a GitHub token. Without one, Release Radar only knows the latest release.
