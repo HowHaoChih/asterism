@@ -53,6 +53,13 @@ export default defineConfig({
             { name: "vendor-icons", test: /node_modules[\\/]@phosphor-icons/, priority: 50 },
             { name: "vendor-react", test: /node_modules.*(?:react|scheduler)/, priority: 40 },
             { name: "vendor", test: /node_modules/, priority: 30 },
+            // Engines of the observatory panels, split off to keep the core chunk below 500 kB.
+            // They import nothing, so this introduces no cycle.
+            {
+              name: "observatory-engines",
+              test: /packages[\\/]core[\\/]src[\\/](?:curatorTrustSignals|curationMilestones|topicGraph)\./,
+              priority: 25,
+            },
             // Workspace core is aliased to its source; pulling it into its own chunk keeps the
             // app entry small. Core never imports React, so this introduces no circular
             // dependency. The demo snapshot is dynamically imported and must stay in its own
