@@ -36,6 +36,7 @@ import {
   toggleSelected,
   type Selection,
 } from "./explore/batchSelection";
+import { CrossCommunityGemsStrip } from "./explore/CrossCommunityGemsStrip";
 import { ExploreDemoBanner } from "./explore/ExploreDemoBanner";
 import { ExploreEmptyState } from "./explore/ExploreEmptyState";
 import { ExploreFilterBar } from "./explore/ExploreFilterBar";
@@ -754,14 +755,17 @@ export function ExploreView({
     }
   };
 
-  /** The brief also names repos outside the current list, so the stars come from the events. */
-  const handleOpenDigestRepo = (repoFullName: string) => {
+  /** The brief and the gems also name repos outside the current list, so the stars come from the events. */
+  const openKnownRepo = (repoFullName: string) => {
     const me = state.config.me.toLowerCase();
     const starredBy = (aggregateStarredBy(state.events)[repoFullName] ?? []).filter(
       ({ login }) => login.toLowerCase() !== me,
     );
-    setDigestOpen(false);
     onOpenDrawer(repoFullName, starredBy);
+  };
+  const handleOpenDigestRepo = (repoFullName: string) => {
+    setDigestOpen(false);
+    openKnownRepo(repoFullName);
   };
 
   const savedOnboarding = useSyncExternalStore(subscribeOnboarding, getOnboardingSnapshot);
@@ -892,25 +896,39 @@ export function ExploreView({
         />
       )}
 
-      {/* One folded line until it is opened; it scrolls away like the notice above */}
-      {showOnboarding && (
-        <div className="page-shell py-1">
-          <AppErrorBoundary locale={locale}>
-            <Suspense
-              fallback={onboardingCollapsed ? <div aria-hidden="true" className="h-8 [@media(hover:none)]:h-11" /> : null}
-            >
-              <OnboardingPanel
-                locale={locale}
-                collapsed={onboardingCollapsed}
-                completed={{
-                  ...recordedSteps,
-                  connect_github: hasGithubToken,
-                  follow_curators: followsEnough,
-                }}
-                onActionStep={handleOnboardingStep}
-              />
-            </Suspense>
-          </AppErrorBoundary>
+      {/* Folded lines that scroll away like the notice above. They share one row where it fits, so
+          the list starts no lower than with the checklist alone. */}
+      {(showOnboarding || state.events.length > 0) && (
+        <div className="page-shell flex flex-wrap items-center gap-x-3 gap-y-1 py-1">
+          {showOnboarding && (
+            <div className={`min-w-0 grow basis-full ${onboardingCollapsed ? "sm:basis-0" : ""}`}>
+              <AppErrorBoundary locale={locale}>
+                <Suspense
+                  fallback={onboardingCollapsed ? <div aria-hidden="true" className="h-8 [@media(hover:none)]:h-11" /> : null}
+                >
+                  <OnboardingPanel
+                    locale={locale}
+                    collapsed={onboardingCollapsed}
+                    completed={{
+                      ...recordedSteps,
+                      connect_github: hasGithubToken,
+                      follow_curators: followsEnough,
+                    }}
+                    onActionStep={handleOnboardingStep}
+                  />
+                </Suspense>
+              </AppErrorBoundary>
+            </div>
+          )}
+          {state.events.length > 0 && (
+            <CrossCommunityGemsStrip
+              locale={locale}
+              state={state}
+              now={anchorDate}
+              onInspectRepo={openKnownRepo}
+              onSelectCurator={filterByCurator}
+            />
+          )}
         </div>
       )}
 

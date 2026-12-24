@@ -9,7 +9,10 @@ import type { LocalBridgeState } from "../../adapters/bridge";
 import type { DesktopRuntimeInfo } from "../../adapters/tauri";
 import type { AppearancePreferences, AppearanceTheme } from "../../lib/appearancePreferences";
 import type { createTranslator } from "../../i18n";
+import type { ImportJsonOutcome } from "../../store/useAsterism";
 import type { GistSyncActionResult } from "../../store/useStarManager";
+
+export type ImportJson = (text: string) => void | Promise<ImportJsonOutcome>;
 
 export type Translator = ReturnType<typeof createTranslator>;
 
@@ -39,7 +42,8 @@ export interface SettingsViewProps {
   recoveryBackups: RecoveryBackupInfo[];
   onExportRecoveryBackup: (id: string) => void;
   onDiscardRecoveryBackup: (id: string) => void;
-  onImportJson: (text: string) => void;
+  /** Reports a refused file in a toast; the outcome is for callers that also react to it. */
+  onImportJson: ImportJson;
   onApplyLocalFollowConfig: (syncAfter?: boolean) => void;
   onApplyLocalLlmProfile: (profileName: string) => void;
   onRefreshLocalBridge: () => Promise<void>;

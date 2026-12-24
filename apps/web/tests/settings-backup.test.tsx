@@ -78,7 +78,7 @@ afterEach(() => {
 });
 
 async function renderSection(locale: SupportedLocale = "en") {
-  const view = render(<BackupSection state={current} locale={locale} />);
+  const view = render(<BackupSection state={current} locale={locale} onImportJson={() => {}} />);
   await waitFor(() => expect(view.getByTestId("storage-health").getAttribute("aria-busy")).toBe("false"));
   return view;
 }

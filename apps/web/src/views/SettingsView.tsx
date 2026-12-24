@@ -196,7 +196,7 @@ export function SettingsView({
               </SettingsAnchor>
             )}
             <SettingsAnchor id="backup">
-              <BackupSection state={state} locale={locale} />
+              <BackupSection state={state} locale={locale} onImportJson={onImportJson} />
             </SettingsAnchor>
             <SettingsAnchor id="data">
               <div className="space-y-8">

@@ -51,6 +51,8 @@ export * from "./newsletterDigest.ts";
 export * from "./curatorDigestPublisher.ts";
 export * from "./licenseAdvisor.ts";
 export * from "./curatorDiscoveryParser.ts";
+export * from "./coStarredDiscovery.ts";
+export * from "./backupArchiveDoctor.ts";
 export * from "./comparisonExport.ts";
 export * from "./decisionScorecard.ts";
 export * from "./learningPathBuilder.ts";

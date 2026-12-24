@@ -87,11 +87,11 @@ export default defineConfig({
               tags: ["$initial"],
               priority: 10,
             },
-            // The curator card and the Explore filters import no other component, so they split
-            // off the app entry without a cycle either.
+            // The curator card, the Explore filters and the gems line import nothing from the app
+            // entry, so they split off it without a cycle either.
             {
               name: "explore-tools",
-              test: /[\\/]src[\\/](?:components[\\/]Curator(?:HoverCard|PreviewTrigger)|views[\\/]explore[\\/]Explore(?:FilterPresets|FilterBar|Thresholds))\./,
+              test: /[\\/]src[\\/](?:components[\\/]Curator(?:HoverCard|PreviewTrigger)|views[\\/]explore[\\/](?:Explore(?:FilterPresets|FilterBar|Thresholds)|CrossCommunityGemsStrip))\./,
               priority: 5,
             },
           ],
