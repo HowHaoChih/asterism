@@ -826,6 +826,7 @@ function LibraryViewInner({
           <StarListsImportHost
             locale={locale}
             entries={entries}
+            collections={starCollections}
             onImport={starManager.importBookmarks}
             onNotify={onNotify}
             onClose={() => setImportingStarLists(false)}

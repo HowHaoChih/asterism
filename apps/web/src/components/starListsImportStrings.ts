@@ -40,6 +40,18 @@ export interface StarListsImportStrings {
   partial: string;
   applyTags: string;
   applyTagsHint: string;
+  applyCollections: string;
+  applyCollectionsHint: string;
+  collection: string;
+  collectionOf: (name: string) => string;
+  /** Stands in for the name of a list that becomes no collection. */
+  noCollection: string;
+  collectionNew: (count: string) => string;
+  collectionAdd: (count: string, present: string) => string;
+  collectionDone: string;
+  collectionEmpty: string;
+  newCollections: (count: string) => string;
+  filledCollections: (count: string) => string;
   selectAll: string;
   selectNew: string;
   selectNone: string;
@@ -56,6 +68,7 @@ export interface StarListsImportStrings {
   openRepo: (repo: string) => string;
   stateNew: string;
   stateTag: string;
+  stateCollection: string;
   stateDone: string;
   alsoIn: (lists: string) => string;
   showMore: (count: string) => string;
@@ -102,6 +115,17 @@ export const STAR_LISTS_IMPORT_STRINGS: Record<SupportedLocale, StarListsImportS
     partial: "GitHub 沒有回傳全部內容，以下只是目前讀到的部分。",
     applyTags: "將清單名稱套用為標籤",
     applyTagsHint: "可以逐一修改標籤。關閉後只匯入專案。",
+    applyCollections: "同時建立或更新自訂清單",
+    applyCollectionsHint: "每份清單會成為一份自訂清單。名稱已存在時只補上缺少的專案，不會移除任何內容。名稱留空則不建立。",
+    collection: "自訂清單",
+    collectionOf: (name) => `清單「${name}」的自訂清單名稱`,
+    noCollection: "不建立",
+    collectionNew: (n) => `新的自訂清單，放入 ${n} 個專案`,
+    collectionAdd: (n, present) => `既有的自訂清單，補上 ${n} 個，已有 ${present} 個`,
+    collectionDone: "既有的自訂清單，沒有要補上的專案",
+    collectionEmpty: "沒有選取專案，不會建立",
+    newCollections: (n) => `新增 ${n} 份自訂清單`,
+    filledCollections: (n) => `更新 ${n} 份自訂清單`,
     selectAll: "全選",
     selectNew: "僅選新專案",
     selectNone: "取消全選",
@@ -117,6 +141,7 @@ export const STAR_LISTS_IMPORT_STRINGS: Record<SupportedLocale, StarListsImportS
     openRepo: (repo) => `在 GitHub 開啟 ${repo}`,
     stateNew: "新專案",
     stateTag: "補上標籤",
+    stateCollection: "加入清單",
     stateDone: "已收錄",
     alsoIn: (lists) => `也在：${lists}`,
     showMore: (n) => `顯示其餘 ${n} 個`,
@@ -167,6 +192,17 @@ export const STAR_LISTS_IMPORT_STRINGS: Record<SupportedLocale, StarListsImportS
     partial: "GitHub 没有返回全部内容，以下只是目前读到的部分。",
     applyTags: "将列表名称应用为标签",
     applyTagsHint: "可以逐一修改标签。关闭后只导入项目。",
+    applyCollections: "同时创建或更新自定义清单",
+    applyCollectionsHint: "每个列表会成为一份自定义清单。名称已存在时只补上缺少的项目，不会移除任何内容。名称留空则不创建。",
+    collection: "自定义清单",
+    collectionOf: (name) => `列表“${name}”的自定义清单名称`,
+    noCollection: "不创建",
+    collectionNew: (n) => `新的自定义清单，放入 ${n} 个项目`,
+    collectionAdd: (n, present) => `已有的自定义清单，补上 ${n} 个，已有 ${present} 个`,
+    collectionDone: "已有的自定义清单，没有要补上的项目",
+    collectionEmpty: "没有选中项目，不会创建",
+    newCollections: (n) => `新建 ${n} 份自定义清单`,
+    filledCollections: (n) => `更新 ${n} 份自定义清单`,
     selectAll: "全选",
     selectNew: "仅选新项目",
     selectNone: "取消全选",
@@ -182,6 +218,7 @@ export const STAR_LISTS_IMPORT_STRINGS: Record<SupportedLocale, StarListsImportS
     openRepo: (repo) => `在 GitHub 打开 ${repo}`,
     stateNew: "新项目",
     stateTag: "补上标签",
+    stateCollection: "加入清单",
     stateDone: "已收录",
     alsoIn: (lists) => `也在：${lists}`,
     showMore: (n) => `显示其余 ${n} 个`,
@@ -232,6 +269,17 @@ export const STAR_LISTS_IMPORT_STRINGS: Record<SupportedLocale, StarListsImportS
     partial: "GitHub did not return everything. This is what was read so far.",
     applyTags: "Apply list names as tags",
     applyTagsHint: "Every tag can be edited. When off, only the repositories are imported.",
+    applyCollections: "Also create or update custom lists",
+    applyCollectionsHint: "Each star list becomes one of My lists. If the name exists, that list gets the repositories it lacks and nothing is removed. Clear a name to leave it out.",
+    collection: "Custom list",
+    collectionOf: (name) => `Custom list for ${name}`,
+    noCollection: "No custom list",
+    collectionNew: (n) => `New list. Repositories: ${n}`,
+    collectionAdd: (n, present) => `Existing list. To add: ${n}. Already there: ${present}`,
+    collectionDone: "Existing list. Nothing to add",
+    collectionEmpty: "Nothing selected, so no list is created",
+    newCollections: (n) => `New lists: ${n}`,
+    filledCollections: (n) => `Lists to update: ${n}`,
     selectAll: "Select all",
     selectNew: "Select new only",
     selectNone: "Select none",
@@ -247,6 +295,7 @@ export const STAR_LISTS_IMPORT_STRINGS: Record<SupportedLocale, StarListsImportS
     openRepo: (repo) => `Open ${repo} on GitHub`,
     stateNew: "New",
     stateTag: "Adds tag",
+    stateCollection: "Adds to list",
     stateDone: "In library",
     alsoIn: (lists) => `Also in: ${lists}`,
     showMore: (n) => `Show ${n} more`,
@@ -297,6 +346,17 @@ export const STAR_LISTS_IMPORT_STRINGS: Record<SupportedLocale, StarListsImportS
     partial: "GitHub からすべてを取得できませんでした。読み込めた分だけを表示しています。",
     applyTags: "リスト名をタグとして付ける",
     applyTagsHint: "タグは個別に編集できます。オフにするとリポジトリだけを取り込みます。",
+    applyCollections: "コレクションも作成または更新する",
+    applyCollectionsHint: "リストごとにコレクションを作ります。同じ名前があれば足りないリポジトリだけを追加し、何も削除しません。名前を空にすると作成しません。",
+    collection: "コレクション",
+    collectionOf: (name) => `「${name}」のコレクション名`,
+    noCollection: "作成しない",
+    collectionNew: (n) => `新しいコレクションに ${n} 件`,
+    collectionAdd: (n, present) => `既存のコレクションに ${n} 件追加、${present} 件は登録済み`,
+    collectionDone: "既存のコレクション、追加する項目なし",
+    collectionEmpty: "選択がないため作成しません",
+    newCollections: (n) => `新しいコレクション：${n} 個`,
+    filledCollections: (n) => `更新するコレクション：${n} 個`,
     selectAll: "すべて選択",
     selectNew: "新規のみ選択",
     selectNone: "選択を解除",
@@ -312,6 +372,7 @@ export const STAR_LISTS_IMPORT_STRINGS: Record<SupportedLocale, StarListsImportS
     openRepo: (repo) => `${repo} を GitHub で開く`,
     stateNew: "新規",
     stateTag: "タグを追加",
+    stateCollection: "コレクションに追加",
     stateDone: "登録済み",
     alsoIn: (lists) => `ほかのリスト：${lists}`,
     showMore: (n) => `残り ${n} 件を表示`,
@@ -362,6 +423,17 @@ export const STAR_LISTS_IMPORT_STRINGS: Record<SupportedLocale, StarListsImportS
     partial: "GitHub가 전체 내용을 보내지 않았습니다. 지금까지 읽은 부분만 표시합니다.",
     applyTags: "목록 이름을 태그로 적용",
     applyTagsHint: "태그는 하나씩 수정할 수 있습니다. 끄면 저장소만 가져옵니다.",
+    applyCollections: "컬렉션도 만들거나 업데이트",
+    applyCollectionsHint: "목록마다 컬렉션을 하나씩 만듭니다. 같은 이름이 있으면 없는 저장소만 추가하고 아무것도 제거하지 않습니다. 이름을 비우면 만들지 않습니다.",
+    collection: "컬렉션",
+    collectionOf: (name) => `"${name}"의 컬렉션 이름`,
+    noCollection: "만들지 않음",
+    collectionNew: (n) => `새 컬렉션, 저장소 ${n}개`,
+    collectionAdd: (n, present) => `기존 컬렉션에 ${n}개 추가, ${present}개는 이미 있음`,
+    collectionDone: "기존 컬렉션, 추가할 저장소 없음",
+    collectionEmpty: "선택한 저장소가 없어 만들지 않습니다",
+    newCollections: (n) => `새 컬렉션: ${n}개`,
+    filledCollections: (n) => `업데이트할 컬렉션: ${n}개`,
     selectAll: "모두 선택",
     selectNew: "신규만 선택",
     selectNone: "선택 해제",
@@ -377,6 +449,7 @@ export const STAR_LISTS_IMPORT_STRINGS: Record<SupportedLocale, StarListsImportS
     openRepo: (repo) => `GitHub에서 ${repo} 열기`,
     stateNew: "신규",
     stateTag: "태그 추가",
+    stateCollection: "컬렉션에 추가",
     stateDone: "보관됨",
     alsoIn: (lists) => `다른 목록: ${lists}`,
     showMore: (n) => `나머지 ${n}개 표시`,

@@ -54,7 +54,11 @@ import {
   type CurationAddition,
   type CurationRun,
 } from "./curationBatch";
-import { applyBookmarkImport, type BookmarkImportEntry } from "./bookmarkImport";
+import {
+  applyBookmarkImport,
+  type BookmarkImportEntry,
+  type CollectionImportEntry,
+} from "./bookmarkImport";
 import { isDemoSession } from "./demoCleanup";
 import { applyQuickCapture, blankRepo, isBlankRepo, type QuickCaptureInput } from "./quickCapture";
 import { recordRemovedRow, rememberGistContent } from "./gistSyncMeta";
@@ -449,12 +453,18 @@ export function useStarManager(deps: StarManagerDeps) {
     [setState, stateRef],
   );
 
-  /** Saves the bookmarks the user picked. Local only, in one state write. */
+  /** Saves the bookmarks the user picked, and fills collections. Local only, in one state write. */
   const importBookmarks = useCallback(
-    (entries: readonly BookmarkImportEntry[]): StarImportStats => {
+    (
+      entries: readonly BookmarkImportEntry[],
+      collections: readonly CollectionImportEntry[] = [],
+    ): StarImportStats => {
       const now = new Date().toISOString();
-      const { stats } = applyBookmarkImport(stateRef.current, entries, now);
-      setState((prev) => applyBookmarkImport(prev, entries, now).state);
+      const ids = collections.map(() => createCollectionId());
+      const apply = (state: AsterismState) =>
+        applyBookmarkImport(state, entries, now, collections, ids);
+      const { stats } = apply(stateRef.current);
+      setState((prev) => apply(prev).state);
       return stats;
     },
     [setState, stateRef],

@@ -4,6 +4,8 @@ import {
   previewGithubStarLists,
   type GithubListsErrorCode,
   type GithubListsFetchResult,
+  type StarCollection,
+  type StarListsCollectionAddition,
   type StarListsImportEntry,
   type StarListsLibraryEntry,
   type SupportedLocale,
@@ -14,7 +16,7 @@ import {
 } from "../../components/StarListsImportModal";
 import type { StarListsFetchProblem } from "../../components/starListsImportStrings";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import type { BookmarkImportEntry } from "../../store/bookmarkImport";
+import type { BookmarkImportEntry, CollectionImportEntry } from "../../store/bookmarkImport";
 import { getStarListsReader, subscribeStarListsReader } from "../../store/githubStarListsReader";
 import type { StarImportStats } from "../../store/starManager";
 import type { LibraryEntry } from "./model";
@@ -22,6 +24,8 @@ import type { LibraryEntry } from "./model";
 interface ToastCopy {
   added: (count: string) => string;
   updated: (count: string) => string;
+  created: (count: string) => string;
+  filled: (count: string) => string;
   none: string;
   separator: string;
 }
@@ -30,30 +34,40 @@ const TOAST: Record<SupportedLocale, ToastCopy> = {
   en: {
     added: (n) => `Repositories added from your star lists: ${n}`,
     updated: (n) => `Saved repositories that got new tags: ${n}`,
+    created: (n) => `Custom lists created: ${n}`,
+    filled: (n) => `Custom lists updated: ${n}`,
     none: "Everything you picked is in your library already",
     separator: ". ",
   },
   "zh-TW": {
     added: (n) => `已從星標清單加入 ${n} 個專案`,
     updated: (n) => `${n} 個既有專案補上了標籤`,
+    created: (n) => `已建立 ${n} 份自訂清單`,
+    filled: (n) => `已更新 ${n} 份自訂清單`,
     none: "選取的專案都已在星標庫中",
     separator: "，",
   },
   "zh-CN": {
     added: (n) => `已从星标列表加入 ${n} 个项目`,
     updated: (n) => `${n} 个已有项目补上了标签`,
+    created: (n) => `已创建 ${n} 份自定义清单`,
+    filled: (n) => `已更新 ${n} 份自定义清单`,
     none: "选中的项目都已在星标库中",
     separator: "，",
   },
   ja: {
     added: (n) => `スターリストから ${n} 件を追加しました`,
     updated: (n) => `既存の ${n} 件にタグを付けました`,
+    created: (n) => `コレクションを ${n} 個作成しました`,
+    filled: (n) => `コレクションを ${n} 個更新しました`,
     none: "選択したリポジトリはすべてライブラリにあります",
     separator: "。",
   },
   ko: {
     added: (n) => `스타 목록에서 저장소 ${n}개를 추가했습니다`,
     updated: (n) => `기존 저장소 ${n}개에 태그를 추가했습니다`,
+    created: (n) => `컬렉션 ${n}개를 만들었습니다`,
+    filled: (n) => `컬렉션 ${n}개를 업데이트했습니다`,
     none: "선택한 저장소가 모두 라이브러리에 있습니다",
     separator: ". ",
   },
@@ -61,12 +75,22 @@ const TOAST: Record<SupportedLocale, ToastCopy> = {
 
 export function starListsImportToast(
   locale: SupportedLocale,
-  { addedRepos, updatedRepos }: Pick<StarImportStats, "addedRepos" | "updatedRepos">,
+  {
+    addedRepos,
+    updatedRepos,
+    newCollections = 0,
+    updatedCollections = 0,
+  }: Pick<StarImportStats, "addedRepos" | "updatedRepos"> & {
+    newCollections?: number;
+    updatedCollections?: number;
+  },
 ): string {
   const copy = TOAST[locale];
   const parts = [
     ...(addedRepos > 0 ? [copy.added(addedRepos.toLocaleString(locale))] : []),
     ...(updatedRepos > 0 ? [copy.updated(updatedRepos.toLocaleString(locale))] : []),
+    ...(newCollections > 0 ? [copy.created(newCollections.toLocaleString(locale))] : []),
+    ...(updatedCollections > 0 ? [copy.filled(updatedCollections.toLocaleString(locale))] : []),
   ];
   return parts.join(copy.separator) || copy.none;
 }
@@ -102,8 +126,13 @@ interface StarListsImportHostProps {
   locale: SupportedLocale;
   /** The whole library, to mark what is there already. */
   entries: readonly LibraryEntry[];
+  /** The user's collections, to tell new ones from those that are added to. */
+  collections?: readonly StarCollection[];
   /** Saves repositories picked by hand; one that was skipped earlier comes back. */
-  onImport: (entries: readonly BookmarkImportEntry[]) => StarImportStats;
+  onImport: (
+    entries: readonly BookmarkImportEntry[],
+    collections?: readonly CollectionImportEntry[],
+  ) => StarImportStats;
   onNotify?: (text: string) => void;
   onClose: () => void;
 }
@@ -115,6 +144,7 @@ interface StarListsImportHostProps {
 export function StarListsImportHost({
   locale,
   entries,
+  collections,
   onImport,
   onNotify,
   onClose,
@@ -130,14 +160,20 @@ export function StarListsImportHost({
     [outcomeOf, read],
   );
 
-  const confirm = (picked: readonly StarListsImportEntry[]) => {
-    onNotify?.(starListsImportToast(locale, onImport(picked)));
+  const confirm = (
+    picked: readonly StarListsImportEntry[],
+    additions: readonly StarListsCollectionAddition[],
+  ) => {
+    const stats = onImport(picked, additions);
+    const updatedCollections = additions.length - stats.newCollections;
+    onNotify?.(starListsImportToast(locale, { ...stats, updatedCollections }));
     onClose();
   };
 
   return (
     <StarListsImportModal
       locale={locale}
+      collections={collections}
       onParse={parse}
       onFetch={fetchLists ?? undefined}
       onImport={confirm}

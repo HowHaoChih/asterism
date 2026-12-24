@@ -119,6 +119,10 @@ for (const [width, height] of [
         for (const toggle of await dialog.getByTestId("star-lists-toggle").all()) await toggle.press("Enter");
         await expect(dialog.getByTestId("star-lists-row")).toHaveCount(3);
         await expectFits(dialog, "preview");
+        await dialog.getByTestId("star-lists-apply-collections").press("Space");
+        await expect(dialog.getByTestId("star-lists-collection")).toHaveCount(2);
+        await expectFits(dialog, "collections");
+        await dialog.getByTestId("star-lists-apply-collections").press("Space");
 
         const tag = dialog.getByTestId("star-lists-tag").last();
         await expect(tag).toHaveValue("later");
@@ -141,6 +145,47 @@ for (const [width, height] of [
   }
 }
 
+test("creates collections by keyboard, and only adds to them the next time", async ({ page }) => {
+  const { dialog } = await openImport(page, "light");
+  const importLists = async (text: string) => {
+    await dialog.getByTestId("star-lists-paste").fill(text);
+    await dialog.getByTestId("star-lists-parse").press("Enter");
+    const mode = dialog.getByTestId("star-lists-apply-collections");
+    await expect(mode).not.toBeChecked();
+    await expect(dialog.getByTestId("star-lists-collection")).toHaveCount(0);
+    await mode.press("Space");
+  };
+  await importLists("## Data Tools\n- acme/one\n- acme/two\n\n## Skip me\n- acme/three");
+  const statuses = dialog.getByTestId("star-lists-collection-status");
+  await expect(statuses).toHaveText([/新的自訂清單，放入 2 個/, /新的自訂清單，放入 1 個/]);
+  await dialog.getByTestId("star-lists-collection").last().fill("");
+  await page.keyboard.press("Tab");
+  await dialog.getByTestId("star-lists-confirm").press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("toast-region")).toContainText("已建立 1 份自訂清單");
+  const lists = page.getByRole("navigation", { name: "清單導覽" });
+  await expect(lists.getByRole("button", { name: /Data Tools/ })).toContainText("2");
+  await expect(lists.getByRole("button", { name: /Skip me/ })).toHaveCount(0);
+
+  await page.locator(".library-header-tools > button.btn-secondary:visible").last().click();
+  await page.getByTestId("library-import-star-lists").press("Enter");
+  await importLists("## data tools\n- acme/TWO\n- acme/four\n- acme/five");
+  await expect(dialog.getByTestId("star-lists-collection")).toHaveValue("Data Tools");
+  await expect(statuses).toHaveText(/既有的自訂清單，補上 2 個，已有 1 個/);
+  // One list opens at once; the row that is left out stays out of the collection.
+  await dialog.getByTestId("star-lists-row").last().getByRole("checkbox").press("Space");
+  await expect(statuses).toHaveText(/補上 1 個/);
+  await dialog.getByTestId("star-lists-confirm").press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("toast-region")).toContainText("已更新 1 份自訂清單");
+  const list = lists.getByRole("button", { name: /Data Tools/ });
+  await expect(list).toHaveCount(1);
+  await expect(list).toContainText("3");
+  await list.click();
+  await expect(page.locator(".library-row")).toHaveCount(3);
+  await expect(page.locator('.library-row[data-repo="acme/one"]')).toHaveCount(1);
+});
+
 for (const locale of ["zh-CN", "en-US", "ja-JP", "ko-KR"]) {
   test.describe(`phone, ${locale}`, () => {
     test.use({ locale, viewport: { width: 390, height: 844 } });
@@ -154,6 +199,9 @@ for (const locale of ["zh-CN", "en-US", "ja-JP", "ko-KR"]) {
       for (const toggle of await dialog.getByTestId("star-lists-toggle").all()) await toggle.click();
       await expect(dialog.getByTestId("star-lists-row")).toHaveCount(3);
       await expectFits(dialog, "preview");
+      await dialog.getByTestId("star-lists-apply-collections").click();
+      await expect(dialog.getByTestId("star-lists-collection-status")).toHaveCount(2);
+      await expectFits(dialog, "collections");
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
     });

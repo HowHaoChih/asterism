@@ -370,6 +370,87 @@ describe("preview", () => {
   });
 });
 
+describe("collections", () => {
+  const COLLECTIONS = [{ name: "ai", repoFullNames: ["ACME/known", "own/kept"] }];
+  const field = (name: string) => section(name).getByTestId<HTMLInputElement>("star-lists-collection");
+  const status = (name: string) => section(name).getByTestId("star-lists-collection-status").textContent;
+  const additions = (onImport: ReturnType<typeof open>["onImport"]) => onImport.mock.calls[0][1];
+
+  it("are off unless asked for", async () => {
+    const { onImport } = open({ collections: COLLECTIONS });
+    load();
+    expect(screen.getByRole("checkbox", { name: EN.applyCollections })).toHaveProperty("checked", false);
+    expect(query("collection")).toBeNull();
+    fireEvent.click(id("confirm"));
+    await waitFor(() => expect(onImport).toHaveBeenCalledOnce());
+    expect(additions(onImport)).toEqual([]);
+  });
+
+  it("shows for each list whether its collection is new or gets something", async () => {
+    const { onImport } = open({ collections: COLLECTIONS });
+    load();
+    fireEvent.click(id("apply-collections"));
+    // The existing one keeps its spelling.
+    expect([field("AI").value, status("AI")]).toEqual(["ai", EN.collectionAdd("2", "1")]);
+    expect([field("Web Tools").value, status("Web Tools")]).toEqual(["Web Tools", EN.collectionNew("2")]);
+    expect(document.getElementById(field("AI").getAttribute("aria-describedby")!)?.textContent).toBe(status("AI"));
+    expect(field("AI").getAttribute("aria-label")).toBe(EN.collectionOf("AI"));
+    expect(id("selected").textContent).toBe(
+      [EN.selected("3"), EN.unchanged("1"), EN.newCollections("1"), EN.filledCollections("1")].join(" · "),
+    );
+    fireEvent.click(id("confirm"));
+    await waitFor(() => expect(onImport).toHaveBeenCalledOnce());
+    expect(additions(onImport)).toEqual([
+      { name: "ai", isNew: false, repoFullNames: ["acme/plain", "octo/new"] },
+      { name: "Web Tools", isNew: true, repoFullNames: ["octo/new", "octo/web"] },
+    ]);
+  });
+
+  it("follows the ticked rows, and counts a repository that only joins a collection", async () => {
+    const { onImport } = open();
+    load();
+    fireEvent.click(id("apply-collections"));
+    fireEvent.click(id("pick-none"));
+    expect(status("AI")).toBe(EN.collectionEmpty);
+    expect(id("confirm")).toHaveProperty("disabled", true);
+    fireEvent.click(section("AI").getByTestId("star-lists-toggle"));
+    const row = section("AI").getAllByTestId("star-lists-row")[0];
+    expect([row.dataset.repo, row.dataset.state]).toEqual(["acme/known", "collection"]);
+    fireEvent.click(section("AI").getByRole("checkbox", { name: EN.selectRepo("acme/known", "AI") }));
+    expect(id("confirm").textContent).toBe(EN.confirm("1"));
+    fireEvent.click(id("confirm"));
+    await waitFor(() => expect(onImport).toHaveBeenCalledOnce());
+    expect(onImport.mock.calls[0]).toEqual([[], [{ name: "AI", isNew: true, repoFullNames: ["acme/known"] }]]);
+  });
+
+  it("takes an edited name, recognizes an existing one, and leaves a blank one out", async () => {
+    const { onImport } = open({ collections: COLLECTIONS });
+    load();
+    fireEvent.click(id("apply-collections"));
+    fireEvent.change(field("Web Tools"), { target: { value: " AI " } });
+    expect(status("Web Tools")).toBe(EN.collectionAdd("2", "0"));
+    fireEvent.blur(field("Web Tools"));
+    expect(field("Web Tools").value).toBe("ai");
+    fireEvent.change(field("AI"), { target: { value: "" } });
+    fireEvent.blur(field("AI"));
+    expect([field("AI").value, field("AI").placeholder, status("AI")]).toEqual(["", EN.noCollection, ""]);
+    fireEvent.click(id("confirm"));
+    await waitFor(() => expect(onImport).toHaveBeenCalledOnce());
+    expect(additions(onImport)).toEqual([{ name: "ai", isNew: false, repoFullNames: ["octo/new", "octo/web"] }]);
+  });
+
+  it("says when an existing one has everything already, and forgets names with the source", () => {
+    open({ collections: [{ name: "AI", repoFullNames: ["acme/known", "acme/plain", "octo/new"] }] });
+    load();
+    fireEvent.click(id("apply-collections"));
+    expect(status("AI")).toBe(EN.collectionDone);
+    fireEvent.change(field("AI"), { target: { value: "Other" } });
+    fireEvent.click(id("change"));
+    load();
+    expect(field("AI").value).toBe("AI");
+  });
+});
+
 describe("texts and styles", () => {
   it("has every text in all five languages, and English for the others", () => {
     const flatten = (value: object): string[] =>
