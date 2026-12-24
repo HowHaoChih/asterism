@@ -465,22 +465,12 @@ export function CurationMomentumCard({
     <section
       data-testid="curation-momentum-card"
       aria-label={copy.title}
-      className={["rounded-lg border p-4", className].filter(Boolean).join(" ")}
-      style={{
-        background: "var(--surface)",
-        borderColor: "var(--border)",
-        boxShadow: "var(--shadow-card)",
-      }}
+      className={["card-surface p-4", className].filter(Boolean).join(" ")}
     >
       {/* Header + summary numbers */}
       <header className="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3
-            className="m-0 text-[13px] font-medium tracking-[0.01em]"
-            style={{ color: "var(--ink)" }}
-          >
-            {copy.title}
-          </h3>
+          <h3 className="heading-section m-0">{copy.title}</h3>
           <p
             className="m-0 mt-1 text-[11.5px] tabular"
             style={{ color: "var(--ink-muted)" }}
@@ -490,9 +480,9 @@ export function CurationMomentumCard({
           </p>
         </div>
 
-        <dl className="m-0 flex gap-4" data-testid="curation-momentum-stats">
-          <div>
-            <dt className="text-[10.5px]" style={{ color: "var(--ink-muted)" }}>
+        <dl className="m-0 grid w-full grid-cols-3 gap-4" data-testid="curation-momentum-stats">
+          <div className="flex flex-col justify-between gap-1">
+            <dt className="text-[11.5px] leading-4" style={{ color: "var(--ink-muted)" }}>
               {copy.statTotal}
             </dt>
             <dd
@@ -503,8 +493,8 @@ export function CurationMomentumCard({
               {summary.totalActions}
             </dd>
           </div>
-          <div>
-            <dt className="text-[10.5px]" style={{ color: "var(--ink-muted)" }}>
+          <div className="flex flex-col justify-between gap-1">
+            <dt className="text-[11.5px] leading-4" style={{ color: "var(--ink-muted)" }}>
               {copy.statStreak}
             </dt>
             <dd
@@ -521,8 +511,8 @@ export function CurationMomentumCard({
               </span>
             </dd>
           </div>
-          <div>
-            <dt className="text-[10.5px]" style={{ color: "var(--ink-muted)" }}>
+          <div className="flex flex-col justify-between gap-1">
+            <dt className="text-[11.5px] leading-4" style={{ color: "var(--ink-muted)" }}>
               {copy.statMomentum}
             </dt>
             <dd
@@ -536,7 +526,7 @@ export function CurationMomentumCard({
         </dl>
 
         <div
-          className="flex items-center gap-1.5 text-[10.5px]"
+          className="flex items-center gap-1.5 text-[11.5px]"
           style={{ color: "var(--ink-muted)" }}
           data-testid="curation-momentum-legend"
         >

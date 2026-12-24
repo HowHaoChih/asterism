@@ -60,7 +60,7 @@ function SharedSentence({
       target="_blank"
       rel="noopener noreferrer"
       title={repo}
-      className="font-semibold text-[var(--ink)] hover:underline"
+      className="people-repo-link font-semibold text-[var(--ink)] hover:underline"
     >
       {repo.slice(repo.indexOf("/") + 1)}
     </a>
@@ -114,17 +114,17 @@ export function SuggestionCard({
 
   return (
     <article
-      className={`sc-card card-surface flex min-w-0 flex-col gap-3 p-5 ${lead ? "md:col-span-2" : ""}`}
+      className={`sc-card card-surface flex min-w-0 flex-col gap-3 p-4 sm:p-5 ${lead ? "md:col-span-2" : ""}`}
       data-lead={lead ? "" : undefined}
     >
-      <div className="flex items-center gap-3" title={score}>
+      <div className="sc-head flex items-center gap-3" title={score}>
         <UserAvatar login={s.login} avatarUrl={s.avatarUrl} size={36} />
         <div className="min-w-0 flex-1">
           <a
             href={`https://github.com/${s.login}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex max-w-full items-center gap-1 font-mono-code text-[14px] font-semibold leading-5 hover:underline"
+            className="people-name flex max-w-full items-center gap-1 font-mono-code text-[14px] font-semibold leading-5 hover:underline"
             style={{ color: "var(--ink)" }}
           >
             <span className="truncate">@{s.login}</span>
@@ -137,12 +137,11 @@ export function SuggestionCard({
           )}
           <span className="sr-only">{score}</span>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="sc-actions flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={() => onDismiss(s.login)}
-            className="sc-dismiss btn-ghost h-7 w-7"
-            style={{ padding: 0, color: "var(--ink-muted)" }}
+            className="sc-dismiss btn-ghost people-icon-button"
             aria-label={dismiss}
             title={dismiss}
           >
@@ -151,7 +150,7 @@ export function SuggestionCard({
           <button
             type="button"
             onClick={() => onFollow(s.login)}
-            className="btn-secondary h-7"
+            className="sc-follow btn-secondary h-[30px]"
             style={{ padding: "0 10px", fontSize: 12.5 }}
           >
             <UserPlus size={14} />
@@ -171,7 +170,7 @@ export function SuggestionCard({
       )}
 
       {evidence && (
-        <div className="flex items-center gap-2.5">
+        <div className="sc-evidence flex items-center gap-2.5">
           <p
             className={`m-0 min-w-0 ${hasShared ? "text-[12px]" : "text-[14px]"} leading-[1.55]`}
             style={{ color: hasShared ? "var(--ink-muted)" : "var(--ink)" }}

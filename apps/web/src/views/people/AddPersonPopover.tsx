@@ -52,8 +52,7 @@ export function AddPersonPopover({
       <button
         ref={triggerRef}
         type="button"
-        className={`${primary ? "btn-primary" : "btn-secondary"} h-8`}
-        style={{ padding: "0 11px", fontSize: 12.5 }}
+        className={`${primary ? "btn-primary" : "btn-secondary"} people-tool`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? popoverId : undefined}

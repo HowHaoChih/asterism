@@ -36,7 +36,8 @@
   box-sizing: border-box;
   width: 100%;
   max-width: 680px;
-  max-height: max(320px, calc(100dvh - 260px));
+  /* The header, the index and the title of the chart take the rest of the window. */
+  max-height: max(320px, calc(100dvh - 296px));
   margin-inline: auto;
   /* Lifts the lowest orbit clear of the floating panel. */
   padding-bottom: 76px;
@@ -166,6 +167,12 @@
   }
 }
 
+.cg-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .cg-filter {
   display: inline-flex;
   height: 24px;
@@ -264,7 +271,7 @@
     /* Down to the edge of the bar, so the fade ends there. */
     margin-bottom: -8px;
     scroll-padding-bottom: 16px;
-    mask-image: linear-gradient(to top, transparent, #000 16px);
+    mask-image: linear-gradient(to top, transparent, black 16px);
   }
 
   .cg-shared > .cg-list {

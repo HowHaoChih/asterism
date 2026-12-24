@@ -141,6 +141,8 @@ export interface RosterTableProps {
   followSyncStatus?: FollowSyncState;
   /** Repeats the sync of one person. */
   onRetryFollowSync?: (login: string) => void;
+  /** How the last action on the whole list ended. */
+  notice?: ReactNode;
   /** Actions on the whole list, shown next to the sort order. */
   actions?: ReactNode;
   /** The row that J / K moved to. */
@@ -168,7 +170,7 @@ function FollowSyncBadge({
         title={tr("people.followSync.syncing")}
         data-testid={`people-follow-sync-${entry.login}`}
       >
-        <CircleNotch size={11} weight="regular" className="animate-spin" />
+        <CircleNotch size={11} weight="regular" className="animate-spin motion-reduce:animate-none" />
       </span>
     );
   }
@@ -205,6 +207,7 @@ export function RosterTable({
   onRemove,
   followSyncStatus,
   onRetryFollowSync,
+  notice,
   actions,
   currentLogin,
   rowsRef,
@@ -217,13 +220,14 @@ export function RosterTable({
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 pb-2">
+      <div className="rt-toolbar">
+        {notice}
         {actions}
         <label
           className="inline-flex shrink-0 items-center gap-2 text-[12.5px]"
           style={{ color: "var(--ink-secondary)" }}
         >
-          {copy.sortLabel}
+          <span className="rt-sort-label">{copy.sortLabel}</span>
           <Select
             value={sortKey}
             onChange={(e) => onSortKeyChange(e.target.value as PeopleSortKey)}
@@ -246,7 +250,7 @@ export function RosterTable({
         <span hidden id={`${hintId}-rate`}>
           {copy.keepRateHint}
         </span>
-        <table className="w-full rt-table table-fixed border-collapse text-left">
+        <table className="rt-table w-full table-fixed border-collapse text-left">
           <colgroup>
             <col />
             <col className="rt-signal-col" />
@@ -312,7 +316,7 @@ export function RosterTable({
                   className={`group ${current ? "row-selected" : "row-interactive"} h-[60px] border-b last:border-b-0`}
                   style={{ borderColor: "var(--border-subtle)" }}
                 >
-                  <td className="px-3 align-middle">
+                  <td className="rt-person px-3 align-middle">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <UserAvatar login={t.login} avatarUrl={t.avatarUrl} size={32} />
                       <div className="min-w-0 flex-1">
@@ -321,7 +325,7 @@ export function RosterTable({
                             href={`https://github.com/${t.login}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="flex min-w-0 items-center gap-1 text-[14px] font-semibold leading-5 hover:underline"
+                            className="people-name flex min-w-0 items-center gap-1 text-[14px] font-semibold leading-5 hover:underline"
                             style={{ color: "var(--ink)" }}
                           >
                             <span className="truncate" title={displayName ? undefined : `@${t.login}`}>
@@ -369,7 +373,10 @@ export function RosterTable({
                     </div>
                   </td>
 
-                  <td className={`px-2 ${numeric}`}>
+                  <td
+                    className={`rt-signal px-2 ${numeric}`}
+                    data-label={`${tr("people.col.stars")} · ${tr("people.col.consensus")}`}
+                  >
                     <div className="flex items-center justify-end gap-2">
                       <SignalBar
                         signals={insight.signals}
@@ -383,7 +390,7 @@ export function RosterTable({
                     </div>
                   </td>
 
-                  <td className="rt-rate whitespace-nowrap px-2">
+                  <td className="rt-rate whitespace-nowrap px-2" data-label={tr("people.col.keepRate")}>
                     <div
                       data-testid="tastemaker-insight"
                       className="flex items-center justify-end gap-2.5"
@@ -423,19 +430,23 @@ export function RosterTable({
                     </div>
                   </td>
 
-                  <td className={`rt-overlap px-2 ${numeric}`}>
+                  <td className={`rt-overlap px-2 ${numeric}`} data-label={tr("people.col.shared")}>
                     {affinity ? <Count value={affinity.shared} /> : <Missing label={tr("people.noData")} />}
                   </td>
 
                   <td
                     className={`rt-latest px-1 ${numeric}`}
+                    data-label={tr("people.col.latest")}
                     style={{ color: "var(--ink-muted)" }}
                     title={latest?.slice(0, 10)}
                   >
                     {latest ? formatRelativeTime(latest, locale) : <Missing label={tr("people.noData")} />}
                   </td>
 
-                  <td className="whitespace-nowrap px-2 text-right">
+                  <td
+                    className="rt-weight-cell whitespace-nowrap px-2 text-right"
+                    data-label={tr("people.col.weight")}
+                  >
                     <WeightTicks
                       label={tr("people.weightAria", { login: t.login })}
                       weight={t.weight}
@@ -443,7 +454,7 @@ export function RosterTable({
                     />
                   </td>
 
-                  <td className="px-1 text-right">
+                  <td className="rt-remove-cell px-1 text-right">
                     <button
                       type="button"
                       onClick={() => onRemove(t.login)}

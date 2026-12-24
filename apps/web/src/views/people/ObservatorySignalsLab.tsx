@@ -112,7 +112,7 @@ export const OBSERVATORY_LAB_COPY: Record<SupportedLocale, LabCopy> = {
 const VISIBLE_REPOS = 12;
 const VISIBLE_CURATORS = 5;
 const LINK_CLASS =
-  "inline-flex min-h-7 max-w-full min-w-0 cursor-pointer items-center border-0 bg-transparent p-0 text-left font-mono-code text-[12.5px] no-underline hover:underline pointer-coarse:min-h-9";
+  "inline-flex min-h-7 max-w-full min-w-0 cursor-pointer items-center border-0 bg-transparent p-0 text-left font-mono-code text-[12.5px] no-underline hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11";
 
 /** The repositories behind a topic or a curator pair, right below the panel that asked. */
 function FocusCard({

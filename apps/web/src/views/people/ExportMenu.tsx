@@ -149,8 +149,7 @@ export function ExportMenu({ tr, tastemakers }: { tr: Translate; tastemakers: Ta
         <button
           ref={triggerRef}
           type="button"
-          className="btn-secondary h-8"
-          style={{ padding: "0 10px", fontSize: 12.5 }}
+          className="btn-secondary people-tool"
           aria-haspopup="menu"
           aria-expanded={open}
           aria-controls={open ? menuId : undefined}
@@ -181,7 +180,7 @@ export function ExportMenu({ tr, tastemakers }: { tr: Translate; tastemakers: Ta
                 role="menuitem"
                 tabIndex={-1}
                 onClick={() => void run(id)}
-                className="flex w-full cursor-pointer items-start gap-2.5 rounded-[var(--radius-sm)] border-0 bg-transparent px-2.5 py-2 text-left hover:bg-[var(--surface-active)] focus:bg-[var(--surface-active)]"
+                className="flex w-full cursor-pointer items-start gap-2.5 rounded-[var(--radius-sm)] border-0 bg-transparent px-2.5 py-2 text-left hover:bg-[var(--surface-active)] focus:bg-[var(--surface-active)] focus-visible:-outline-offset-2 [@media(hover:none)]:min-h-11"
                 data-testid={`people-export-${id}`}
               >
                 <ItemIcon size={15} className="mt-0.5 shrink-0 text-[var(--ink-secondary)]" />
