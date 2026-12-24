@@ -108,6 +108,8 @@ for (const [width, height] of [
 
         // Next, step by step; the heading of the new step takes the focus.
         const next = wizard.getByTestId("weekly-review-next");
+        // The dialog moves while it opens; the button has its place once that is over.
+        await wizard.evaluate((box) => Promise.all(box.getAnimations().map((animation) => animation.finished)));
         const nextTop = (await next.boundingBox())!.y;
         for (const step of STEPS.slice(1)) {
           await next.focus();
