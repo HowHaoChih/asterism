@@ -125,6 +125,9 @@ const CurationHabitStudioHost = lazyView(() =>
 const WeeklyReviewHost = lazyView(() =>
   import("./components/WeeklyReviewHost").then((m) => m.WeeklyReviewHost),
 );
+const SinceLastVisitHost = lazyView(() =>
+  import("./components/SinceLastVisitHost").then((m) => m.SinceLastVisitHost),
+);
 const RetrospectiveHost = lazyView(() =>
   import("./components/RetrospectiveHost").then((m) => m.RetrospectiveHost),
 );
@@ -617,6 +620,7 @@ function AppShell() {
     | "shortcut-studio"
     | "habit-studio"
     | "weekly-review"
+    | "since-last-visit"
     | null
   >(null);
   const readingQueue = useReadingQueue();
@@ -1206,7 +1210,7 @@ function AppShell() {
     else if (id === "pack") setPack({});
     else if (id === "scout" || id === "queue" || id === "watchlist" || id === "recap") setTool(id);
     else if (id === "notes" || id === "shortcut-studio" || id === "habit-studio") setTool(id);
-    else if (id === "weekly-review") setTool(id);
+    else if (id === "weekly-review" || id === "since-last-visit") setTool(id);
     else if (id === "zen" || id === "passport") {
       setActiveTab(id === "zen" ? "explore" : "people");
       setRequested(id);
@@ -1769,6 +1773,16 @@ function AppShell() {
               <WeeklyReviewHost
                 locale={locale}
                 queue={readingQueue.items}
+                mode={app.state.config.mode}
+                onOpenRepo={(fullName) => {
+                  setTool(null);
+                  handleOpenRepo(fullName);
+                }}
+                onClose={handleCloseTool}
+              />
+            ) : tool === "since-last-visit" ? (
+              <SinceLastVisitHost
+                locale={locale}
                 mode={app.state.config.mode}
                 onOpenRepo={(fullName) => {
                   setTool(null);

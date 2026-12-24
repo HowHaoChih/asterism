@@ -60,6 +60,15 @@ export const WEEKLY_REVIEW_LABEL: Record<SupportedLocale, string> = {
   ko: "주간 리뷰 마법사",
 };
 
+/** What changed in the library since the last visit that was marked as seen. */
+export const SINCE_LAST_VISIT_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "上次造訪後的變化",
+  "zh-CN": "上次访问后的变化",
+  en: "Since your last visit",
+  ja: "前回の訪問からの変化",
+  ko: "지난 방문 이후 변화",
+};
+
 export const RECAP_LABEL: Record<SupportedLocale, string> = {
   "zh-TW": "探索回顧",
   "zh-CN": "探索回顾",
