@@ -53,7 +53,7 @@ async function openImport(page: Page, theme: string): Promise<{ dialog: Locator;
   const phone = page.viewportSize()!.width < 768;
   await page.getByTestId(phone ? "nav-library-mobile" : "nav-library").click();
   await page.locator(".library-header-tools > button.btn-secondary:visible").last().click();
-  await expectFits(page, page.getByTestId("library-import-dialog"), "import menu");
+  await expectFits(page.getByTestId("library-import-dialog"), "import menu");
   await page.getByTestId("library-import-star-lists").press("Enter");
   const dialog = page.getByTestId("star-lists-dialog");
   await expect(dialog).toBeVisible();
@@ -61,7 +61,7 @@ async function openImport(page: Page, theme: string): Promise<{ dialog: Locator;
 }
 
 /** Neither the page nor anything in the dialog may be wider than its frame. */
-async function expectFits(page: Page, dialog: Locator, where: string) {
+async function expectFits(dialog: Locator, where: string) {
   const wide = await dialog.evaluate((el) => {
     const root = document.documentElement;
     const main = document.querySelector("main")!;
@@ -99,12 +99,12 @@ for (const [width, height] of [
         await expect(dialog.getByTestId("star-lists-not-connected")).toBeVisible();
         await dialog.locator("summary").press("Enter");
         await expect(dialog.getByTestId("star-lists-command")).toBeVisible();
-        await expectFits(page, dialog, "source");
+        await expectFits(dialog, "source");
 
         await dialog.getByTestId("star-lists-paste").fill("no links here");
         await dialog.getByTestId("star-lists-parse").press("Enter");
         await expect(dialog.getByRole("alert")).toContainText("找不到任何 GitHub 專案");
-        await expectFits(page, dialog, "problem");
+        await expectFits(dialog, "problem");
 
         await dialog.getByTestId("star-lists-file").setInputFiles({
           name: "my-star-lists.json",
@@ -116,7 +116,7 @@ for (const [width, height] of [
         await expect(dialog.getByTestId("star-lists-notes")).toContainText("1 個封存專案");
         for (const toggle of await dialog.getByTestId("star-lists-toggle").all()) await toggle.press("Enter");
         await expect(dialog.getByTestId("star-lists-row")).toHaveCount(3);
-        await expectFits(page, dialog, "preview");
+        await expectFits(dialog, "preview");
 
         const tag = dialog.getByTestId("star-lists-tag").last();
         await expect(tag).toHaveValue("later");
@@ -146,12 +146,12 @@ for (const locale of ["zh-CN", "en-US", "ja-JP", "ko-KR"]) {
     test("every step fits, and Escape closes it", async ({ page }) => {
       const { dialog } = await openImport(page, "light");
       await expect(dialog).toHaveAttribute("lang", locale === "zh-CN" ? "zh-CN" : locale.slice(0, 2));
-      await expectFits(page, dialog, "source");
+      await expectFits(dialog, "source");
       await dialog.getByTestId("star-lists-paste").fill(LISTS);
       await dialog.getByTestId("star-lists-parse").click();
       for (const toggle of await dialog.getByTestId("star-lists-toggle").all()) await toggle.click();
       await expect(dialog.getByTestId("star-lists-row")).toHaveCount(3);
-      await expectFits(page, dialog, "preview");
+      await expectFits(dialog, "preview");
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
     });
