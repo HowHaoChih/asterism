@@ -36,6 +36,7 @@ import {
   toggleSelected,
   type Selection,
 } from "./explore/batchSelection";
+import { ContributionRadarTrigger } from "./explore/ContributionRadarTrigger";
 import { CrossCommunityGemsStrip } from "./explore/CrossCommunityGemsStrip";
 import { ExploreDemoBanner } from "./explore/ExploreDemoBanner";
 import { ExploreEmptyState } from "./explore/ExploreEmptyState";
@@ -929,6 +930,11 @@ export function ExploreView({
               onSelectCurator={filterByCurator}
             />
           )}
+          <ContributionRadarTrigger
+            locale={locale}
+            demo={state.config.mode === "demo"}
+            onOpenSettings={onGoSettings}
+          />
         </div>
       )}
 
