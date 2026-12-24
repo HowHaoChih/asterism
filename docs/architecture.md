@@ -14,7 +14,8 @@ apps/web (React 19 + Vite 8 + Tailwind CSS 4)
    ├── src/i18n/                Lazy locale loader, 5-locale dictionaries, core error-code translation
    ├── src/build/               phosphorWeights Vite plugin
    ├── src/components/         Sidebar, TriageDrawer, MarkdownReader, CommandPalette (Cmd/Ctrl+K), QuickCaptureDialog,
-   │                           ShareCardDialog, TastePassportDialog, WeeklyDigestModal, SafetyConfirmDialog
+   │                           ShareCardDialog, TastePassportDialog, WeeklyDigestModal, SafetyConfirmDialog,
+   │                           plus the lazy-loaded studios and drawer sections (§4.4)
    ├── src/store/              useAsterism + star manager modules (useStarManager, starManager,
    │                           starCollections, githubStarSync, digestExport), githubFollowSync,
    │                           offlineSyncQueue / syncQueueStore, starHistory, sync/starter-pack state
@@ -44,6 +45,7 @@ packages/core (Zero-DOM, platform-agnostic TypeScript)
    ├── curationRules.ts     Declarative auto-curation rules: match, suggest, batch preview, templates
    ├── collectionBundle.ts  Portable Collection Bundle export and import preview
    ├── curatorInsights.ts   Curator early-scout score, keep rate, overlap pairs, portfolio summary
+   ├── (more engines)       Evaluation, reading, review, import, export and transparency engines (§4.4)
    ├── http.ts              Shared header helpers, Retry-After parsing, auth-header detection
    ├── errorCodes.ts        Stable locale-independent error / progress / storage codes + params
    ├── llm.ts               Multi-protocol native LLM client (5 protocols) + verified presets + error classification
@@ -223,6 +225,26 @@ The web layer keeps the state and network side in `apps/web/src/store`: `useStar
 - **Share cards** (`components/shareCardSvg.ts`): builds a 1200×630 SVG as a string in one of three themes. Text is redacted, wrapped and escaped before it is drawn, and PNG export renders at 2×.
 - **Taste Passport and curation momentum** (`components/TastePassportDialog.tsx`, `components/CurationMomentumCard.tsx`): a shareable profile card with an option to hide the account name, and a heatmap of the last 84 days. Both are drawn locally as SVG.
 
+## 4.4 Evaluation, Reading and Review Engines
+
+The engines below share one contract. They are pure TypeScript without DOM or I/O, use no model, and give the same result for the same input and reference time. Unknown facts stay unknown instead of counting as good or bad. Exports that contain project text mask anything shaped like a credential, while the summaries of the weekly review, the visit recap, the reading log and the sync budget hold only numbers and dates. Each web surface is a lazy chunk that loads on first use.
+
+| Area | Core modules | Where it appears |
+| --- | --- | --- |
+| Project evaluation | `repoVitalityScore.ts` (grade A+ to F), `supplyChainPosture.ts` (five fixed checks), `decisionScorecard.ts` (weighted comparison, ADR export), `decisionReviewScheduler.ts` (when to revisit a kept project) | Sections of the deep reading drawer; the scorecard is also a tab of the comparison dialog |
+| Dependencies | `stackManifestMatcher.ts` (`package.json`, `Cargo.toml`, `pyproject.toml`, `go.mod`; at most 512 KiB), `sbomGenerator.ts` (direct dependencies as CycloneDX 1.5 JSON, SPDX 2.3 tag-value or Markdown) | Drawer and Library |
+| Contributing | `contributionRadar.ts` (ranks open issues from GitHub search), `contributionBlueprint.ts` (first-contribution plan from stored metadata) | Explore; drawer |
+| Reading | `focusSessionPlanner.ts`, `focusTimer.ts`, `readingSessionLog.ts`, `spacedReview.ts` (1, 3, 7, 14, 30, 60 and 120 days), `learningPathBuilder.ts` | Reading queue; learning paths also in People |
+| Review | `weeklyReviewPlanner.ts` (capped plan per ISO week, follows the spaced review schedule), `sinceLastVisit.ts` (compares two library snapshots) | Command palette |
+| Taste | `tasteTwin.ts` (star and topic similarity with one other person) | People |
+| Import | `starImporter.ts`, `bookmarkImporter.ts`, `awesomeListImporter.ts`, `githubStarLists.ts` (one-time import with list names as tags; the two-way sync is `githubListsSync.ts`) | Library → Import stars |
+| Export | `libraryDataExport.ts` (CSV, JSON), `awesomeReadmeGenerator.ts`, `licenseNoticeGenerator.ts`, `syndicationFeeds.ts` (RSS 2.0, JSON Feed 1.1), `notesVaultExport.ts`, `collectionShowcaseHtml.ts` | Library → Export |
+| Transparency | `privacyFootprint.ts`, `githubSyncBudget.ts`, `backupArchiveDoctor.ts` | Settings |
+
+Most of these engines only read data that is already stored. Three features send requests, all through the existing `GitHubClient` and only to `api.github.com`: Contribution Radar searches issues and repositories, Taste Twin can read the public stars of an account, and the Star Lists import can read the reader's own lists. The sync budget reads `GET /rate_limit` once its section is opened. The token stays inside the store and never reaches a dialog.
+
+Two limits are deliberate. The supply-chain check has no data on security policies or advisories, so both always ask for a manual check and the verdict never reads "Ready to adopt". The scores are heuristics over public metadata and replace neither a security audit nor legal advice.
+
 ## 5. Hybrid Deterministic + Agentic Design
 
 Rather than routing every repository through expensive LLM loops, Asterism separates work into three cost-aware tiers:
@@ -262,6 +284,23 @@ Object stores: `state` and `http_cache`.
 - **Autosave timing**: the store persists 500 ms after a post-hydration state change and flushes when the document becomes hidden (`visibilitychange`) or `pagehide` fires. A conflict sets a guard that pauses saving until the user reloads, and shows a persistent toast with Reload and Export unsaved data actions.
 - **HTTP cache**: `http_cache` store, max 300 entries (`CACHE_MAX_ENTRIES`), LRU eviction using an in-memory index hydrated once per session, access-time persistence throttled to at most once per 60 s per key. Cache writes are best-effort and never fail the caller.
 - **Backup and restore**: the JSON export holds the full state without secrets. An imported file may be up to 64 MB (`MAX_IMPORT_BYTES`), enough for the app's own export of a 5,000-star library. It is validated before it replaces anything, and `__proto__`, `constructor` and `prototype` keys are dropped.
+
+### Device-only records in `localStorage`
+
+Progress that belongs to one device is kept outside `AsterismState`, in small validated and bounded `localStorage` entries. They are part of neither the JSON backup nor the Gist sync, and clearing the site data deletes them.
+
+| Key | Content |
+| --- | --- |
+| `asterism:reading-queue` | Reading queue with status and research goals (up to 25 open projects) |
+| `asterism:spaced-review` | Review level and dates per project (up to 500) |
+| `asterism:reading-sessions` | Finished focus blocks and breaks (up to 2,000) |
+| `asterism:weekly-review:<library>` | Plan and check marks of recent weeks |
+| `asterism:last-visit:<library>` | Public facts of the library at the last visit marked as seen |
+| `asterism:decision-reviews` | Review interval and dates per kept project |
+| `asterism:contribution-blueprints` | Finished contribution steps per project |
+| `asterism:signal-watchlist` | Watch rules and read alerts |
+
+The privacy footprint in Settings measures these entries by category. A new `asterism` key needs a category there; a test fails without one.
 
 ### Desktop native
 
