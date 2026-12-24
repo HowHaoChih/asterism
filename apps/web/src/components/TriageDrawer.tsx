@@ -87,6 +87,10 @@ const DecisionScorecardSection = lazyView(() =>
   import("./DecisionScorecardSection").then((m) => m.DecisionScorecardSection),
 );
 
+const DecisionRevisitSection = lazyView(() =>
+  import("./DecisionRevisitSection").then((m) => m.DecisionRevisitSection),
+);
+
 const StackManifestSection = lazyView(() =>
   import("./StackManifestSection").then((m) => m.StackManifestSection),
 );
@@ -1361,7 +1365,21 @@ export function TriageDrawer({
                 </AppErrorBoundary>
               )}
 
-              {/* 11. Which projects of the library the reader's own project depends on */}
+              {/* 11. When to check the decision again; says so itself when there is none yet */}
+              <AppErrorBoundary key={`revisit:${repo.fullName}`} locale={locale}>
+                <Suspense
+                  fallback={
+                    <div
+                      aria-hidden="true"
+                      className={decision?.decision === "keep" ? "min-h-[72px]" : "min-h-[91px] sm:min-h-[72px]"}
+                    />
+                  }
+                >
+                  <DecisionRevisitSection repo={repo} decision={decision} locale={locale} />
+                </Suspense>
+              </AppErrorBoundary>
+
+              {/* 12. Which projects of the library the reader's own project depends on */}
               {repos && libraryRepos && openSimilar && (
                 <AppErrorBoundary key={`stack:${repo.fullName}`} locale={locale}>
                   <Suspense fallback={<div aria-hidden="true" className="min-h-[126px] sm:min-h-[72px]" />}>
@@ -1376,7 +1394,7 @@ export function TriageDrawer({
                 </AppErrorBoundary>
               )}
 
-              {/* 12. Everything a second look needs: closed by default */}
+              {/* 13. Everything a second look needs: closed by default */}
               {hasDetails && (
                 <details
                   key={repo.fullName}
