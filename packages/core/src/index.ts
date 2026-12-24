@@ -78,3 +78,4 @@ export * from "./supplyChainPosture.ts";
 export * from "./awesomeReadmeGenerator.ts";
 export * from "./githubSyncBudget.ts";
 export * from "./sbomGenerator.ts";
+export * from "./tasteTwin.ts";

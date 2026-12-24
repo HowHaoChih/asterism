@@ -9,6 +9,7 @@ import {
   Compass,
   Fingerprint,
   IdentificationCard,
+  Intersect,
   Newspaper,
   Path,
   ShareNetwork,
@@ -114,6 +115,17 @@ const LEARNING_PATH_LABEL: Record<SupportedLocale, string> = {
   en: "Build a learning path",
   ja: "学習パスを作成",
   ko: "학습 경로 만들기",
+};
+
+/** `React.lazy` too: the comparison engine, its dialog and their texts load on the first opening. */
+const TasteTwinHost = lazyView(() => import("./people/TasteTwinHost").then((m) => m.TasteTwinHost));
+
+const TASTE_TWIN_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "品味雙生",
+  "zh-CN": "品味双生",
+  en: "Taste Twin",
+  ja: "テイストツイン",
+  ko: "취향 쌍둥이",
 };
 
 type PeopleSubTab = "following" | "discover" | "taste";
@@ -415,9 +427,14 @@ function PeopleViewInner({
   const [followPackOpen, setFollowPackOpen] = useState(false);
   const [digestOpen, setDigestOpen] = useState(false);
   const [learningPathOpen, setLearningPathOpen] = useState(false);
+  const [tasteTwinOpen, setTasteTwinOpen] = useState(false);
   const excludedLogins = useMemo(
     () => [...Object.keys(excludedPeople), ...(excludedTastemakers ?? [])],
     [excludedPeople, excludedTastemakers],
+  );
+  const knownLogins = useMemo(
+    () => [...tastemakers.map((person) => person.login), ...excludedLogins],
+    [tastemakers, excludedLogins],
   );
   useEffect(() => {
     if (!passportRequested) return;
@@ -546,7 +563,7 @@ function PeopleViewInner({
               </div>
             )}
             {subTab === "taste" && (
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2 max-sm:gap-1.5">
                 {onOpenRecap && (
                   <button
                     type="button"
@@ -554,8 +571,8 @@ function PeopleViewInner({
                     aria-haspopup="dialog"
                     title={RECAP_LABEL[locale]}
                     onClick={onOpenRecap}
-                    className="btn-secondary h-[30px] shrink-0"
-                    style={{ padding: "0 10px", fontSize: 12.5 }}
+                    className="btn-secondary h-[30px] shrink-0 max-sm:px-2! sm:px-2.5!"
+                    style={{ fontSize: 12.5 }}
                   >
                     <ClockCounterClockwise size={15} weight="regular" aria-hidden="true" />
                     <span className="max-lg:sr-only">{RECAP_LABEL[locale]}</span>
@@ -567,11 +584,23 @@ function PeopleViewInner({
                   aria-haspopup="dialog"
                   title={CURATOR_DIGEST_LABEL[locale]}
                   onClick={() => setDigestOpen(true)}
-                  className="btn-secondary h-[30px] shrink-0"
-                  style={{ padding: "0 10px", fontSize: 12.5 }}
+                  className="btn-secondary h-[30px] shrink-0 max-sm:px-2! sm:px-2.5!"
+                  style={{ fontSize: 12.5 }}
                 >
                   <Newspaper size={15} weight="regular" aria-hidden="true" />
                   <span className="max-lg:sr-only">{CURATOR_DIGEST_LABEL[locale]}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="open-taste-twin"
+                  aria-haspopup="dialog"
+                  title={TASTE_TWIN_LABEL[locale]}
+                  onClick={() => setTasteTwinOpen(true)}
+                  className="btn-secondary h-[30px] shrink-0 max-sm:px-2! sm:px-2.5!"
+                  style={{ fontSize: 12.5 }}
+                >
+                  <Intersect size={15} weight="regular" aria-hidden="true" />
+                  <span className="max-xl:sr-only">{TASTE_TWIN_LABEL[locale]}</span>
                 </button>
                 <button
                   type="button"
@@ -579,8 +608,8 @@ function PeopleViewInner({
                   aria-haspopup="dialog"
                   title={PASSPORT_LABEL[locale]}
                   onClick={() => setPassportOpen(true)}
-                  className="btn-secondary h-[30px] shrink-0"
-                  style={{ padding: "0 10px", fontSize: 12.5 }}
+                  className="btn-secondary h-[30px] shrink-0 max-sm:px-2! sm:px-2.5!"
+                  style={{ fontSize: 12.5 }}
                 >
                   <IdentificationCard size={15} weight="regular" aria-hidden="true" />
                   <span className="max-lg:sr-only">{PASSPORT_LABEL[locale]}</span>
@@ -666,6 +695,22 @@ function PeopleViewInner({
               tasteTopics={fingerprint.topics.map((topic) => topic.label)}
               onOpenRepo={onOpenRepo}
               onClose={() => setLearningPathOpen(false)}
+            />
+          </Suspense>
+        </AppErrorBoundary>
+      )}
+
+      {tasteTwinOpen && (
+        <AppErrorBoundary locale={locale} onClose={() => setTasteTwinOpen(false)}>
+          <Suspense fallback={null}>
+            <TasteTwinHost
+              locale={locale}
+              me={githubLogin || me}
+              excludedLogins={knownLogins}
+              excludeCuratedLists={excludeCuratedLists}
+              onFollow={(login, note) => onAddTastemaker(login, note, 1.0)}
+              onOpenSettings={onGoSettings}
+              onClose={() => setTasteTwinOpen(false)}
             />
           </Suspense>
         </AppErrorBoundary>

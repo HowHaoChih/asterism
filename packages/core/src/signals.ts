@@ -1343,7 +1343,7 @@ export interface ContentMatchResult {
   memoryFactor: number;
 }
 
-function canonicalizeTopic(raw: string, stripCuratedNoise: boolean): string | null {
+export function canonicalizeTopic(raw: string, stripCuratedNoise: boolean): string | null {
   const cleaned = raw.trim().toLowerCase();
   if (!cleaned) return null;
   if (GENERIC_NOISE_TOPICS.has(cleaned)) return null;
