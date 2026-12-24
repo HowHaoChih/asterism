@@ -170,10 +170,22 @@ export function recordAnnotationTags(
   after: readonly string[],
   now: string,
 ): AsterismState {
-  return settleReturned(
-    recordRemovals(state, "tagRemovedAt", removedTags(repo, before, after, now)),
-    now,
-  );
+  return recordAnnotationTagEdits(state, [{ repo, before, after }], now);
+}
+
+/** `recordAnnotationTags` for many repositories in one pass over the state. */
+export function recordAnnotationTagEdits(
+  state: AsterismState,
+  edits: ReadonlyArray<{
+    repo: string;
+    before: readonly string[] | undefined;
+    after: readonly string[];
+  }>,
+  now: string,
+): AsterismState {
+  if (edits.length === 0) return state;
+  const removed = edits.flatMap(({ repo, before, after }) => removedTags(repo, before, after, now));
+  return settleReturned(recordRemovals(state, "tagRemovedAt", removed), now);
 }
 
 /** Records the repositories missing from the lists in `state` that were in `before`. */

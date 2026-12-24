@@ -82,6 +82,10 @@ const AwesomeListImportHost = lazyView(() =>
   import("./library/AwesomeListImportHost").then((m) => m.AwesomeListImportHost),
 );
 
+const TagTaxonomyHost = lazyView(() =>
+  import("./library/TagTaxonomyHost").then((m) => m.TagTaxonomyHost),
+);
+
 /** The other texts of the dialogs load with them. */
 const CLEANUP_TITLE: Record<SupportedLocale, string> = {
   en: "Cleanup Studio",
@@ -205,6 +209,7 @@ function LibraryViewInner({
   const [cleaning, setCleaning] = useState(false);
   const [matchingStack, setMatchingStack] = useState(false);
   const [pickingKits, setPickingKits] = useState(false);
+  const [organizingTags, setOrganizingTags] = useState(false);
   /** The last Apply; kept here, so Undo is still there when the dialog reopens. */
   const [curationRun, setCurationRun] = useState<CurationRun | null>(null);
   const [scanReport, setScanReport] = useState<ScanReport>(null);
@@ -394,6 +399,7 @@ function LibraryViewInner({
   };
 
   const openViewKits = useCallback(() => setPickingKits(true), []);
+  const openTagStudio = useCallback(() => setOrganizingTags(true), []);
 
   /** Leaves a dialog for the rows one of its findings is about. */
   const showInLibrary = (nextQuery: string) => {
@@ -605,6 +611,7 @@ function LibraryViewInner({
               onOpenViewKits={
                 entries.length > 0 && starManager?.createSavedLibraryView ? openViewKits : undefined
               }
+              onOrganizeTags={entries.length > 0 && starManager ? openTagStudio : undefined}
             />
           </div>
         )}
@@ -715,6 +722,17 @@ function LibraryViewInner({
             onCreate={starManager.createSavedLibraryView}
             onNotify={onNotify}
             onClose={() => setPickingKits(false)}
+          />
+        </Suspense>
+      )}
+      {organizingTags && starManager && (
+        <Suspense fallback={null}>
+          <TagTaxonomyHost
+            locale={locale}
+            entries={entries}
+            onApply={starManager.applyCuration}
+            onNotify={onNotify}
+            onClose={() => setOrganizingTags(false)}
           />
         </Suspense>
       )}
