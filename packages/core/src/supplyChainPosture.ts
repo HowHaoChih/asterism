@@ -13,6 +13,8 @@
  * 免責聲明：輸出僅供工程選型參考，非法律意見。
  */
 
+import { assessLicense, type LicenseTier } from "./licenseAdvisor.ts";
+
 export type AdoptionVerdict = "ready" | "review_needed" | "high_caution";
 
 export type PostureCheckStatus = "pass" | "warn" | "fail";
@@ -32,12 +34,14 @@ export interface SupplyChainRepoInput {
   stars?: number | null;
   forks?: number | null;
   archived?: boolean;
+  /** Absent when it is not known; that is a warning, not an original project. */
   isFork?: boolean;
   /** ISO timestamp of the last push. */
   pushedAt?: string | null;
-  /** SPDX license identifier. */
+  /** SPDX license identifier; `null` when the project declares none, absent when it is not known. */
   licenseSpdx?: string | null;
   hasSecurityPolicy?: boolean | null;
+  /** Absent or `null` when nobody looked them up; that is a warning, never "none". */
   openSecurityAdvisories?: number | null;
   hasHomepage?: boolean;
   hasDescription?: boolean;
@@ -135,23 +139,6 @@ const CHECK_WEIGHTS: Readonly<Record<SupplyChainCheckId, number>> = {
   origin_and_docs: 16,
 };
 
-/** Permissive licenses: cheap to take into a commercial product. */
-const PERMISSIVE_LICENSES: ReadonlySet<string> = new Set([
-  "mit",
-  "apache-2.0",
-  "isc",
-  "unlicense",
-  "0bsd",
-  "zlib",
-  "bsl-1.0",
-]);
-
-/** Weak copyleft: linkable, but modified files keep the same license. */
-const WEAK_COPYLEFT_LICENSES: ReadonlySet<string> = new Set(["mpl-2.0"]);
-
-/** Strong copyleft and source-available licenses: obligations come with the code. */
-const STRICT_LICENSES: ReadonlySet<string> = new Set(["busl-1.1", "sspl-1.0"]);
-
 /** Written in place of anything that looks like a credential. */
 export const SUPPLY_CHAIN_REDACTED = "[REDACTED]";
 
@@ -175,10 +162,10 @@ const CODE = String.fromCharCode(96);
  * ------------------------------------------------------------------ */
 
 type MaintenanceReason = "archived" | "stale" | "unknown_push" | "active";
-type LicenseReason = "permissive" | "weak_copyleft" | "strict_copyleft" | "missing";
+type LicenseReason = "permissive" | "weak_copyleft" | "strict_copyleft" | "missing" | "unknown";
 type SecurityPolicyReason = "present" | "absent" | "unknown";
-type AdvisoriesReason = "open" | "clear";
-type OriginReason = "fork" | "documented" | "undocumented";
+type AdvisoriesReason = "open" | "clear" | "unknown";
+type OriginReason = "fork" | "documented" | "undocumented" | "unknown";
 
 type ReasonByCheck = {
   maintenance: MaintenanceReason;
@@ -251,6 +238,7 @@ const COPY: Readonly<Record<SupplyChainPostureLocale, PostureCopy>> = {
         permissive: "授權 {license} 屬寬鬆商業授權，可直接併入商業專案。",
         weak_copyleft: "授權 {license} 屬弱 Copyleft，商業使用時需留意檔案層級的授權傳播義務。",
         strict_copyleft: "授權 {license} 屬強 Copyleft 或 Source-Available，商業併入前必須先做法務確認。",
+        unknown: "尚未取得授權資訊，商用前請先確認專案的授權條款。",
         missing: "找不到可驗證的授權（{license}），商用前必須先釐清授權條款。",
       },
       security_policy: {
@@ -261,8 +249,10 @@ const COPY: Readonly<Record<SupplyChainPostureLocale, PostureCopy>> = {
       advisories: {
         open: "目前有 {count} 個尚未處理的公開資安警示，應先修補再採用。",
         clear: "目前沒有尚未處理的公開資安警示。",
+        unknown: "尚未查詢公開資安警示，無法確認是否有未處理項目，請另行查證。",
       },
       origin_and_docs: {
+        unknown: "尚未確認是否為其他專案的分支，請先查證來源。",
         fork: "此儲存庫是其他專案的分支，請確認上游來源與維護責任歸屬。",
         documented: "屬原始專案且具備描述或官網文件，來源與文件資訊齊全。",
         undocumented: "缺少專案描述或官網文件，導入前建議補齊基本文件。",
@@ -311,7 +301,7 @@ const COPY: Readonly<Record<SupplyChainPostureLocale, PostureCopy>> = {
     },
     checkDetails: {
       maintenance: {
-        archived: "此仓库已被封存，不再接受维护或修补。",
+        archived: "此仓库已被归档，不再接受维护或修补。",
         stale: "最后一次推送距今 {days} 天，超过 {threshold} 天的活跃度门槛。",
         unknown_push: "无法取得最后一次推送时间，维护活跃度无从确认。",
         active: "最后一次推送距今 {days} 天，仍在 {threshold} 天的活跃度门槛内。",
@@ -320,6 +310,7 @@ const COPY: Readonly<Record<SupplyChainPostureLocale, PostureCopy>> = {
         permissive: "授权 {license} 属于宽松商业授权，可直接并入商业项目。",
         weak_copyleft: "授权 {license} 属于弱 Copyleft，商业使用时需留意文件层面的授权传播义务。",
         strict_copyleft: "授权 {license} 属于强 Copyleft 或 Source-Available，商业并入前必须先做法务确认。",
+        unknown: "尚未取得授权信息，商用前请先确认项目的授权条款。",
         missing: "找不到可验证的授权（{license}），商用前必须先厘清授权条款。",
       },
       security_policy: {
@@ -330,8 +321,10 @@ const COPY: Readonly<Record<SupplyChainPostureLocale, PostureCopy>> = {
       advisories: {
         open: "目前有 {count} 个尚未处理的公开安全警告，应先修补再采用。",
         clear: "目前没有尚未处理的公开安全警告。",
+        unknown: "尚未查询公开安全警告，无法确认是否有未处理项目，请另行查证。",
       },
       origin_and_docs: {
+        unknown: "尚未确认是否为其他项目的分支，请先查证来源。",
         fork: "此仓库是其他项目的分支，请确认上游来源与维护责任归属。",
         documented: "属于原始项目且具备描述或官网文档，来源与文档信息齐全。",
         undocumented: "缺少项目描述或官网文档，导入前建议补齐基本文档。",
@@ -391,6 +384,7 @@ const COPY: Readonly<Record<SupplyChainPostureLocale, PostureCopy>> = {
           "The {license} terms are weak copyleft, so file-level share-alike obligations need review.",
         strict_copyleft:
           "The {license} terms are strong copyleft or source-available, so legal review is required first.",
+        unknown: "The license is not known yet, so check the terms before commercial use.",
         missing:
           "No verifiable terms were found ({license}), so the terms must be clarified before commercial use.",
       },
@@ -402,8 +396,10 @@ const COPY: Readonly<Record<SupplyChainPostureLocale, PostureCopy>> = {
       advisories: {
         open: "{count} open security advisories are still unfixed and should be patched first.",
         clear: "There are no unfixed open security advisories.",
+        unknown: "Public security advisories were not looked up, so check them separately.",
       },
       origin_and_docs: {
+        unknown: "Whether the repository is a fork is not known yet, so check its origin.",
         fork: "The repository is a fork, so upstream origin and maintenance ownership need checking.",
         documented:
           "The repository is an original project with a description or homepage, so origin details are complete.",
@@ -449,7 +445,7 @@ const COPY: Readonly<Record<SupplyChainPostureLocale, PostureCopy>> = {
       maintenance: "メンテナンス活性",
       license: "ライセンス適合性",
       security_policy: "脆弱性情報の報告窓口",
-      advisories: "公開セキュリティ諮告",
+      advisories: "公開セキュリティアドバイザリ",
       origin_and_docs: "由来とドキュメント",
     },
     checkDetails: {
@@ -460,24 +456,27 @@ const COPY: Readonly<Record<SupplyChainPostureLocale, PostureCopy>> = {
         active: "最終プッシュは {days} 日前で、{threshold} 日の活性基準内です。",
       },
       license: {
-        permissive: "{license} は宽松なライセンスで、商用製品にそのまま取り込めます。",
+        permissive: "{license} は寛容なライセンスで、商用製品にそのまま取り込めます。",
         weak_copyleft:
           "{license} は弱コピーレフトです。ファイル単位のライセンス継承義務を商用利用時に確認してください。",
         strict_copyleft:
           "{license} は強コピーレフトまたは Source-Available のため、商用取り込み前に法務確認が必要です。",
+        unknown: "ライセンス情報が未取得です。商用利用の前に条件を確認してください。",
         missing:
           "確認できるライセンス（{license}）が見つからないため、商用利用前に条件を明確化してください。",
       },
       security_policy: {
         present: "セキュリティポリシーが公開されており、脆弱性の報告窓口が明確です。",
         absent: "セキュリティポリシーが公開されておらず、脆弱性の報告窓口がありません。",
-        unknown: "セキュリティポリスの有無を確認できなかったため、別手段で調査してください。",
+        unknown: "セキュリティポリシーの有無を確認できなかったため、別手段で調査してください。",
       },
       advisories: {
-        open: "未対応の公開セキュリティ諮告が {count} 件あるため、修正後に採用してください。",
-        clear: "未対応の公開セキュリティ諮告はありません。",
+        open: "未対応の公開セキュリティアドバイザリが {count} 件あるため、修正後に採用してください。",
+        clear: "未対応の公開セキュリティアドバイザリはありません。",
+        unknown: "公開セキュリティアドバイザリは未照会です。未対応の有無を別途確認してください。",
       },
       origin_and_docs: {
+        unknown: "フォークかどうかが未確認です。由来を確認してください。",
         fork: "他のプロジェクトのフォークです。上流の由来と保守責任を確認してください。",
         documented: "独自プロジェクトで説明または公式サイトがあり、由来情報が揃っています。",
         undocumented:
@@ -535,9 +534,10 @@ const COPY: Readonly<Record<SupplyChainPostureLocale, PostureCopy>> = {
       license: {
         permissive: "{license}은(는) 허용적 라이선스라 상용 제품에 바로 포함할 수 있습니다.",
         weak_copyleft:
-          "{license}은(는) 약한 카피라이트 라이선스라 파일 단위 라이선스 전파 의무를 상용 사용 시 확인해야 합니다.",
+          "{license}은(는) 약한 카피레프트 라이선스라 파일 단위 라이선스 전파 의무를 상용 사용 시 확인해야 합니다.",
         strict_copyleft:
-          "{license}은(는) 강한 카피라이트 또는 Source-Available 라이선스라 상용 포함 전에 법무 확인이 필요합니다.",
+          "{license}은(는) 강한 카피레프트 또는 Source-Available 라이선스라 상용 포함 전에 법무 확인이 필요합니다.",
+        unknown: "라이선스 정보를 아직 가져오지 못했으니 상용 사용 전에 조건을 확인해야 합니다.",
         missing:
           "확인 가능한 라이선스({license})를 찾지 못했으니 상용 사용 전에 조건을 명확히 해야 합니다.",
       },
@@ -549,10 +549,12 @@ const COPY: Readonly<Record<SupplyChainPostureLocale, PostureCopy>> = {
       advisories: {
         open: "아직 수정되지 않은 공개 보안 권고가 {count}건 있어 먼저 패치해야 합니다.",
         clear: "미수정 공개 보안 권고는 없습니다.",
+        unknown: "공개 보안 권고를 조회하지 않아 미수정 항목 유무를 알 수 없으니 별도로 확인해야 합니다.",
       },
       origin_and_docs: {
+        unknown: "다른 프로젝트의 포크인지 아직 확인되지 않았으니 출처를 확인해야 합니다.",
         fork: "다른 프로젝트의 포크이므로 상위 출처와 유지보수 책임자를 확인해야 합니다.",
-        documented: "독창 프로젝트이며 설명이나 공식 홈페이지가 있어 출처 정보가 온전합니다.",
+        documented: "원본 프로젝트이며 설명이나 공식 홈페이지가 있어 출처 정보가 온전합니다.",
         undocumented:
           "프로젝트 설명과 공식 홈페이지가 없으니 도입 전에 기본 문서를 보완하세요.",
       },
@@ -771,43 +773,31 @@ function evaluateMaintenance(
   return { reason: "active", days };
 }
 
+/** How the tiers of the license advisor, which the license badge shows too, count here. */
+const REASON_BY_TIER: Readonly<Record<LicenseTier, LicenseReason>> = {
+  permissive: "permissive",
+  weak_copyleft: "weak_copyleft",
+  strong_copyleft: "strict_copyleft",
+  source_available: "strict_copyleft",
+  unknown: "missing",
+};
+
 interface LicenseOutcome {
   reason: LicenseReason;
   spdx: string | null;
 }
 
 function evaluateLicense(spdx?: string | null): LicenseOutcome {
+  if (spdx === undefined) return { reason: "unknown", spdx: null };
   const raw = typeof spdx === "string" ? spdx.trim() : "";
   if (!raw) return { reason: "missing", spdx: null };
+  const { tier } = assessLicense(raw);
+  if (tier !== "unknown") return { reason: REASON_BY_TIER[tier], spdx: raw };
+  // Members of a known family that the advisor does not list, such as MIT-0 or BSD-4-Clause.
   const key = raw.toLowerCase().replace(/\s+/g, "-");
-  if (key === "noassertion" || key === "none" || key === "other" || key === "unknown") {
-    return { reason: "missing", spdx: raw };
-  }
-  const base = key.replace(/\+$/, "").replace(/-(only|or-later)$/, "");
-  if (
-    PERMISSIVE_LICENSES.has(base) ||
-    base === "bsd" ||
-    base.startsWith("bsd-") ||
-    base === "mit" ||
-    base.startsWith("mit-")
-  ) {
-    return { reason: "permissive", spdx: raw };
-  }
-  if (
-    WEAK_COPYLEFT_LICENSES.has(base) ||
-    base.startsWith("mpl-") ||
-    base.startsWith("lgpl-") ||
-    base.startsWith("epl-")
-  ) {
-    return { reason: "weak_copyleft", spdx: raw };
-  }
-  if (
-    STRICT_LICENSES.has(base) ||
-    base.startsWith("gpl-") ||
-    base.startsWith("agpl-")
-  ) {
-    return { reason: "strict_copyleft", spdx: raw };
-  }
+  if (/^(mit|bsd)-/.test(key)) return { reason: "permissive", spdx: raw };
+  if (/^(mpl|lgpl|epl)-/.test(key)) return { reason: "weak_copyleft", spdx: raw };
+  if (/^a?gpl-/.test(key)) return { reason: "strict_copyleft", spdx: raw };
   return { reason: "missing", spdx: raw };
 }
 
@@ -818,13 +808,14 @@ function evaluateSecurityPolicy(value?: boolean | null): SecurityPolicyReason {
 }
 
 function evaluateAdvisories(value?: number | null): { reason: AdvisoriesReason; count: number } {
-  if (typeof value !== "number" || !Number.isFinite(value)) return { reason: "clear", count: 0 };
+  if (typeof value !== "number" || !Number.isFinite(value)) return { reason: "unknown", count: 0 };
   const count = Math.max(0, Math.floor(value));
   return count > 0 ? { reason: "open", count } : { reason: "clear", count };
 }
 
 function evaluateOrigin(repo: SupplyChainRepoInput): OriginReason {
   if (repo.isFork === true) return "fork";
+  if (repo.isFork !== false) return "unknown";
   if (repo.hasDescription === true || repo.hasHomepage === true) return "documented";
   return "undocumented";
 }
@@ -921,7 +912,7 @@ function evaluateWithContext(
       license.reason,
       license.reason === "permissive"
         ? "pass"
-        : license.reason === "weak_copyleft"
+        : license.reason === "weak_copyleft" || license.reason === "unknown"
           ? "warn"
           : "fail",
       copy,
@@ -937,7 +928,7 @@ function evaluateWithContext(
     buildItem(
       "advisories",
       advisories.reason,
-      advisories.reason === "open" ? "fail" : "pass",
+      advisories.reason === "open" ? "fail" : advisories.reason === "clear" ? "pass" : "warn",
       copy,
       context,
     ),

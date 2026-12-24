@@ -79,6 +79,10 @@ const RepoVitalitySection = lazyView(() =>
   import("./RepoVitalitySection").then((m) => m.RepoVitalitySection),
 );
 
+const SupplyChainPostureSection = lazyView(() =>
+  import("./SupplyChainPostureSection").then((m) => m.SupplyChainPostureSection),
+);
+
 /** Repeats the dialog's title; the rest of its copy loads with the dialog. */
 const SHARE_CARD_LABELS: Record<SupportedLocale, string> = {
   "zh-TW": "視覺分享卡",
@@ -1324,7 +1328,16 @@ export function TriageDrawer({
                 </AppErrorBoundary>
               )}
 
-              {/* 9. Everything a second look needs: closed by default */}
+              {/* 9. Whether it is safe to build on; as above, only for a repository that was fetched */}
+              {!isBlankRepo(repo) && (
+                <AppErrorBoundary key={`posture:${repo.fullName}`} locale={locale}>
+                  <Suspense fallback={<div aria-hidden="true" className="min-h-[206px]" />}>
+                    <SupplyChainPostureSection repo={repo} locale={locale} />
+                  </Suspense>
+                </AppErrorBoundary>
+              )}
+
+              {/* 10. Everything a second look needs: closed by default */}
               {hasDetails && (
                 <details
                   key={repo.fullName}

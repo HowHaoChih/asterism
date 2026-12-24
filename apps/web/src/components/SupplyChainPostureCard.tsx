@@ -145,7 +145,7 @@ export const SUPPLY_CHAIN_POSTURE_COPY: Record<string, SupplyChainPostureCopy> =
       review_needed: "需人工複核",
       high_caution: "高風險，建議暫緩",
     },
-    statusLabels: { pass: "通過", warn: "警告", fail: "不通過" },
+    statusLabels: { pass: "通過", warn: "警告", fail: "失敗" },
     checkLabels: {
       maintenance: "維護活躍度",
       license: "授權與商業條款",
@@ -156,7 +156,7 @@ export const SUPPLY_CHAIN_POSTURE_COPY: Record<string, SupplyChainPostureCopy> =
     scoreLabel: "總分",
     passLabel: "通過",
     warnLabel: "警告",
-    failLabel: "不通過",
+    failLabel: "失敗",
     checksTitle: "五大檢查項目",
     summaryLabel: "摘要",
     emptyTitle: "還沒有檢查結果",
@@ -189,7 +189,7 @@ export const SUPPLY_CHAIN_POSTURE_COPY: Record<string, SupplyChainPostureCopy> =
       advice: {
         ready: "五項檢查皆已通過，可以進入採用流程。",
         review_needed: "有項目需要人工複核，請先釐清警告項目再決定是否採用。",
-        high_caution: "有項目不通過，建議先暫緩採用，釐清風險後重新評估。",
+        high_caution: "有項目失敗，建議先暫緩採用，釐清風險後重新評估。",
       },
       footer:
         "本評估單由 Asterism 供應鏈 posture 引擎產生，只反映評估當下的公開中繼資料，僅供團隊選型參考。",
@@ -203,7 +203,7 @@ export const SUPPLY_CHAIN_POSTURE_COPY: Record<string, SupplyChainPostureCopy> =
       review_needed: "需人工复核",
       high_caution: "高风险，建议暂缓",
     },
-    statusLabels: { pass: "通过", warn: "警告", fail: "不通过" },
+    statusLabels: { pass: "通过", warn: "警告", fail: "失败" },
     checkLabels: {
       maintenance: "维护活跃度",
       license: "授权与商业条款",
@@ -214,13 +214,13 @@ export const SUPPLY_CHAIN_POSTURE_COPY: Record<string, SupplyChainPostureCopy> =
     scoreLabel: "总分",
     passLabel: "通过",
     warnLabel: "警告",
-    failLabel: "不通过",
+    failLabel: "失败",
     checksTitle: "五大检查项目",
     summaryLabel: "摘要",
     emptyTitle: "还没有检查结果",
     emptyBody: "这个项目还没有跑过供应链检查，先跑一次再决定要不要采用。",
     expandLabel: "展开检查细项",
-    collapseLabel: "收合检查细项",
+    collapseLabel: "收起检查细项",
     repositoryLabel: "项目",
     evaluatedAtLabel: "评估时间",
     ticketTitle: "团队评估单",
@@ -246,7 +246,7 @@ export const SUPPLY_CHAIN_POSTURE_COPY: Record<string, SupplyChainPostureCopy> =
       advice: {
         ready: "五项检查皆已通过，可以进入采用流程。",
         review_needed: "有项目需要人工复核，请先厘清警告项目再决定是否采用。",
-        high_caution: "有项目不通过，建议先暂缓采用，厘清风险后重新评估。",
+        high_caution: "有项目失败，建议先暂缓采用，厘清风险后重新评估。",
       },
       footer:
         "本评估单由 Asterism 供应链 posture 引擎产生，只反映评估当下的公开元数据，仅供团队选型参考。",
@@ -317,10 +317,10 @@ export const SUPPLY_CHAIN_POSTURE_COPY: Record<string, SupplyChainPostureCopy> =
     subtitle: "5つの安全性・ガバナンスチェックで、採用するかが一目でわかります。",
     verdicts: {
       ready: "採用可",
-      review_needed: "要人の確認",
+      review_needed: "人による確認が必要",
       high_caution: "高リスク・見送り推奨",
     },
-    statusLabels: { pass: "合格", warn: "警告", fail: "不合格" },
+    statusLabels: { pass: "合格", warn: "要確認", fail: "不合格" },
     checkLabels: {
       maintenance: "メンテナンス状況",
       license: "ライセンスと商用条件",
@@ -330,7 +330,7 @@ export const SUPPLY_CHAIN_POSTURE_COPY: Record<string, SupplyChainPostureCopy> =
     },
     scoreLabel: "スコア",
     passLabel: "合格",
-    warnLabel: "警告",
+    warnLabel: "要確認",
     failLabel: "不合格",
     checksTitle: "5つのチェック",
     summaryLabel: "要約",
@@ -362,9 +362,9 @@ export const SUPPLY_CHAIN_POSTURE_COPY: Record<string, SupplyChainPostureCopy> =
       noSummary: "（エンジンは要約を生成しませんでした）",
       conclusionTitle: "結論",
       advice: {
-        ready: "5項目すべて合格です。採用流程に進んでください。",
+        ready: "5項目すべて合格です。採用プロセスに進めます。",
         review_needed:
-          "人の確認が必要な項目があります。警告を解消してから採用を判断してください。",
+          "人の確認が必要な項目があります。要確認の項目を解消してから採用を判断してください。",
         high_caution:
           "不合格の項目があります。採用を見送り、リスクを解消して再評価してください。",
       },
@@ -380,7 +380,7 @@ export const SUPPLY_CHAIN_POSTURE_COPY: Record<string, SupplyChainPostureCopy> =
       review_needed: "사람의 검토 필요",
       high_caution: "높은 위험 — 보류 권장",
     },
-    statusLabels: { pass: "통과", warn: "경고", fail: "불합격" },
+    statusLabels: { pass: "통과", warn: "주의", fail: "실패" },
     checkLabels: {
       maintenance: "유지보수 활동",
       license: "라이선스와 상업 조건",
@@ -390,8 +390,8 @@ export const SUPPLY_CHAIN_POSTURE_COPY: Record<string, SupplyChainPostureCopy> =
     },
     scoreLabel: "점수",
     passLabel: "통과",
-    warnLabel: "경고",
-    failLabel: "불합격",
+    warnLabel: "주의",
+    failLabel: "실패",
     checksTitle: "다섯 가지 점검",
     summaryLabel: "요약",
     emptyTitle: "아직 점검 결과가 없습니다",
@@ -424,9 +424,9 @@ export const SUPPLY_CHAIN_POSTURE_COPY: Record<string, SupplyChainPostureCopy> =
       advice: {
         ready: "다섯 항목 모두 통과했습니다. 도입 절차로 넘어갈 수 있습니다.",
         review_needed:
-          "사람이 확인할 항목이 있습니다. 경고를 정리한 뒤 도입 여부를 결정하세요.",
+          "사람이 확인할 항목이 있습니다. 주의 항목을 정리한 뒤 도입 여부를 결정하세요.",
         high_caution:
-          "불합격 항목이 있습니다. 도입을 보류하고 위험을 정리한 뒤 다시 평가하세요.",
+          "실패한 항목이 있습니다. 도입을 보류하고 위험을 정리한 뒤 다시 평가하세요.",
       },
       footer:
         "이 시트는 Asterism 공급망 posture 엔진이 만든 것으로, 평가 시점의 공개 메타데이터만 반영합니다. 팀 선택 참고용으로 사용하세요.",
@@ -502,6 +502,13 @@ export function clampPostureScore(value: number): number {
 export function formatPostureCount(value: number): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return MISSING;
   return String(Math.round(Math.max(0, value)));
+}
+
+/** The evaluation time in the reader's own format; text that is no date is shown as it is. */
+export function formatEvaluatedAt(value: string, locale: string): string {
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) return value;
+  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(time);
 }
 
 /** A verdict the card can show; anything unknown becomes a review. */
@@ -756,20 +763,20 @@ function verdictStyle(verdict: AdoptionVerdict): { background: string; color: st
     return {
       background: "var(--status-ok-soft)",
       color: "var(--ink)",
-      border: "var(--status-ok)",
+      border: "1px solid var(--status-ok)",
     };
   }
   if (verdict === "high_caution") {
     return {
       background: "var(--status-danger-soft)",
       color: "var(--ink)",
-      border: "var(--status-danger)",
+      border: "1px solid var(--status-danger)",
     };
   }
   return {
     background: "var(--status-warn-soft)",
     color: "var(--ink)",
-    border: "var(--status-warn)",
+    border: "1px solid var(--status-warn)",
   };
 }
 
@@ -779,20 +786,20 @@ function statusStyle(status: PostureCheckStatus): { background: string; color: s
     return {
       background: "var(--status-ok-soft)",
       color: "var(--ink)",
-      border: "var(--status-ok)",
+      border: "1px solid var(--status-ok)",
     };
   }
   if (status === "fail") {
     return {
       background: "var(--status-danger-soft)",
       color: "var(--ink)",
-      border: "var(--status-danger)",
+      border: "1px solid var(--status-danger)",
     };
   }
   return {
     background: "var(--status-warn-soft)",
     color: "var(--ink)",
-    border: "var(--status-warn)",
+    border: "1px solid var(--status-warn)",
   };
 }
 
@@ -909,7 +916,7 @@ function SupplyChainPostureCardInner({
       {/* Overview --------------------------------------------------------- */}
       <div className="card-surface min-w-0 px-4 py-4 sm:px-5">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-2">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 grow basis-[220px]">
             <h3 id={titleId} className="m-0 text-[13px] font-semibold" style={{ color: "var(--ink)" }}>
               {copy.title}
             </h3>
@@ -941,12 +948,12 @@ function SupplyChainPostureCardInner({
         </div>
 
         <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="min-w-0 font-mono-code text-[12.5px]" style={{ color: "var(--ink-secondary)" }} data-testid="posture-repo">
+          <span className="min-w-0 font-mono-code text-[12.5px] [overflow-wrap:anywhere]" style={{ color: "var(--ink-secondary)" }} data-testid="posture-repo">
             {repoName || MISSING}
           </span>
           {evaluatedAt ? (
             <span className="text-[11.5px]" style={{ color: "var(--ink-muted)" }} data-testid="posture-evaluated-at">
-              {copy.evaluatedAtLabel} {escapePostureText(evaluatedAt)}
+              {copy.evaluatedAtLabel} {formatEvaluatedAt(evaluatedAt, resolvePostureLocale(locale))}
             </span>
           ) : null}
         </div>
@@ -1053,7 +1060,7 @@ function SupplyChainPostureCardInner({
                     </div>
                     <p
                       data-testid={"posture-check-detail-" + check.id}
-                      className="mt-1 mb-0 text-[12px] leading-[1.5]"
+                      className="mt-1 mb-0 text-[12px] leading-[1.5] [overflow-wrap:anywhere]"
                       style={{ color: "var(--ink-secondary)" }}
                     >
                       {detail}
@@ -1065,56 +1072,62 @@ function SupplyChainPostureCardInner({
           )}
 
           {summary ? (
-            <p className="mt-3 mb-0 text-[12px]" style={{ color: "var(--ink-secondary)" }} data-testid="posture-summary">
+            <p
+              className="mt-3 mb-0 text-[12px] leading-[1.5] [overflow-wrap:anywhere]"
+              style={{ color: "var(--ink-secondary)" }}
+              data-testid="posture-summary"
+            >
               <span className="font-medium">{copy.summaryLabel}</span> {summary}
             </p>
           ) : null}
+
+          {/* Team evaluation sheet -------------------------------------------- */}
+          <div className="card-surface mt-3 min-w-0 px-4 py-4 sm:px-5" data-testid="posture-ticket-section">
+            <h4 className="m-0 text-[12.5px] font-medium" style={{ color: "var(--ink-secondary)" }}>
+              {copy.ticketTitle}
+            </h4>
+            <p className="mt-1 mb-0 text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
+              {copy.ticketHint}
+            </p>
+            <div className="mt-3 flex min-w-0 flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void handleCopy();
+                }}
+                aria-label={copy.copyTicketLabel + ": " + copy.ticketTitle}
+                className="btn-secondary shrink-0"
+                style={{ padding: "6px 12px", minHeight: "24px" }}
+                data-testid="posture-copy-ticket"
+              >
+                {copy.copyTicketLabel}
+              </button>
+              <button
+                type="button"
+                onClick={handleDownload}
+                aria-label={copy.downloadTicketLabel + ": " + copy.ticketTitle}
+                className="btn-ghost shrink-0"
+                style={{ padding: "6px 12px", minHeight: "24px" }}
+                data-testid="posture-download-ticket"
+              >
+                {copy.downloadTicketLabel}
+              </button>
+            </div>
+            {/* The live region is there from the start: one that arrives with its text is not read out. */}
+            <div role="status">
+              {statusText ? (
+                <p
+                  className="mt-2 mb-0 text-[11.5px]"
+                  style={{ color: "var(--ink-secondary)" }}
+                  data-testid="posture-copy-status"
+                >
+                  {statusText}
+                </p>
+              ) : null}
+            </div>
+          </div>
         </div>
       ) : null}
-
-      {/* Team evaluation sheet -------------------------------------------- */}
-      <div className="card-surface mt-3 min-w-0 px-4 py-4 sm:px-5" data-testid="posture-ticket-section">
-        <h4 className="m-0 text-[12.5px] font-medium" style={{ color: "var(--ink-secondary)" }}>
-          {copy.ticketTitle}
-        </h4>
-        <p className="mt-1 mb-0 text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
-          {copy.ticketHint}
-        </p>
-        <div className="mt-3 flex min-w-0 flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              void handleCopy();
-            }}
-            aria-label={copy.copyTicketLabel + ": " + copy.ticketTitle}
-            className="btn-secondary shrink-0"
-            style={{ padding: "6px 12px", minHeight: "24px" }}
-            data-testid="posture-copy-ticket"
-          >
-            {copy.copyTicketLabel}
-          </button>
-          <button
-            type="button"
-            onClick={handleDownload}
-            aria-label={copy.downloadTicketLabel + ": " + copy.ticketTitle}
-            className="btn-ghost shrink-0"
-            style={{ padding: "6px 12px", minHeight: "24px" }}
-            data-testid="posture-download-ticket"
-          >
-            {copy.downloadTicketLabel}
-          </button>
-        </div>
-        {statusText ? (
-          <p
-            className="mt-2 mb-0 text-[11.5px]"
-            style={{ color: "var(--ink-secondary)" }}
-            data-testid="posture-copy-status"
-            role="status"
-          >
-            {statusText}
-          </p>
-        ) : null}
-      </div>
     </section>
   );
 }

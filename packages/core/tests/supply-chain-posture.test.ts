@@ -26,6 +26,7 @@ import {
   type SupplyChainPostureReport,
   type SupplyChainRepoInput,
 } from "../src/supplyChainPosture.ts";
+import { assessLicense } from "../src/licenseAdvisor.ts";
 
 const NOW = "2026-06-01T00:00:00.000Z";
 const RECENT = "2026-05-20T00:00:00.000Z";
@@ -175,6 +176,33 @@ describe("evaluateSupplyChainPosture：授權檢查", () => {
     expect(checkOf(evaluate({ licenseSpdx: "NOASSERTION" }), "license").status).toBe("fail");
   });
 
+  it("還不知道授權時只給警告，不說成沒有授權", () => {
+    for (const locale of SUPPLY_CHAIN_POSTURE_LOCALES) {
+      const unknown = checkOf(evaluate({ licenseSpdx: undefined }, { locale }), "license");
+      const none = checkOf(evaluate({ licenseSpdx: null }, { locale }), "license");
+      expect(unknown.status).toBe("warn");
+      expect(unknown.detail).not.toBe(none.detail);
+    }
+  });
+
+  it("授權分級與授權徽章用的引擎一致", () => {
+    const expected = { permissive: "pass", weak_copyleft: "warn", strong_copyleft: "fail", source_available: "fail" };
+    const ids = ["CC0-1.0", "PostgreSQL", "Artistic-2.0", "CDDL-1.0", "EUPL-1.2", "Elastic-2.0", "MIT OR GPL-3.0"];
+    for (const spdx of ids) {
+      const { tier } = assessLicense(spdx);
+      expect(checkOf(evaluate({ licenseSpdx: spdx }), "license").status, spdx).toBe(
+        expected[tier as keyof typeof expected],
+      );
+    }
+  });
+
+  it("授權徽章沒列出的同家族授權仍依家族分級", () => {
+    expect(checkOf(evaluate({ licenseSpdx: "MIT-0" }), "license").status).toBe("pass");
+    expect(checkOf(evaluate({ licenseSpdx: "BSD-4-Clause" }), "license").status).toBe("pass");
+    expect(checkOf(evaluate({ licenseSpdx: "LGPL-2.0" }), "license").status).toBe("warn");
+    expect(checkOf(evaluate({ licenseSpdx: "AGPL-1.0" }), "license").status).toBe("fail");
+  });
+
   it("無法辨識的授權視為失敗", () => {
     expect(checkOf(evaluate({ licenseSpdx: "Proprietary-Internal" }), "license").status).toBe("fail");
   });
@@ -235,8 +263,19 @@ describe("evaluateSupplyChainPosture：安全政策與資安警示", () => {
 
   it("警示數量為 NaN 時不會污染評分", () => {
     const report = evaluate({ openSecurityAdvisories: Number.NaN });
-    expect(checkOf(report, "advisories").status).toBe("pass");
+    expect(checkOf(report, "advisories").status).toBe("warn");
     expect(Number.isFinite(report.score)).toBe(true);
+  });
+
+  it("沒查過警示時只給警告，不說成沒有警示", () => {
+    for (const locale of SUPPLY_CHAIN_POSTURE_LOCALES) {
+      const clear = checkOf(evaluate({ openSecurityAdvisories: 0 }, { locale }), "advisories");
+      for (const value of [undefined, null]) {
+        const item = checkOf(evaluate({ openSecurityAdvisories: value }, { locale }), "advisories");
+        expect(item.status).toBe("warn");
+        expect(item.detail).not.toBe(clear.detail);
+      }
+    }
   });
 
   it("警示數量為負數時視為沒有警示", () => {
@@ -251,6 +290,14 @@ describe("evaluateSupplyChainPosture：安全政策與資安警示", () => {
 describe("evaluateSupplyChainPosture：來源與文件", () => {
   it("fork 專案視為警告", () => {
     expect(checkOf(evaluate({ isFork: true }), "origin_and_docs").status).toBe("warn");
+  });
+
+  it("不知道是不是 fork 時只給警告，不說成原始專案", () => {
+    for (const locale of SUPPLY_CHAIN_POSTURE_LOCALES) {
+      const unknown = checkOf(evaluate({ isFork: undefined }, { locale }), "origin_and_docs");
+      expect(unknown.status).toBe("warn");
+      expect(unknown.detail).not.toBe(checkOf(evaluate({}, { locale }), "origin_and_docs").detail);
+    }
   });
 
   it("非 fork 且有描述時視為通過", () => {

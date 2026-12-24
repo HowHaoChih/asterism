@@ -402,6 +402,14 @@ describe("score and counters", () => {
     expect(text("posture-repo")).toContain("acme/alpha");
   });
 
+  it("shows the evaluation time in the format of the reader", () => {
+    renderCard();
+    expect(text("posture-evaluated-at")).toMatch(/^Evaluated at Jan \d, 2026/);
+    cleanup();
+    renderCard({ report: { ...REPORT, evaluatedAt: "last week" } });
+    expect(text("posture-evaluated-at")).toBe("Evaluated at last week");
+  });
+
   it("never turns a malformed project name into a link", () => {
     renderCard({ report: { ...REPORT, fullName: "<img src=x onerror=1>" } });
     expect(screen.queryByRole("img")).toBeNull();
@@ -565,8 +573,10 @@ describe("folding", () => {
     expect(text("posture-toggle")).toBe(SUPPLY_CHAIN_POSTURE_COPY.en.expandLabel);
   });
 
-  it("keeps the ticket export available while folded", () => {
+  it("folds the ticket export away together with the checks", () => {
     renderCard({ defaultExpanded: false });
+    expect(screen.queryByTestId("posture-ticket-section")).toBeNull();
+    fireEvent.click(screen.getByTestId("posture-toggle"));
     expect(screen.getByTestId("posture-copy-ticket")).toBeTruthy();
     expect(screen.getByTestId("posture-download-ticket")).toBeTruthy();
   });
