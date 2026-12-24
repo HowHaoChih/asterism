@@ -2,6 +2,7 @@ import { Suspense, useId, useMemo, useState } from "react";
 import type { Repo, SupportedLocale } from "@asterism/core";
 import { lazyView } from "../lib/lazyView";
 import { repoKey } from "../store/starCollections";
+import { DrawerSectionHeader, SECTION_STATUS_CLASS } from "./DrawerSectionHeader";
 
 /** The matcher and its dialog load on demand, never with the drawer. */
 const StackManifestHost = lazyView(() =>
@@ -121,54 +122,43 @@ export function StackManifestSection({
 
   return (
     <div data-testid="stack-manifest-section" lang={COPY[locale] ? locale : "en"}>
-      <div className="card-surface px-4 py-4 sm:px-5">
-        <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-2">
-          <div className="min-w-0 grow basis-[220px]">
-            <h3 id={titleId} className="m-0 text-[13px] font-semibold text-[var(--ink)]">
-              {copy.title}
-            </h3>
-            <p className="m-0 mt-0.5 text-[12px] text-[var(--ink-muted)]">{copy.intro}</p>
-          </div>
-          <button
-            type="button"
-            data-testid="stack-manifest-toggle"
-            aria-expanded={expanded}
-            aria-controls={panelId}
-            aria-label={`${expanded ? copy.hide : copy.show} — ${copy.title}`}
-            onClick={() => setExpanded(!expanded)}
-            className="btn-ghost shrink-0"
-            style={{ padding: "6px 12px", minHeight: 24 }}
-          >
-            {expanded ? copy.hide : copy.show}
-          </button>
-        </div>
-        <div id={panelId} hidden={!expanded}>
-          {expanded && (
-            <div className="mt-3 text-[12px] leading-[1.5] text-[var(--ink-muted)]">
-              {library.length === 0 ? (
-                <p data-testid="stack-manifest-no-library" className="m-0">
-                  {copy.empty}
+      <DrawerSectionHeader
+        title={copy.title}
+        titleId={titleId}
+        expanded={expanded}
+        panelId={panelId}
+        toggleLabel={`${expanded ? copy.hide : copy.show} — ${copy.title}`}
+        toggleTestId="stack-manifest-toggle"
+        onToggle={() => setExpanded(!expanded)}
+      >
+        <p className={`${SECTION_STATUS_CLASS} text-[var(--ink-muted)]`}>{copy.intro}</p>
+      </DrawerSectionHeader>
+      <div id={panelId} hidden={!expanded} className="drawer-section-body">
+        {expanded && (
+          <div className="text-[12px] leading-[1.5] text-[var(--ink-muted)]">
+            {library.length === 0 ? (
+              <p data-testid="stack-manifest-no-library" className="m-0">
+                {copy.empty}
+              </p>
+            ) : (
+              <>
+                <p data-testid="stack-manifest-scope" className="m-0">
+                  {copy.scope(library.length)}
                 </p>
-              ) : (
-                <>
-                  <p data-testid="stack-manifest-scope" className="m-0">
-                    {copy.scope(library.length)}
-                  </p>
-                  <p className="m-0 mt-1 [overflow-wrap:anywhere]">{copy.formats}</p>
-                  <button
-                    type="button"
-                    data-testid="stack-manifest-pick"
-                    aria-haspopup="dialog"
-                    onClick={() => setMatching(true)}
-                    className="btn-secondary mt-3 h-8 max-w-full px-3 text-[12.5px] [@media(hover:none)]:h-11"
-                  >
-                    {copy.pick}
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-        </div>
+                <p className="m-0 mt-1 [overflow-wrap:anywhere]">{copy.formats}</p>
+                <button
+                  type="button"
+                  data-testid="stack-manifest-pick"
+                  aria-haspopup="dialog"
+                  onClick={() => setMatching(true)}
+                  className="btn-secondary mt-3 h-8 max-w-full px-3 text-[12.5px] [@media(hover:none)]:h-11"
+                >
+                  {copy.pick}
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </div>
       {matching && (
         <Suspense fallback={null}>

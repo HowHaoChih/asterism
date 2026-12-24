@@ -9,6 +9,7 @@ import {
 } from "@asterism/core";
 import { MIN_SIMILARITY, findSimilarInLibrary } from "../lib/similarInLibrary";
 import { isBlankRepo } from "../store/quickCapture";
+import { DrawerSectionHeader, SECTION_STATUS_CLASS } from "./DrawerSectionHeader";
 
 /** The scoring engine and its panel load when the section is opened. */
 const CompareScorecard = lazy(() =>
@@ -139,29 +140,20 @@ export function DecisionScorecardSection({
 
   return (
     <div data-testid="decision-scorecard-section" lang={COPY[locale] ? locale : "en"}>
-      <div className="card-surface flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-2 px-4 py-4 sm:px-5">
-        <div className="min-w-0 grow basis-[220px]">
-          <h3 id={titleId} className="m-0 text-[13px] font-semibold text-[var(--ink)]">
-            {copy.title}
-          </h3>
-          <p className="m-0 mt-0.5 text-[12px] text-[var(--ink-muted)]">{copy.intro}</p>
-        </div>
-        <button
-          type="button"
-          data-testid="scorecard-toggle"
-          aria-expanded={expanded}
-          aria-controls={panelId}
-          aria-label={`${expanded ? copy.hide : copy.show} — ${copy.title}`}
-          onClick={toggle}
-          className="btn-ghost shrink-0"
-          style={{ padding: "6px 12px", minHeight: 24 }}
-        >
-          {expanded ? copy.hide : copy.show}
-        </button>
-      </div>
-      <div id={panelId} hidden={!expanded}>
+      <DrawerSectionHeader
+        title={copy.title}
+        titleId={titleId}
+        expanded={expanded}
+        panelId={panelId}
+        toggleLabel={`${expanded ? copy.hide : copy.show} — ${copy.title}`}
+        toggleTestId="scorecard-toggle"
+        onToggle={toggle}
+      >
+        <p className={`${SECTION_STATUS_CLASS} text-[var(--ink-muted)]`}>{copy.intro}</p>
+      </DrawerSectionHeader>
+      <div id={panelId} hidden={!expanded} className="drawer-section-body">
         {opened && (
-          <div className="mt-3">
+          <div>
             {(compared.length === 1 || unsynced) && (
               <div
                 data-testid="scorecard-data-note"

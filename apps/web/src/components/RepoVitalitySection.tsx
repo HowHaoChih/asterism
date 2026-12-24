@@ -21,6 +21,7 @@ export function RepoVitalitySection({ repo, locale }: { repo: Repo; locale: Supp
   return (
     <div>
       <RepoVitalityCard
+        embedded
         vitality={vitality}
         locale={locale}
         defaultExpanded={false}
@@ -29,7 +30,7 @@ export function RepoVitalitySection({ repo, locale }: { repo: Repo; locale: Supp
       {expanded && partial && (
         <p
           data-testid="vitality-partial-data"
-          className="m-0 mt-2 text-[12px] leading-[1.5] text-[var(--ink-muted)]"
+          className="m-0 px-4 pb-4 text-[12px] leading-[1.5] text-[var(--ink-muted)]"
         >
           {PARTIAL_DATA[locale]}
         </p>

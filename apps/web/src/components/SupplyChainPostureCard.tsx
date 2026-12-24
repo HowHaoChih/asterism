@@ -1,4 +1,5 @@
 import { memo, useEffect, useId, useMemo, useState } from "react";
+import { DrawerSectionHeader } from "./DrawerSectionHeader";
 
 /**
  * SupplyChainPostureCard — the transparent face of the open-source supply chain posture check.
@@ -63,6 +64,8 @@ export interface SupplyChainPostureCardProps {
   onFormatTicketMarkdown?: (report: SupplyChainPostureReportView) => string;
   onCopyTicket?: (markdown: string) => void | Promise<void>;
   onDownloadTicket?: (markdown: string, filename: string) => void;
+  /** One section of the drawer: no card of its own, and the folding header all sections share. */
+  embedded?: boolean;
 }
 
 /* ============================================================================
@@ -757,6 +760,12 @@ export function triggerPostureDownload(markdown: string, filename: string): bool
   }
 }
 
+const VERDICT_TONE: Record<AdoptionVerdict, string> = {
+  ready: "var(--status-ok)",
+  review_needed: "var(--status-warn)",
+  high_caution: "var(--status-danger)",
+};
+
 /** The badge of a verdict, told apart from the others by more than colour. */
 function verdictStyle(verdict: AdoptionVerdict): { background: string; color: string; border: string } {
   if (verdict === "ready") {
@@ -811,6 +820,7 @@ function SupplyChainPostureCardInner({
   onFormatTicketMarkdown,
   onCopyTicket,
   onDownloadTicket,
+  embedded = false,
 }: SupplyChainPostureCardProps) {
   const copy = supplyChainPostureCopy(locale);
   const rawId = useId();
@@ -905,6 +915,25 @@ function SupplyChainPostureCardInner({
           ? copy.copyUnavailableLabel
           : "";
 
+  const countRows = [
+    ["pass", counts.pass, copy.passLabel],
+    ["warn", counts.warn, copy.warnLabel],
+    ["fail", counts.fail, copy.failLabel],
+  ] as const;
+  const panelId = titleId + "-checks";
+  const origin = (
+    <>
+      <span className="min-w-0 font-mono-code text-[12.5px] [overflow-wrap:anywhere]" style={{ color: "var(--ink-secondary)" }} data-testid="posture-repo">
+        {repoName || MISSING}
+      </span>
+      {evaluatedAt ? (
+        <span className="text-[11.5px]" style={{ color: "var(--ink-muted)" }} data-testid="posture-evaluated-at">
+          {copy.evaluatedAtLabel} {formatEvaluatedAt(evaluatedAt, resolvePostureLocale(locale))}
+        </span>
+      ) : null}
+    </>
+  );
+
   return (
     <section
       className="@container min-w-0"
@@ -914,51 +943,38 @@ function SupplyChainPostureCardInner({
       data-verdict={verdict}
     >
       {/* Overview --------------------------------------------------------- */}
-      <div className="card-surface min-w-0 px-4 py-4 sm:px-5">
-        <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-2">
-          <div className="min-w-0 grow basis-[220px]">
-            <h3 id={titleId} className="m-0 text-[13px] font-semibold" style={{ color: "var(--ink)" }}>
-              {copy.title}
-            </h3>
-            <p className="mt-0.5 mb-0 text-[12px]" style={{ color: "var(--ink-muted)" }}>
-              {copy.subtitle}
-            </p>
-          </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+      {embedded ? (
+        <DrawerSectionHeader
+          title={copy.title}
+          titleId={titleId}
+          expanded={expanded}
+          panelId={panelId}
+          toggleLabel={toggleText + " \u2014 " + copy.title}
+          toggleTestId="posture-toggle"
+          onToggle={handleToggle}
+        >
+          <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px]">
             <span
               data-testid="posture-verdict"
-              className="inline-flex shrink-0 items-center rounded-[var(--radius-xs)] px-2 py-0.5 text-[11.5px] font-medium"
-              style={verdictStyle(verdict)}
+              className="badge-subtle"
+              style={{ background: verdictStyle(verdict).background, color: "var(--ink)" }}
             >
               {verdictText}
             </span>
-            <button
-              type="button"
-              onClick={handleToggle}
-              aria-expanded={expanded}
-              aria-controls={titleId + "-checks"}
-              aria-label={toggleText + " \u2014 " + copy.title}
-              data-testid="posture-toggle"
-              className="btn-ghost shrink-0"
-              style={{ padding: "6px 12px", minHeight: "24px" }}
-            >
-              {toggleText}
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="min-w-0 font-mono-code text-[12.5px] [overflow-wrap:anywhere]" style={{ color: "var(--ink-secondary)" }} data-testid="posture-repo">
-            {repoName || MISSING}
-          </span>
-          {evaluatedAt ? (
-            <span className="text-[11.5px]" style={{ color: "var(--ink-muted)" }} data-testid="posture-evaluated-at">
-              {copy.evaluatedAtLabel} {formatEvaluatedAt(evaluatedAt, resolvePostureLocale(locale))}
+            <span className="tabular font-medium text-[var(--ink)]" data-testid="posture-score-value">
+              {copy.scoreLabel} {scoreText}
             </span>
-          ) : null}
-        </div>
-
-        <div className="mt-3 flex min-w-0 items-center gap-3">
+            <dl className="m-0 flex flex-wrap gap-x-2.5" data-testid="posture-counts">
+              {countRows.map(([key, value, label]) => (
+                <div key={key} className="flex gap-1 text-[var(--ink-muted)]">
+                  <dt>{label}</dt>
+                  <dd className="tabular m-0" data-testid={"posture-count-" + key}>
+                    {value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
           <div
             role="progressbar"
             aria-label={copy.scoreLabel + ": " + scoreText}
@@ -967,50 +983,109 @@ function SupplyChainPostureCardInner({
             aria-valuenow={scoreValue}
             aria-valuetext={scoreText}
             data-testid="posture-score"
-            className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full"
-            style={{ background: "var(--surface-subtle)" }}
+            className="mt-2 h-1 overflow-hidden rounded-full"
+            style={{ background: "color-mix(in srgb, var(--ink) 12%, transparent)" }}
           >
             <div
               className="h-full rounded-full"
-              style={{ width: scoreValue + "%", background: "var(--starlight)" }}
+              style={{ width: scoreValue + "%", background: VERDICT_TONE[verdict] }}
             />
           </div>
-          <span
-            className="tabular shrink-0 text-[12px]"
-            style={{ color: "var(--ink-secondary)" }}
-            data-testid="posture-score-value"
-          >
-            {copy.scoreLabel} {scoreText}
-          </span>
-        </div>
-
-        <dl className="mt-3 flex min-w-0 flex-wrap gap-x-4 gap-y-2" data-testid="posture-counts">
-          {(
-            [
-              ["pass", counts.pass, copy.passLabel],
-              ["warn", counts.warn, copy.warnLabel],
-              ["fail", counts.fail, copy.failLabel],
-            ] as const
-          ).map(([key, value, label]) => (
-            <div key={key} className="min-w-0">
-              <dt className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                {label}
-              </dt>
-              <dd
-                className="tabular mt-0.5 text-[14px] font-semibold"
-                style={{ color: "var(--ink)" }}
-                data-testid={"posture-count-" + key}
-              >
-                {value}
-              </dd>
+          {/* The drawer already names the project; sighted readers get the line with the checks. */}
+          <p className={expanded ? "m-0 mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1" : "sr-only"}>
+            {origin}
+          </p>
+        </DrawerSectionHeader>
+      ) : (
+        <div className="card-surface min-w-0 px-4 py-4 sm:px-5">
+          <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-2">
+            <div className="min-w-0 grow basis-[220px]">
+              <h3 id={titleId} className="m-0 text-[13px] font-semibold" style={{ color: "var(--ink)" }}>
+                {copy.title}
+              </h3>
+              <p className="mt-0.5 mb-0 text-[12px]" style={{ color: "var(--ink-muted)" }}>
+                {copy.subtitle}
+              </p>
             </div>
-          ))}
-        </dl>
-      </div>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span
+                data-testid="posture-verdict"
+                className="inline-flex shrink-0 items-center rounded-[var(--radius-xs)] px-2 py-0.5 text-[11.5px] font-medium"
+                style={verdictStyle(verdict)}
+              >
+                {verdictText}
+              </span>
+              <button
+                type="button"
+                onClick={handleToggle}
+                aria-expanded={expanded}
+                aria-controls={panelId}
+                aria-label={toggleText + " \u2014 " + copy.title}
+                data-testid="posture-toggle"
+                className="btn-ghost shrink-0"
+                style={{ padding: "6px 12px", minHeight: "24px" }}
+              >
+                {toggleText}
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            {origin}
+          </div>
+
+          <div className="mt-3 flex min-w-0 items-center gap-3">
+            <div
+              role="progressbar"
+              aria-label={copy.scoreLabel + ": " + scoreText}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={scoreValue}
+              aria-valuetext={scoreText}
+              data-testid="posture-score"
+              className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full"
+              style={{ background: "var(--surface-subtle)" }}
+            >
+              <div
+                className="h-full rounded-full"
+                style={{ width: scoreValue + "%", background: "var(--starlight)" }}
+              />
+            </div>
+            <span
+              className="tabular shrink-0 text-[12px]"
+              style={{ color: "var(--ink-secondary)" }}
+              data-testid="posture-score-value"
+            >
+              {copy.scoreLabel} {scoreText}
+            </span>
+          </div>
+
+          <dl className="mt-3 flex min-w-0 flex-wrap gap-x-4 gap-y-2" data-testid="posture-counts">
+            {countRows.map(([key, value, label]) => (
+              <div key={key} className="min-w-0">
+                <dt className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                  {label}
+                </dt>
+                <dd
+                  className="tabular mt-0.5 text-[14px] font-semibold"
+                  style={{ color: "var(--ink)" }}
+                  data-testid={"posture-count-" + key}
+                >
+                  {value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
 
       {/* The five checks -------------------------------------------------- */}
       {expanded ? (
-        <div className="mt-3" id={titleId + "-checks"} data-testid="posture-checks-panel">
+        <div
+          className={embedded ? "drawer-section-body" : "mt-3"}
+          id={panelId}
+          data-testid="posture-checks-panel"
+        >
           <h4 className="m-0 text-[12.5px] font-medium" style={{ color: "var(--ink-secondary)" }}>
             {copy.checksTitle}
           </h4>

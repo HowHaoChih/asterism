@@ -17,6 +17,7 @@ import {
   type SupportedLocale,
 } from "@asterism/core";
 import { readDecisionReview, writeDecisionReview } from "../lib/decisionReviewStorage";
+import { DrawerSectionHeader, SECTION_STATUS_CLASS } from "./DrawerSectionHeader";
 
 interface RevisitCopy {
   title: string;
@@ -187,45 +188,36 @@ export function DecisionRevisitSection({ repo, decision, locale }: DecisionRevis
       data-testid="decision-revisit-section"
       data-status={review.tracked ? review.status : "none"}
       lang={lang}
-      className="card-surface px-4 py-4 sm:px-5"
     >
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-2">
-        <div className="min-w-0 grow basis-[140px]">
-          <h3 className="m-0 text-[13px] font-semibold text-[var(--ink)]">{copy.title}</h3>
-          <p
-            role="status"
-            data-testid="revisit-status"
-            className={`tabular m-0 mt-0.5 text-[12px] ${
-              waiting ? "font-medium text-[var(--status-warn)]" : "text-[var(--ink-muted)]"
-            }`}
-          >
-            {review.tracked ? describeDecisionReview(review, lang) : copy.intro}
-          </p>
-        </div>
-        <button
-          type="button"
-          data-testid="revisit-toggle"
-          aria-expanded={expanded}
-          aria-controls={`${id}-panel`}
-          aria-label={`${expanded ? copy.hide : copy.show} — ${copy.title}`}
-          onClick={() => setExpanded(!expanded)}
-          className="btn-ghost shrink-0"
-          style={{ padding: "6px 12px", minHeight: 24 }}
+      <DrawerSectionHeader
+        title={copy.title}
+        expanded={expanded}
+        panelId={`${id}-panel`}
+        toggleLabel={`${expanded ? copy.hide : copy.show} — ${copy.title}`}
+        toggleTestId="revisit-toggle"
+        onToggle={() => setExpanded(!expanded)}
+      >
+        <p
+          role="status"
+          data-testid="revisit-status"
+          className={`tabular ${SECTION_STATUS_CLASS} ${
+            waiting ? "font-medium text-[var(--status-warn)]" : "text-[var(--ink-muted)]"
+          }`}
         >
-          {expanded ? copy.hide : copy.show}
-        </button>
-      </div>
-      <div id={`${id}-panel`} hidden={!expanded}>
+          {review.tracked ? describeDecisionReview(review, lang) : copy.intro}
+        </p>
+      </DrawerSectionHeader>
+      <div id={`${id}-panel`} hidden={!expanded} className="drawer-section-body">
         {expanded && !review.dueOn && (
           <p
             data-testid="revisit-empty"
-            className="m-0 mt-3 text-[12px] leading-[1.5] text-[var(--ink-muted)]"
+            className="m-0 text-[12px] leading-[1.5] text-[var(--ink-muted)]"
           >
             {copy.empty}
           </p>
         )}
         {expanded && review.dueOn && (
-          <div className="mt-3 flex flex-col gap-3 text-[12px] leading-[1.5] text-[var(--ink-muted)]">
+          <div className="flex flex-col gap-3 text-[12px] leading-[1.5] text-[var(--ink-muted)]">
             <p data-testid="revisit-date" className="tabular m-0 text-[var(--ink-secondary)]">
               {review.status === "paused"
                 ? copy.snoozed(formatDay(review.dueOn, lang))

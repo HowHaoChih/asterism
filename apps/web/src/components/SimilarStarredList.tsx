@@ -9,6 +9,14 @@ const MAX_SHARED_CONCEPTS = 3;
 /** The first scoring reads every known repo, so it waits until J / K comes to rest. */
 const SETTLE_MS = 120;
 
+const NOTHING_SIMILAR: Record<SupportedLocale, string> = {
+  "zh-TW": "我的清單裡還沒有相近的專案。",
+  "zh-CN": "我的清单里还没有相近的项目。",
+  en: "Nothing in your library is close to this project yet.",
+  ja: "マイリストには、まだ近いプロジェクトがありません。",
+  ko: "내 목록에 아직 비슷한 프로젝트가 없습니다.",
+};
+
 interface SimilarStarredListProps {
   locale: SupportedLocale;
   repoFullName: string;
@@ -20,6 +28,8 @@ interface SimilarStarredListProps {
   summaries?: Record<string, string>;
   /** Opens the repo in place. Without it every entry links to GitHub. */
   onOpenRepo?: (repo: Repo) => void;
+  /** Says that nothing is similar, where the list is all there would be to read. */
+  explainEmpty?: boolean;
   /** Opens this repo and the given one side by side. */
   onCompare?: (repo: Repo) => void;
 }
@@ -29,7 +39,7 @@ const ITEM_CLASS =
 
 /**
  * Repos of the user's library that are closest in concept, even when they share no words.
- * Scored locally. Renders nothing without a real match.
+ * Scored locally. Without a real match it renders nothing, or says so with `explainEmpty`.
  */
 export function SimilarStarredList({
   locale,
@@ -39,6 +49,7 @@ export function SimilarStarredList({
   summaries,
   onOpenRepo,
   onCompare,
+  explainEmpty = false,
 }: SimilarStarredListProps) {
   const [settled, setSettled] = useState<string | null>(null);
   useEffect(() => {
@@ -51,7 +62,22 @@ export function SimilarStarredList({
     const strong = found.filter(({ similarity }) => similarity >= MIN_SIMILARITY);
     return strong.length > 0 ? strong : found.slice(0, 1);
   }, [settled, repos, libraryRepos]);
-  if (settled !== repoFullName || similar.length === 0) return null;
+  if (settled !== repoFullName && libraryRepos?.size !== 0) {
+    // Room for the heading and one entry, so that what follows stays where it is.
+    return <div aria-hidden="true" data-section-placeholder className="min-h-[108px]" />;
+  }
+  if (similar.length === 0) {
+    if (!explainEmpty) return null;
+    return (
+      <p
+        data-testid="drawer-similar-empty"
+        className="m-0 text-[13px] leading-[1.6]"
+        style={{ color: "var(--ink-muted)" }}
+      >
+        {NOTHING_SIMILAR[locale] ?? NOTHING_SIMILAR.en}
+      </p>
+    );
+  }
 
   return (
     <section data-testid="drawer-similar">

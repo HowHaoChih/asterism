@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useId, useRef, useState } from "react";
-import { ArrowsClockwise, BookOpenText, CaretDown } from "@phosphor-icons/react";
+import { ArrowsClockwise, CaretDown } from "@phosphor-icons/react";
 import type { Repo, SupportedLocale, TriageBrief } from "@asterism/core";
 import { lazyView } from "../lib/lazyView";
 import type { MarkdownReaderLabels } from "./MarkdownReader";
@@ -127,11 +127,7 @@ export function ReadmePreview({ repo, brief, locale, onLoadReadme }: ReadmePrevi
   const notice = !onLoadReadme ? copy.offline : load.status === "failed" ? copy.missing : "";
 
   return (
-    <section
-      data-testid="drawer-readme"
-      className="border-t pt-4"
-      style={{ borderColor: "var(--border-subtle)" }}
-    >
+    <section data-testid="drawer-readme">
       <h3 className="m-0">
         <button
           type="button"
@@ -139,24 +135,14 @@ export function ReadmePreview({ repo, brief, locale, onLoadReadme }: ReadmePrevi
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
           onClick={toggle}
-          className="flex w-full cursor-pointer items-center justify-between border-0 bg-transparent p-0 text-left text-[13px] font-semibold [@media(hover:none)]:min-h-10"
-          style={{ color: "var(--ink)" }}
+          className="drawer-section-line"
         >
-          <span className="inline-flex items-center gap-2">
-            <BookOpenText size={15} weight="regular" aria-hidden="true" style={{ color: "var(--ink-muted)" }} />
-            {copy.toggle}
-          </span>
-          <CaretDown
-            size={13}
-            weight="regular"
-            aria-hidden="true"
-            className={open ? "rotate-180" : ""}
-            style={{ color: "var(--ink-muted)" }}
-          />
+          {copy.toggle}
+          <CaretDown size={13} aria-hidden="true" className="drawer-section-caret" />
         </button>
       </h3>
       {open && (
-        <div id={panelId} role="region" aria-label={copy.region} className="mt-3 min-w-0">
+        <div id={panelId} role="region" aria-label={copy.region} className="drawer-section-body min-w-0">
           <div role="status">
             {load.status === "loading" && (
               <p className="m-0 text-[13px]" style={{ color: "var(--ink-muted)" }}>
