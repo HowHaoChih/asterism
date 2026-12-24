@@ -13,6 +13,7 @@ import {
   Keyboard,
   MagnifyingGlass,
   Moon,
+  Note,
   Package,
   Plus,
   Star,
@@ -34,6 +35,7 @@ import { useStableCallback } from "../hooks/useStableCallback";
 import { t } from "../i18n";
 import {
   ARTICLE_SCOUT_LABEL,
+  NOTES_SEARCH_LABEL,
   READING_QUEUE_LABEL,
   RECAP_LABEL,
   SIGNAL_WATCHLIST_LABEL,
@@ -59,6 +61,7 @@ export type PaletteActionId =
   | "scout"
   | "queue"
   | "watchlist"
+  | "notes"
   | "recap";
 
 export interface PaletteAction {
@@ -421,6 +424,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     scout: ARTICLE_SCOUT_LABEL.en,
     queue: READING_QUEUE_LABEL.en,
     watchlist: SIGNAL_WATCHLIST_LABEL.en,
+    notes: NOTES_SEARCH_LABEL.en,
     recap: RECAP_LABEL.en,
   },
   "zh-TW": {
@@ -448,6 +452,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     scout: ARTICLE_SCOUT_LABEL["zh-TW"],
     queue: READING_QUEUE_LABEL["zh-TW"],
     watchlist: SIGNAL_WATCHLIST_LABEL["zh-TW"],
+    notes: NOTES_SEARCH_LABEL["zh-TW"],
     recap: RECAP_LABEL["zh-TW"],
   },
   "zh-CN": {
@@ -475,6 +480,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     scout: ARTICLE_SCOUT_LABEL["zh-CN"],
     queue: READING_QUEUE_LABEL["zh-CN"],
     watchlist: SIGNAL_WATCHLIST_LABEL["zh-CN"],
+    notes: NOTES_SEARCH_LABEL["zh-CN"],
     recap: RECAP_LABEL["zh-CN"],
   },
   ja: {
@@ -502,6 +508,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     scout: ARTICLE_SCOUT_LABEL.ja,
     queue: READING_QUEUE_LABEL.ja,
     watchlist: SIGNAL_WATCHLIST_LABEL.ja,
+    notes: NOTES_SEARCH_LABEL.ja,
     recap: RECAP_LABEL.ja,
   },
   ko: {
@@ -529,6 +536,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     scout: ARTICLE_SCOUT_LABEL.ko,
     queue: READING_QUEUE_LABEL.ko,
     watchlist: SIGNAL_WATCHLIST_LABEL.ko,
+    notes: NOTES_SEARCH_LABEL.ko,
     recap: RECAP_LABEL.ko,
   },
 };
@@ -548,6 +556,7 @@ const ACTION_ICONS: Record<PaletteActionId, typeof Compass> = {
   scout: Article,
   queue: BookOpen,
   watchlist: Binoculars,
+  notes: Note,
   recap: ClockCounterClockwise,
 };
 

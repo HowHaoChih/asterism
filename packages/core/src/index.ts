@@ -16,6 +16,7 @@ export * from "./tagTaxonomyOrganizer.ts";
 export * from "./releaseRadar.ts";
 export * from "./releaseImpact.ts";
 export * from "./librarySearch.ts";
+export * from "./notesJournalSearch.ts";
 export * from "./savedViews.ts";
 export * from "./awesomeExport.ts";
 export * from "./gistSync.ts";

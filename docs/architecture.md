@@ -30,6 +30,7 @@ packages/core (Zero-DOM, platform-agnostic TypeScript)
    ├── autoTagger.ts        Rule-based and LLM batch auto-tagging with per-tag evidence
    ├── releaseRadar.ts      Release version radar: semver parsing, impact classification, batched release scan
    ├── signalWatchlistEngine.ts  Watch rules over new signals: prioritized, deduplicated, sanitized alerts in 5 locales
+   ├── notesJournalSearch.ts  Full-text search over personal notes and reading goals: safe highlight segments, open checklist items
    ├── librarySearch.ts     Structured library query parser (lang:, #tag, list:, stars:, is:, has:, status:, @curator) + ranked full-text search
    │                        + optional local hybrid semantic search, similar starred repos
    ├── gistSync.ts          Private Gist sync payload build/merge/validate, secret scanning and redaction
