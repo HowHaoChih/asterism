@@ -63,6 +63,7 @@ export * from "./learningPathBuilder.ts";
 export * from "./focusSessionPlanner.ts";
 export * from "./focusTimer.ts";
 export * from "./spacedReview.ts";
+export * from "./readingSessionLog.ts";
 export * from "./libraryHealthReport.ts";
 export * from "./bookmarkImporter.ts";
 export * from "./awesomeListImporter.ts";
