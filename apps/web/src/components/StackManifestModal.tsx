@@ -66,6 +66,7 @@ export interface StackManifestModalProps {
   locale?: string;
   onAnalyzeManifest?: (content: string, filenameHint?: string) => StackManifestReportView;
   onOpenRepo?: (fullName: string) => void;
+  /** Without it, untracked dependencies are listed but have no search button. */
   onSearchUntracked?: (dependencyName: string, ecosystem: ManifestEcosystem) => void;
   onClose: () => void;
 }
@@ -164,7 +165,7 @@ export const STACK_MANIFEST_STRINGS: Record<StackManifestLocale, StackManifestSt
     sections: {
       dependencies: "正式依賴",
       devDependencies: "開發依賴",
-      optionalDependencies: "選用依依賴",
+      optionalDependencies: "選用依賴",
       peerDependencies: "同儕依賴",
     },
     confidence: {
@@ -1078,9 +1079,12 @@ function StackManifestPanel({
                 type="file"
                 accept=".json,.toml,.mod,application/json"
                 onChange={(event) => void onFileChange(event)}
-                className="sr-only"
+                className="peer sr-only"
               />
-              <label htmlFor={`${id}-file`} className="btn-secondary h-8 max-w-full px-3 text-[12.5px]">
+              <label
+                htmlFor={`${id}-file`}
+                className="btn-secondary h-8 max-w-full px-3 text-[12.5px] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--accent)]"
+              >
                 <Package size={13} aria-hidden="true" />
                 <span className="min-w-0 truncate">{t.fileLabel}</span>
               </label>
@@ -1348,17 +1352,19 @@ function StackManifestPanel({
                                 {t.versionLabel} {dependency.versionSpec}
                               </span>
                             ) : null}
-                            <button
-                              type="button"
-                              data-testid="stack-manifest-search-untracked"
-                              onClick={() => onSearchUntracked?.(dependency.name, dependency.ecosystem)}
-                              aria-label={t.searchUntracked(dependency.name)}
-                              className={`btn-secondary ${ACTION}`}
-                              style={{ fontSize: 12.5 }}
-                            >
-                              <MagnifyingGlass size={13} aria-hidden="true" />
-                              {t.searchUntracked(dependency.name)}
-                            </button>
+                            {onSearchUntracked ? (
+                              <button
+                                type="button"
+                                data-testid="stack-manifest-search-untracked"
+                                onClick={() => onSearchUntracked(dependency.name, dependency.ecosystem)}
+                                aria-label={t.searchUntracked(dependency.name)}
+                                className={`btn-secondary ${ACTION}`}
+                                style={{ fontSize: 12.5 }}
+                              >
+                                <MagnifyingGlass size={13} aria-hidden="true" />
+                                {t.searchUntracked(dependency.name)}
+                              </button>
+                            ) : null}
                           </div>
                         </li>
                       ))}
