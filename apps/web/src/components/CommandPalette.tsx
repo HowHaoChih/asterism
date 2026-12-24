@@ -11,6 +11,7 @@ import {
   GearSix,
   IdentificationCard,
   Keyboard,
+  ListChecks,
   MagnifyingGlass,
   Moon,
   Note,
@@ -42,6 +43,7 @@ import {
   RECAP_LABEL,
   SHORTCUT_STUDIO_LABEL,
   SIGNAL_WATCHLIST_LABEL,
+  WEEKLY_REVIEW_LABEL,
 } from "../lib/curationLabels";
 import { formatStars, languageColor } from "../lib/format";
 import { ghostExit } from "../lib/motion";
@@ -67,7 +69,8 @@ export type PaletteActionId =
   | "notes"
   | "recap"
   | "shortcut-studio"
-  | "habit-studio";
+  | "habit-studio"
+  | "weekly-review";
 
 export interface PaletteAction {
   id: PaletteActionId;
@@ -433,6 +436,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     recap: RECAP_LABEL.en,
     "shortcut-studio": SHORTCUT_STUDIO_LABEL.en,
     "habit-studio": CURATION_HABIT_STUDIO_LABEL.en,
+    "weekly-review": WEEKLY_REVIEW_LABEL.en,
   },
   "zh-TW": {
     title: "命令面板",
@@ -463,6 +467,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     recap: RECAP_LABEL["zh-TW"],
     "shortcut-studio": SHORTCUT_STUDIO_LABEL["zh-TW"],
     "habit-studio": CURATION_HABIT_STUDIO_LABEL["zh-TW"],
+    "weekly-review": WEEKLY_REVIEW_LABEL["zh-TW"],
   },
   "zh-CN": {
     title: "命令面板",
@@ -493,6 +498,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     recap: RECAP_LABEL["zh-CN"],
     "shortcut-studio": SHORTCUT_STUDIO_LABEL["zh-CN"],
     "habit-studio": CURATION_HABIT_STUDIO_LABEL["zh-CN"],
+    "weekly-review": WEEKLY_REVIEW_LABEL["zh-CN"],
   },
   ja: {
     title: "コマンドパレット",
@@ -523,6 +529,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     recap: RECAP_LABEL.ja,
     "shortcut-studio": SHORTCUT_STUDIO_LABEL.ja,
     "habit-studio": CURATION_HABIT_STUDIO_LABEL.ja,
+    "weekly-review": WEEKLY_REVIEW_LABEL.ja,
   },
   ko: {
     title: "명령 팔레트",
@@ -553,6 +560,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     recap: RECAP_LABEL.ko,
     "shortcut-studio": SHORTCUT_STUDIO_LABEL.ko,
     "habit-studio": CURATION_HABIT_STUDIO_LABEL.ko,
+    "weekly-review": WEEKLY_REVIEW_LABEL.ko,
   },
 };
 
@@ -575,6 +583,7 @@ const ACTION_ICONS: Record<PaletteActionId, typeof Compass> = {
   recap: ClockCounterClockwise,
   "shortcut-studio": Keyboard,
   "habit-studio": Target,
+  "weekly-review": ListChecks,
 };
 
 const ACTION_IDS = Object.keys(ACTION_ICONS) as PaletteActionId[];
@@ -604,7 +613,9 @@ export function paletteActions(locale: SupportedLocale): PaletteAction[] {
             ? CAPTURE_KEYWORDS
             : id === "habit-studio"
               ? "curation habit weekly goals streak progress " + COPY.en[id]
-              : COPY.en[id],
+              : id === "weekly-review"
+                ? "weekly review plan checklist wizard " + COPY.en[id]
+                : COPY.en[id],
       };
     }
     const tab = id.slice("view:".length) as "explore" | "library" | "people" | "settings";
