@@ -6,6 +6,7 @@ import {
   ListChecks,
   Plus,
   SquaresFour,
+  Stack,
   Trash,
   UploadSimple,
 } from "@phosphor-icons/react";
@@ -69,6 +70,14 @@ const BookmarkImportHost = lazyView(() =>
   import("./library/BookmarkImportHost").then((m) => m.BookmarkImportHost),
 );
 
+const StackManifestHost = lazyView(() =>
+  import("./library/StackManifestHost").then((m) => m.StackManifestHost),
+);
+
+const SavedViewKitHost = lazyView(() =>
+  import("./library/SavedViewKitHost").then((m) => m.SavedViewKitHost),
+);
+
 /** The other texts of the dialogs load with them. */
 const CLEANUP_TITLE: Record<SupportedLocale, string> = {
   en: "Cleanup Studio",
@@ -83,6 +92,14 @@ const CURATION_TITLE: Record<SupportedLocale, string> = {
   "zh-CN": "自动规则",
   ja: "自動ルール",
   ko: "자동 규칙",
+};
+
+const MATCH_STACK_LABEL: Record<SupportedLocale, string> = {
+  en: "Match stack",
+  "zh-TW": "比對專案技術棧",
+  "zh-CN": "比对项目技术栈",
+  ja: "技術スタックを照合",
+  ko: "기술 스택 비교",
 };
 
 type LibrarySubTab = "saved" | "releases" | "clusters" | "skipped";
@@ -181,6 +198,8 @@ function LibraryViewInner({
   const [importingBookmarks, setImportingBookmarks] = useState(false);
   const [curating, setCurating] = useState(false);
   const [cleaning, setCleaning] = useState(false);
+  const [matchingStack, setMatchingStack] = useState(false);
+  const [pickingKits, setPickingKits] = useState(false);
   /** The last Apply; kept here, so Undo is still there when the dialog reopens. */
   const [curationRun, setCurationRun] = useState<CurationRun | null>(null);
   const [scanReport, setScanReport] = useState<ScanReport>(null);
@@ -369,7 +388,9 @@ function LibraryViewInner({
     rootRef.current?.closest("main")?.scrollTo({ top: 0 });
   };
 
-  /** Leaves the Cleanup Studio for the rows one of its findings is about. */
+  const openViewKits = useCallback(() => setPickingKits(true), []);
+
+  /** Leaves a dialog for the rows one of its findings is about. */
   const showInLibrary = (nextQuery: string) => {
     setCleaning(false);
     setScope(ALL_SCOPE);
@@ -496,6 +517,19 @@ function LibraryViewInner({
             <span className="sticky right-0 ml-auto flex shrink-0 items-center self-center bg-[var(--chrome-solid)]">
               <button
                 type="button"
+                data-testid="library-match-stack"
+                title={MATCH_STACK_LABEL[locale]}
+                aria-label={MATCH_STACK_LABEL[locale]}
+                aria-haspopup="dialog"
+                onClick={() => setMatchingStack(true)}
+                className="btn-ghost"
+                style={{ height: 28, padding: "0 8px", fontSize: 12.5, outlineOffset: -2 }}
+              >
+                <Stack size={14} weight="regular" />
+                <span className="hidden lg:inline">{MATCH_STACK_LABEL[locale]}</span>
+              </button>
+              <button
+                type="button"
                 data-testid="library-curation"
                 disabled={!starManager}
                 title={starManager ? CURATION_TITLE[locale] : tr("library.readOnly")}
@@ -563,6 +597,9 @@ function LibraryViewInner({
               syncingGithubLists={syncingGithubLists}
               listsStatus={listsStatus}
               onUnstarFromGithub={onUnstarFromGithub}
+              onOpenViewKits={
+                entries.length > 0 && starManager?.createSavedLibraryView ? openViewKits : undefined
+              }
             />
           </div>
         )}
@@ -642,6 +679,30 @@ function LibraryViewInner({
             onImport={starManager.importBookmarks}
             onNotify={onNotify}
             onClose={() => setImportingBookmarks(false)}
+          />
+        </Suspense>
+      )}
+      {matchingStack && (
+        <Suspense fallback={null}>
+          <StackManifestHost
+            locale={locale}
+            entries={entries}
+            onOpen={openRepo}
+            onSearch={showInLibrary}
+            onClose={() => setMatchingStack(false)}
+          />
+        </Suspense>
+      )}
+      {pickingKits && starManager?.createSavedLibraryView && (
+        <Suspense fallback={null}>
+          <SavedViewKitHost
+            tr={tr}
+            locale={locale}
+            entries={entries}
+            views={savedViews}
+            onCreate={starManager.createSavedLibraryView}
+            onNotify={onNotify}
+            onClose={() => setPickingKits(false)}
           />
         </Suspense>
       )}

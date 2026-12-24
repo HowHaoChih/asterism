@@ -458,7 +458,7 @@ function normalizeChipValue(kind: SearchChipKind, value: string): string | null 
     }
     case "is": {
       const lower = cleaned.toLowerCase();
-      return IS_VALUES.has(lower) ? lower : null;
+      return lower.split(",").every((state) => IS_VALUES.has(state)) ? lower : null;
     }
     case "stars":
       return isValidStars(cleaned) ? cleaned : null;

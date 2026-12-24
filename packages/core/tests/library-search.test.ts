@@ -350,6 +350,8 @@ describe("filters shared with the query completion and the health report", () =>
   it.each([
     ["topic:llm", ["full"]],
     ["-topic:llm", ["late", "bare", "gone"]],
+    ["topic:cli,llm", ["full", "late"]],
+    ["-topic:cli,llm", ["bare", "gone"]],
     ["license:mit", ["full"]],
     ["license:mit license:apache-2.0", ["full", "late"]],
     ["has:license", ["full", "late"]],
@@ -357,6 +359,9 @@ describe("filters shared with the query completion and the health report", () =>
     ["has:list", ["full"]],
     ["is:active", ["full"]],
     ["-is:active -is:stale -is:archived", ["late", "bare"]],
+    ["is:active,archived", ["full", "gone"]],
+    ["-is:active,archived", ["late", "bare"]],
+    ["is:active,nonsense", []],
   ])("%s", (query, expected) => {
     expect(names(query, items)).toEqual(expected);
   });

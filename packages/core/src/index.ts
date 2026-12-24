@@ -55,3 +55,6 @@ export * from "./searchQueryDsl.ts";
 export * from "./stateDiff.ts";
 export * from "./releaseCadencePlanner.ts";
 export * from "./syndicationFeeds.ts";
+export * from "./stackManifestMatcher.ts";
+export * from "./savedViewTemplates.ts";
+export * from "./starLibraryChangelog.ts";

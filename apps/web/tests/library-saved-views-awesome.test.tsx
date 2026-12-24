@@ -325,10 +325,14 @@ describe("saved views in the rail", () => {
     expect(screen.queryByTestId("library-suggested-archived")).toBeNull();
   });
 
-  it("renders nothing without views and suggestions", () => {
+  it("offers only the templates without views and suggestions, and nothing in an empty library", () => {
     const state = libraryState();
     state.events = [];
-    render(<Harness initial={state} />);
+    const { unmount } = render(<Harness initial={state} />);
+    const section = within(screen.getByTestId("library-saved-views"));
+    expect(section.getAllByRole("button")).toEqual([screen.getByTestId("library-view-kits")]);
+    unmount();
+    render(<Harness initial={{ ...state, decisions: {} }} />);
     expect(screen.queryByTestId("library-saved-views")).toBeNull();
   });
 

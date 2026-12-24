@@ -18,7 +18,7 @@ interface SmartListRailProps {
   collectionCounts: Record<string, number>;
   onSelect: (scope: LibraryScope) => void;
   /** While one of them is open, no list is marked as current. */
-  savedViews: Omit<SavedViewsSectionProps, "tr">;
+  savedViews: Omit<SavedViewsSectionProps, "tr" | "locale">;
   /** Omit in read-only mode. Returns false when the name is rejected. */
   onCreate?: (name: string) => boolean;
   /** Runs the two-way sync with the native GitHub Star Lists. */
@@ -194,7 +194,7 @@ export function SmartListRail({
             </button>
           )}
         </div>
-        <SavedViewsSection tr={tr} {...savedViews} />
+        <SavedViewsSection tr={tr} locale={locale} {...savedViews} />
       </nav>
       {footer}
     </div>

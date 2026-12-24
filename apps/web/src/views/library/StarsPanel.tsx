@@ -110,6 +110,8 @@ interface StarsPanelProps {
   listsStatus?: string;
   /** Removes the GitHub star of one repository. */
   onUnstarFromGithub?: (fullName: string) => void;
+  /** Opens the templates for saved views. */
+  onOpenViewKits?: () => void;
 }
 
 /** The star workspace: lists on the left, the filtered repositories on the right. */
@@ -143,6 +145,7 @@ export function StarsPanel({
   syncingGithubLists,
   listsStatus,
   onUnstarFromGithub,
+  onOpenViewKits,
 }: StarsPanelProps) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState("");
@@ -381,6 +384,7 @@ export function StarsPanel({
           onSelect: selectView,
           onCreate: starManager?.createSavedLibraryView,
           onDelete: starManager?.deleteSavedLibraryView,
+          onOpenKits: onOpenViewKits,
         }}
         onCreate={
           starManager &&

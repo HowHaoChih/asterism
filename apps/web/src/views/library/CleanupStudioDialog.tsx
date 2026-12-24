@@ -35,6 +35,8 @@ const LibraryHealthTab = lazyView(() =>
   import("./LibraryHealthTab").then((m) => m.LibraryHealthTab),
 );
 
+const ChangelogTab = lazyView(() => import("./ChangelogTab").then((m) => m.ChangelogTab));
+
 /** Not localized: the same tag whatever the language of the interface. */
 const REFERENCE_TAG = "reference";
 const PAGE_SIZE = 20;
@@ -52,7 +54,7 @@ const SCAN_SLICE_MS = 12;
 // ---------------------------------------------------------------------------
 
 type Category = "archived" | "stale" | "duplicate";
-type View = "suggestions" | "report";
+type View = "suggestions" | "report" | "changelog";
 type RemovalKind = "library" | "github" | "both";
 
 interface Copy {
@@ -88,7 +90,7 @@ interface Copy {
 
 const COPY: Record<SupportedLocale, Copy> = {
   en: {
-    view: { suggestions: "Suggestions", report: "Health check" },
+    view: { suggestions: "Suggestions", report: "Health check", changelog: "Changes and license risks" },
     overlap: "Overlapping",
     overlapScanning: "Looking for overlapping groups…",
     dismissed: "Dismissed the group",
@@ -134,7 +136,7 @@ const COPY: Record<SupportedLocale, Copy> = {
     needsToken: "Add a GitHub token that may change stars in Settings.",
   },
   "zh-TW": {
-    view: { suggestions: "清理建議", report: "健康體檢" },
+    view: { suggestions: "清理建議", report: "健康體檢", changelog: "館藏異動與授權風險" },
     overlap: "同質重疊",
     overlapScanning: "正在尋找同質重疊的群組…",
     dismissed: "已忽略群組",
@@ -180,7 +182,7 @@ const COPY: Record<SupportedLocale, Copy> = {
     needsToken: "請先在設定中加入可變更星標的 GitHub 權杖。",
   },
   "zh-CN": {
-    view: { suggestions: "清理建议", report: "健康体检" },
+    view: { suggestions: "清理建议", report: "健康体检", changelog: "馆藏变动与许可证风险" },
     overlap: "同质重叠",
     overlapScanning: "正在查找同质重叠的分组…",
     dismissed: "已忽略分组",
@@ -226,7 +228,7 @@ const COPY: Record<SupportedLocale, Copy> = {
     needsToken: "请先在设置中添加可更改星标的 GitHub 令牌。",
   },
   ja: {
-    view: { suggestions: "整理候補", report: "健全度チェック" },
+    view: { suggestions: "整理候補", report: "健全度チェック", changelog: "変更とライセンスリスク" },
     overlap: "重複グループ",
     overlapScanning: "重複グループを検索中…",
     dismissed: "グループを無視しました",
@@ -272,7 +274,7 @@ const COPY: Record<SupportedLocale, Copy> = {
     needsToken: "スターを変更できる GitHub トークンを設定で追加してください。",
   },
   ko: {
-    view: { suggestions: "정리 제안", report: "건강 진단" },
+    view: { suggestions: "정리 제안", report: "건강 진단", changelog: "변경 및 라이선스 위험" },
     overlap: "중복 묶음",
     overlapScanning: "중복 묶음을 찾는 중…",
     dismissed: "묶음을 무시했습니다",
@@ -460,7 +462,7 @@ const CATEGORIES = [
   { id: "duplicate", icon: CopyIcon, color: "var(--signal-accent)" },
 ] as const satisfies ReadonlyArray<{ id: Category; icon: unknown; color: string }>;
 
-const VIEWS = ["suggestions", "report"] as const satisfies readonly View[];
+const VIEWS = ["suggestions", "report", "changelog"] as const satisfies readonly View[];
 
 const ACTION = { height: 28, padding: "0 9px", fontSize: 12 } as const;
 const ACTION_CLASS = "[@media(hover:none)]:min-h-10";
@@ -892,6 +894,18 @@ export function CleanupStudioDialog({
         {view === "report" ? (
           <Suspense fallback={null}>
             <LibraryHealthTab entries={entries} locale={locale} onRunAction={runHealthAction} />
+          </Suspense>
+        ) : view === "changelog" ? (
+          <Suspense fallback={null}>
+            <ChangelogTab
+              entries={entries}
+              repos={repos}
+              locale={locale}
+              onOpen={(fullName) => {
+                onClose();
+                onOpen(fullName);
+              }}
+            />
           </Suspense>
         ) : (
           <>
