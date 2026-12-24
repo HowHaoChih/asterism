@@ -15,6 +15,8 @@ interface CompareScorecardProps {
   title: string;
   /** Public facts only: a personal note must not be handed over. */
   candidates: readonly ScorecardCandidateInput[];
+  /** Set where the host shows its own title. */
+  embedded?: boolean;
 }
 
 const openProject = (fullName: string) => {
@@ -26,7 +28,12 @@ const downloadAdr = (markdown: string, filename: string) =>
   downloadTextFile({ filename, content: markdown, mimeType: "text/markdown;charset=utf-8" });
 
 /** Scores the compared repositories and turns the result into a decision record. */
-export function CompareScorecard({ locale, title, candidates }: CompareScorecardProps) {
+export function CompareScorecard({
+  locale,
+  title,
+  candidates,
+  embedded,
+}: CompareScorecardProps) {
   const [preset, setPreset] = useState<ScorecardPresetId>("balanced");
   const [now] = useState(() => new Date());
   const report = useMemo(
@@ -37,6 +44,7 @@ export function CompareScorecard({ locale, title, candidates }: CompareScorecard
     <DecisionScorecardPanel
       report={report}
       locale={locale}
+      embedded={embedded}
       onPresetChange={setPreset}
       onSelectCandidate={openProject}
       onFormatAdrMarkdown={(_view, contextTitle) =>

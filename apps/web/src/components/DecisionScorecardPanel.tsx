@@ -65,6 +65,8 @@ export interface DecisionScorecardReportView {
 export interface DecisionScorecardPanelProps {
   report: DecisionScorecardReportView;
   locale?: string;
+  /** Leaves out the title and lowers the other headings, for a host that shows its own h3. */
+  embedded?: boolean;
   onPresetChange?: (preset: ScorecardPresetId) => void;
   onSelectCandidate?: (fullName: string) => void;
   onFormatAdrMarkdown?: (report: DecisionScorecardReportView, contextTitle?: string) => string;
@@ -1017,6 +1019,7 @@ export function triggerAdrDownload(markdown: string, filename: string): boolean 
 function DecisionScorecardPanelInner({
   report,
   locale = "en",
+  embedded = false,
   onPresetChange,
   onSelectCandidate,
   onFormatAdrMarkdown,
@@ -1024,6 +1027,7 @@ function DecisionScorecardPanelInner({
   onDownloadAdr,
 }: DecisionScorecardPanelProps) {
   const copy = decisionScorecardCopy(locale);
+  const Heading = embedded ? "h4" : "h3";
   const rawId = useId();
   const baseId = rawId.replace(/[^A-Za-z0-9_-]/g, "");
   const inputId = `${baseId}-adr-title`;
@@ -1126,14 +1130,16 @@ function DecisionScorecardPanelInner({
       aria-label={copy.title}
       data-testid="decision-scorecard-panel"
     >
-      <div className="mb-3 flex min-w-0 flex-wrap items-end justify-between gap-x-4 gap-y-1">
-        <div className="min-w-0">
-          <h2 className="heading-section m-0">{copy.title}</h2>
-          <p className="mt-1 mb-0 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
-            {copy.subtitle}
-          </p>
+      {!embedded && (
+        <div className="mb-3 flex min-w-0 flex-wrap items-end justify-between gap-x-4 gap-y-1">
+          <div className="min-w-0">
+            <h2 className="heading-section m-0">{copy.title}</h2>
+            <p className="mt-1 mb-0 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
+              {copy.subtitle}
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Weight presets --------------------------------------------------- */}
       <div
@@ -1169,9 +1175,9 @@ function DecisionScorecardPanelInner({
         </div>
 
         <div className="mt-3 min-w-0" data-testid="scorecard-weights">
-          <h3 className="m-0 text-[12.5px] font-medium" style={{ color: "var(--ink-secondary)" }}>
+          <Heading className="m-0 text-[12.5px] font-medium" style={{ color: "var(--ink-secondary)" }}>
             {copy.weightsTitle} · {presetLabel}
-          </h3>
+          </Heading>
           <ul
             className="m-0 mt-2 flex min-w-0 list-none flex-wrap gap-x-3 gap-y-1 p-0"
             data-testid="scorecard-weight-list"
@@ -1199,9 +1205,9 @@ function DecisionScorecardPanelInner({
         className="card-surface mt-3 min-w-0 px-4 py-4 sm:px-5"
         data-testid="scorecard-winner-section"
       >
-        <h3 className="m-0 text-[12.5px] font-medium" style={{ color: "var(--ink-secondary)" }}>
+        <Heading className="m-0 text-[12.5px] font-medium" style={{ color: "var(--ink-secondary)" }}>
           {copy.winnerTitle}
-        </h3>
+        </Heading>
 
         {winnerName ? (
           <div className="mt-2 flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -1250,7 +1256,7 @@ function DecisionScorecardPanelInner({
 
         {typeof report?.summaryText === "string" && report.summaryText.length > 0 ? (
           <p
-            className="mt-3 mb-0 text-[12px]"
+            className="mt-3 mb-0 text-[12px] [overflow-wrap:anywhere]"
             style={{ color: "var(--ink-secondary)" }}
             data-testid="scorecard-summary"
           >
@@ -1261,9 +1267,9 @@ function DecisionScorecardPanelInner({
 
       {/* Candidates -------------------------------------------------------- */}
       <div className="mt-4 min-w-0" data-testid="scorecard-candidates-section">
-        <h3 className="m-0 text-[12.5px] font-medium" style={{ color: "var(--ink-secondary)" }}>
+        <Heading className="m-0 text-[12.5px] font-medium" style={{ color: "var(--ink-secondary)" }}>
           {copy.candidatesTitle}
-        </h3>
+        </Heading>
 
         {candidates.length === 0 ? (
           <div className="card-surface mt-2 min-w-0 px-6 py-8 text-center" data-testid="scorecard-empty">
@@ -1466,9 +1472,9 @@ function DecisionScorecardPanelInner({
         className="card-surface mt-4 min-w-0 px-4 py-4 sm:px-5"
         data-testid="scorecard-adr-section"
       >
-        <h3 className="m-0 text-[12.5px] font-medium" style={{ color: "var(--ink-secondary)" }}>
+        <Heading className="m-0 text-[12.5px] font-medium" style={{ color: "var(--ink-secondary)" }}>
           {copy.adrTitle}
-        </h3>
+        </Heading>
 
         <label
           className="mt-3 block min-w-0 text-[11.5px]"

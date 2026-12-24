@@ -1,18 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Columns, Star } from "@phosphor-icons/react";
-import { findSimilarStarredRepos, type Repo, type SupportedLocale } from "@asterism/core";
+import type { Repo, SupportedLocale } from "@asterism/core";
 import { t } from "../i18n";
 import { formatStars } from "../lib/format";
-import { repoKey } from "../store/starCollections";
+import { MIN_SIMILARITY, findSimilarInLibrary } from "../lib/similarInLibrary";
 
-const MAX_SIMILAR = 4;
 const MAX_SHARED_CONCEPTS = 3;
-/** A match below this is weak: only the best one shows, labelled so, and only if nothing passes. */
-const MIN_SIMILARITY = 0.2;
-/** Anything below is noise and never shows. */
-const NOISE_FLOOR = 0.12;
-/** Matches read before narrowing to the library; usually enough to fill the list. */
-const FIRST_SEARCH = 32;
 /** The first scoring reads every known repo, so it waits until J / K comes to rest. */
 const SETTLE_MS = 120;
 
@@ -29,26 +22,6 @@ interface SimilarStarredListProps {
   onOpenRepo?: (repo: Repo) => void;
   /** Opens this repo and the given one side by side. */
   onCompare?: (repo: Repo) => void;
-}
-
-/**
- * Best matches first, at most `MAX_SIMILAR`. Unstarred repos count for the ranking but are not
- * returned, so the search widens until enough library repos turn up: explaining every match of
- * a large collection at once would take far longer than ranking it.
- */
-function findInLibrary(
-  target: string,
-  repos: Record<string, Repo>,
-  library: ReadonlySet<string> | undefined,
-) {
-  if (library?.size === 0) return [];
-  for (let topK = library ? FIRST_SEARCH : MAX_SIMILAR; ; topK *= 8) {
-    const ranked = findSimilarStarredRepos(target, repos, { topK, minSimilarity: NOISE_FLOOR });
-    const found = library
-      ? ranked.filter(({ item }) => library.has(repoKey(item.fullName)))
-      : ranked;
-    if (found.length >= MAX_SIMILAR || ranked.length < topK) return found.slice(0, MAX_SIMILAR);
-  }
 }
 
 const ITEM_CLASS =
@@ -74,7 +47,7 @@ export function SimilarStarredList({
   }, [repoFullName]);
 
   const similar = useMemo(() => {
-    const found = settled ? findInLibrary(settled, repos, libraryRepos) : [];
+    const found = settled ? findSimilarInLibrary(settled, repos, libraryRepos) : [];
     const strong = found.filter(({ similarity }) => similarity >= MIN_SIMILARITY);
     return strong.length > 0 ? strong : found.slice(0, 1);
   }, [settled, repos, libraryRepos]);

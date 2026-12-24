@@ -83,6 +83,10 @@ const SupplyChainPostureSection = lazyView(() =>
   import("./SupplyChainPostureSection").then((m) => m.SupplyChainPostureSection),
 );
 
+const DecisionScorecardSection = lazyView(() =>
+  import("./DecisionScorecardSection").then((m) => m.DecisionScorecardSection),
+);
+
 /** Repeats the dialog's title; the rest of its copy loads with the dialog. */
 const SHARE_CARD_LABELS: Record<SupportedLocale, string> = {
   "zh-TW": "視覺分享卡",
@@ -1337,7 +1341,23 @@ export function TriageDrawer({
                 </AppErrorBoundary>
               )}
 
-              {/* 10. Everything a second look needs: closed by default */}
+              {/* 10. How it compares with what the library already has; as above */}
+              {!isBlankRepo(repo) && (
+                <AppErrorBoundary key={`scorecard:${repo.fullName}`} locale={locale}>
+                  <Suspense fallback={<div aria-hidden="true" className="min-h-[126px] sm:min-h-[72px]" />}>
+                    <DecisionScorecardSection
+                      repo={repo}
+                      repos={repos}
+                      libraryRepos={libraryRepos}
+                      events={events}
+                      tastemakers={tastemakers ?? NO_PEOPLE}
+                      locale={locale}
+                    />
+                  </Suspense>
+                </AppErrorBoundary>
+              )}
+
+              {/* 11. Everything a second look needs: closed by default */}
               {hasDetails && (
                 <details
                   key={repo.fullName}
