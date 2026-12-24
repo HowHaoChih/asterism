@@ -23,6 +23,7 @@ import { useDialogFocus } from "../hooks/useDialogFocus";
 import { formatStars } from "../lib/format";
 import { getFocusTimerSession, subscribeFocusTimer } from "../store/focusTimer";
 import { FocusTimerClock } from "./FocusTimerClock";
+import { ReadingSessionLog } from "./ReadingSessionLog";
 import { SpacedReviewSection } from "./SpacedReviewSection";
 import { StudyScheduleExportBar } from "./StudyScheduleExportBar";
 import type {
@@ -566,6 +567,7 @@ export function ReadingQueueDrawer({
               onSelectRepo={onSelectRepo}
             />
           )}
+          <ReadingSessionLog locale={resolveReadingQueueLocale(locale)} />
           {items.length === 0 ? (
             <div
               data-testid="reading-queue-empty"
