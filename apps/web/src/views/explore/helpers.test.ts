@@ -295,4 +295,18 @@ describe("keyboard target guards", () => {
     expect(isInteractiveTarget({})).toBe(false);
     expect(isInteractiveTarget(null)).toBe(false);
   });
+
+  it("treats summaries and sliders as controls with their own keys", () => {
+    let selector = "";
+    isInteractiveTarget({
+      closest: (value: string) => {
+        selector = value;
+        return null;
+      },
+    });
+    const parts = selector.split(", ");
+    for (const part of ["button", "a", "summary", '[role="tab"]', '[role="slider"]']) {
+      expect(parts).toContain(part);
+    }
+  });
 });

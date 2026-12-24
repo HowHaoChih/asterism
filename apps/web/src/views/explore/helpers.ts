@@ -106,7 +106,8 @@ export interface KeyTargetLike {
 }
 
 const TEXT_ENTRY_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
-const INTERACTIVE_SELECTOR = 'button, a, [role="tab"], select, input, textarea, [role="dialog"]';
+const INTERACTIVE_SELECTOR =
+  'button, a, summary, [role="tab"], [role="slider"], select, input, textarea, [role="dialog"]';
 
 /** Elements that consume plain typing (list shortcuts must never fire there). */
 export function isTextEntryTarget(target: KeyTargetLike | null | undefined): boolean {
