@@ -3,7 +3,7 @@
  * over the whole library: a single state write, however many repositories it touches.
  */
 import type { AsterismState, Decision, DecisionAnnotation } from "@asterism/core";
-import { recordNoteEdits, recordRemovedRow } from "./gistSyncMeta";
+import { recordAnnotationTagEdits, recordNoteEdits, recordRemovedRow } from "./gistSyncMeta";
 import {
   bulkAssignCollection,
   cleanName,
@@ -19,6 +19,11 @@ export interface CurationAddition {
   tags: readonly string[];
   /** List names. */
   lists: readonly string[];
+  /**
+   * Rewrites the tags the repository has when the batch is written, before `tags` are added.
+   * The only way a batch takes tags off; the removals are recorded for the gist sync.
+   */
+  rewriteTags?: (current: readonly string[]) => readonly string[];
 }
 
 type NoteRows = Pick<AsterismState, "decisions" | "decisionAnnotations">;
@@ -42,8 +47,9 @@ const noteRows = ({ decisions, decisionAnnotations }: AsterismState): NoteRows =
 const keyIndex = (rows: object) => new Map(Object.keys(rows).map((key) => [repoKey(key), key]));
 
 /**
- * Adds tags and list entries; never replaces or removes anything. New lists take their ids from
- * `createId`. Returns the same state when everything is present already.
+ * Adds tags and list entries. Existing tags only change through `rewriteTags`, and nothing else is
+ * ever replaced or removed. New lists take their ids from `createId`. Returns the same state when
+ * there is nothing to change.
  */
 export function applyCurationBatch(
   state: AsterismState,
@@ -58,18 +64,31 @@ export function applyCurationBatch(
   const tagged: CurationRun["tags"] = [];
   const members = new Map<string, { name: string; repos: string[] }>();
 
-  for (const { fullName, tags: wanted, lists } of additions) {
+  const rewrittenDecisions: Decision[] = [];
+  const rewrittenAnnotations: Array<{ repo: string; before: string[]; after: string[] }> = [];
+
+  for (const { fullName, tags: wanted, lists, rewriteTags } of additions) {
     const key = repoKey(fullName);
     const decided = decisionKeys.get(key);
     const annotated = annotationKeys.get(key) ?? fullName;
     const annotation: DecisionAnnotation | undefined = annotations[annotated];
     // The library shows the tags of the annotation while the decision has none of its own.
     const current = (decided ? decisions[decided].tags : undefined) ?? annotation?.tags ?? [];
-    const tags = addTags(current, wanted);
+    const kept = rewriteTags ? [...rewriteTags(current)] : current;
+    const rewritten =
+      kept.length !== current.length || kept.some((tag, index) => tag !== current[index]);
+    const tags = addTags(kept, wanted) ?? (rewritten ? kept : null);
     if (tags) {
+      if (rewritten && decided) rewrittenDecisions.push({ ...decisions[decided], tags: current });
+      if (rewritten && !decided) {
+        rewrittenAnnotations.push({ repo: annotated, before: current, after: tags });
+      }
       if (decided) decisions[decided] = { ...decisions[decided], tags };
-      else annotations[annotated] = { ...annotation, tags };
-      tagged.push({ fullName, tags: tags.slice(current.length) });
+      else if (tags.length > 0 || annotation?.note?.trim()) {
+        annotations[annotated] = { ...annotation, tags };
+      } else delete annotations[annotated];
+      const before = new Set(current);
+      tagged.push({ fullName, tags: tags.filter((tag) => !before.has(tag)) });
     }
     for (const name of lists) {
       const list = members.get(labelKey(name));
@@ -80,6 +99,12 @@ export function applyCurationBatch(
 
   const lists: CurationRun["lists"] = [];
   let next = tagged.length > 0 ? { ...state, decisions, decisionAnnotations: annotations } : state;
+  if (rewrittenAnnotations.length > 0 && Object.keys(annotations).length === 0) {
+    delete next.decisionAnnotations;
+  }
+  // Dated, so that the copy another device or the gist still holds cannot bring the tags back.
+  next = recordNoteEdits(next, rewrittenDecisions, now);
+  next = recordAnnotationTagEdits(next, rewrittenAnnotations, now);
   next = updateStarCollections(
     next,
     (collections) => {

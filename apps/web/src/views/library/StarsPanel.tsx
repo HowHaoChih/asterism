@@ -112,7 +112,17 @@ interface StarsPanelProps {
   onUnstarFromGithub?: (fullName: string) => void;
   /** Opens the templates for saved views. */
   onOpenViewKits?: () => void;
+  /** Opens the tag studio. */
+  onOrganizeTags?: () => void;
 }
+
+const ORGANIZE_TAGS_LABEL: Record<SupportedLocale, string> = {
+  en: "Organize tags",
+  "zh-TW": "整理標籤",
+  "zh-CN": "整理标签",
+  ja: "タグを整理",
+  ko: "태그 정리",
+};
 
 /** The star workspace: lists on the left, the filtered repositories on the right. */
 export function StarsPanel({
@@ -146,6 +156,7 @@ export function StarsPanel({
   listsStatus,
   onUnstarFromGithub,
   onOpenViewKits,
+  onOrganizeTags,
 }: StarsPanelProps) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState("");
@@ -661,15 +672,34 @@ export function StarsPanel({
 
         <QueryChips tr={tr} query={query} onChange={onQueryChange} />
 
-        {tags.length > 0 && (
-          <div className="mb-3">
-            <TagFilter
-              ariaLabel={tr("library.tags.filterAria")}
-              allLabel={tr("library.tags.all")}
-              tags={tags}
-              active={tag}
-              onChange={onTagChange}
-            />
+        {(tags.length > 0 || onOrganizeTags) && (
+          <div className="mb-3 flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              {tags.length > 0 && (
+                <TagFilter
+                  ariaLabel={tr("library.tags.filterAria")}
+                  allLabel={tr("library.tags.all")}
+                  tags={tags}
+                  active={tag}
+                  onChange={onTagChange}
+                />
+              )}
+            </div>
+            {onOrganizeTags && (
+              <button
+                type="button"
+                data-testid="library-organize-tags"
+                title={ORGANIZE_TAGS_LABEL[locale]}
+                aria-label={ORGANIZE_TAGS_LABEL[locale]}
+                aria-haspopup="dialog"
+                onClick={onOrganizeTags}
+                className="btn-ghost shrink-0 [@media(hover:none)]:min-h-8"
+                style={{ height: 28, padding: "0 8px", fontSize: 12 }}
+              >
+                <Tag size={14} weight="regular" />
+                <span className="hidden sm:inline">{ORGANIZE_TAGS_LABEL[locale]}</span>
+              </button>
+            )}
           </div>
         )}
 
