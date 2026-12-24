@@ -20,7 +20,7 @@ vi.mock("../src/adapters", () => ({
       getCache: async () => null,
       setCache: async () => {},
     },
-    secrets: { getSecret: async () => env.token, setSecret: async () => {} },
+    secrets: { getSecret: async (key: string) => (key === "github_token" ? env.token : ""), setSecret: async () => {} },
     http: { setBridgeState: () => {}, request: (req: HttpRequest) => env.request(req) },
     bootstrap: async () => ({
       available: false,
