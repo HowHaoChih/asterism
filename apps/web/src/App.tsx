@@ -49,6 +49,8 @@ import { useReadingQueue } from "./hooks/useReadingQueue";
 import { createTranslator, t, type MessageKey } from "./i18n";
 import { lazyView, preloadLazyViews } from "./lib/lazyView";
 import { ghostExit } from "./lib/motion";
+import { completeOnboardingStep, type OnboardingStepId } from "./lib/onboarding";
+import { resolveTopicFilter, type TopicFilter } from "./lib/topicFilter";
 import type { QuickCaptureInput } from "./store/quickCapture";
 import { buildUnifiedStarLibrary, repoKey } from "./store/starCollections";
 import { useAsterism, type ToastMessage } from "./store/useAsterism";
@@ -105,6 +107,9 @@ const ArticleScoutHost = lazyView(() =>
 );
 const ReadingQueueHost = lazyView(() =>
   import("./components/ReadingQueueHost").then((m) => m.ReadingQueueHost),
+);
+const RetrospectiveHost = lazyView(() =>
+  import("./components/RetrospectiveHost").then((m) => m.RetrospectiveHost),
 );
 
 type LocaleText = Record<SupportedLocale, string>;
@@ -566,10 +571,13 @@ function AppShell() {
   const [drawerNav, setDrawerNav] = useState<DrawerNavigator | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
+  useEffect(() => {
+    if (showPalette) completeOnboardingStep("try_command_search");
+  }, [showPalette]);
   const [showCapture, setShowCapture] = useState(false);
   /** The open Collection Pack studio; without names it exports the whole library. */
   const [pack, setPack] = useState<{ fullNames?: string[] } | null>(null);
-  const [tool, setTool] = useState<"scout" | "queue" | null>(null);
+  const [tool, setTool] = useState<"scout" | "queue" | "recap" | null>(null);
   const readingQueue = useReadingQueue();
   /** A dialog that lives in a view, asked for in the palette before that view is there. */
   const [requested, setRequested] = useState<"zen" | "passport" | null>(null);
@@ -1049,6 +1057,15 @@ function AppShell() {
   const handleCloseDrawer = useCallback(() => setDrawerState(null), []);
   const [curatorRequest, setCuratorRequest] = useState<string | null>(null);
   const clearCuratorRequest = useCallback(() => setCuratorRequest(null), []);
+  const [topicRequest, setTopicRequest] = useState<TopicFilter | null>(null);
+  const clearTopicRequest = useCallback(() => setTopicRequest(null), []);
+  /** From the topic trends: shows the signals of one topic or language. */
+  const handleSelectTopic = useStableCallback((topic: string) => {
+    // Trending comes from the search, not from curators.
+    if (exploreSubTab === "trending") setExploreSubTab("consensus");
+    setActiveTab("explore");
+    setTopicRequest(resolveTopicFilter(topic, repos));
+  });
   /** From the drawer: shows what one curator recommends, wherever the drawer was opened. */
   const handleFilterByCurator = (login: string) => {
     setDrawerState(null);
@@ -1070,6 +1087,7 @@ function AppShell() {
   const handleClosePack = useCallback(() => setPack(null), []);
   const handleOpenScout = useCallback(() => setTool("scout"), []);
   const handleOpenQueue = useCallback(() => setTool("queue"), []);
+  const handleOpenRecap = useCallback(() => setTool("recap"), []);
   const handleCloseTool = useCallback(() => setTool(null), []);
   const handleCapture = ({ repos: picked, ...rest }: QuickCaptureSubmission) => {
     captureRepos({ fullNames: picked.map((repo) => repo.fullName), ...rest });
@@ -1101,12 +1119,19 @@ function AppShell() {
     else if (id === "theme") handleToggleTheme();
     else if (id === "shortcuts") setShowShortcuts(true);
     else if (id === "pack") setPack({});
-    else if (id === "scout" || id === "queue") setTool(id);
+    else if (id === "scout" || id === "queue" || id === "recap") setTool(id);
     else if (id === "zen" || id === "passport") {
       setActiveTab(id === "zen" ? "explore" : "people");
       setRequested(id);
     }
     else setActiveTab(id.slice("view:".length) as NavTab);
+  };
+
+  const handleOnboardingStep = (step: OnboardingStepId) => {
+    if (step === "connect_github") setActiveTab("settings");
+    else if (step === "follow_curators") setActiveTab("people");
+    else if (step === "try_command_search") setShowPalette(true);
+    else if (step === "create_passport_or_backup") handlePaletteAction("passport");
   };
 
   const handleTrayAction = useStableCallback((action: DesktopTrayAction) => {
@@ -1396,6 +1421,9 @@ function AppShell() {
                   getCuratorPreview={getCuratorPreview}
                   curatorRequest={curatorRequest}
                   onCuratorRequestHandled={clearCuratorRequest}
+                  topicRequest={topicRequest}
+                  onTopicRequestHandled={clearTopicRequest}
+                  onOnboardingStep={handleOnboardingStep}
                   drawerOpen={Boolean(drawerState)}
                   drawerRepoName={drawerState?.repoFullName ?? null}
                   registerDrawerNavigator={registerDrawerNavigator}
@@ -1440,6 +1468,8 @@ function AppShell() {
                   passportRequested={requested === "passport"}
                   onPassportOpened={clearRequest}
                   onOpenScout={handleOpenScout}
+                  onOpenRecap={handleOpenRecap}
+                  onSelectTopic={handleSelectTopic}
                   reflecting={app.reflecting}
                   discoveryProgress={app.discoveryProgress}
                   onAddTastemaker={stableAddTastemaker}
@@ -1615,6 +1645,8 @@ function AppShell() {
                 onNotify={app.showToast}
                 onClose={handleCloseTool}
               />
+            ) : tool === "recap" ? (
+              <RetrospectiveHost locale={locale} state={app.state} onClose={handleCloseTool} />
             ) : (
               <ReadingQueueHost
                 locale={locale}

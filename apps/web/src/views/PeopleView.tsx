@@ -5,6 +5,7 @@ import {
   ArrowsClockwise,
   Article,
   CaretDown,
+  ClockCounterClockwise,
   Compass,
   Fingerprint,
   IdentificationCard,
@@ -34,9 +35,10 @@ import {
 } from "../store/demoLocale";
 import type { FollowSyncState } from "../store/githubFollowSync";
 import { translateCode } from "../i18n/coreErrors";
-import { ARTICLE_SCOUT_LABEL } from "../lib/curationLabels";
+import { ARTICLE_SCOUT_LABEL, RECAP_LABEL } from "../lib/curationLabels";
 import { formatRelativeTime, languageColor } from "../lib/format";
 import { lazyView } from "../lib/lazyView";
+import { completeOnboardingStep } from "../lib/onboarding";
 import { ColdStartCard } from "./coldstart/ColdStartCard";
 import type { PeopleViewSlice } from "./viewSlices";
 import {
@@ -56,6 +58,7 @@ import { buildCurationActivity, buildPassportData, latestActivityDate } from "./
 import { TasteTimeline } from "./people/TasteTimeline";
 import { buildTastePeriods, TasteTimelineChart } from "./people/TasteTimelineChart";
 import { listShortcutKey, useKeyboardList, useWindowKeydown } from "./library/useKeyboardList";
+import { TopicTrendPanel } from "./people/TopicTrendPanel";
 import "./people/people.css";
 
 /** `React.lazy`: the card generator is only fetched once somebody opens it. */
@@ -151,6 +154,10 @@ export interface PeopleViewProps {
   onPassportOpened?: () => void;
   /** Opens the article scout. Without it the button is left out. */
   onOpenScout?: () => void;
+  /** Opens the observatory recap. Without it the button is left out. */
+  onOpenRecap?: () => void;
+  /** Shows one topic or language of the trends in Explore. */
+  onSelectTopic?: (topic: string) => void;
   reflecting: boolean;
   discoveryProgress?: DiscoveryProgress;
   onAddTastemaker: (login: string, note: string, weight?: number) => boolean;
@@ -189,6 +196,8 @@ function PeopleViewInner({
   passportRequested,
   onPassportOpened,
   onOpenScout,
+  onOpenRecap,
+  onSelectTopic,
   reflecting,
   discoveryProgress,
   onAddTastemaker,
@@ -363,6 +372,9 @@ function PeopleViewInner({
     setPassportOpen(true);
     onPassportOpened?.();
   }, [passportRequested, onPassportOpened]);
+  useEffect(() => {
+    if (passportOpen) completeOnboardingStep("create_passport_or_backup");
+  }, [passportOpen]);
   const passport = useMemo(
     () =>
       passportOpen
@@ -467,17 +479,34 @@ function PeopleViewInner({
               </div>
             )}
             {subTab === "taste" && (
-              <button
-                type="button"
-                data-testid="open-taste-passport"
-                aria-haspopup="dialog"
-                onClick={() => setPassportOpen(true)}
-                className="btn-secondary h-[30px] shrink-0"
-                style={{ padding: "0 10px", fontSize: 12.5 }}
-              >
-                <IdentificationCard size={15} weight="regular" aria-hidden="true" />
-                <span className="max-[359px]:sr-only">{PASSPORT_LABEL[locale]}</span>
-              </button>
+              <div className="flex min-w-0 items-center gap-2">
+                {onOpenRecap && (
+                  <button
+                    type="button"
+                    data-testid="open-retrospective"
+                    aria-haspopup="dialog"
+                    title={RECAP_LABEL[locale]}
+                    onClick={onOpenRecap}
+                    className="btn-secondary h-[30px] shrink-0"
+                    style={{ padding: "0 10px", fontSize: 12.5 }}
+                  >
+                    <ClockCounterClockwise size={15} weight="regular" aria-hidden="true" />
+                    <span className="max-sm:sr-only">{RECAP_LABEL[locale]}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="open-taste-passport"
+                  aria-haspopup="dialog"
+                  title={PASSPORT_LABEL[locale]}
+                  onClick={() => setPassportOpen(true)}
+                  className="btn-secondary h-[30px] shrink-0"
+                  style={{ padding: "0 10px", fontSize: 12.5 }}
+                >
+                  <IdentificationCard size={15} weight="regular" aria-hidden="true" />
+                  <span className="max-sm:sr-only">{PASSPORT_LABEL[locale]}</span>
+                </button>
+              </div>
             )}
           </div>
           <div className="page-tabs-row">
@@ -963,6 +992,19 @@ function PeopleViewInner({
               repos={repos}
               onOpenRepo={onOpenRepo}
             />
+            <div className="mt-10 min-w-0 border-t pt-8" style={{ borderColor: "var(--divider)" }}>
+              <AppErrorBoundary locale={locale}>
+                {/* Part of this chunk: loading it later would push the sections below down. */}
+                <TopicTrendPanel
+                  locale={locale}
+                  events={events}
+                  tastemakers={tastemakers}
+                  repos={repos}
+                  isDemo={isDemo}
+                  onSelectTopic={onSelectTopic}
+                />
+              </AppErrorBoundary>
+            </div>
             <div
               className="mt-10 grid grid-cols-1 items-start gap-x-8 gap-y-10 border-t pt-8 lg:grid-cols-12"
               style={{ borderColor: "var(--divider)" }}

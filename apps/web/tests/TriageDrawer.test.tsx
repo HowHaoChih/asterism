@@ -123,7 +123,7 @@ describe("TriageDrawer footer", () => {
 describe("TriageDrawer metadata", () => {
   it("shows the license, and nothing when it is unknown", () => {
     const { rerender } = render(drawer());
-    expect(screen.getByTestId("license-badge").textContent).toBe("Apache-2.0");
+    expect(screen.getByTestId("license-badge").textContent).toBe("Apache-2.0·Permissive");
     rerender(drawer({ repo: makeRepo("acme/plain") }));
     expect(screen.queryByTestId("license-badge")).toBeNull();
   });
