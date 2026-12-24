@@ -18,18 +18,21 @@ const TITLE: Record<SupportedLocale, string> = {
   ko: "커뮤니티를 넘나드는 스타 후보",
 };
 
-/** One folded line above the list; it is drawn with the page, so it never moves the list later. */
+/**
+ * A folded line for the wrapping row above the list; the open panel takes the next line. It is
+ * drawn with the page, so it never moves the list later.
+ */
 export function CrossCommunityGemsStrip(props: CrossCommunityGemsHostProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   return (
-    <div className="page-shell min-w-0 py-1" data-testid="cross-community-gems">
+    <div className="contents" data-testid="cross-community-gems">
       <button
         type="button"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => setOpen(!open)}
-        className="btn-ghost -ml-2 h-7 max-w-full [@media(hover:none)]:h-10"
+        className="btn-ghost h-7 min-w-0 max-w-full shrink-0 [@media(hover:none)]:h-10"
         data-testid="cross-community-gems-toggle"
       >
         <CaretDown
@@ -40,7 +43,7 @@ export function CrossCommunityGemsStrip(props: CrossCommunityGemsHostProps) {
         <span className="truncate">{TITLE[props.locale]}</span>
       </button>
       {open && (
-        <div id={id} className="min-w-0 pb-4 pt-2">
+        <div id={id} className="min-w-0 basis-full pb-4 pt-1">
           <AppErrorBoundary locale={props.locale}>
             <Suspense fallback={<div aria-hidden="true" className="min-h-[320px]" />}>
               <CrossCommunityGemsHost

@@ -896,36 +896,40 @@ export function ExploreView({
         />
       )}
 
-      {/* One folded line until it is opened; it scrolls away like the notice above */}
-      {showOnboarding && (
-        <div className="page-shell py-1">
-          <AppErrorBoundary locale={locale}>
-            <Suspense
-              fallback={onboardingCollapsed ? <div aria-hidden="true" className="h-8 [@media(hover:none)]:h-11" /> : null}
-            >
-              <OnboardingPanel
-                locale={locale}
-                collapsed={onboardingCollapsed}
-                completed={{
-                  ...recordedSteps,
-                  connect_github: hasGithubToken,
-                  follow_curators: followsEnough,
-                }}
-                onActionStep={handleOnboardingStep}
-              />
-            </Suspense>
-          </AppErrorBoundary>
+      {/* Folded lines that scroll away like the notice above. They share one row where it fits, so
+          the list starts no lower than with the checklist alone. */}
+      {(showOnboarding || state.events.length > 0) && (
+        <div className="page-shell flex flex-wrap items-center gap-x-3 gap-y-1 py-1">
+          {showOnboarding && (
+            <div className={`min-w-0 grow basis-full ${onboardingCollapsed ? "sm:basis-0" : ""}`}>
+              <AppErrorBoundary locale={locale}>
+                <Suspense
+                  fallback={onboardingCollapsed ? <div aria-hidden="true" className="h-8 [@media(hover:none)]:h-11" /> : null}
+                >
+                  <OnboardingPanel
+                    locale={locale}
+                    collapsed={onboardingCollapsed}
+                    completed={{
+                      ...recordedSteps,
+                      connect_github: hasGithubToken,
+                      follow_curators: followsEnough,
+                    }}
+                    onActionStep={handleOnboardingStep}
+                  />
+                </Suspense>
+              </AppErrorBoundary>
+            </div>
+          )}
+          {state.events.length > 0 && (
+            <CrossCommunityGemsStrip
+              locale={locale}
+              state={state}
+              now={anchorDate}
+              onInspectRepo={openKnownRepo}
+              onSelectCurator={filterByCurator}
+            />
+          )}
         </div>
-      )}
-
-      {state.events.length > 0 && (
-        <CrossCommunityGemsStrip
-          locale={locale}
-          state={state}
-          now={anchorDate}
-          onInspectRepo={openKnownRepo}
-          onSelectCurator={filterByCurator}
-        />
       )}
 
       {/* Filters stay in reach: they stick right under the 96px page header */}
