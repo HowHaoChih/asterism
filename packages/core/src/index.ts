@@ -70,3 +70,4 @@ export * from "./collectionShowcaseHtml.ts";
 export * from "./repoVitalityScore.ts";
 export * from "./signalWatchlistEngine.ts";
 export * from "./supplyChainPosture.ts";
+export * from "./awesomeReadmeGenerator.ts";

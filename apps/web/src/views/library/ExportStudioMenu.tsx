@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Article,
   CalendarBlank,
   CaretDown,
   Copy,
@@ -37,6 +38,10 @@ const ShowcaseHtmlHost = lazyView(() =>
   import("./ShowcaseHtmlHost").then((m) => m.ShowcaseHtmlHost),
 );
 
+const AwesomeReadmeHost = lazyView(() =>
+  import("./AwesomeReadmeHost").then((m) => m.AwesomeReadmeHost),
+);
+
 /** All notes in one file. The comment before each note keeps its intended file name. */
 function joinObsidianFiles(files: readonly ObsidianFile[]): string {
   return files.map((file) => `<!-- file: ${file.filename} -->\n${file.content}`).join("\n");
@@ -64,6 +69,14 @@ const SHOWCASE_LABEL: Record<SupportedLocale, string> = {
   en: "Static web page (HTML showcase)…",
   ja: "静的ウェブページ（HTML ショーケース）…",
   ko: "정적 웹 페이지(HTML 쇼케이스)…",
+};
+
+const README_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "Awesome README 工作室…",
+  "zh-CN": "Awesome README 工作室…",
+  en: "Awesome README studio…",
+  ja: "Awesome README スタジオ…",
+  ko: "Awesome README 스튜디오…",
 };
 
 interface ExportStudioMenuProps {
@@ -101,6 +114,7 @@ export function ExportStudioMenu({
   const [generating, setGenerating] = useState(false);
   const [buildingVault, setBuildingVault] = useState(false);
   const [showcasing, setShowcasing] = useState(false);
+  const [writingReadme, setWritingReadme] = useState(false);
   const timerRef = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
 
@@ -278,6 +292,20 @@ export function ExportStudioMenu({
             ))}
             <button
               type="button"
+              data-testid="library-awesome-readme"
+              aria-haspopup="dialog"
+              disabled={entries.length === 0}
+              onClick={() => {
+                close();
+                setWritingReadme(true);
+              }}
+              className={MENU_ITEM_CLASS}
+            >
+              <Article size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+              {README_LABEL[locale]}
+            </button>
+            <button
+              type="button"
               data-testid="library-notes-vault"
               aria-haspopup="dialog"
               disabled={entries.length === 0}
@@ -351,6 +379,16 @@ export function ExportStudioMenu({
             repos={state.repos}
             me={me}
             onClose={() => setShowcasing(false)}
+          />
+        </Suspense>
+      )}
+      {writingReadme && (
+        <Suspense fallback={null}>
+          <AwesomeReadmeHost
+            locale={locale}
+            entries={entries}
+            repos={state.repos}
+            onClose={() => setWritingReadme(false)}
           />
         </Suspense>
       )}

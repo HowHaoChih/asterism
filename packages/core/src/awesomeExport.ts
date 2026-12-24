@@ -9,7 +9,7 @@
  * - Every piece of text is stripped of credential-shaped content before it is
  *   shortened or escaped, and personal notes are only exported on request.
  */
-import { redactSecrets, SECRET_PLACEHOLDER } from "./gistSync.ts";
+import { mayContainSecret, redactSecrets, SECRET_PLACEHOLDER } from "./gistSync.ts";
 import {
   DEFAULT_REPO_USAGE_STATUS,
   isRepoUsageStatus,
@@ -153,6 +153,7 @@ export function redactCredentialShapes(text: string): string {
  * Shared by every public export, so that their rules cannot drift apart.
  */
 export function redactForPublic(text: string): string {
+  if (!mayContainSecret(text)) return text;
   return redactCredentialShapes(text)
     .replace(/:\/\/[^\s/@]{1,256}@/g, `://${SECRET_PLACEHOLDER}@`)
     .replace(
@@ -163,7 +164,7 @@ export function redactForPublic(text: string): string {
     .replace(/(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/])/g, (run) =>
       /[a-z]/.test(run) && /[A-Z]/.test(run) && /\d/.test(run) ? SECRET_PLACEHOLDER : run,
     )
-    .replace(/[A-Za-z0-9]{32,}/g, (run) =>
+    .replace(/(?<![A-Za-z0-9])[A-Za-z0-9]{32,}/g, (run) =>
       /[A-Za-z]/.test(run) && /\d/.test(run) ? SECRET_PLACEHOLDER : run,
     );
 }
@@ -177,21 +178,30 @@ function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** One safe line of raw (not yet escaped) text. Redaction precedes shortening. */
-function publicText(value: unknown, maxLength: number): string {
+/** One line of raw (not yet escaped) text of any length, without credentials or hidden characters. */
+export function publicLine(value: unknown): string {
   if (typeof value !== "string") return "";
   // Zero-width characters and bidi controls can hide a token or reorder the line.
   let text = value.replace(/[\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g, "");
   const joined = text.replace(INVISIBLE, "");
   // Joiners are legitimate in emoji and some scripts, unless they split a token.
   if (joined !== text && redactForPublic(joined) !== joined) text = joined;
-  text = redactForPublic(text)
+  return redactForPublic(text)
     .replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ")
     .trim();
+}
+
+/** Never cuts through a character that takes two code units. */
+export function shortenPublicLine(text: string, maxLength: number): string {
   if (text.length <= maxLength) return text;
   const chars = Array.from(text);
   if (chars.length <= maxLength) return text;
   return `${chars.slice(0, maxLength - 1).join("").trimEnd()}…`;
+}
+
+/** One safe line of raw text. Redaction precedes shortening. */
+function publicText(value: unknown, maxLength: number): string {
+  return shortenPublicLine(publicLine(value), maxLength);
 }
 
 /** Escapes only what GitHub would interpret, to keep the source readable. */
@@ -219,6 +229,13 @@ function asSentence(text: string): string {
   if (!text || /[.!?…。！？]$/.test(text)) return text;
   return text + (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(text) ? "。" : ".");
 }
+
+// Shared with the README generator, so that both exports escape in the same way.
+export {
+  asSentence as asAwesomeSentence,
+  escapeInline as escapeAwesomeInline,
+  formatStars as formatAwesomeStars,
+};
 
 /**
  * The anchor GitHub gives to a heading with this rendered text, before it
