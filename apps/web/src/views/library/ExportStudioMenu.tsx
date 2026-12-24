@@ -12,6 +12,7 @@ import {
   ListStar,
   Notebook,
   Package,
+  Rss,
 } from "@phosphor-icons/react";
 import { formatAwesomeMarkdown, type AppConfig, type SupportedLocale } from "@asterism/core";
 import { downloadTextFile } from "../../lib/download";
@@ -40,6 +41,10 @@ const ShowcaseHtmlHost = lazyView(() =>
 
 const AwesomeReadmeHost = lazyView(() =>
   import("./AwesomeReadmeHost").then((m) => m.AwesomeReadmeHost),
+);
+
+const SyndicationStudioHost = lazyView(() =>
+  import("./SyndicationStudioHost").then((m) => m.SyndicationStudioHost),
 );
 
 /** All notes in one file. The comment before each note keeps its intended file name. */
@@ -79,6 +84,14 @@ const README_LABEL: Record<SupportedLocale, string> = {
   ko: "Awesome README 스튜디오…",
 };
 
+const FEED_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "訂閱源工作室…",
+  "zh-CN": "订阅源工作室…",
+  en: "Syndication feed studio…",
+  ja: "購読フィード スタジオ…",
+  ko: "구독 피드 스튜디오…",
+};
+
 interface ExportStudioMenuProps {
   tr: Translate;
   locale: SupportedLocale;
@@ -115,6 +128,7 @@ export function ExportStudioMenu({
   const [buildingVault, setBuildingVault] = useState(false);
   const [showcasing, setShowcasing] = useState(false);
   const [writingReadme, setWritingReadme] = useState(false);
+  const [publishingFeed, setPublishingFeed] = useState(false);
   const timerRef = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
 
@@ -306,6 +320,21 @@ export function ExportStudioMenu({
             </button>
             <button
               type="button"
+              data-testid="library-syndication-feed"
+              aria-haspopup="dialog"
+              disabled={entries.length === 0}
+              title="JSON Feed 1.1 / RSS 2.0 / Atom 1.0"
+              onClick={() => {
+                close();
+                setPublishingFeed(true);
+              }}
+              className={MENU_ITEM_CLASS}
+            >
+              <Rss size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+              {FEED_LABEL[locale] ?? FEED_LABEL.en}
+            </button>
+            <button
+              type="button"
               data-testid="library-notes-vault"
               aria-haspopup="dialog"
               disabled={entries.length === 0}
@@ -389,6 +418,16 @@ export function ExportStudioMenu({
             entries={entries}
             repos={state.repos}
             onClose={() => setWritingReadme(false)}
+          />
+        </Suspense>
+      )}
+      {publishingFeed && (
+        <Suspense fallback={null}>
+          <SyndicationStudioHost
+            locale={locale}
+            entries={entries}
+            me={me}
+            onClose={() => setPublishingFeed(false)}
           />
         </Suspense>
       )}
