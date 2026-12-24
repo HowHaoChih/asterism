@@ -13,7 +13,7 @@ export interface PrivacyFootprintHostProps extends FootprintConnection {
   locale: SupportedLocale;
 }
 
-/** Measures when it opens and on request. The checklist follows the settings right away. */
+/** Measures when it opens, on request and when other data takes over. The checklist follows the settings right away. */
 export function PrivacyFootprintHost({
   state,
   locale,
@@ -40,14 +40,15 @@ export function PrivacyFootprintHost({
     setMeasuring(false);
   }, []);
 
+  const { config } = state;
+  // The mode changes when the saved data arrives after the start and when a reset replaces it.
   useEffect(() => {
     void measure();
     return () => {
       run.current++;
     };
-  }, [measure]);
+  }, [measure, config.mode]);
 
-  const { config } = state;
   const report = useMemo(
     () =>
       measurement &&

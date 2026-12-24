@@ -118,9 +118,10 @@ describe("privacy footprint in Settings", () => {
     localStorage.setItem("asterism:reading-queue", JSON.stringify(QUEUE));
     fireEvent.click(await openSettings());
     await screen.findByRole("table", { name: "What is stored" });
+    // The saved state can arrive after the first measurement.
+    await waitFor(() => expect(cells("decisions")[0]).toBe("2"));
     const repos = Object.keys((env.state as AsterismState).repos).length;
     expect(cells("library")[0]).toBe(repos.toLocaleString("en"));
-    expect(cells("decisions")[0]).toBe("2");
     expect(cells("queue")[0]).toBe("2");
     // No database in this environment.
     expect(cells("cache")).toEqual(["—", "Not measured", "—"]);
@@ -138,7 +139,7 @@ describe("privacy footprint in Settings", () => {
     fireEvent.click(await openSettings());
     await screen.findByRole("table", { name: "What is stored" });
     expect(status("credentials")).toBe("notice");
-    expect(status("outbound")).toBe("notice");
+    await waitFor(() => expect(status("outbound")).toBe("notice"));
     fireEvent.click(screen.getByTestId("privacy-footprint-download"));
     const { content, filename } = download.mock.calls[0][0];
     expect(filename).toMatch(/^asterism-privacy-footprint-\d{4}-\d\d-\d\d\.md$/);
@@ -160,6 +161,22 @@ describe("privacy footprint in Settings", () => {
     expect(status("local_only")).toBe("kept");
     expect(status("credentials")).toBe("kept");
   });
+});
+
+it("measures again when other data takes over, and only then on its own", async () => {
+  const { PrivacyFootprintHost } = await import("../src/views/settings/PrivacyFootprintHost");
+  const connection = { hasManualKey: false, hasEnvironmentKey: false, hasGithubToken: false, llmEnabled: false };
+  const live = liveState();
+  const view = render(<PrivacyFootprintHost state={live} locale="en" {...connection} />);
+  await waitFor(() => expect(cells("decisions")[0]).toBe("2"));
+  const estimate = vi.fn(async () => ({ usage: 1, quota: 2 }));
+  setStorageManager({ estimate });
+  view.rerender(<PrivacyFootprintHost state={{ ...live, events: [] }} locale="ja" {...connection} />);
+  expect(estimate).not.toHaveBeenCalled();
+  const demo = { ...live, decisions: {}, config: { ...live.config, mode: "demo" as const } };
+  view.rerender(<PrivacyFootprintHost state={demo} locale="en" {...connection} />);
+  await waitFor(() => expect(cells("decisions")[0]).toBe("1"));
+  expect(estimate).toHaveBeenCalledTimes(1);
 });
 
 describe("measuring", () => {
