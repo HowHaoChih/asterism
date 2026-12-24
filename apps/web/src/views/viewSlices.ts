@@ -59,6 +59,8 @@ export interface PeopleViewSlice {
   me: string;
   tastemakers: Tastemaker[];
   excludedPeople: Record<string, string>;
+  /** People the reader stopped following; bulk imports leave them out. */
+  excludedTastemakers?: string[];
   excludeCuratedLists: boolean;
   events: StarEvent[];
   decisions: Record<string, Decision>;
@@ -133,6 +135,7 @@ export function usePeopleViewSlice(state: AsterismState): PeopleViewSlice {
   const { events, decisions, repos, suggestions, tasteMemory, discoveryMeta, lastDiscoveryAt } =
     state;
   const { mode, me, tastemakers, excludedPeople, gems, syncFollowToGithub } = state.config;
+  const { excludedTastemakers } = state.config;
   const excludeCuratedLists = gems.excludeCuratedLists ?? true;
   const demoSeed = (state as DemoSeedAwareState).demoSeed;
   return useMemo(
@@ -141,6 +144,7 @@ export function usePeopleViewSlice(state: AsterismState): PeopleViewSlice {
       me,
       tastemakers,
       excludedPeople,
+      excludedTastemakers,
       excludeCuratedLists,
       events,
       decisions,
@@ -161,6 +165,7 @@ export function usePeopleViewSlice(state: AsterismState): PeopleViewSlice {
       me,
       tastemakers,
       excludedPeople,
+      excludedTastemakers,
       excludeCuratedLists,
       syncFollowToGithub,
       events,

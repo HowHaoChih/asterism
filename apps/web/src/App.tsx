@@ -1470,6 +1470,7 @@ function AppShell() {
                   onOpenScout={handleOpenScout}
                   onOpenRecap={handleOpenRecap}
                   onSelectTopic={handleSelectTopic}
+                  onNotify={app.showToast}
                   reflecting={app.reflecting}
                   discoveryProgress={app.discoveryProgress}
                   onAddTastemaker={stableAddTastemaker}

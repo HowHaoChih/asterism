@@ -78,6 +78,10 @@ const SavedViewKitHost = lazyView(() =>
   import("./library/SavedViewKitHost").then((m) => m.SavedViewKitHost),
 );
 
+const AwesomeListImportHost = lazyView(() =>
+  import("./library/AwesomeListImportHost").then((m) => m.AwesomeListImportHost),
+);
+
 /** The other texts of the dialogs load with them. */
 const CLEANUP_TITLE: Record<SupportedLocale, string> = {
   en: "Cleanup Studio",
@@ -196,6 +200,7 @@ function LibraryViewInner({
   const [sort, setSort] = useState<LibrarySortKey>("recent");
   const [importing, setImporting] = useState(false);
   const [importingBookmarks, setImportingBookmarks] = useState(false);
+  const [importingAwesomeList, setImportingAwesomeList] = useState(false);
   const [curating, setCurating] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [matchingStack, setMatchingStack] = useState(false);
@@ -668,6 +673,13 @@ function LibraryViewInner({
               setImportingBookmarks(true);
             })
           }
+          onImportAwesomeList={
+            starManager.importBookmarks &&
+            (() => {
+              setImporting(false);
+              setImportingAwesomeList(true);
+            })
+          }
           onClose={() => setImporting(false)}
         />
       )}
@@ -703,6 +715,17 @@ function LibraryViewInner({
             onCreate={starManager.createSavedLibraryView}
             onNotify={onNotify}
             onClose={() => setPickingKits(false)}
+          />
+        </Suspense>
+      )}
+      {importingAwesomeList && starManager?.importBookmarks && (
+        <Suspense fallback={null}>
+          <AwesomeListImportHost
+            locale={locale}
+            entries={entries}
+            onImport={starManager.importBookmarks}
+            onNotify={onNotify}
+            onClose={() => setImportingAwesomeList(false)}
           />
         </Suspense>
       )}

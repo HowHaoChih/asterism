@@ -53,6 +53,8 @@ export * from "./decisionScorecard.ts";
 export * from "./learningPathBuilder.ts";
 export * from "./libraryHealthReport.ts";
 export * from "./bookmarkImporter.ts";
+export * from "./awesomeListImporter.ts";
+export * from "./followPack.ts";
 export * from "./searchQueryDsl.ts";
 export * from "./stateDiff.ts";
 export * from "./releaseCadencePlanner.ts";

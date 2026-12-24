@@ -9,6 +9,7 @@ import {
   Compass,
   Fingerprint,
   IdentificationCard,
+  ShareNetwork,
   UserPlus,
   Users,
   X,
@@ -72,6 +73,19 @@ const PASSPORT_LABEL: Record<SupportedLocale, string> = {
   en: "Taste Passport",
   ja: "テイストパスポート",
   ko: "취향 여권",
+};
+
+/** `React.lazy` too, with its texts and the pack engine around it. */
+const FollowPackHost = lazyView(() =>
+  import("./people/FollowPackHost").then((m) => m.FollowPackHost),
+);
+
+const FOLLOW_PACK_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "伯樂名單分享包（Follow Pack）",
+  "zh-CN": "伯乐名单分享包（Follow Pack）",
+  en: "Follow Pack",
+  ja: "フォローパック（Follow Pack）",
+  ko: "팔로우 팩(Follow Pack)",
 };
 
 type PeopleSubTab = "following" | "discover" | "taste";
@@ -158,6 +172,8 @@ export interface PeopleViewProps {
   onOpenRecap?: () => void;
   /** Shows one topic or language of the trends in Explore. */
   onSelectTopic?: (topic: string) => void;
+  /** Shows a short result message. */
+  onNotify?: (text: string) => void;
   reflecting: boolean;
   discoveryProgress?: DiscoveryProgress;
   onAddTastemaker: (login: string, note: string, weight?: number) => boolean;
@@ -198,6 +214,7 @@ function PeopleViewInner({
   onOpenScout,
   onOpenRecap,
   onSelectTopic,
+  onNotify,
   reflecting,
   discoveryProgress,
   onAddTastemaker,
@@ -223,6 +240,7 @@ function PeopleViewInner({
     me,
     tastemakers,
     excludedPeople,
+    excludedTastemakers,
     excludeCuratedLists,
     events,
     decisions,
@@ -366,6 +384,11 @@ function PeopleViewInner({
     [isDemo, events, decisions],
   );
   const [passportOpen, setPassportOpen] = useState(false);
+  const [followPackOpen, setFollowPackOpen] = useState(false);
+  const excludedLogins = useMemo(
+    () => [...Object.keys(excludedPeople), ...(excludedTastemakers ?? [])],
+    [excludedPeople, excludedTastemakers],
+  );
   useEffect(() => {
     if (!passportRequested) return;
     setSubTab("taste");
@@ -450,8 +473,22 @@ function PeopleViewInner({
           <div className="page-header-row">
             <h1 className="heading-page">{tr("people.title")}</h1>
             {subTab !== "taste" && (
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2 max-sm:gap-1.5">
                 {subTab === "following" && <ExportMenu tr={tr} tastemakers={tastemakers} />}
+                {subTab === "following" && (
+                  <button
+                    type="button"
+                    data-testid="open-follow-pack"
+                    aria-haspopup="dialog"
+                    title={FOLLOW_PACK_LABEL[locale]}
+                    onClick={() => setFollowPackOpen(true)}
+                    className="btn-secondary h-[30px] shrink-0 max-sm:px-2! sm:px-2.5!"
+                    style={{ fontSize: 12.5 }}
+                  >
+                    <ShareNetwork size={15} weight="regular" aria-hidden="true" />
+                    <span className="max-xl:sr-only">{FOLLOW_PACK_LABEL[locale]}</span>
+                  </button>
+                )}
                 {onOpenScout && (
                   <button
                     type="button"
@@ -459,11 +496,11 @@ function PeopleViewInner({
                     aria-haspopup="dialog"
                     title={ARTICLE_SCOUT_LABEL[locale]}
                     onClick={onOpenScout}
-                    className="btn-secondary h-[30px] shrink-0"
-                    style={{ padding: "0 10px", fontSize: 12.5 }}
+                    className="btn-secondary h-[30px] shrink-0 max-sm:px-2! sm:px-2.5!"
+                    style={{ fontSize: 12.5 }}
                   >
                     <Article size={15} weight="regular" aria-hidden="true" />
-                    <span className="max-sm:sr-only">{ARTICLE_SCOUT_LABEL[locale]}</span>
+                    <span className="max-lg:sr-only">{ARTICLE_SCOUT_LABEL[locale]}</span>
                   </button>
                 )}
                 {subTab === "following" && (
@@ -545,6 +582,22 @@ function PeopleViewInner({
               data={passport}
               locale={locale}
               onClose={() => setPassportOpen(false)}
+            />
+          </Suspense>
+        </AppErrorBoundary>
+      )}
+
+      {followPackOpen && (
+        <AppErrorBoundary locale={locale} onClose={() => setFollowPackOpen(false)}>
+          <Suspense fallback={null}>
+            <FollowPackHost
+              locale={locale}
+              tastemakers={tastemakers}
+              me={githubLogin}
+              excludedLogins={excludedLogins}
+              onFollow={(login, note) => onAddTastemaker(login, note, 1.0)}
+              onDone={(text) => onNotify?.(text)}
+              onClose={() => setFollowPackOpen(false)}
             />
           </Suspense>
         </AppErrorBoundary>

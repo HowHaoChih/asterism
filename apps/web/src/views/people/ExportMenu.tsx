@@ -122,10 +122,15 @@ export function ExportMenu({ tr, tastemakers }: { tr: Translate; tastemakers: Ta
   };
 
   return (
-    <div className="flex min-w-0 items-center gap-3">
+    <div className={`relative flex min-w-0 items-center ${feedback ? "sm:gap-3" : ""}`}>
       <span
         role="status"
-        className="inline-flex min-w-0 items-center gap-1.5 text-[12.5px]"
+        className={`inline-flex min-w-0 items-center gap-1.5 text-[12.5px] ${
+          // On a phone the message hangs below the button, over the page.
+          feedback
+            ? "max-sm:absolute max-sm:right-0 max-sm:top-[calc(100%+6px)] max-sm:z-30 max-sm:w-max max-sm:max-w-[60vw] max-sm:rounded-[var(--radius-md)] max-sm:bg-[var(--surface-elevated)] max-sm:px-2.5 max-sm:py-1.5 max-sm:shadow-[var(--shadow-toast)]"
+            : ""
+        }`}
         style={{ color: "var(--ink-secondary)" }}
         data-testid="people-export-status"
       >
@@ -150,13 +155,14 @@ export function ExportMenu({ tr, tastemakers }: { tr: Translate; tastemakers: Ta
           aria-expanded={open}
           aria-controls={open ? menuId : undefined}
           disabled={empty}
-          title={empty ? tr("people.export.empty") : undefined}
+          title={tr(empty ? "people.export.empty" : "people.export.button")}
           onClick={() => setOpen((value) => !value)}
           data-testid="people-export"
         >
           <DownloadSimple size={14} />
-          {tr("people.export.button")}
-          <CaretDown size={11} style={{ color: "var(--ink-muted)" }} />
+          {/* Narrow windows have no room for it beside the other header actions. */}
+          <span className="max-lg:sr-only">{tr("people.export.button")}</span>
+          <CaretDown size={11} className="max-sm:hidden" style={{ color: "var(--ink-muted)" }} />
         </button>
         {open && (
           <div
