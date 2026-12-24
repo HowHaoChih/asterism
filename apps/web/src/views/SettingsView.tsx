@@ -11,6 +11,7 @@ import { GitHubSection } from "./settings/GitHubSection";
 import { LanguageBand } from "./settings/LanguageBand";
 import { LlmSection } from "./settings/LlmSection";
 import { LocalBridgeSection } from "./settings/LocalBridgeSection";
+import { PrivacyFootprintSection } from "./settings/PrivacyFootprintSection";
 import {
   SETTINGS_END_ID,
   SettingsNav,
@@ -218,6 +219,14 @@ export function SettingsView({
                     onClearLlmStatus={() => setLlmStatus(null)}
                   />
                 )}
+                <PrivacyFootprintSection
+                  state={state}
+                  locale={locale}
+                  hasManualKey={Boolean(githubToken.trim() || llmApiKey.trim())}
+                  hasEnvironmentKey={llmUsingLocalEnv || localBridge.hasGithubToken}
+                  hasGithubToken={Boolean(githubToken.trim()) || localBridge.hasGithubToken}
+                  llmEnabled={llmEnabled}
+                />
                 <DataSection
                   tr={tr}
                   state={state}

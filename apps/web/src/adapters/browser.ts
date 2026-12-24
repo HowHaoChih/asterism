@@ -8,15 +8,15 @@ import type {
 import { StorageConflictError, type RecoveryBackupInfo } from "@asterism/core";
 import { compactStateForQuota, type QuotaCompactionLevel } from "../store/stateMigrations";
 
-const DB_NAME = "asterism_v2";
-const DB_VERSION = 1;
-const STORE_STATE = "state";
-const STORE_CACHE = "http_cache";
-const STATE_KEY = "primary";
+export const DB_NAME = "asterism_v2";
+export const DB_VERSION = 1;
+export const STORE_STATE = "state";
+export const STORE_CACHE = "http_cache";
+export const STATE_KEY = "primary";
 export const LS_FALLBACK_KEY = "asterism_v2_state_fallback";
-const SECRET_PREFIX = "asterism_secret_";
+export const SECRET_PREFIX = "asterism_secret_";
 const SECTION_KEY_PREFIX = "section:";
-const RECOVERY_KEY_PREFIX = "recovery/";
+export const RECOVERY_KEY_PREFIX = "recovery/";
 /** Newest recovery backups kept in IndexedDB; older ones are trimmed. */
 export const RECOVERY_BACKUP_LIMIT = 3;
 
