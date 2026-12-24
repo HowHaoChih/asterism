@@ -68,6 +68,8 @@ export interface StackManifestModalProps {
   onOpenRepo?: (fullName: string) => void;
   /** Without it, untracked dependencies are listed but have no search button. */
   onSearchUntracked?: (dependencyName: string, ecosystem: ManifestEcosystem) => void;
+  /** Offers a software bill of materials for the report on screen. Without it there is no button. */
+  onExportSbom?: (report: StackManifestReportView) => void;
   onClose: () => void;
 }
 
@@ -101,6 +103,7 @@ export interface StackManifestStrings {
   pastePlaceholder: string;
   fileLabel: string;
   analyze: string;
+  exportSbom: string;
   /** Shown before anything was analyzed. */
   idle: string;
   summaryLabel: string;
@@ -139,6 +142,7 @@ export const STACK_MANIFEST_STRINGS: Record<StackManifestLocale, StackManifestSt
     pastePlaceholder: "貼上 package.json、Cargo.toml、pyproject.toml 或 go.mod 的內容",
     fileLabel: "選擇本機檔案",
     analyze: "分析技術棧",
+    exportSbom: "匯出 SBOM",
     idle: "貼上或選擇技術棧清單後，按「分析技術棧」開始比對。",
     summaryLabel: "比對摘要",
     ecosystemLabel: "生態系",
@@ -192,6 +196,7 @@ export const STACK_MANIFEST_STRINGS: Record<StackManifestLocale, StackManifestSt
     pastePlaceholder: "粘贴 package.json、Cargo.toml、pyproject.toml 或 go.mod 的内容",
     fileLabel: "选择本地文件",
     analyze: "分析技术栈",
+    exportSbom: "导出 SBOM",
     idle: "粘贴或选择技术栈清单后，按「分析技术栈」开始比对。",
     summaryLabel: "比对摘要",
     ecosystemLabel: "生态系",
@@ -245,6 +250,7 @@ export const STACK_MANIFEST_STRINGS: Record<StackManifestLocale, StackManifestSt
     pastePlaceholder: "Paste the content of a package.json, Cargo.toml, pyproject.toml or go.mod",
     fileLabel: "Choose a local file",
     analyze: "Analyze stack",
+    exportSbom: "Export SBOM",
     idle: "Paste or pick a manifest, then press Analyze stack to start matching.",
     summaryLabel: "Match summary",
     ecosystemLabel: "Ecosystem",
@@ -300,6 +306,7 @@ export const STACK_MANIFEST_STRINGS: Record<StackManifestLocale, StackManifestSt
     pastePlaceholder: "package.json、Cargo.toml、pyproject.toml、go.mod の内容を貼り付け",
     fileLabel: "ローカルファイルを選ぶ",
     analyze: "スタックを解析",
+    exportSbom: "SBOM を書き出す",
     idle: "マニフェストを貼り付けるか選択し、「スタックを解析」で照合を開始します。",
     summaryLabel: "照合サマリー",
     ecosystemLabel: "エコシステム",
@@ -354,6 +361,7 @@ export const STACK_MANIFEST_STRINGS: Record<StackManifestLocale, StackManifestSt
     pastePlaceholder: "package.json, Cargo.toml, pyproject.toml 또는 go.mod 내용을 붙여넣으세요",
     fileLabel: "로컬 파일 선택",
     analyze: "스택 분석",
+    exportSbom: "SBOM 내보내기",
     idle: "매니페스트를 붙여넣거나 선택한 뒤 「스택 분석」으로 대조를 시작하세요.",
     summaryLabel: "대조 요약",
     ecosystemLabel: "생태계",
@@ -902,6 +910,7 @@ function StackManifestPanel({
   onAnalyzeManifest,
   onOpenRepo,
   onSearchUntracked,
+  onExportSbom,
   onClose,
 }: Omit<StackManifestModalProps, "open">) {
   const activeLocale = resolveStackManifestLocale(locale);
@@ -1162,6 +1171,17 @@ function StackManifestPanel({
                     {t.untrackedLabel} {untracked.length}
                   </span>
                 </div>
+                {onExportSbom && total > 0 ? (
+                  <button
+                    type="button"
+                    data-testid="stack-manifest-export-sbom"
+                    aria-haspopup="dialog"
+                    onClick={() => onExportSbom(report)}
+                    className="btn-secondary h-8 max-w-full self-start px-3 text-[12.5px] [@media(hover:none)]:h-11"
+                  >
+                    {t.exportSbom}
+                  </button>
+                ) : null}
               </section>
 
               {archived.length > 0 ? (
