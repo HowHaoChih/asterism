@@ -97,16 +97,9 @@ export function SettingsFold({
               data-testid={`${id}-toggle`}
               onClick={fold.toggle}
               className="btn-secondary ml-auto shrink-0"
-              style={{ height: 32 }}
             >
               {action}
-              <CaretDown
-                size={12}
-                aria-hidden
-                className={`transition-transform motion-reduce:transition-none ${
-                  expanded ? "rotate-180" : ""
-                }`}
-              />
+              <CaretDown size={12} aria-hidden className="settings-caret" data-open={expanded} />
             </button>
           )}
         </div>

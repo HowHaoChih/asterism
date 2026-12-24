@@ -1,20 +1,14 @@
-import { Suspense, useId, useState } from "react";
-import { CaretDown } from "@phosphor-icons/react";
 import type { SupportedLocale } from "@asterism/core";
-import { AppErrorBoundary } from "../../components/AppErrorBoundary";
 import { lazyView } from "../../lib/lazyView";
-import { SettingsGroup } from "./controls";
 import type { PrivacyFootprintHostProps } from "./PrivacyFootprintHost";
+import { SettingsDisclosure, type DisclosureCopy } from "./SettingsDisclosure";
 
 /** The engine, the measuring and the panel load with the first opening at the latest. */
 const PrivacyFootprintHost = lazyView(() =>
   import("./PrivacyFootprintHost").then((m) => m.PrivacyFootprintHost),
 );
 
-const COPY: Record<
-  SupportedLocale,
-  { title: string; label: string; desc: string; open: string; close: string }
-> = {
+const COPY: Record<SupportedLocale, DisclosureCopy> = {
   "zh-TW": {
     title: "本機資料與隱私",
     label: "這台裝置上存了什麼",
@@ -55,49 +49,9 @@ const COPY: Record<
 /** Folded until it is asked for, so that opening Settings measures nothing. */
 export function PrivacyFootprintSection(props: PrivacyFootprintHostProps) {
   const { locale } = props;
-  const [expanded, setExpanded] = useState(false);
-  const panelId = useId();
-  const copy = COPY[locale] ?? COPY.en;
-  const action = expanded ? copy.close : copy.open;
-
   return (
-    <div data-testid="privacy-footprint-section">
-      <SettingsGroup title={copy.title}>
-        <div className="flex min-h-[52px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-2.5">
-          <div className="min-w-0 grow basis-[200px]">
-            <p className="m-0 text-[13px] font-medium">{copy.label}</p>
-            <p className="m-0 mt-0.5 text-[12px] leading-[1.5]" style={{ color: "var(--ink-muted)" }}>
-              {copy.desc}
-            </p>
-          </div>
-          <button
-            type="button"
-            aria-expanded={expanded}
-            aria-controls={panelId}
-            aria-label={`${action} · ${copy.title}`}
-            onClick={() => setExpanded(!expanded)}
-            className="btn-secondary shrink-0"
-            style={{ height: 32 }}
-            data-testid="privacy-footprint-toggle"
-          >
-            {action}
-            <CaretDown
-              size={12}
-              aria-hidden
-              className={`transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`}
-            />
-          </button>
-        </div>
-        <div id={panelId} hidden={!expanded}>
-          {expanded && (
-            <AppErrorBoundary locale={locale} onClose={() => setExpanded(false)}>
-              <Suspense fallback={<div aria-hidden className="min-h-[420px]" />}>
-                <PrivacyFootprintHost {...props} />
-              </Suspense>
-            </AppErrorBoundary>
-          )}
-        </div>
-      </SettingsGroup>
-    </div>
+    <SettingsDisclosure id="privacy-footprint" locale={locale} copy={COPY[locale] ?? COPY.en}>
+      <PrivacyFootprintHost {...props} />
+    </SettingsDisclosure>
   );
 }

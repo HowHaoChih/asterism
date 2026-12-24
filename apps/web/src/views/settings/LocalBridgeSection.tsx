@@ -48,6 +48,7 @@ export function LocalBridgeSection({
     <SettingsGroup
       title={tr("settings.bridge.title")}
       desc={tr("settings.bridge.desc")}
+      level={3}
       aside={
         <>
           <span className="status-dot" style={{ background: "var(--status-ok)" }} />
@@ -70,7 +71,7 @@ export function LocalBridgeSection({
       }
     >
       <SettingsRow label={tr("settings.bridge.ghCreds")}>
-        <span className="flex items-center justify-end gap-2 text-[12px]">
+        <span className="flex items-center gap-2 text-[12px] sm:justify-end">
           <span
             className="status-dot"
             style={{
@@ -87,11 +88,11 @@ export function LocalBridgeSection({
 
       <SettingsRow label={tr("settings.bridge.llmEnvVars")}>
         {localBridge.detectedEnvVars.length === 0 ? (
-          <span className="block text-right text-[12px]" style={{ color: "var(--ink-muted)" }}>
+          <span className="block text-[12px] sm:text-right" style={{ color: "var(--ink-muted)" }}>
             {tr("settings.bridge.llmEnvNone")}
           </span>
         ) : (
-          <div className="flex flex-wrap justify-end gap-1.5">
+          <div className="flex flex-wrap gap-1.5 sm:justify-end">
             {localBridge.detectedEnvVars.map((envName) => (
               <span key={envName} className="badge-subtle font-mono-code">
                 {envName}
@@ -103,7 +104,7 @@ export function LocalBridgeSection({
 
       {localBridge.ollamaModels.length > 0 && (
         <SettingsRow label={tr("settings.bridge.ollamaModels")}>
-          <div className="flex flex-wrap justify-end gap-x-3 gap-y-1">
+          <div className="flex flex-wrap gap-x-3 gap-y-1 sm:justify-end">
             {localBridge.ollamaModels.slice(0, 6).map((modelName) => (
               <span
                 key={modelName}
@@ -133,12 +134,11 @@ export function LocalBridgeSection({
             </span>
           }
         >
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="settings-actions">
             <button
               type="button"
               onClick={() => onApplyLocalFollowConfig(true)}
               className="btn-secondary"
-              style={{ height: 32 }}
             >
               {tr("settings.bridge.importAndSync")}
             </button>
@@ -146,7 +146,6 @@ export function LocalBridgeSection({
               type="button"
               onClick={() => onApplyLocalFollowConfig(false)}
               className="btn-ghost"
-              style={{ height: 32 }}
             >
               {tr("settings.bridge.importOnly")}
             </button>
@@ -156,7 +155,7 @@ export function LocalBridgeSection({
 
       {localProfiles.length > 0 && (
         <SettingsRow label={tr("settings.bridge.quickProfile")}>
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="settings-actions">
             {localProfiles.map((profile) => {
               const isCurrent =
                 config.llm.model === profile.model &&
@@ -174,7 +173,6 @@ export function LocalBridgeSection({
                   }}
                   className="btn-secondary max-w-full"
                   style={{
-                    height: 32,
                     fontSize: 12,
                     borderColor: isCurrent ? "var(--accent)" : undefined,
                     background: isCurrent ? "var(--accent-soft)" : undefined,

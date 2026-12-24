@@ -300,9 +300,13 @@ test.describe("Settings: index and folded sections", () => {
     // The index is also "hidden" while the view is still loading.
     await expect(page.locator(".settings-anchor").first()).toBeVisible();
 
-    // Below 1152px the index gives its column to the sections.
+    // Below 1152px the index gives its column to the sections and is a row above them.
     await page.setViewportSize(SMALL);
-    await expect(nav).toBeHidden();
+    await expect(nav).toBeInViewport({ ratio: 1 });
+    const row = (await nav.boundingBox())!;
+    expect(row.height).toBeLessThanOrEqual(44);
+    const first = (await page.locator(".settings-anchor").first().boundingBox())!;
+    expect(first.y).toBeGreaterThanOrEqual(row.y + row.height);
     const single = await readSettingsLayout(page);
     expect(single.overflow).toBeLessThanOrEqual(0);
     expect(single.beyond).toBeLessThanOrEqual(0);

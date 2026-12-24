@@ -16,6 +16,7 @@ import {
   type FontScalePreset,
   type MotionPreference,
 } from "../lib/appearancePreferences";
+import { SETTING, SETTING_DESC, SETTING_LABEL } from "../lib/settingsSearch";
 
 /* ============================================================================
  * AppearanceStudioPanel: accent, reading size and motion, with a live preview of both themes.
@@ -218,8 +219,8 @@ function RadioChoiceGroup<T extends string>({
   };
 
   return (
-    <div className="min-w-0">
-      <h4 id={`${id}-label`} className="m-0 text-[13px] font-medium text-[var(--ink)]">
+    <div {...SETTING} className="min-w-0">
+      <h4 {...SETTING_LABEL} id={`${id}-label`} className="m-0 text-[13px] font-medium text-[var(--ink)]">
         {label}
       </h4>
       <div
@@ -244,7 +245,7 @@ function RadioChoiceGroup<T extends string>({
               data-option={option}
               onClick={() => select(option)}
               onKeyDown={(event) => onKeyDown(event, option)}
-              className={`btn-press flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] border px-2.5 py-2 text-start text-[13px] leading-[1.35] [overflow-wrap:anywhere] ${
+              className={`btn-press flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] border px-2.5 py-2 text-start text-[13px] leading-[1.35] [line-break:strict] [overflow-wrap:anywhere] ${
                 checked
                   ? "border-[var(--ink)] bg-[var(--surface-active)] font-medium text-[var(--ink)]"
                   : "border-[var(--border-strong)] bg-transparent text-[var(--ink-secondary)] hover:text-[var(--ink)]"
@@ -260,7 +261,7 @@ function RadioChoiceGroup<T extends string>({
         })}
       </div>
       {hint && (
-        <p id={`${id}-hint`} className="m-0 mt-2 text-[12px] leading-[1.5] text-[var(--ink-muted)]">
+        <p {...SETTING_DESC} id={`${id}-hint`} className="m-0 mt-2 text-[12px] leading-[1.5] text-[var(--ink-muted)]">
           {hint}
         </p>
       )}
@@ -380,30 +381,33 @@ export function AppearanceStudioPanel({
 
   return (
     <section
+      {...SETTING}
       lang={lang}
       aria-labelledby={titleId}
       data-testid="appearance-studio"
-      className={`min-w-0 ${className ?? ""}`.trim()}
+      className={`settings-group min-w-0 ${className ?? ""}`.trim()}
     >
-      <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+      <header className="mb-2 flex items-center justify-between gap-4">
         <div className="min-w-0">
-          <h3 id={titleId} className="heading-section m-0">
+          <h3 {...SETTING_LABEL} id={titleId} className="settings-subtitle">
             {copy.title}
           </h3>
-          <p className="m-0 mt-1 text-[13px] text-[var(--ink-muted)]">{copy.description}</p>
+          <p {...SETTING_DESC} className="m-0 mt-0.5 text-[12.5px] text-[var(--ink-muted)]">
+            {copy.description}
+          </p>
         </div>
-        <button type="button" onClick={reset} className="btn-secondary min-h-9 [@media(hover:none)]:min-h-11">
+        <button type="button" onClick={reset} className="btn-secondary shrink-0">
           {copy.reset}
         </button>
       </header>
 
-      <div className="mt-5 grid gap-6">
+      <div className="card-surface grid gap-6 p-4 sm:p-5">
         <RadioChoiceGroup
           label={copy.accent}
           options={ACCENT_PALETTE_ORDER}
           value={current.accent}
           onSelect={(accent) => onChange({ ...current, accent })}
-          gridClassName="grid-cols-2 sm:grid-cols-3"
+          gridClassName="grid-cols-2 lg:grid-cols-3"
           renderOption={(accent) => (
             <>
               <AccentSwatch accent={accent} />

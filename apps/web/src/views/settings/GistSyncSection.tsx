@@ -117,7 +117,7 @@ export function GistSyncSection({
       >
         <details className="group" data-testid="gist-safety-note">
           <summary
-            className="flex min-h-11 cursor-pointer list-none items-center gap-2.5 px-4 py-2 text-[12px] leading-[1.6] select-none"
+            className="settings-summary flex min-h-11 cursor-pointer list-none items-center gap-2.5 px-4 py-2 text-[12px] leading-[1.6] select-none"
             style={{ color: "var(--ink-secondary)" }}
           >
             <ShieldCheck
@@ -131,7 +131,7 @@ export function GistSyncSection({
             <CaretDown
               size={12}
               aria-hidden
-              className="shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none"
+              className="settings-caret shrink-0"
               style={{ color: "var(--ink-muted)" }}
             />
           </summary>
@@ -196,14 +196,13 @@ export function GistSyncSection({
         </SettingsRow>
 
         <div className="px-4 py-2.5">
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="settings-actions">
             <button
               type="button"
               data-testid="gist-pull"
               disabled={active !== null || !typedId}
               onClick={() => void run("pull", () => onPullGistSync(typedId))}
               className="btn-secondary"
-              style={{ minHeight: 32 }}
             >
               <CloudArrowDown size={14} weight="regular" />
               {active === "pull" ? tr("settings.gist.pulling") : tr("settings.gist.pull")}
@@ -214,7 +213,6 @@ export function GistSyncSection({
               disabled={active !== null || unpulledId}
               onClick={() => void run("push", onPushGistSync)}
               className="btn-secondary"
-              style={{ minHeight: 32 }}
             >
               <CloudArrowUp size={14} weight="regular" />
               {active === "push" ? tr("settings.gist.pushing") : tr("settings.gist.push")}
@@ -222,7 +220,7 @@ export function GistSyncSection({
           </div>
           {unpulledId && (
             <p
-              className="m-0 mt-1.5 text-right text-[12px]"
+              className="m-0 mt-1.5 text-[12px] sm:text-right"
               style={{ color: "var(--ink-muted)" }}
               data-testid="gist-pull-first"
             >
@@ -242,7 +240,7 @@ function GistOutcome({ tr, outcome }: { tr: Translator; outcome: Outcome }) {
   const Icon = outcome.ok ? CheckCircle : XCircle;
   return (
     <div
-      className="mt-2 flex items-start justify-end gap-1.5 text-[12.5px]"
+      className="mt-2 flex items-start gap-1.5 sm:justify-end text-[12.5px]"
       style={{ color: outcome.ok ? "var(--status-ok)" : "var(--status-danger)" }}
       data-testid="gist-outcome"
     >

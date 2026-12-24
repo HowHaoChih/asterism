@@ -14,24 +14,22 @@ export function SignalRulesSection({ tr, config, onUpdateConfig }: SignalRulesSe
       <SettingsRow
         label={tr("settings.gems.minStarsLabel")}
         htmlFor="settings-gems-min-stars"
-        control="fit"
+        control="inline"
       >
-        <div className="flex justify-end">
-          <input
-            id="settings-gems-min-stars"
-            type="number"
-            min={0}
-            max={1000}
-            value={config.gems.minStars}
-            onChange={(e) =>
-              onUpdateConfig((c) => ({
-                ...c,
-                gems: { ...c.gems, minStars: Math.max(0, Number(e.target.value) || 0) },
-              }))
-            }
-            className="field-input tabular h-8 w-32 py-0 text-right"
-          />
-        </div>
+        <input
+          id="settings-gems-min-stars"
+          type="number"
+          min={0}
+          max={1000}
+          value={config.gems.minStars}
+          onChange={(e) =>
+            onUpdateConfig((c) => ({
+              ...c,
+              gems: { ...c.gems, minStars: Math.max(0, Number(e.target.value) || 0) },
+            }))
+          }
+          className="field-input tabular h-8 w-24 py-0 text-right sm:w-32"
+        />
       </SettingsRow>
       <SettingsRow label={tr("settings.gems.excludePersonal")} htmlFor="settings-gems-excludePersonal" control="switch">
         <Switch

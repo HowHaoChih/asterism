@@ -1,17 +1,11 @@
-import { Suspense, useId, useState } from "react";
-import { CaretDown } from "@phosphor-icons/react";
 import type { AsterismState, SupportedLocale } from "@asterism/core";
-import { AppErrorBoundary } from "../../components/AppErrorBoundary";
 import { lazyView } from "../../lib/lazyView";
-import { SettingsGroup } from "./controls";
+import { SettingsDisclosure, type DisclosureCopy } from "./SettingsDisclosure";
 
 /** The engine and the panel load with the first opening at the latest. */
 const SyncBudgetHost = lazyView(() => import("./SyncBudgetHost").then((m) => m.SyncBudgetHost));
 
-const COPY: Record<
-  SupportedLocale,
-  { title: string; label: string; desc: string; open: string; close: string }
-> = {
+const COPY: Record<SupportedLocale, DisclosureCopy> = {
   "zh-TW": {
     title: "GitHub 同步額度",
     label: "API 額度與重置時間",
@@ -57,49 +51,9 @@ export interface SyncBudgetSectionProps {
 
 /** Folded until it is asked for, so that opening Settings sends nothing to GitHub. */
 export function SyncBudgetSection({ state, locale, pendingSyncCount }: SyncBudgetSectionProps) {
-  const [expanded, setExpanded] = useState(false);
-  const panelId = useId();
-  const copy = COPY[locale] ?? COPY.en;
-  const action = expanded ? copy.close : copy.open;
-
   return (
-    <div data-testid="sync-budget-section">
-      <SettingsGroup title={copy.title}>
-        <div className="flex min-h-[52px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-2.5">
-          <div className="min-w-0 grow basis-[200px]">
-            <p className="m-0 text-[13px] font-medium">{copy.label}</p>
-            <p className="m-0 mt-0.5 text-[12px] leading-[1.5]" style={{ color: "var(--ink-muted)" }}>
-              {copy.desc}
-            </p>
-          </div>
-          <button
-            type="button"
-            aria-expanded={expanded}
-            aria-controls={panelId}
-            aria-label={`${action} · ${copy.title}`}
-            onClick={() => setExpanded(!expanded)}
-            className="btn-secondary shrink-0"
-            style={{ height: 32 }}
-            data-testid="sync-budget-toggle"
-          >
-            {action}
-            <CaretDown
-              size={12}
-              aria-hidden
-              className={`transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`}
-            />
-          </button>
-        </div>
-        <div id={panelId} hidden={!expanded}>
-          {expanded && (
-            <AppErrorBoundary locale={locale} onClose={() => setExpanded(false)}>
-              <Suspense fallback={<div aria-hidden className="min-h-[420px]" />}>
-                <SyncBudgetHost state={state} locale={locale} pendingSyncCount={pendingSyncCount} />
-              </Suspense>
-            </AppErrorBoundary>
-          )}
-        </div>
-      </SettingsGroup>
-    </div>
+    <SettingsDisclosure id="sync-budget" locale={locale} copy={COPY[locale] ?? COPY.en}>
+      <SyncBudgetHost state={state} locale={locale} pendingSyncCount={pendingSyncCount} />
+    </SettingsDisclosure>
   );
 }

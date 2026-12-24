@@ -103,6 +103,22 @@ describe("desktop", () => {
     expect(view.queryByTestId("storage-health-corrupt")).toBeNull();
   });
 
+  it("keeps the place of the figures while it reads them", async () => {
+    let answer = (_: unknown) => {};
+    native.get_storage_health = new Promise((resolve) => (answer = resolve));
+    const view = render(<BackupSection state={current} locale="en" onImportJson={() => {}} />);
+    const block = view.getByTestId("storage-health");
+    const boxes = () => [...block.querySelectorAll("[data-testid]")].map((el) => el.getAttribute("data-testid"));
+    expect(block.getAttribute("aria-busy")).toBe("true");
+    expect(block.textContent).toContain("Reading the storage status…");
+    expect(block.querySelectorAll(".skeleton-line")).toHaveLength(4);
+    const before = boxes();
+    await act(async () => answer(HEALTH));
+    expect(block.querySelectorAll(".skeleton-line")).toHaveLength(0);
+    expect(boxes()).toEqual(before);
+    expect(block.textContent).not.toContain("Reading the storage status…");
+  });
+
   it("says so when the state is missing or was set aside", async () => {
     native.get_storage_health = { ...HEALTH, stateExists: false, stateBytes: 0, stateRevision: null, hasCorruptState: true };
     const view = await renderSection();

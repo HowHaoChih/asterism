@@ -48,8 +48,8 @@ function useActiveSection(ids: string[]) {
         }
         update();
       },
-      // The reading band: from below the sticky header to the upper part of the page.
-      { rootMargin: "-80px 0px -65% 0px" },
+      // The reading band: from below everything that is pinned to the upper part of the page.
+      { rootMargin: "-96px 0px -65% 0px" },
     );
     for (const id of order) {
       const el = document.getElementById(sectionAnchorId(id));
@@ -78,9 +78,25 @@ function useActiveSection(ids: string[]) {
   return [active, select] as const;
 }
 
-/** Sticky chapter index; the dot after a name is a live health check of that section. */
+/**
+ * Sticky chapter index: a column beside the sections, and below 1152px a row that scrolls inside
+ * itself above them. The dot after a name is a live health check of that section.
+ */
 export function SettingsNav({ tr, items }: { tr: Translator; items: SettingsNavItem[] }) {
   const [active, select] = useActiveSection(items.map((item) => item.id));
+  const listRef = useRef<HTMLUListElement | null>(null);
+
+  // Where the row is wider than the page, it follows the reader. Only the row itself moves.
+  useEffect(() => {
+    const list = listRef.current;
+    const link = list?.querySelector("[aria-current]");
+    if (!list || !link || list.scrollWidth <= list.clientWidth) return;
+    const [box, frame] = [link.getBoundingClientRect(), list.getBoundingClientRect()];
+    list.scrollTo({
+      left: list.scrollLeft + box.left - frame.left - (frame.width - box.width) / 2,
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+    });
+  }, [active]);
 
   const jump = (event: MouseEvent, id: string) => {
     const target = document.getElementById(sectionAnchorId(id));
@@ -88,12 +104,16 @@ export function SettingsNav({ tr, items }: { tr: Translator; items: SettingsNavI
     event.preventDefault();
     select(id);
     target.focus({ preventScroll: true });
-    target.scrollIntoView({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    const behavior = prefersReducedMotion() ? "auto" : "smooth";
+    const page = target.closest(".workspace-scroll");
+    // The first section begins with the title of the page.
+    if (id === items[0].id && page) page.scrollTo({ top: 0, behavior });
+    else target.scrollIntoView({ block: "start", behavior });
   };
 
   return (
     <nav className="settings-nav" aria-label={tr("settings.nav.aria")} data-testid="settings-nav">
-      <ul>
+      <ul ref={listRef}>
         {items.map(({ id, label, health }) => (
           <li key={id}>
             <a
@@ -103,7 +123,7 @@ export function SettingsNav({ tr, items }: { tr: Translator; items: SettingsNavI
               data-testid={`settings-nav-${id}`}
               onClick={(event) => jump(event, id)}
             >
-              <span className="truncate">{label}</span>
+              <span className="settings-nav-label">{label}</span>
               {health && (
                 <>
                   <span className="sr-only">{tr(HEALTH_KEYS[health])}</span>

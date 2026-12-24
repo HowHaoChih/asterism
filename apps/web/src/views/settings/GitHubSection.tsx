@@ -19,6 +19,7 @@ import { UserAvatar } from "../../components/UserAvatar";
 import { SettingsFold, useFold } from "./SettingsFold";
 import type { SettingsHealth, Translator } from "./types";
 import { SettingsGroup, SettingsRow, SETTINGS_ROW_CLASS, Switch } from "./controls";
+import { SETTING, SETTING_DESC, SETTING_LABEL } from "../../lib/settingsSearch";
 
 interface GitHubSectionProps {
   tr: Translator;
@@ -344,7 +345,6 @@ export function GitHubSection({
               disabled={ghChecking}
               onClick={() => handleApply()}
               className="btn-secondary shrink-0"
-              style={{ height: 32 }}
             >
               {tr("settings.secret.apply")}
             </button>
@@ -360,7 +360,7 @@ export function GitHubSection({
                 href={FINE_GRAINED_PAT_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="underline decoration-dotted underline-offset-2 hover:opacity-80"
+                className="settings-inline-target underline decoration-dotted underline-offset-2 hover:opacity-80"
                 style={{ color: "var(--accent)" }}
               >
                 {tr("settings.github.createPat")}
@@ -399,7 +399,6 @@ export function GitHubSection({
               disabled={ghChecking}
               onClick={() => void handleVerifyGh()}
               className="btn-secondary shrink-0"
-              style={{ height: 32 }}
             >
               {ghChecking ? tr("settings.github.verifying") : tr("settings.github.verify")}
             </button>
@@ -426,9 +425,11 @@ export function GitHubSection({
           className="divide-y divide-[var(--divider)]"
           data-testid="github-account-sync-group"
         >
-          <div className="px-4 py-2.5">
-            <h3 className="m-0 text-[13px] font-medium">{tr("settings.github.syncGroup.title")}</h3>
-            <p className="m-0 mt-0.5 text-[12px] leading-[1.5]" style={{ color: "var(--ink-muted)" }}>
+          <div {...SETTING} className="px-4 py-2.5">
+            <h3 {...SETTING_LABEL} className="m-0 text-[13px] font-medium">
+              {tr("settings.github.syncGroup.title")}
+            </h3>
+            <p {...SETTING_DESC} className="m-0 mt-0.5 text-[12px] leading-[1.5]" style={{ color: "var(--ink-muted)" }}>
               {tr("settings.github.syncGroup.desc")}
             </p>
           </div>
@@ -474,7 +475,7 @@ export function GitHubSection({
             control="switch"
             desc={
               <>
-                <span id="settings-github-lists-sync-desc">{tr("settings.github.listsSyncDesc")}</span>
+                <span id="settings-github-lists-sync-desc">{tr("settings.github.listsSyncDesc")}</span>{" "}
                 {onSyncStarLists && (
                   <button
                     type="button"
@@ -488,7 +489,7 @@ export function GitHubSection({
                         : `${tr("settings.github.listsSyncLabel")} · ${tr("settings.desktop.shortcutOff")}`
                     }
                     onClick={() => void handleSyncStarLists()}
-                    className="btn-press ml-2 inline-flex cursor-pointer items-center gap-1 whitespace-nowrap border-0 bg-transparent p-0 text-[12px] font-medium underline decoration-dotted underline-offset-2 hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="btn-press settings-inline-target mr-1.5 inline-flex cursor-pointer items-center gap-1 whitespace-nowrap border-0 bg-transparent p-0 text-[12px] font-medium underline decoration-dotted underline-offset-2 hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-60"
                     style={{ color: "var(--accent)" }}
                   >
                     {syncingStarLists && (
@@ -505,7 +506,7 @@ export function GitHubSection({
                 )}
                 {/* A title only shows on hover; the state of the switch must be readable without it. */}
                 {onSyncStarLists && !listsSyncEnabled && (
-                  <span id="settings-github-lists-sync-off" className="badge-subtle ml-1.5">
+                  <span id="settings-github-lists-sync-off" className="badge-subtle">
                     {tr("settings.desktop.shortcutOff")}
                   </span>
                 )}
@@ -539,12 +540,13 @@ export function GitHubSection({
         </div>
 
         <div data-testid="github-following-import">
-          <div className={SETTINGS_ROW_CLASS}>
+          <div {...SETTING} className={SETTINGS_ROW_CLASS}>
             <div className="min-w-0">
-              <h3 className="m-0 text-[13px] font-medium">
+              <h3 {...SETTING_LABEL} className="m-0 text-[13px] font-medium">
                 {tr("settings.github.importFollowing")}
               </h3>
               <p
+                {...SETTING_DESC}
                 className="m-0 mt-0.5 text-[12px] leading-[1.5]"
                 style={{ color: "var(--ink-muted)" }}
               >
@@ -555,23 +557,19 @@ export function GitHubSection({
               className={
                 followingPreview
                   ? "min-w-0 sm:col-span-2"
-                  : "flex min-w-0 flex-col items-end gap-1 sm:w-full sm:justify-self-end"
+                  : "settings-following min-w-0 sm:w-full sm:justify-self-end"
               }
             >
               {importLogin ? (
                 importPanel
               ) : (
-                <div
-                  className="flex flex-col items-end gap-1.5 text-right"
-                  data-testid="coldstart-following-import-needs-login"
-                >
+                <div data-testid="coldstart-following-import-needs-login">
                   <p className="m-0 text-[12px]" style={{ color: "var(--ink-muted)" }}>
                     {tr("settings.github.needLogin")}
                   </p>
                   <button
                     type="button"
                     className="btn-secondary"
-                    style={{ height: 32 }}
                     onClick={focusLogin}
                   >
                     {tr("settings.github.fillLogin")}
@@ -591,8 +589,8 @@ export function GitHubSection({
           </div>
         </div>
 
-        <div className="flex min-h-[52px] items-center justify-end px-4 py-2.5">
-          <button type="button" onClick={onSync} className="btn-primary" style={{ height: 32 }}>
+        <div {...SETTING} className="settings-actions min-h-[52px] px-4 py-2.5">
+          <button {...SETTING_LABEL} type="button" onClick={onSync} className="btn-primary">
             {tr("settings.github.syncNow")}
           </button>
         </div>
@@ -620,7 +618,6 @@ export function GitHubSection({
                 disabled={drainingSyncQueue}
                 onClick={() => void onDrainSyncQueue()}
                 className="btn-secondary"
-                style={{ height: 26, padding: "0 8px", fontSize: 12 }}
               >
                 {tr("settings.github.queueRetry")}
               </button>
@@ -632,7 +629,6 @@ export function GitHubSection({
                 disabled={drainingSyncQueue}
                 onClick={() => void onRetryDeadLetterSyncOps?.()}
                 className="btn-secondary"
-                style={{ height: 26, padding: "0 8px", fontSize: 12 }}
               >
                 {tr("settings.syncQueue.retryFailed", { count: deadLetterCount })}
               </button>
