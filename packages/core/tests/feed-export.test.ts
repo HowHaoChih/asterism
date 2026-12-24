@@ -323,6 +323,21 @@ describe("redaction", () => {
 });
 
 describe("exportStarsAtomXml", () => {
+  it("takes a subtitle, an author, a feed key and entry titles, all redacted", () => {
+    const text = atom([repo("a/b", { title: `a/b <v1> ${TOKEN}` })], {
+      subtitle: `New & ${TOKEN}`,
+      authorName: "Ann <Lee>",
+      feedKey: "releases",
+    });
+    expect(text).toContain("asterism#releases</id>");
+    expect(text).toContain('<subtitle type="text">New &amp; ');
+    expect(text).toContain("<author><name>Ann &lt;Lee&gt;</name></author>");
+    expect(text).toContain("a/b &lt;v1&gt; ");
+    expect(text).not.toContain(TOKEN);
+    expect(atom([repo("a/b")], { feedKey: '"><x' })).toContain("asterism#stars</id>");
+    expect(atom([repo("a/b")])).not.toContain("<subtitle");
+  });
+
   it("has every element RFC 4287 requires, exactly once", () => {
     const feed = parseXml(atom([FULL, repo("b/c")], { login: "ada" }));
     expect(feed.name).toBe("feed");

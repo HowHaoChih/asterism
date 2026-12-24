@@ -98,7 +98,7 @@ describe("Release Radar: impact dialog", () => {
 
   it.each(["zh-TW", "zh-CN", "en", "ja", "ko"] as const)("%s: the button name starts with its visible text", (locale) => {
     renderRadar([item()], locale);
-    const button = document.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+    const button = document.querySelector<HTMLButtonElement>('li button[aria-haspopup="dialog"]')!;
     const visible = button.textContent!.trim();
     expect(visible).not.toBe("");
     expect(button.getAttribute("aria-label")).toBe(`${visible}: acme/one v2.1.0`);

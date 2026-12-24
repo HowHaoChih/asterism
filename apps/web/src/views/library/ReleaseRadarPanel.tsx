@@ -1,8 +1,10 @@
-import { Suspense, useMemo, useState } from "react";
-import { ArrowRight, ArrowUpRight, Broadcast, Pulse } from "@phosphor-icons/react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight, ArrowUpRight, Broadcast, CalendarCheck, Pulse, Rss } from "@phosphor-icons/react";
 import type { ReleaseRadarItem, ReleaseRadarState, SupportedLocale } from "@asterism/core";
 import { formatRelativeTime } from "../../lib/format";
 import { lazyView } from "../../lib/lazyView";
+import { prefersReducedMotion } from "../../lib/motion";
+import { repoKey } from "../../store/starCollections";
 import type { ReleaseScanOutcome } from "../../store/useStarManager";
 import { LibraryEmpty } from "./LibraryEmpty";
 import { EditorialText } from "../../components/EditorialText";
@@ -22,6 +24,33 @@ const PAGE_SIZE = 40;
 const ReleaseImpactModal = lazyView(() =>
   import("../../components/ReleaseImpactModal").then((m) => m.ReleaseImpactModal),
 );
+
+const ReleaseCadenceHost = lazyView(() =>
+  import("./ReleaseCadenceHost").then((m) => m.ReleaseCadenceHost),
+);
+
+const SyndicationFeedHost = lazyView(() =>
+  import("./SyndicationFeedHost").then((m) => m.SyndicationFeedHost),
+);
+
+/** The other texts of both tools load with them. */
+const BRIEF_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "每週升級簡報",
+  "zh-CN": "每周升级简报",
+  en: "Weekly upgrade brief",
+  ja: "週次アップグレード概要",
+  ko: "주간 업그레이드 브리핑",
+};
+const FEED_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "訂閱源工作室",
+  "zh-CN": "订阅源工作室",
+  en: "Feed studio",
+  ja: "フィードスタジオ",
+  ko: "피드 스튜디오",
+};
+
+const BRIEF_ID = "release-cadence-brief";
+const TOOL_STYLE = { height: 30, padding: "0 10px", fontSize: 12.5 };
 
 const IMPACT_LABEL: Record<SupportedLocale, string> = {
   "zh-TW": "影響分析",
@@ -165,12 +194,46 @@ export function ReleaseRadarPanel({
   const [filter, setFilter] = useState<ReleaseFilter>("all");
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [impact, setImpact] = useState<ReleaseRadarItem | null>(null);
+  const [briefOpen, setBriefOpen] = useState(false);
+  const [feedOpen, setFeedOpen] = useState(false);
+  // A new object each time, so picking the same repository again moves the focus again.
+  const [target, setTarget] = useState<{ fullName: string } | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const impactReport = useMemo(() => impact && releaseReport(impact), [impact]);
   const shown = useMemo(() => filterReleases(items, filter), [items, filter]);
   const outcome = report === "failed" ? null : report;
   const checked = Object.keys(radar?.seen ?? {}).length;
   // The empty state brings its own scan button, and there is nothing to filter yet.
   const hasReleases = Boolean(radar?.items.length);
+  // Repositories without a recent release are a finding too.
+  const hasBrief =
+    hasReleases || Object.values(radar?.seen ?? {}).some((entry) => entry.lastSeenTag);
+
+  useEffect(() => {
+    if (!target) return;
+    const card = Array.from(listRef.current?.children ?? []).find(
+      (child) => (child as HTMLElement).dataset.repo === target.fullName,
+    );
+    card?.querySelector("button")?.focus({ preventScroll: true });
+    card?.scrollIntoView({ block: "center", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  }, [target]);
+
+  /** Moves to the card of the repository; one without a card opens on its own. */
+  const selectRepo = (fullName: string) => {
+    const index = filterReleases(items, "all").findIndex((item) => item.fullName === fullName);
+    if (index >= 0) {
+      setFilter("all");
+      setLimit((current) => Math.max(current, index + 1));
+      setTarget({ fullName });
+      return;
+    }
+    const known =
+      radar?.items.some((item) => item.fullName === fullName) ||
+      radar?.seen[repoKey(fullName)]?.fullName === fullName;
+    if (known) onOpen(fullName);
+    // Older data has the name in lower case only, which the library cannot look up.
+    else window.open(`https://github.com/${fullName}`, "_blank", "noopener,noreferrer");
+  };
 
   return (
     <div>
@@ -211,6 +274,34 @@ export function ReleaseRadarPanel({
               : tr("library.radar.never")}
           </span>
           {checked > 0 && <span>{tr("library.radar.tracked", { count: checked })}</span>}
+          {hasBrief && (
+            <button
+              type="button"
+              data-testid="release-brief-toggle"
+              aria-expanded={briefOpen}
+              aria-controls={briefOpen ? BRIEF_ID : undefined}
+              onClick={() => setBriefOpen(!briefOpen)}
+              className="btn-secondary"
+              style={TOOL_STYLE}
+            >
+              <CalendarCheck size={14} weight="regular" aria-hidden="true" />
+              {BRIEF_LABEL[locale]}
+            </button>
+          )}
+          {hasReleases && (
+            <button
+              type="button"
+              data-testid="release-feed-open"
+              aria-haspopup="dialog"
+              title="JSON Feed 1.1 / RSS 2.0 / Atom 1.0"
+              onClick={() => setFeedOpen(true)}
+              className="btn-secondary"
+              style={TOOL_STYLE}
+            >
+              <Rss size={14} weight="regular" aria-hidden="true" />
+              {FEED_LABEL[locale]}
+            </button>
+          )}
           {hasReleases && (
             <button
               type="button"
@@ -257,6 +348,14 @@ export function ReleaseRadarPanel({
         )}
       </div>
 
+      {briefOpen && hasBrief && (
+        <div id={BRIEF_ID}>
+          <Suspense fallback={<div aria-hidden className="card-surface mb-4 min-h-[320px]" />}>
+            <ReleaseCadenceHost radar={radar} locale={locale} onSelectRepo={selectRepo} />
+          </Suspense>
+        </div>
+      )}
+
       {shown.length === 0 ? (
         hasReleases ? (
           <LibraryEmpty title={tr("library.radar.emptyFilter")} />
@@ -276,7 +375,7 @@ export function ReleaseRadarPanel({
           </fieldset>
         )
       ) : (
-        <ul className="card-surface m-0 list-none p-0">
+        <ul ref={listRef} className="card-surface m-0 list-none p-0">
           {shown.slice(0, limit).map((item) => (
             <ReleaseCard
               key={`${item.fullName}@${item.tagName}`}
@@ -300,6 +399,11 @@ export function ReleaseRadarPanel({
             {tr("library.showMore", { count: Math.min(PAGE_SIZE, shown.length - limit) })}
           </button>
         </div>
+      )}
+      {feedOpen && (
+        <Suspense fallback={null}>
+          <SyndicationFeedHost locale={locale} releases={shown} onClose={() => setFeedOpen(false)} />
+        </Suspense>
       )}
       {impact && (
         <Suspense fallback={null}>

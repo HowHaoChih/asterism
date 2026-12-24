@@ -273,7 +273,8 @@ interface StorageCompactionReport {
   are left alone. Missing folders count as empty.
 - A file that another program holds open stays and does not stop the rest. It is recorded in the
   diagnostics report as `storage_compaction_incomplete`.
-- `compactStorage` in `apps/web/src/adapters/tauri.ts` wraps the command. No screen uses it yet.
+- `compactStorage` in `apps/web/src/adapters/tauri.ts` wraps the command. Settings calls it with 30
+  days and shows what was freed.
 
 ## Diagnostics report
 
@@ -306,8 +307,8 @@ interface DesktopDiagnosticsReport {
   can name a host, a repository or a person. Cancelled requests are not recorded.
 - In Rust, add a failure with `log_warning`, `track` or `record_error`. Never pass text the user
   wrote or chose: the redaction cannot recognize it.
-- `exportDesktopDiagnosticsReport` in `apps/web/src/adapters/tauri.ts` wraps the command. No screen
-  shows the report yet.
+- `exportDesktopDiagnosticsReport` in `apps/web/src/adapters/tauri.ts` wraps the command. Settings
+  copies the report to the clipboard.
 
 ## Window theme
 

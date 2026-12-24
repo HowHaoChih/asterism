@@ -219,10 +219,85 @@ describe("desktop", () => {
     expect((view.getByTestId("backup-restore-submit") as HTMLButtonElement).disabled).toBe(true);
   });
 
+  describe("maintenance", () => {
+    const COMPACTED = {
+      maxAgeDays: 30,
+      removedCacheFiles: 1200,
+      removedTempFiles: 3,
+      prunedBackupFiles: 1,
+      freedBytes: 1_572_864,
+      remainingCacheBytes: 0,
+      remainingBackupCount: 5,
+    };
+    const REPORT = { generatedUnixMs: 1, appVersion: "0.1.0", os: "windows", arch: "x86_64", storageHealth: HEALTH, recentErrors: [] };
+    const statusText = (view: Awaited<ReturnType<typeof renderSection>>) =>
+      view.getByTestId("maintenance-status").textContent;
+    const stubClipboard = (writeText: (text: string) => Promise<void>) =>
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+
+    it("compacts with a 30 day limit, says what was freed and refreshes the numbers", async () => {
+      native.compact_storage = COMPACTED;
+      const view = await renderSection();
+      native.get_storage_health = { ...HEALTH, cacheTotalBytes: 0 };
+      order = [];
+      fireEvent.click(view.getByTestId("storage-compact"));
+      fireEvent.click(view.getByTestId("storage-compact"));
+      await waitFor(() => expect(statusText(view)).toBe("Freed 1.5 MB. Files removed: 1,204."));
+      expect(order).toEqual(["compact_storage", "get_storage_health"]);
+      expect(calls("compact_storage")[0]![1]).toEqual({ maxAgeDays: 30 });
+      expect(view.getByTestId("storage-health-cache").textContent).toContain("0 B");
+    });
+
+    it("says when nothing had to go, and when it failed", async () => {
+      native.compact_storage = { ...COMPACTED, removedCacheFiles: 0, removedTempFiles: 0, prunedBackupFiles: 0, freedBytes: 0 };
+      const view = await renderSection();
+      fireEvent.click(view.getByTestId("storage-compact"));
+      await waitFor(() => expect(statusText(view)).toBe("Nothing to clean up."));
+      native.compact_storage = new Error("C:\\Users\\ann is locked");
+      fireEvent.click(view.getByTestId("storage-compact"));
+      await waitFor(() => expect(statusText(view)).toBe("Could not compact the storage. Try again."));
+      expect(view.container.textContent).not.toContain("ann");
+    });
+
+    it("copies the diagnostics as JSON and asks for a look before posting", async () => {
+      const writeText = vi.fn(async (_text: string) => {});
+      stubClipboard(writeText);
+      native.export_diagnostics_report = REPORT;
+      const view = await renderSection();
+      fireEvent.click(view.getByTestId("diagnostics-copy"));
+      await waitFor(() => expect(statusText(view)).toContain("Credentials and paths are removed"));
+      expect(JSON.parse(writeText.mock.calls[0]![0])).toEqual(REPORT);
+    });
+
+    it("keeps a report the clipboard refused for the next click", async () => {
+      const writeText = vi.fn(async (_text: string) => {}).mockRejectedValueOnce(new Error("denied"));
+      stubClipboard(writeText);
+      native.export_diagnostics_report = REPORT;
+      const view = await renderSection();
+      fireEvent.click(view.getByTestId("diagnostics-copy"));
+      await waitFor(() => expect(statusText(view)).toContain("Press the button again"));
+      fireEvent.click(view.getByTestId("diagnostics-copy"));
+      await waitFor(() => expect(statusText(view)).toContain("Diagnostics copied"));
+      expect(calls("export_diagnostics_report")).toHaveLength(1);
+    });
+
+    it("copies nothing when there is no report", async () => {
+      const writeText = vi.fn(async (_text: string) => {});
+      stubClipboard(writeText);
+      native.export_diagnostics_report = new Error("nope");
+      const view = await renderSection();
+      fireEvent.click(view.getByTestId("diagnostics-copy"));
+      await waitFor(() => expect(statusText(view)).toContain("Could not create"));
+      expect(writeText).not.toHaveBeenCalled();
+    });
+  });
+
   it.each(LOCALES)("has its own text in %s", async (locale) => {
     const view = await renderSection(locale);
     if (locale !== "en") {
       expect(view.getByTestId("backup-create").textContent).not.toBe("Create snapshot now");
+      expect(view.getByTestId("storage-compact").textContent).not.toBe("Compact cache and temp files");
+      expect(view.getByTestId("diagnostics-copy").textContent).not.toBe("Copy redacted diagnostics");
     }
     expect(view.container.textContent).not.toContain("undefined");
   });
@@ -270,6 +345,8 @@ describe("web", () => {
     await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 10))));
     expect(view.getByTestId("backup-web").textContent).toContain("desktop app feature");
     expect(view.queryByTestId("backup-create")).toBeNull();
+    expect(view.queryByTestId("storage-compact")).toBeNull();
+    expect(view.queryByTestId("diagnostics-copy")).toBeNull();
     fireEvent.click(view.getByTestId("backup-go-to-data"));
     expect(document.activeElement?.id).toBe("settings-section-data");
     expect(invoke).not.toHaveBeenCalled();

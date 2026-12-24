@@ -342,10 +342,12 @@ function normalizeReleaseSeen(value: unknown): ReleaseRadarSeen | undefined {
   if (typeof value === "string") return { lastSeenTag: value || null, previousTag: null };
   if (!isPlainRecord(value)) return undefined;
   const checkedAt = asIsoDate(value.checkedAt);
+  const fullName = asString(value.fullName, "").trim();
   return {
     lastSeenTag: asString(value.lastSeenTag, "") || null,
     previousTag: asString(value.previousTag, "") || null,
     ...(checkedAt ? { checkedAt } : {}),
+    ...(REPO_FULL_NAME_RE.test(fullName) ? { fullName } : {}),
   };
 }
 

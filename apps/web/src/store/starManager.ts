@@ -397,12 +397,12 @@ export function applyReleaseScan(
     if (library.has(key)) seen[key] = entry;
   }
   for (const [name, entry] of Object.entries(result.seen)) {
-    seen[repoKey(name)] = { ...entry, checkedAt: now };
+    seen[repoKey(name)] = { ...entry, checkedAt: now, fullName: name };
   }
   // Failures count as checked: a deleted repo must not stay at the front of the queue.
   for (const name of [...result.noRelease, ...failed]) {
     const key = repoKey(name);
-    seen[key] = { ...(seen[key] ?? { lastSeenTag: null, previousTag: null }), checkedAt: now };
+    seen[key] = { ...(seen[key] ?? { lastSeenTag: null, previousTag: null }), checkedAt: now, fullName: name };
   }
 
   const replaced = new Set(answered.map(repoKey));
