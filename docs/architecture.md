@@ -12,7 +12,7 @@ apps/web (React 19 + Vite 8 + Tailwind CSS 4)
    ├── src/adapters/browser.ts  IndexedDB StoragePort (sliced state, CAS, recovery slots) + localStorage SecretPort
    ├── src/adapters/tauri.ts    TauriHttpPort / TauriStoragePort / TauriSecretPort + desktop bootstrap
    ├── src/i18n/                Lazy locale loader, 5-locale dictionaries, core error-code translation
-   ├── src/build/               phosphorWeights Vite plugin
+   ├── src/build/               phosphorWeights and fontScale Vite plugins
    ├── src/components/         Sidebar, TriageDrawer, MarkdownReader, CommandPalette (Cmd/Ctrl+K), QuickCaptureDialog,
    │                           ShareCardDialog, TastePassportDialog, WeeklyDigestModal, SafetyConfirmDialog,
    │                           plus the lazy-loaded studios and drawer sections (§4.4)
@@ -193,11 +193,11 @@ The Star Manager turns the merged set of *all* GitHub Stars and the Asterism col
 
 | Module | Responsibility |
 | --- | --- |
-| `graphql.ts` | Batches avatar and repository metadata through the GitHub GraphQL API (`GRAPHQL_BATCH_SIZE = 40`, hydration capped at `DEFAULT_HYDRATE_MAX_REPOS = 400`), keeps a freshness patch per repository, and detects repos that broke out of their usual star band. |
+| `graphql.ts` | Batches avatar and repository metadata through the GitHub GraphQL API (`GRAPHQL_BATCH_SIZE = 40`, hydration capped at `DEFAULT_HYDRATE_MAX_REPOS = 400`), keeps a freshness patch per repository including `hasSecurityPolicy` (`isSecurityPolicyEnabled`), asks for the policy alone on repositories whose other fields came from REST, and detects repos that broke out of their usual star band. |
 | `embeddings.ts` | Computes local semantic vectors (sparse feature vectors with IDF weights, or dense vectors from an Ollama embedding endpoint), ranks similar repositories by cosine similarity, and clusters tools that belong together. No embedding leaves the machine. |
 | `smartLists.ts` | Declarative rules for dynamic lists (untagged, recently active, my toolbox, want to try, with notes, stale, archived) plus the per-repository usage stage (`inbox`, `want-to-try`, `using`, `reference`) and list counting. |
 | `autoTagger.ts` | Deterministic tag rules first (`topic`, `language`, `description`, `name`, `curated-list` evidence), optional LLM tagging in batches of `AUTO_TAG_LLM_BATCH_SIZE = 10`, tag canonicalization against the existing vocabulary, and cancellable progress. |
-| `releaseRadar.ts` | Scans releases for the tracked repositories in batches of `RELEASE_RADAR_BATCH_SIZE = 30` with `RELEASE_RADAR_REST_CONCURRENCY = 3`, parses semver tags, classifies the impact (`major`, `minor`, `patch`, `prerelease`, `initial`) and keeps a release excerpt. |
+| `releaseRadar.ts` | Scans releases for the tracked repositories in batches of `RELEASE_RADAR_BATCH_SIZE = 30` with `RELEASE_RADAR_REST_CONCURRENCY = 3`, parses semver tags, classifies the impact (`major`, `minor`, `patch`, `prerelease`, `initial`) and keeps a release excerpt. With a token, the same GraphQL request also reads the 20 newest releases without their notes, and up to 6 of them are stored per repository so that `releaseCadencePlanner.ts` can work out release intervals. An anonymous scan only reads the latest release. |
 | `librarySearch.ts` | Parses the structured library query language — `lang:`/`language:`, `#tag`, `list:`, `stars:` (with `>`/`>=`/`<`/`<=`), `is:`, `has:`, `status:`, `@curator`, `-` negation — and runs a ranked full-text search over name, description, topics, notes, tags, summary and brief. With the `semantic` option it adds repositories related in meaning after the exact matches (at most 50, score 0.45 or higher by default); filters, negated terms and quoted phrases still apply literally. `findSimilarStarredRepos` ranks the library against one repository and names the shared concepts. Both use the local word statistics of `embeddings.ts`, without a model or network request. The command palette uses the hybrid search, and the similar tools of the deep reading drawer come from `findSimilarStarredRepos`. |
 | `gistSync.ts` | Builds, validates and merges the private Gist sync payload (tastemakers, decisions, annotations, taste memory, collections, usage stages, smart lists, saved views, curation rules, star history), redacts credentials and local paths (also when invisible characters split them), refuses the upload if the final scan still finds one, and applies the merged result on pull. The merge works on the local and the remote copy: tags and collection contents are united, notes are never dropped, other fields follow the newest change, and removals travel as timestamped tombstones. Tombstones cover people, collections, saved views, undone decisions, removed tags and collection members, so a stale device cannot bring a removed item back unless it was changed after the removal. Writes always send `public: false`, and public Gists are refused as a source. The web app pulls and merges the Gist before every push. |
 | `githubListsSync.ts` | Merges custom collections with native GitHub Star Lists over GraphQL. The merge is a union: nothing is removed on either side, and nothing is pushed unless the remote lists were read completely. |
@@ -217,17 +217,19 @@ The web layer keeps the state and network side in `apps/web/src/store`: `useStar
 
 - **Weekly brief** (`weeklyBrief.ts`, `components/WeeklyDigestModal.tsx`): `buildWeeklyBriefDeterministic` derives consensus, gems, rising topics, curators, releases and dormant saves from local data, with copy in all five locales. `synthesizeWeeklyBriefWithLlm` may rewrite only the headline and executive summary, and its text is discarded when it contains anything that cannot be traced back to those facts. `renderWeeklyBriefMarkdown` produces the Markdown for copy and download.
 - **Star history** (`starHistory.ts`, `components/StarSparkline.tsx`): each sync records at most one `{date, stars}` observation per repository per UTC day, only for repositories GitHub returned in that sync. Up to 30 points are kept for each of up to 500 repositories. Nothing is interpolated or back-filled, and no curve is drawn below three points.
+- **Daily brief** (`dailyBrief.ts`, `views/explore/DailyBriefHost.tsx`, `components/DailyBriefCard.tsx`): plans one local day from the library, the reading queue and the spaced reviews. It gives at most three actions, each about another project except the one that groups the due reviews, plus alerts for archived projects, major releases, missing maintenance and missing licenses. What the reader uses comes before what they want to read, and that before what is merely saved. Among equally urgent projects the day decides, so the same records and day always give the same brief. The engine learns whether a note exists, never its text, and the Markdown summary holds counts but no project names. It sends no request, and major releases are only known after a Release Radar check.
 
 ## 4.3 Reading and Sharing Surfaces
 
 - **README reader** (`components/MarkdownReader.tsx`): parses Markdown into React elements and never injects HTML. Only `http` and `https` links become anchors; other schemes stay plain text. The source is cut at 40,000 characters.
+- **Release notes reader** (`releaseNotesReader.ts`, `components/ReleaseNotesSection.tsx`, `store/githubReleaseNotesReader.ts`): opening the section reads the 20 latest releases of the project through `GitHubClient`, if live mode has a GitHub connection. Otherwise, or after a failure, the reader can paste a changelog or JSON, or open a file of at most 2 MiB. Notes become plain lines with only code and bold; HTML, images and link targets are dropped and credentials masked. Security, breaking, migration and deprecation notes are found by text rules in English, Chinese, Japanese and Korean, which can miss a note or mark one too many.
 - **Quick Capture** (`components/QuickCaptureDialog.tsx`, `lib/repoUrlParser.ts`): accepts up to 10 entries as `owner/repo`, GitHub URLs, SSH remotes or Markdown links, and rejects other hosts.
 - **Share cards** (`components/shareCardSvg.ts`): builds a 1200×630 SVG as a string in one of three themes. Text is redacted, wrapped and escaped before it is drawn, and PNG export renders at 2×.
 - **Taste Passport and curation momentum** (`components/TastePassportDialog.tsx`, `components/CurationMomentumCard.tsx`): a shareable profile card with an option to hide the account name, and a heatmap of the last 84 days. Both are drawn locally as SVG.
 
 ## 4.4 Evaluation, Reading and Review Engines
 
-The engines below share one contract. They are pure TypeScript without DOM or I/O, use no model, and give the same result for the same input and reference time. Unknown facts stay unknown instead of counting as good or bad. Exports that contain project text mask anything shaped like a credential, while the summaries of the weekly review, the visit recap, the reading log and the sync budget hold only numbers and dates. Each web surface is a lazy chunk that loads on first use.
+The engines below share one contract. They are pure TypeScript without DOM or I/O, use no model, and give the same result for the same input and reference time. Unknown facts stay unknown instead of counting as good or bad. Exports that contain project text mask anything shaped like a credential, while the summaries of the daily brief, the weekly review, the visit recap, the reading log and the sync budget hold only their own wording, numbers and dates. Each web surface is a lazy chunk that loads on first use.
 
 | Area | Core modules | Where it appears |
 | --- | --- | --- |
@@ -235,16 +237,19 @@ The engines below share one contract. They are pure TypeScript without DOM or I/
 | Dependencies | `stackManifestMatcher.ts` (`package.json`, `Cargo.toml`, `pyproject.toml`, `go.mod`; at most 512 KiB), `sbomGenerator.ts` (direct dependencies as CycloneDX 1.5 JSON, SPDX 2.3 tag-value or Markdown) | Drawer and Library |
 | Release notes | `releaseNotesReader.ts` (recent releases as a timeline; marks security, breaking, migration and deprecation notes by text rules) | Drawer |
 | Contributing | `contributionRadar.ts` (ranks open issues from GitHub search), `contributionBlueprint.ts` (first-contribution plan from stored metadata) | Explore; drawer |
+| Daily plan | `dailyBrief.ts` (up to three actions for one local day, §4.2) | Explore, above the list |
 | Reading | `focusSessionPlanner.ts`, `focusTimer.ts`, `readingSessionLog.ts`, `spacedReview.ts` (1, 3, 7, 14, 30, 60 and 120 days), `learningPathBuilder.ts` | Reading queue; learning paths also in People |
-| Review | `weeklyReviewPlanner.ts` (capped plan per ISO week, follows the spaced review schedule), `sinceLastVisit.ts` (compares two library snapshots) | Command palette |
+| Review | `weeklyReviewPlanner.ts` (capped plan per ISO week, follows the spaced review schedule), `sinceLastVisit.ts` (compares two library snapshots), `curationHabitGoals.ts` (weekly targets and streaks), `notesJournalSearch.ts` | Command palette |
+| Library upkeep | `libraryHealthReport.ts`, `forkDuplicateAuditor.ts`, `starLibraryChangelog.ts` (compares with a saved baseline), `tagTaxonomyOrganizer.ts`, `libraryGrowthTimeline.ts` | Library: Cleanup Studio, tag studio, growth chart |
+| Releases | `releaseCadencePlanner.ts` (weekly upgrade brief), `releaseImpact.ts` | Library → Release Radar |
 | Taste | `tasteTwin.ts` (star and topic similarity with one other person) | People |
-| Import | `starImporter.ts`, `bookmarkImporter.ts`, `awesomeListImporter.ts`, `githubStarLists.ts` (one-time import with list names as tags; the two-way sync is `githubListsSync.ts`) | Library → Import stars |
+| Import | `starImporter.ts`, `bookmarkImporter.ts`, `awesomeListImporter.ts`, `githubStarLists.ts` (one-time import with list names as tags and, if switched on, as collections; it only adds, and the two-way sync is `githubListsSync.ts`) | Library → Import stars |
 | Export | `libraryDataExport.ts` (CSV, JSON), `awesomeReadmeGenerator.ts`, `licenseNoticeGenerator.ts`, `syndicationFeeds.ts` (RSS 2.0, JSON Feed 1.1), `notesVaultExport.ts`, `collectionShowcaseHtml.ts` | Library → Export |
 | Transparency | `privacyFootprint.ts`, `githubSyncBudget.ts`, `backupArchiveDoctor.ts` | Settings |
 
 Most of these engines only read data that is already stored. Four features send requests, all through the existing `GitHubClient` and only to `api.github.com`: Contribution Radar searches issues and repositories, Taste Twin can read the public stars of an account, the Star Lists import can read the reader's own lists, and the release notes section reads the latest releases of one project once it is opened. The sync budget reads `GET /rate_limit` once its section is opened. The token stays inside the store and never reaches a dialog.
 
-Two limits are deliberate. The supply-chain check has no data on security policies or advisories, so both always ask for a manual check and the verdict never reads "Ready to adopt". The scores are heuristics over public metadata and replace neither a security audit nor legal advice.
+Two limits are deliberate. The supply-chain check knows whether GitHub reports a security policy: a missing policy fails that check and an unknown one warns, while open security advisories stay unqueried because GitHub shows their count only to maintainers. The advisory check therefore always warns, and even "Ready to adopt" (no failed check and at most one warning) does not mean the project is free of vulnerabilities. The scores are heuristics over public metadata and replace neither a security audit nor legal advice.
 
 ## 5. Hybrid Deterministic + Agentic Design
 
@@ -260,12 +265,12 @@ The web app is split into four views that share one page frame (`docs/design-sys
 
 | View | Modules | Responsibility |
 | --- | --- | --- |
-| Explore | `views/ExploreView.tsx`, `views/explore/*` | Four signal streams (consensus, gems, for-you, trending), the weekly brief reader, Focus triage (`ZenTriageModal.tsx`, batches of 15), batch selection and the batch action bar, the deep reading drawer with community heat and similar tools from the user's own library (`components/SimilarStarredList.tsx`). |
+| Explore | `views/ExploreView.tsx`, `views/explore/*` | Four signal streams (consensus, gems, for-you, trending), the daily brief, cross-community gems and Contribution Radar above the list, the weekly brief reader, Focus triage (`ZenTriageModal.tsx`, batches of 15), batch selection and the batch action bar, the deep reading drawer with community heat and similar tools from the user's own library (`components/SimilarStarredList.tsx`). |
 | Library | `views/LibraryView.tsx`, `views/library/*` | The dual-column star workspace: the dynamic smart-list rail plus the unified list of GitHub Stars and Asterism entries, the structured search bar, collection menus, the release-radar panel, the cluster view, the language spectrum (`LanguageSpectrumBar.tsx`), the cleanup wizard (`CleanupStudioDialog.tsx`), the Auto rules dialog (`CurationRulesDialog.tsx`) and the export studio. |
 | People | `views/PeopleView.tsx`, `views/people/*` | Tastemaker roster, people discovery, the taste profile, the interactive constellation graph (distance is taste match, from shared stars, keeps and consensus; lines open shared stars, a double click focuses), the interactive SVG taste timeline (topics or languages over the last six months), the curator insights panel (`CuratorInsightsCard.tsx`) and the export menu. |
 | Settings | `views/SettingsView.tsx`, `views/settings/*` | Grouped preference cards, including the Gist sync section that pushes and pulls the private sync gist. |
 
-`components/CommandPalette.tsx` is mounted globally and opens with `Cmd`/`Ctrl` + `K`; it searches actions, repositories and tastemakers from one index and is reachable even with an empty query.
+`components/CommandPalette.tsx` is mounted globally and opens with `Cmd`/`Ctrl` + `K`; it searches actions, repositories and tastemakers from one index. With an empty query it lists the repositories opened this session, the most used commands and then all other commands in groups. `lib/paletteHistory.ts` keeps the usage on the device: command names, scores and times, but no search text.
 
 ## 6. Persistence & Multi-Tab Behavior
 
@@ -296,10 +301,16 @@ Progress that belongs to one device is kept outside `AsterismState`, in small va
 | `asterism:spaced-review` | Review level and dates per project (up to 500) |
 | `asterism:reading-sessions` | Finished focus blocks and breaks (up to 2,000) |
 | `asterism:weekly-review:<library>` | Plan and check marks of recent weeks |
+| `asterism:daily-brief:<library>` | Local days on which the daily brief was marked as done (up to 14 dates) |
 | `asterism:last-visit:<library>` | Public facts of the library at the last visit marked as seen |
 | `asterism:decision-reviews` | Review interval and dates per kept project |
 | `asterism:contribution-blueprints` | Finished contribution steps per project |
 | `asterism:signal-watchlist` | Watch rules and read alerts |
+| `asterism:library-changelog-baseline` | Public facts of the library that Cleanup Studio compares with, and the number of tags per project |
+| `asterism:curation-habit-goals` | Weekly targets of the curation habit studio |
+| `asterism:palette-history` | Names of used palette commands with a score and a time (up to 40) |
+
+Interface preferences are kept the same way: `asterism:appearance-preferences`, `asterism:list-density`, `asterism:explore-filter-presets`, `asterism:onboarding-checklist`, `asterism_theme` and `asterism_ui_language`.
 
 The privacy footprint in Settings measures these entries by category. A new `asterism` key needs a category there; a test fails without one.
 
@@ -323,7 +334,7 @@ The privacy footprint in Settings measures these entries by category. A new `ast
 - **401 handling**: any 401 records a shared `authFailure` (`GitHubApiError`, kind `auth`, code `github.invalidToken`, message telling the user to replace or clear the token). Queued and future requests throw that error immediately; the UI translates `github.invalidToken` and the Settings verification reports quota/connection.
 - **Per-login failures**: 403 forbidden, 404 missing, 5xx, invalid JSON, and other non-fatal errors for a single login are collected into `failures` (with `code`/`params`) instead of being swallowed or aborting the whole sync; the store builds a failure summary (up to 3 names listed) and the Explore banner/toast report who failed.
 - **Two-way account sync**: in live mode with GitHub credentials, keeping a repository stars it and adding or removing a tracked person follows or unfollows them. Both are on unless switched off. Star Lists sync and automatic Gist backup after a star sync are off unless switched on.
-- **Offline outbox**: star, follow, Star Lists and Gist changes that fail for a transient reason (network, rate limit) are queued in the saved state by [`packages/core/src/syncQueue.ts`](../packages/core/src/syncQueue.ts). Opposing operations coalesce, retries back off from 15 s to 30 min, and after 5 failed attempts an operation is set aside for a manual retry in Settings.
+- **Offline outbox**: star, follow, Star Lists and Gist changes that fail for a transient reason (network, rate limit) are queued in the saved state by [`packages/core/src/syncQueue.ts`](../packages/core/src/syncQueue.ts) and drained through [`apps/web/src/store/offlineSyncQueue.ts`](../apps/web/src/store/offlineSyncQueue.ts). Opposing operations coalesce, retries back off from 15 s to 15 min in the web app (the core default cap is 30 min), and after 5 failed attempts an operation is set aside for a manual retry in Settings. A change that GitHub rejects for good (404, 410 or 422) is set aside at once, so it does not hold up the others.
 - **UI error classification**: [`apps/web/src/store/syncError.ts`](../apps/web/src/store/syncError.ts) classifies errors (by kind, stable code, message, and remaining quota) as rate-limited or generic and derives a retry timestamp from `x-ratelimit-reset`; [`apps/web/src/store/syncFailures.ts`](../apps/web/src/store/syncFailures.ts) formats per-login failures. The Explore banner stays until dismissed or a successful retry.
 
 Error/progress codes are defined in [`packages/core/src/errorCodes.ts`](../packages/core/src/errorCodes.ts): `GITHUB_ERROR_CODES` (`github.*`), `SYNC_PROGRESS_CODES` (`sync.progress.*`), and `STORAGE_ERROR_CODES` (`storage_conflict`).
@@ -354,6 +365,8 @@ Supported locales are `zh-TW`, `zh-CN`, `en`, `ja`, and `ko`.
 - **Phosphor icon weight pruning**: `@phosphor-icons/react` ships six weights per icon in a single `new Map([...])`. [`apps/web/src/build/phosphorWeights.ts`](../apps/web/src/build/phosphorWeights.ts) is a Vite plugin (`enforce: "pre"`) that rewrites `node_modules/@phosphor-icons/react/dist/defs/<Icon>.es.js` to keep only `PHOSPHOR_ICON_WEIGHTS = ["regular", "bold", "fill"]`; rendered markup is otherwise byte-identical. Vite also splits `@phosphor-icons` into `vendor-icons`, React into `vendor-react`.
   - **When upgrading `@phosphor-icons/react`**: run `pnpm --filter @asterism/web test -- src/build/phosphorWeights.test.ts`. Its tests parse the upstream `new Map([...])` shape, verify real icon path data is untouched, and scan `apps/web/src` for every `weight="..."` / `weight={"..."}` literal to fail if the UI starts using a weight outside `PHOSPHOR_ICON_WEIGHTS`. If upstream changes the defs module format, `parseWeightMap` returns `null` and the tests fail, signalling the plugin regex/parser needs updating. If you add a new weight to the UI, add it to `PHOSPHOR_ICON_WEIGHTS` too.
 - **Lazy chunks & cache**: demo snapshot is loaded lazily via `packages/core/src/demo/loader.ts` (`loadDemoState`, `loadDemoTrendingSeed`); non-default locale dictionaries are lazy chunks; the GitHub HTTP cache is LRU-bounded (300 entries on the web, 2,000 entries / 128 MiB on the desktop) with throttled access touches and slim list payloads.
+- **Chunk groups and budgets**: `apps/web/vite.config.ts` groups the code the app loads at startup (`core-github`, `vendor-core`, `app-store`, `app-shell`, `explore-tools`); code that only lazy views use stays with those views. After `pnpm build`, `scripts/check-bundle-budgets.mjs` fails the build if the entry chunk reaches 150 kB, any other chunk 450 kB, or if chunks import each other in a circle.
+- **Fast paths for text and dates**: `textScan.ts` and `isoTime.ts` are internal helpers of core. They skip the credential rules for text that cannot contain a credential, and read and write common UTC dates without a regular expression. Tests check that both give the results of the full rules. A new token format in `SECRET_PATTERNS` also needs its marker in `textScan.ts`.
 
 ## 10. Offline Verification & Eval Harness
 
