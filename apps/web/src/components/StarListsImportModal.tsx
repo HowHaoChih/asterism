@@ -5,8 +5,9 @@
  * parses (`onParse`), reads (`onFetch`) and saves (`onImport`); this file never sees a token.
  *
  * Every row stands for one repository in one list, so a repository in two lists has two boxes and
- * gets the tags of the ticked ones. Repository names and links were validated by the parser, and
- * all of it is rendered as text.
+ * gets the tags of the ticked ones. On request each list also becomes a collection, or fills the
+ * one that has its name; nothing is ever taken out of a collection. Repository names and links
+ * were validated by the parser, and all of it is rendered as text.
  */
 import {
   useEffect,
@@ -32,11 +33,15 @@ import {
   describeStarListsNotes,
   exceedsStarListsLimit,
   getStarListsCopy,
+  planStarListsCollections,
   planStarListsImport,
   selectAllStarLists,
   STAR_LISTS_MAX_BYTES,
   STAR_LIST_MAX_NAME_LENGTH,
   starListTag,
+  type StarListsCollection,
+  type StarListsCollectionAddition,
+  type StarListsCollectionRow,
   type StarListsImportEntry,
   type StarListsList,
   type StarListsPreview,
@@ -63,8 +68,13 @@ export interface StarListsImportModalProps {
   onParse: (text: string) => StarListsResult;
   /** Reads the lists of the connected account; missing without a GitHub connection. */
   onFetch?: (signal: AbortSignal) => Promise<StarListsFetchOutcome>;
-  /** Saves the additions and closes the dialog. */
-  onImport: (entries: readonly StarListsImportEntry[]) => void | Promise<void>;
+  /** The user's collections, to tell new ones from those that are added to. */
+  collections?: readonly StarListsCollection[];
+  /** Saves the additions and closes the dialog. `collections` is empty unless asked for. */
+  onImport: (
+    entries: readonly StarListsImportEntry[],
+    collections: readonly StarListsCollectionAddition[],
+  ) => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -101,6 +111,8 @@ interface ListSectionProps {
   picked: ReadonlySet<string>;
   /** Null while tags are switched off. */
   tag: string | null;
+  /** Null while collections are switched off; `name` is what the field shows. */
+  collection: { name: string; row: StarListsCollectionRow } | null;
   open: boolean;
   busy: boolean;
   copy: StarListsImportStrings;
@@ -109,6 +121,19 @@ interface ListSectionProps {
   onToggleOpen: () => void;
   onPick: (keys: ReadonlySet<string>) => void;
   onTag: (tag: string) => void;
+  onCollection: (name: string) => void;
+}
+
+function collectionStatus(
+  { name, isNew, addCount, presentCount }: StarListsCollectionRow,
+  copy: StarListsImportStrings,
+  format: (value: number) => string,
+): string {
+  if (!name) return "";
+  if (addCount === 0) return isNew ? copy.collectionEmpty : copy.collectionDone;
+  return isNew
+    ? copy.collectionNew(format(addCount))
+    : copy.collectionAdd(format(addCount), format(presentCount));
 }
 
 function ListSection({
@@ -117,6 +142,7 @@ function ListSection({
   names,
   picked,
   tag,
+  collection,
   open,
   busy,
   copy,
@@ -125,6 +151,7 @@ function ListSection({
   onToggleOpen,
   onPick,
   onTag,
+  onCollection,
 }: ListSectionProps) {
   const id = useId();
   const name = names.get(list.id)!;
@@ -211,6 +238,38 @@ function ListSection({
           </label>
         )}
       </div>
+      {collection !== null && (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 pb-1.5 text-[12px] text-[var(--ink-muted)]">
+          <label className="flex min-w-0 max-w-full items-center gap-1.5">
+            <span aria-hidden="true" className="shrink-0">
+              {copy.collection}
+            </span>
+            <input
+              type="text"
+              value={collection.name}
+              disabled={busy}
+              onChange={(event) => onCollection(event.target.value)}
+              onBlur={() => onCollection(collection.row.name)}
+              maxLength={STAR_LIST_MAX_NAME_LENGTH}
+              placeholder={copy.noCollection}
+              spellCheck={false}
+              autoComplete="off"
+              aria-label={copy.collectionOf(name)}
+              aria-describedby={`${id}-collection`}
+              data-testid="star-lists-collection"
+              className={`field-input min-w-0 px-2 py-1 text-[12px] ${TOUCH}`}
+              style={{ width: 200 }}
+            />
+          </label>
+          <span
+            id={`${id}-collection`}
+            data-testid="star-lists-collection-status"
+            className="tabular min-w-0 break-words"
+          >
+            {collectionStatus(collection.row, copy, format)}
+          </span>
+        </div>
+      )}
       {list.incomplete && (
         <p className="m-0 pb-1 text-[12px] text-[var(--status-warn)]" data-testid="star-lists-incomplete">
           {labels.incompleteList}
@@ -227,7 +286,13 @@ function ListSection({
             const repo = repos.get(key)!;
             const others = repo.listIds.filter((other) => other !== list.id).map((other) => names.get(other)!);
             const hasTag = repo.libraryTags.some((own) => own.trim().toLowerCase() === normalizedTag);
-            const state = !repo.inLibrary ? "new" : normalizedTag && !hasTag ? "tag" : "done";
+            const state = !repo.inLibrary
+              ? "new"
+              : normalizedTag && !hasTag
+                ? "tag"
+                : collection?.row.missingKeys.has(key)
+                  ? "collection"
+                  : "done";
             return (
               <li
                 key={key}
@@ -261,7 +326,14 @@ function ListSection({
                     <span
                       className={`ml-auto shrink-0 ${state === "new" ? "badge-starlight" : "badge-subtle"}`}
                     >
-                      {{ new: copy.stateNew, tag: copy.stateTag, done: copy.stateDone }[state]}
+                      {
+                        {
+                          new: copy.stateNew,
+                          tag: copy.stateTag,
+                          collection: copy.stateCollection,
+                          done: copy.stateDone,
+                        }[state]
+                      }
                     </span>
                   </div>
                   {others.length > 0 && (
@@ -294,6 +366,7 @@ export function StarListsImportModal({
   locale,
   onParse,
   onFetch,
+  collections,
   onImport,
   onClose,
 }: StarListsImportModalProps) {
@@ -312,6 +385,8 @@ export function StarListsImportModal({
   const [selection, setSelection] = useState<StarListsSelection>(() => new Map());
   const [tags, setTags] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [applyTags, setApplyTags] = useState(true);
+  const [applyCollections, setApplyCollections] = useState(false);
+  const [collectionNames, setCollectionNames] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [openLists, setOpenLists] = useState<ReadonlySet<string>>(() => new Set());
   const [problem, setProblem] = useState<Problem | null>(null);
   const [working, setWorking] = useState<"file" | "github" | "import" | null>(null);
@@ -371,6 +446,7 @@ export function StarListsImportModal({
     setLoaded({ source, partial, preview: result });
     setSelection(selectAllStarLists(result));
     setTags(new Map(result.lists.map(({ id, tag }) => [id, tag])));
+    setCollectionNames(new Map());
     setOpenLists(new Set(result.lists.length === 1 ? [result.lists[0].id] : []));
     setText("");
     return true;
@@ -467,7 +543,23 @@ export function StarListsImportModal({
     () => (preview ? planStarListsImport(preview, selection, { tags, applyTags }) : null),
     [preview, selection, tags, applyTags],
   );
-  const count = plan?.entries.length ?? 0;
+  const collectionPlan = useMemo(
+    () =>
+      preview && applyCollections
+        ? planStarListsCollections(preview, selection, { collections, names: collectionNames })
+        : null,
+    [preview, applyCollections, selection, collections, collectionNames],
+  );
+  const additions = collectionPlan?.additions ?? [];
+  const newCollections = additions.filter(({ isNew }) => isNew).length;
+  // A repository that only goes into a collection is a change as well.
+  const count = new Set(
+    [
+      ...(plan?.entries ?? []).map(({ fullName }) => fullName),
+      ...additions.flatMap(({ repoFullNames }) => repoFullNames),
+    ],
+  ).size;
+  const unchanged = plan ? plan.newCount + plan.taggedCount + plan.unchangedCount - count : 0;
   const notes = preview ? describeStarListsNotes(preview, lang) : [];
 
   const pick = (listId: string, keys: ReadonlySet<string>) =>
@@ -490,7 +582,7 @@ export function StarListsImportModal({
     setProblem(null);
     setWorking("import");
     try {
-      await onImport(plan.entries);
+      await onImport(plan.entries, additions);
     } catch {
       setProblem({ text: copy.importFailed, details: [] });
     } finally {
@@ -769,6 +861,21 @@ export function StarListsImportModal({
                 <p id={`${id}-tags-hint`} className={`${HINT} pl-6`}>
                   {copy.applyTagsHint}
                 </p>
+                <label className={`flex min-w-0 cursor-pointer items-center gap-2 ${TOUCH}`}>
+                  <input
+                    type="checkbox"
+                    checked={applyCollections}
+                    disabled={importing}
+                    onChange={(event) => setApplyCollections(event.target.checked)}
+                    aria-describedby={`${id}-collections-hint`}
+                    data-testid="star-lists-apply-collections"
+                    className={BOX}
+                  />
+                  <span className="min-w-0 font-medium">{copy.applyCollections}</span>
+                </label>
+                <p id={`${id}-collections-hint`} className={`${HINT} pl-6`}>
+                  {copy.applyCollectionsHint}
+                </p>
               </div>
 
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -795,10 +902,14 @@ export function StarListsImportModal({
                   data-testid="star-lists-selected"
                   className="tabular min-w-0 text-[12.5px] text-[var(--ink-secondary)]"
                 >
-                  {copy.selected(format(count))}
-                  {plan !== null &&
-                    plan.unchangedCount > 0 &&
-                    ` · ${copy.unchanged(format(plan.unchangedCount))}`}
+                  {[
+                    copy.selected(format(count)),
+                    ...(unchanged > 0 ? [copy.unchanged(format(unchanged))] : []),
+                    ...(newCollections > 0 ? [copy.newCollections(format(newCollections))] : []),
+                    ...(additions.length > newCollections
+                      ? [copy.filledCollections(format(additions.length - newCollections))]
+                      : []),
+                  ].join(" · ")}
                 </span>
               </div>
 
@@ -811,6 +922,12 @@ export function StarListsImportModal({
                     names={names}
                     picked={selection.get(list.id) ?? new Set()}
                     tag={applyTags ? (tags.get(list.id) ?? "") : null}
+                    collection={
+                      collectionPlan && {
+                        name: collectionNames.get(list.id) ?? collectionPlan.rows.get(list.id)!.name,
+                        row: collectionPlan.rows.get(list.id)!,
+                      }
+                    }
                     open={openLists.has(list.id)}
                     busy={importing}
                     copy={copy}
@@ -825,6 +942,9 @@ export function StarListsImportModal({
                     }
                     onPick={(keys) => pick(list.id, keys)}
                     onTag={(tag) => setTags((prev) => new Map(prev).set(list.id, tag))}
+                    onCollection={(name) =>
+                      setCollectionNames((prev) => new Map(prev).set(list.id, name))
+                    }
                   />
                 ))}
               </ul>

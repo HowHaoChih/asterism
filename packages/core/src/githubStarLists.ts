@@ -785,6 +785,118 @@ export function planStarListsImport(
   return plan;
 }
 
+/** A collection the user has; a `StarCollection` satisfies this. */
+export interface StarListsCollection {
+  name: string;
+  repoFullNames: readonly string[];
+}
+
+export interface StarListsCollectionsOptions {
+  /** The collections there are, for the comparison. */
+  collections?: Iterable<StarListsCollection>;
+  /** Collection names typed by the user, by list id. An empty one leaves the list out. */
+  names?: ReadonlyMap<string, string>;
+}
+
+/** Repositories to put into one collection, which is created when it does not exist. */
+export interface StarListsCollectionAddition {
+  /** An existing collection keeps its own spelling. */
+  name: string;
+  isNew: boolean;
+  /** Never empty, and without the members the collection has. */
+  repoFullNames: string[];
+}
+
+/** What happens to one list. */
+export interface StarListsCollectionRow {
+  /** Empty when the list becomes no collection. */
+  name: string;
+  isNew: boolean;
+  /** Repositories of the list that the collection lacks, picked or not. */
+  missingKeys: ReadonlySet<string>;
+  /** Picked repositories that are added. */
+  addCount: number;
+  /** Picked repositories the collection has already. */
+  presentCount: number;
+}
+
+export interface StarListsCollectionsPlan {
+  additions: StarListsCollectionAddition[];
+  /** By list id, for every list of the preview. */
+  rows: ReadonlyMap<string, StarListsCollectionRow>;
+}
+
+/**
+ * Turns the ticked rows into additions to collections named after the lists. A name that is in
+ * use, whatever its casing or spacing, means that collection: it gets what it lacks and keeps
+ * everything else. Lists with the same name share one collection.
+ */
+export function planStarListsCollections(
+  preview: Pick<StarListsPreview, "lists" | "repos">,
+  selection: StarListsSelection,
+  options: StarListsCollectionsOptions = {},
+): StarListsCollectionsPlan {
+  const nameKeyOf = (name: string): string => normalizeStarListName(cleanListName(name));
+  const existing = new Map<string, { name: string; members: Set<string> }>();
+  for (const { name, repoFullNames } of options.collections ?? []) {
+    const key = nameKeyOf(name);
+    if (!key || existing.has(key)) continue;
+    existing.set(key, {
+      name,
+      members: new Set(repoFullNames.map((repo) => repoKeyOf(repo.trim()))),
+    });
+  }
+  const fullNames = new Map(preview.repos.map(({ fullName }) => [repoKeyOf(fullName), fullName]));
+  const targets = new Map<string, { name: string; isNew: boolean; keys: Set<string> }>();
+  const rows = new Map<string, StarListsCollectionRow>();
+
+  for (const list of preview.lists) {
+    const wanted = cleanListName(options.names?.get(list.id) ?? list.name);
+    const key = nameKeyOf(wanted);
+    if (!key) {
+      rows.set(list.id, {
+        name: "",
+        isNew: false,
+        missingKeys: new Set(),
+        addCount: 0,
+        presentCount: 0,
+      });
+      continue;
+    }
+    const known = existing.get(key);
+    let target = targets.get(key);
+    if (!target) {
+      target = { name: known?.name ?? wanted, isNew: !known, keys: new Set() };
+      targets.set(key, target);
+    }
+    const picked = selection.get(list.id);
+    const missingKeys = new Set(list.repoKeys.filter((repo) => !known?.members.has(repo)));
+    let addCount = 0;
+    let presentCount = 0;
+    for (const repo of list.repoKeys) {
+      if (!picked?.has(repo)) continue;
+      if (missingKeys.has(repo)) {
+        target.keys.add(repo);
+        addCount++;
+      } else presentCount++;
+    }
+    rows.set(list.id, {
+      name: target.name,
+      isNew: target.isNew,
+      missingKeys,
+      addCount,
+      presentCount,
+    });
+  }
+
+  const additions = Array.from(targets.values()).flatMap(({ name, isNew, keys }) =>
+    keys.size > 0
+      ? [{ name, isNew, repoFullNames: Array.from(keys, (key) => fullNames.get(key) ?? key) }]
+      : [],
+  );
+  return { additions, rows };
+}
+
 /* ------------------------------------------------------------------ *
  * Texts
  * ------------------------------------------------------------------ */

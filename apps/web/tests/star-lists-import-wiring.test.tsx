@@ -45,6 +45,7 @@ const { ensureLocaleLoaded } = await import("../src/i18n");
 const { preloadLazyViews } = await import("../src/lib/lazyView");
 const { getStarListsReader, publishStarListsReader } = await import("../src/store/githubStarListsReader");
 const { blankRepo } = await import("../src/store/quickCapture");
+const { applyBookmarkImport } = await import("../src/store/bookmarkImport");
 const { starListsFetchOutcome, starListsImportToast } = await import("../src/views/library/StarListsImportHost");
 await preloadLazyViews();
 
@@ -172,6 +173,85 @@ describe("Star Lists import in the app", () => {
     fireEvent.click(dialog.getByTestId("star-lists-confirm"));
     await waitFor(() => expect(savedDecisions()["octo/pasted"]).toMatchObject({ tags: ["dev-tools"] }), { timeout: 5_000 });
     expect(requests).toHaveLength(before);
+  });
+});
+
+describe("collections from Star Lists", () => {
+  const OLD = "2026-12-01T00:00:00Z";
+  const withCollection = () => ({
+    ...appState(),
+    starCollections: [
+      { id: "col-1", name: "ai tools", icon: "🤖", createdAt: OLD, repoFullNames: ["own/kept", "acme/Known"] },
+      { id: "col-2", name: "Untouched", createdAt: OLD, repoFullNames: ["own/kept"] },
+    ],
+  });
+  const collections = () => (env.saved as AsterismState | null)?.starCollections ?? [];
+
+  it("fills the one with the same name, creates the others and says so", async () => {
+    env.state = withCollection();
+    const dialog = await openImport();
+    fireEvent.change(dialog.getByTestId("star-lists-paste"), {
+      target: { value: "## AI Tools\n- acme/known\n- octo/new\n\n## Later\n- octo/new\n- acme/skipped" },
+    });
+    fireEvent.click(dialog.getByTestId("star-lists-parse"));
+    fireEvent.click(dialog.getByTestId("star-lists-apply-collections"));
+    expect(dialog.getAllByTestId("star-lists-collection-status").map((el) => el.textContent)).toEqual([
+      "Existing list. To add: 1. Already there: 1",
+      "New list. Repositories: 2",
+    ]);
+    fireEvent.click(dialog.getByTestId("star-lists-confirm"));
+    await waitFor(() => expect(collections()).toHaveLength(3), { timeout: 5_000 });
+
+    expect(collections()[0]).toMatchObject({
+      id: "col-1",
+      name: "ai tools",
+      icon: "🤖",
+      repoFullNames: ["own/kept", "acme/Known", "octo/new"],
+    });
+    expect(collections()[1]).toEqual(withCollection().starCollections[1]);
+    expect(collections()[2]).toMatchObject({ name: "Later", repoFullNames: ["octo/new", "acme/skipped"] });
+    expect(savedDecisions()["octo/new"]).toMatchObject({ decision: "keep", tags: ["ai-tools", "later"] });
+    const toast = screen.getByTestId("toast-region").textContent;
+    expect(toast).toContain("Custom lists created: 1");
+    expect(toast).toContain("Custom lists updated: 1");
+  });
+
+  it("leaves collections alone by default", async () => {
+    env.state = withCollection();
+    const dialog = await openImport();
+    fireEvent.change(dialog.getByTestId("star-lists-paste"), { target: { value: "## AI Tools\n- octo/new" } });
+    fireEvent.click(dialog.getByTestId("star-lists-parse"));
+    fireEvent.click(dialog.getByTestId("star-lists-confirm"));
+    await waitFor(() => expect(savedDecisions()["octo/new"]).toBeDefined(), { timeout: 5_000 });
+    expect(collections()).toEqual(withCollection().starCollections);
+  });
+
+  it("changes nothing when it is applied twice, and no decision for a member alone", () => {
+    const state = {
+      ...withCollection(),
+      events: [{ login: "reader", repo: "acme/skipped", starredAt: OLD }],
+    } as unknown as AsterismState;
+    const additions = [{ name: "AI Tools", repoFullNames: ["acme/skipped", "ACME/KNOWN"] }];
+    const once = applyBookmarkImport(state, [], "2026-12-24T00:00:00Z", additions, ["new"]);
+    expect(once.stats).toMatchObject({ addedRepos: 0, updatedRepos: 0, newCollections: 0 });
+    expect(once.state.decisions).toEqual(state.decisions);
+    expect(once.state.starCollections![0].repoFullNames).toEqual(["own/kept", "acme/Known", "acme/skipped"]);
+    const twice = applyBookmarkImport(once.state, [], "2026-12-25T00:00:00Z", additions, ["new"]);
+    expect(twice.state.starCollections).toEqual(once.state.starCollections);
+  });
+
+  it("has a message for lists alone in every language", () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      const none = starListsImportToast(locale, { addedRepos: 0, updatedRepos: 0 });
+      const text = starListsImportToast(locale, {
+        addedRepos: 0,
+        updatedRepos: 0,
+        newCollections: 3,
+        updatedCollections: 2,
+      });
+      expect(text).toMatch(/3.*2/);
+      expect(text).not.toContain(none);
+    }
   });
 });
 

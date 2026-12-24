@@ -4,6 +4,7 @@ import {
   fetchGithubStarLists,
   getStarListsCopy,
   parseStarLists,
+  planStarListsCollections,
   planStarListsImport,
   previewGithubStarLists,
   selectAllStarLists,
@@ -364,6 +365,72 @@ describe("library", () => {
   it("gives the same result for the same input", () => {
     const input = JSON.stringify(graphql(["B", [node("o/b"), node("o/a")]], ["A", [node("o/a")]]));
     expect(parseStarLists(input, { library })).toEqual(parseStarLists(input, { library }));
+  });
+});
+
+describe("collections", () => {
+  const preview = read({ "AI Tools": ["o/a", "o/b"], Later: ["o/b", "o/c"], "🚀": ["o/d"] });
+  const [ai, later, rocket] = preview.lists.map(({ id }) => id);
+  const all = selectAllStarLists(preview);
+
+  it("creates one per list, with the name of the list as it is written", () => {
+    const { additions, rows } = planStarListsCollections(preview, all);
+    expect(additions).toEqual([
+      { name: "AI Tools", isNew: true, repoFullNames: ["o/a", "o/b"] },
+      { name: "Later", isNew: true, repoFullNames: ["o/b", "o/c"] },
+      { name: "🚀", isNew: true, repoFullNames: ["o/d"] },
+    ]);
+    expect(rows.get(ai)).toMatchObject({ name: "AI Tools", isNew: true, addCount: 2, presentCount: 0 });
+  });
+
+  it("adds what an existing one lacks, whatever the casing or spacing, and keeps its name", () => {
+    const collections = [
+      { name: "ai  tools", repoFullNames: ["O/A", "own/kept"] },
+      { name: "AI Tools", repoFullNames: ["o/b"] },
+      { name: "LATER", repoFullNames: ["o/b", "O/C"] },
+    ];
+    const { additions, rows } = planStarListsCollections(preview, all, { collections });
+    expect(additions).toEqual([
+      { name: "ai  tools", isNew: false, repoFullNames: ["o/b"] },
+      { name: "🚀", isNew: true, repoFullNames: ["o/d"] },
+    ]);
+    expect(rows.get(ai)).toMatchObject({ isNew: false, addCount: 1, presentCount: 1 });
+    expect([...rows.get(ai)!.missingKeys]).toEqual(["o/b"]);
+    expect(rows.get(later)).toMatchObject({ name: "LATER", isNew: false, addCount: 0, presentCount: 2 });
+  });
+
+  it("takes only the picked rows, and creates nothing without any", () => {
+    const { additions, rows } = planStarListsCollections(preview, new Map([[later, new Set(["o/c"])]]));
+    expect(additions).toEqual([{ name: "Later", isNew: true, repoFullNames: ["o/c"] }]);
+    expect(rows.get(ai)).toMatchObject({ name: "AI Tools", isNew: true, addCount: 0 });
+    expect(rows.get(rocket)!.missingKeys.size).toBe(1);
+  });
+
+  it("follows edited names: joins equal ones without duplicates and leaves blank ones out", () => {
+    const names = new Map([
+      [ai, "  Mine\u200b "],
+      [later, "mine"],
+      [rocket, " \n "],
+    ]);
+    const { additions, rows } = planStarListsCollections(preview, all, { names });
+    expect(additions).toEqual([{ name: "Mine", isNew: true, repoFullNames: ["o/a", "o/b", "o/c"] }]);
+    expect(rows.get(rocket)).toMatchObject({ name: "", addCount: 0 });
+  });
+
+  it("proposes none for repositories without a list, and copes with names from the prototype", () => {
+    expect(planStarListsCollections(read("o/a"), selectAllStarLists(read("o/a"))).additions).toEqual([]);
+    const odd = read([{ name: "__proto__", repos: ["o/a"] }]);
+    const { additions } = planStarListsCollections(odd, selectAllStarLists(odd), {
+      collections: [{ name: "constructor", repoFullNames: ["o/a"] }],
+    });
+    expect(additions).toEqual([{ name: "__proto__", isNew: true, repoFullNames: ["o/a"] }]);
+  });
+
+  it("changes neither the preview nor the collections", () => {
+    const collections = [{ name: "Later", repoFullNames: ["own/kept"] }];
+    const before = JSON.stringify([preview, collections]);
+    planStarListsCollections(preview, all, { collections });
+    expect(JSON.stringify([preview, collections])).toBe(before);
   });
 });
 
