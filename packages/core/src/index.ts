@@ -73,6 +73,7 @@ export * from "./syndicationFeeds.ts";
 export * from "./stackManifestMatcher.ts";
 export * from "./savedViewTemplates.ts";
 export * from "./starLibraryChangelog.ts";
+export * from "./sinceLastVisit.ts";
 export * from "./forkDuplicateAuditor.ts";
 export * from "./collectionShowcaseHtml.ts";
 export * from "./repoVitalityScore.ts";
