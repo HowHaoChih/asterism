@@ -232,6 +232,7 @@ describe("measuring", () => {
     ["asterism:reading-sessions", "queue"],
     ["asterism:weekly-review:demo", "reviews"],
     ["asterism:contribution-blueprints", "reviews"],
+    ["asterism:daily-brief:demo", "reviews"],
     ["asterism:signal-watchlist", "watchlist"],
     ["asterism:library-changelog-baseline", "snapshots"],
     ["asterism:last-visit:ann", "snapshots"],

@@ -117,6 +117,7 @@ const LOCAL_CATEGORY: ReadonlyMap<string, FootprintCategoryId> = new Map([
   ["asterism:reading-sessions", "queue"],
   [WEEKLY_REVIEW_STORAGE_KEY, "reviews"],
   [CONTRIBUTION_BLUEPRINT_STORAGE_KEY, "reviews"],
+  ["asterism:daily-brief", "reviews"],
   [SIGNAL_WATCHLIST_STORAGE_KEY, "watchlist"],
   [CHANGELOG_BASELINE_KEY, "snapshots"],
   [LAST_VISIT_STORAGE_KEY, "snapshots"],
