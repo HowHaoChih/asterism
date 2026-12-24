@@ -3,6 +3,7 @@ import {
   BookmarkSimple,
   Broadcast,
   Broom,
+  ChartLineUp,
   ListChecks,
   Plus,
   SquaresFour,
@@ -86,6 +87,10 @@ const TagTaxonomyHost = lazyView(() =>
   import("./library/TagTaxonomyHost").then((m) => m.TagTaxonomyHost),
 );
 
+const LibraryGrowthHost = lazyView(() =>
+  import("./library/LibraryGrowthHost").then((m) => m.LibraryGrowthHost),
+);
+
 /** The other texts of the dialogs load with them. */
 const CLEANUP_TITLE: Record<SupportedLocale, string> = {
   en: "Cleanup Studio",
@@ -109,6 +114,15 @@ const MATCH_STACK_LABEL: Record<SupportedLocale, string> = {
   ja: "技術スタックを照合",
   ko: "기술 스택 비교",
 };
+
+const GROWTH_LABEL: Record<SupportedLocale, string> = {
+  en: "Library growth",
+  "zh-TW": "清單成長",
+  "zh-CN": "清单成长",
+  ja: "マイリストの成長",
+  ko: "내 목록의 성장",
+};
+const GROWTH_PANEL_ID = "library-growth-panel";
 
 type LibrarySubTab = "saved" | "releases" | "clusters" | "skipped";
 
@@ -210,6 +224,7 @@ function LibraryViewInner({
   const [matchingStack, setMatchingStack] = useState(false);
   const [pickingKits, setPickingKits] = useState(false);
   const [organizingTags, setOrganizingTags] = useState(false);
+  const [showingGrowth, setShowingGrowth] = useState(false);
   /** The last Apply; kept here, so Undo is still there when the dialog reopens. */
   const [curationRun, setCurationRun] = useState<CurationRun | null>(null);
   const [scanReport, setScanReport] = useState<ScanReport>(null);
@@ -411,24 +426,40 @@ function LibraryViewInner({
   };
 
   /** Beside the language legend: the header keeps its width, and the search with it. */
-  const cleanupAction = useMemo(
+  const spectrumActions = useMemo(
     () => (
-      <button
-        type="button"
-        data-testid="library-cleanup"
-        disabled={!starManager}
-        title={starManager ? CLEANUP_TITLE[locale] : tr("library.readOnly")}
-        aria-label={CLEANUP_TITLE[locale]}
-        aria-haspopup="dialog"
-        onClick={() => setCleaning(true)}
-        className="btn-ghost shrink-0 [@media(hover:none)]:min-h-8"
-        style={{ height: 24, padding: "0 8px", fontSize: 12 }}
-      >
-        <Broom size={14} weight="regular" />
-        <span className="hidden sm:inline">{CLEANUP_TITLE[locale]}</span>
-      </button>
+      <>
+        <button
+          type="button"
+          data-testid="library-growth-toggle"
+          title={GROWTH_LABEL[locale]}
+          aria-label={GROWTH_LABEL[locale]}
+          aria-expanded={showingGrowth}
+          aria-controls={GROWTH_PANEL_ID}
+          onClick={() => setShowingGrowth((shown) => !shown)}
+          className="btn-ghost shrink-0 [@media(hover:none)]:min-h-8"
+          style={{ height: 24, padding: "0 8px", fontSize: 12 }}
+        >
+          <ChartLineUp size={14} weight="regular" />
+          <span className="hidden sm:inline">{GROWTH_LABEL[locale]}</span>
+        </button>
+        <button
+          type="button"
+          data-testid="library-cleanup"
+          disabled={!starManager}
+          title={starManager ? CLEANUP_TITLE[locale] : tr("library.readOnly")}
+          aria-label={CLEANUP_TITLE[locale]}
+          aria-haspopup="dialog"
+          onClick={() => setCleaning(true)}
+          className="btn-ghost shrink-0 [@media(hover:none)]:min-h-8"
+          style={{ height: 24, padding: "0 8px", fontSize: 12 }}
+        >
+          <Broom size={14} weight="regular" />
+          <span className="hidden sm:inline">{CLEANUP_TITLE[locale]}</span>
+        </button>
+      </>
     ),
-    [locale, starManager, tr],
+    [locale, showingGrowth, starManager, tr],
   );
 
   // Every tab has the search field; the other list keys belong to StarsPanel.
@@ -566,8 +597,18 @@ function LibraryViewInner({
             entries={entries}
             query={queryInput}
             onQueryChange={setQuery}
-            action={cleanupAction}
+            action={spectrumActions}
           />
+        )}
+        {subTab === "saved" && entries.length >= MIN_SPECTRUM_REPOS && (
+          // Folded it takes no space: its button is in the legend above.
+          <div id={GROWTH_PANEL_ID} hidden={!showingGrowth}>
+            {showingGrowth && (
+              <Suspense fallback={null}>
+                <LibraryGrowthHost entries={entries} locale={locale} />
+              </Suspense>
+            )}
+          </div>
         )}
         {subTab === "saved" && (
           // The rail starts below the spectrum bar: shorter by its height, its footer stays in view.

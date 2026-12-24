@@ -79,3 +79,4 @@ export * from "./awesomeReadmeGenerator.ts";
 export * from "./githubSyncBudget.ts";
 export * from "./sbomGenerator.ts";
 export * from "./tasteTwin.ts";
+export * from "./libraryGrowthTimeline.ts";
