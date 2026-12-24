@@ -19,6 +19,7 @@ import { createDemoState } from "@asterism/core/demo";
 import type { StarSyncResult } from "../src/store/githubStarSync";
 import { applyUndoDecision } from "../src/store/stateTransitions";
 import { useStarManager } from "../src/store/useStarManager";
+import { preloadLazyViews } from "../src/lib/lazyView";
 import { LibraryView } from "../src/views/LibraryView";
 import {
   isShareActive,
@@ -202,8 +203,8 @@ function expectNamedByLabel(root: HTMLElement) {
   }
 }
 
-// The first import of the lazy dialog can take longer than `findBy` waits on a busy machine.
-beforeAll(() => import("../src/views/library/CleanupStudioDialog"));
+// Preloaded views open in the same pass; a first import can outlast `findBy` on a busy machine.
+beforeAll(() => preloadLazyViews());
 beforeEach(() => {
   removed.mockReset();
   unstar.mockReset().mockResolvedValue({ code: "ok", status: 204 });
