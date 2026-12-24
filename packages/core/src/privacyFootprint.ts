@@ -20,6 +20,7 @@ export const FOOTPRINT_CATEGORIES = [
   "library",
   "decisions",
   "queue",
+  "reviews",
   "rules",
   "watchlist",
   "briefs",
@@ -196,11 +197,12 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
     category: {
       library: { label: "我的清單", detail: "專案、星標紀錄、收藏集與檢視" },
       decisions: { label: "筆記與決定", detail: "收錄與略過、筆記、標籤、使用狀態與偏好" },
-      queue: { label: "研讀清單", detail: "排定要讀的專案與複習日期" },
+      queue: { label: "研讀清單", detail: "排定要讀的專案、複習日期與閱讀紀錄" },
+      reviews: { label: "回顧與檢查清單", detail: "每週回顧與貢獻步驟的完成進度" },
       rules: { label: "自動規則", detail: "替你整理清單的規則" },
       watchlist: { label: "訊號守望台", detail: "守望規則與已讀警報" },
       briefs: { label: "摘要與解讀", detail: "產生過的專案摘要，可以重新產生" },
-      snapshots: { label: "快照與備份", detail: "本機快照、復原備份與變更比較基準" },
+      snapshots: { label: "快照與備份", detail: "本機快照、復原備份、變更比較基準與上次造訪紀錄" },
       cache: { label: "快取", detail: "GitHub 的回應，會自動更新" },
       settings: { label: "設定與其他", detail: "追蹤的人、偏好設定與待同步的變更" },
     },
@@ -248,9 +250,9 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
       no_telemetry: "沒有使用分析、廣告或當機回報。",
       control: {
         browser:
-          "你可以把我的清單、決定與設定匯出成 JSON，研讀清單與訊號守望台不在其中。清除瀏覽器的網站資料，就會刪除這裡列出的全部內容。",
+          "你可以把我的清單、決定與設定匯出成 JSON，研讀清單、回顧進度與訊號守望台不在其中。清除瀏覽器的網站資料，就會刪除這裡列出的全部內容。",
         desktop:
-          "你可以把我的清單、決定與設定匯出成 JSON，研讀清單與訊號守望台不在其中。資料檔案都在桌面版的資料夾裡，可以自行刪除。",
+          "你可以把我的清單、決定與設定匯出成 JSON，研讀清單、回顧進度與訊號守望台不在其中。資料檔案都在桌面版的資料夾裡，可以自行刪除。",
       },
     },
     notMeasured: "未測量",
@@ -269,11 +271,12 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
     category: {
       library: { label: "我的清单", detail: "项目、星标记录、收藏集与视图" },
       decisions: { label: "笔记与决定", detail: "收录与略过、笔记、标签、使用状态与偏好" },
-      queue: { label: "研读清单", detail: "计划阅读的项目与复习日期" },
+      queue: { label: "研读清单", detail: "计划阅读的项目、复习日期与阅读记录" },
+      reviews: { label: "回顾与检查清单", detail: "每周回顾与贡献步骤的完成进度" },
       rules: { label: "自动规则", detail: "替你整理清单的规则" },
       watchlist: { label: "信号守望台", detail: "守望规则与已读警报" },
       briefs: { label: "摘要与解读", detail: "生成过的项目摘要，可以重新生成" },
-      snapshots: { label: "快照与备份", detail: "本地快照、恢复备份与变更对比基准" },
+      snapshots: { label: "快照与备份", detail: "本地快照、恢复备份、变更对比基准与上次访问记录" },
       cache: { label: "缓存", detail: "GitHub 的响应，会自动更新" },
       settings: { label: "设置与其他", detail: "关注的人、偏好设置与待同步的更改" },
     },
@@ -321,9 +324,9 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
       no_telemetry: "没有使用分析、广告或崩溃报告。",
       control: {
         browser:
-          "你可以把我的清单、决定与设置导出成 JSON，研读清单与信号守望台不在其中。清除浏览器的网站数据，就会删除这里列出的全部内容。",
+          "你可以把我的清单、决定与设置导出成 JSON，研读清单、回顾进度与信号守望台不在其中。清除浏览器的网站数据，就会删除这里列出的全部内容。",
         desktop:
-          "你可以把我的清单、决定与设置导出成 JSON，研读清单与信号守望台不在其中。数据文件都在桌面版的文件夹里，可以自行删除。",
+          "你可以把我的清单、决定与设置导出成 JSON，研读清单、回顾进度与信号守望台不在其中。数据文件都在桌面版的文件夹里，可以自行删除。",
       },
     },
     notMeasured: "未测量",
@@ -345,13 +348,17 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
         label: "Notes and decisions",
         detail: "What you kept or skipped, notes, tags, usage and taste",
       },
-      queue: { label: "Reading queue", detail: "Projects to read and their review dates" },
+      queue: { label: "Reading queue", detail: "Projects to read, their review dates and reading sessions" },
+      reviews: {
+        label: "Reviews and checklists",
+        detail: "Progress of weekly reviews and contribution steps",
+      },
       rules: { label: "Auto rules", detail: "Rules that organize the library for you" },
       watchlist: { label: "Signal watchlist", detail: "Watch rules and the alerts you have read" },
       briefs: { label: "Summaries and briefs", detail: "Texts about projects; they can be made again" },
       snapshots: {
         label: "Snapshots and backups",
-        detail: "Local snapshots, recovery backups and the changelog baseline",
+        detail: "Local snapshots, recovery backups, the changelog baseline and your last visit",
       },
       cache: { label: "Cache", detail: "Answers from GitHub; refreshed on their own" },
       settings: { label: "Settings and other", detail: "Tracked people, preferences and unsent changes" },
@@ -405,9 +412,9 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
       no_telemetry: "There are no analytics, no ads and no crash reports.",
       control: {
         browser:
-          "You can export the library, decisions and settings as JSON. The reading queue and the watchlist are not part of that file. Clearing the site data in your browser deletes everything listed here.",
+          "You can export the library, decisions and settings as JSON. The reading queue, review progress and the watchlist are not part of that file. Clearing the site data in your browser deletes everything listed here.",
         desktop:
-          "You can export the library, decisions and settings as JSON. The reading queue and the watchlist are not part of that file. The data files are in the folder of the desktop app, where you can delete them.",
+          "You can export the library, decisions and settings as JSON. The reading queue, review progress and the watchlist are not part of that file. The data files are in the folder of the desktop app, where you can delete them.",
       },
     },
     notMeasured: "Not measured",
@@ -427,11 +434,15 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
     category: {
       library: { label: "マイリスト", detail: "プロジェクト、スター履歴、コレクション、ビュー" },
       decisions: { label: "メモと判断", detail: "保存とスキップ、メモ、タグ、利用状況、好み" },
-      queue: { label: "読書キュー", detail: "読む予定のプロジェクトと復習日" },
+      queue: { label: "読書キュー", detail: "読む予定のプロジェクト、復習日、読書の記録" },
+      reviews: { label: "レビューとチェックリスト", detail: "週次レビューとコントリビューション手順の進み具合" },
       rules: { label: "自動ルール", detail: "ライブラリを自動で整理するルール" },
       watchlist: { label: "シグナルウォッチリスト", detail: "ウォッチルールと既読のアラート" },
       briefs: { label: "要約と解説", detail: "作成済みの要約。もう一度作成できます" },
-      snapshots: { label: "スナップショットとバックアップ", detail: "スナップショット、復旧用データ、変更履歴の基準" },
+      snapshots: {
+        label: "スナップショットとバックアップ",
+        detail: "スナップショット、復旧用データ、変更履歴の基準、前回の訪問",
+      },
       cache: { label: "キャッシュ", detail: "GitHub の応答。自動で更新されます" },
       settings: { label: "設定とその他", detail: "追跡中の人、設定、未送信の変更" },
     },
@@ -483,9 +494,9 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
       no_telemetry: "利用状況の分析、広告、クラッシュレポートはありません。",
       control: {
         browser:
-          "マイリスト、判断、設定は JSON で書き出せます。読書キューとシグナルウォッチリストは含まれません。ブラウザのサイトデータを消去すると、ここに表示したデータはすべて削除されます。",
+          "マイリスト、判断、設定は JSON で書き出せます。読書キュー、レビューの進み具合、シグナルウォッチリストは含まれません。ブラウザのサイトデータを消去すると、ここに表示したデータはすべて削除されます。",
         desktop:
-          "マイリスト、判断、設定は JSON で書き出せます。読書キューとシグナルウォッチリストは含まれません。データファイルはデスクトップ版のフォルダーにあり、自分で削除できます。",
+          "マイリスト、判断、設定は JSON で書き出せます。読書キュー、レビューの進み具合、シグナルウォッチリストは含まれません。データファイルはデスクトップ版のフォルダーにあり、自分で削除できます。",
       },
     },
     notMeasured: "未測定",
@@ -504,11 +515,12 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
     category: {
       library: { label: "내 목록", detail: "프로젝트, 스타 기록, 컬렉션, 보기" },
       decisions: { label: "메모와 결정", detail: "보관과 건너뛰기, 메모, 태그, 사용 상태, 취향" },
-      queue: { label: "독서 큐", detail: "읽을 프로젝트와 복습 날짜" },
+      queue: { label: "독서 큐", detail: "읽을 프로젝트, 복습 날짜, 읽기 기록" },
+      reviews: { label: "리뷰와 체크리스트", detail: "주간 리뷰와 기여 단계의 진행 상황" },
       rules: { label: "자동 규칙", detail: "라이브러리를 자동으로 정리하는 규칙" },
       watchlist: { label: "시그널 워치리스트", detail: "워치 규칙과 읽은 알림" },
       briefs: { label: "요약과 해설", detail: "만들어 둔 프로젝트 요약, 다시 만들 수 있음" },
-      snapshots: { label: "스냅샷과 백업", detail: "로컬 스냅샷, 복구 백업, 변경 비교 기준" },
+      snapshots: { label: "스냅샷과 백업", detail: "로컬 스냅샷, 복구 백업, 변경 비교 기준, 지난 방문" },
       cache: { label: "캐시", detail: "GitHub 응답, 자동으로 갱신됨" },
       settings: { label: "설정과 기타", detail: "추적하는 사람, 환경설정, 보내지 않은 변경" },
     },
@@ -559,9 +571,9 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
       no_telemetry: "사용 분석, 광고, 오류 보고가 없습니다.",
       control: {
         browser:
-          "내 목록, 결정, 설정은 JSON으로 내보낼 수 있습니다. 독서 큐과 시그널 워치리스트은 포함되지 않습니다. 브라우저의 사이트 데이터를 지우면 여기에 나온 데이터가 모두 삭제됩니다.",
+          "내 목록, 결정, 설정은 JSON으로 내보낼 수 있습니다. 독서 큐, 리뷰 진행 상황, 시그널 워치리스트는 포함되지 않습니다. 브라우저의 사이트 데이터를 지우면 여기에 나온 데이터가 모두 삭제됩니다.",
         desktop:
-          "내 목록, 결정, 설정은 JSON으로 내보낼 수 있습니다. 독서 큐과 시그널 워치리스트은 포함되지 않습니다. 데이터 파일은 데스크톱 앱 폴더에 있으며 직접 삭제할 수 있습니다.",
+          "내 목록, 결정, 설정은 JSON으로 내보낼 수 있습니다. 독서 큐, 리뷰 진행 상황, 시그널 워치리스트는 포함되지 않습니다. 데이터 파일은 데스크톱 앱 폴더에 있으며 직접 삭제할 수 있습니다.",
       },
     },
     notMeasured: "측정 안 됨",

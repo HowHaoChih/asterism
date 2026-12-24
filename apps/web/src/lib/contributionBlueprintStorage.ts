@@ -37,6 +37,14 @@ export function readContributionSteps(
   return normalizeContributionSteps(readEntries(storage).get(repoKey(repo)));
 }
 
+/** How many projects have a checklist with at least one finished step. */
+export function countContributionChecklists(
+  storage: Pick<Storage, "getItem"> | null = defaultStorage(),
+): number {
+  return [...readEntries(storage).values()].filter((steps) => normalizeContributionSteps(steps).length > 0)
+    .length;
+}
+
 /** Returns false when the change could not be stored and only lasts as long as the page. */
 export function writeContributionSteps(
   repo: string,

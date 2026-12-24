@@ -289,7 +289,7 @@ Asterism keeps about 10 MB on this device. The largest part is Library (60%).
 - Backups without keys (In place): JSON backups and this summary contain no API keys or tokens. Backups do contain your notes, so check before you share one.
 - Outside connections (In place): The app reads public project data from services such as GitHub and Hacker News. No Gist backup and no remote AI provider is set up.
 - No telemetry (In place): There are no analytics, no ads and no crash reports.
-- You are in control (In place): You can export the library, decisions and settings as JSON. The reading queue and the watchlist are not part of that file. Clearing the site data in your browser deletes everything listed here.
+- You are in control (In place): You can export the library, decisions and settings as JSON. The reading queue, review progress and the watchlist are not part of that file. Clearing the site data in your browser deletes everything listed here.
 
 This summary contains counts and sizes only: no project names, notes, account names or tokens.
 `);
@@ -323,6 +323,21 @@ This summary contains counts and sizes only: no project names, notes, account na
     expect(summary).not.toMatch(/undefined|NaN|\[object/);
     // Another language can be asked for later on.
     expect(formatFootprintSummary(build(INPUT, "en"), locale)).toBe(summary);
+  });
+
+  it("names every category in every language, each with its own label", () => {
+    for (const locale of LOCALES) {
+      const { category } = footprintCopy(locale);
+      expect(Object.keys(category), locale).toEqual([...FOOTPRINT_CATEGORIES]);
+      const labels = Object.values(category).map(({ label }) => label);
+      expect(new Set(labels).size, locale).toBe(labels.length);
+      if (locale === "en") continue;
+      for (const id of FOOTPRINT_CATEGORIES) {
+        expect(category[id].label, `${locale} ${id}`).not.toBe(footprintCopy("en").category[id].label);
+        expect(category[id].detail, `${locale} ${id}`).not.toBe(footprintCopy("en").category[id].detail);
+      }
+    }
+    expect(footprintCopy("fr").category.reviews.label).toBe("Reviews and checklists");
   });
 
   it("falls back to English", () => {

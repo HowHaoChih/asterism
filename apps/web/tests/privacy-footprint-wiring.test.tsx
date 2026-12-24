@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 /** The privacy footprint in Settings, reached through the real App, and how it measures. */
+import { readFileSync, readdirSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { buildPrivacyFootprint, type AsterismState, type FootprintMetric } from "@asterism/core";
 import { createDemoState } from "@asterism/core/demo";
@@ -44,8 +46,20 @@ vi.mock("../src/adapters", () => ({
 
 const { App } = await import("../src/App");
 const { preloadLazyViews } = await import("../src/lib/lazyView");
-const { footprintFacts, measureDatabase, measureFootprint, measureLocalStorage, measureState, readStorageEstimate } =
-  await import("../src/views/settings/privacyFootprintMetrics");
+const {
+  footprintFacts,
+  localStorageCategory,
+  measureDatabase,
+  measureFootprint,
+  measureLocalStorage,
+  measureState,
+  readStorageEstimate,
+} = await import("../src/views/settings/privacyFootprintMetrics");
+const { writeContributionSteps } = await import("../src/lib/contributionBlueprintStorage");
+const { lastVisitStorageKey } = await import("../src/lib/lastVisitStorage");
+const { emptyWeeklyReviewRecord, weeklyReviewStorageKey, writeWeeklyReviewWeek } = await import(
+  "../src/lib/weeklyReviewStorage"
+);
 await preloadLazyViews();
 configure({ asyncUtilTimeout: 5_000 });
 
@@ -203,11 +217,89 @@ describe("measuring", () => {
     expect(totals(metrics)).toEqual({
       decisions: { items: null, bytes: "asterism:decision-reviews".length + 2 },
       queue: { items: 0, bytes: 0 },
+      reviews: { items: 0, bytes: 0 },
       watchlist: { items: 0, bytes: "asterism:signal-watchlist".length + 14 },
       snapshots: { items: 1, bytes: "asterism:library-changelog-baseline".length + 2 },
       settings: { items: null, bytes: "asterism_theme".length + 4 },
     });
     expect(fallbackBytes).toBeNull();
+  });
+
+  it.each([
+    ["asterism:decision-reviews", "decisions"],
+    ["asterism:reading-queue", "queue"],
+    ["asterism:spaced-review", "queue"],
+    ["asterism:reading-sessions", "queue"],
+    ["asterism:weekly-review:demo", "reviews"],
+    ["asterism:contribution-blueprints", "reviews"],
+    ["asterism:signal-watchlist", "watchlist"],
+    ["asterism:library-changelog-baseline", "snapshots"],
+    ["asterism:last-visit:ann", "snapshots"],
+    ["asterism:appearance-preferences", "settings"],
+    ["asterism:curation-habit-goals", "settings"],
+    ["asterism:explore-filter-presets", "settings"],
+    ["asterism:list-density", "settings"],
+    ["asterism:onboarding-checklist", "settings"],
+    ["asterism_theme", "settings"],
+    ["asterism_ui_language", "settings"],
+  ] as const)("counts %s once, as %s, even when it is broken", (key, category) => {
+    expect(localStorageCategory(key)).toBe(category);
+    const broken = "{星";
+    localStorage.setItem(key, broken);
+    const sizes = totals(measureLocalStorage().metrics);
+    const bytes = new TextEncoder().encode(key + broken).length;
+    expect(sizes[category].bytes).toBe(bytes);
+    expect(Object.values(sizes).reduce((sum, size) => sum + (size.bytes ?? 0), 0)).toBe(bytes);
+  });
+
+  it("knows every key the sources write", () => {
+    const src = resolve(import.meta.dirname, "../src");
+    const names = readdirSync(src, { recursive: true, encoding: "utf8" })
+      // `src/build` runs while building, and only names its plugins like that.
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.|^build[\\/]/.test(file))
+      .flatMap((file) => readFileSync(join(src, file), "utf8").match(/(?<=["'`])asterism[:_][\w:-]+(?=["'`$])/g) ?? []);
+    const elsewhere = [
+      "asterism_v2", // The database.
+      "asterism_v2_state_fallback", // Measured as a copy of the state.
+      "asterism_secret_", // Never measured.
+      "asterism:tray-action", // An event.
+      "asterism:backup-restored", // sessionStorage, as is the next one.
+      "asterism:star-chart-drawn",
+    ];
+    const found = [...new Set(names)].filter((name) => !elsewhere.includes(name));
+    expect(found.length).toBeGreaterThan(10);
+    expect(found.filter((name) => localStorageCategory(name) === null)).toEqual([]);
+  });
+
+  it("keeps unknown entries of this app under settings, and similar names out", () => {
+    const unknown = ["asterism:future-feature", "asterism:last-visitor:demo", "asterism:", "asterism:__proto__"];
+    for (const key of unknown) {
+      expect(localStorageCategory(key)).toBeNull();
+      localStorage.setItem(key, "\u0000{");
+    }
+    for (const key of ["asterisms", "asterism-other:last-visit", "my:asterism:last-visit"]) {
+      localStorage.setItem(key, "x".repeat(99));
+    }
+    const sizes = totals(measureLocalStorage().metrics);
+    expect(sizes.settings).toEqual({ items: null, bytes: unknown.reduce((sum, key) => sum + key.length + 2, 0) });
+    expect(sizes.snapshots).toEqual({ items: 0, bytes: 0 });
+  });
+
+  it("counts the reviewed weeks and checklists, and the visits of every library", () => {
+    const record = emptyWeeklyReviewRecord();
+    writeWeeklyReviewWeek("demo", "2026-W50", record);
+    writeWeeklyReviewWeek("demo", "2026-W51", record);
+    writeWeeklyReviewWeek("ann", "2026-W51", record);
+    // Broken, and a name that would lead to the entry of "ann".
+    localStorage.setItem(weeklyReviewStorageKey("bob"), "{");
+    localStorage.setItem("asterism:weekly-review:ANN", "[]");
+    writeContributionSteps("acme/one", ["readme"]);
+    writeContributionSteps("acme/two", ["readme", "issue"]);
+    for (const scope of ["demo", "ann"]) localStorage.setItem(lastVisitStorageKey(scope), "{}");
+    const sizes = totals(measureLocalStorage().metrics);
+    expect(sizes.reviews.items).toBe(5);
+    expect(sizes.snapshots.items).toBe(2);
+    expect(sizes.settings).toBeUndefined();
   });
 
   it("does not count the built-in example watches, which are not stored", () => {
@@ -221,7 +313,9 @@ describe("measuring", () => {
       },
     } as unknown as Storage;
     for (const storage of [null, blocked]) {
-      expect(totals(measureLocalStorage(storage).metrics).queue).toEqual({ items: null, bytes: null });
+      const sizes = totals(measureLocalStorage(storage).metrics);
+      expect(sizes.queue).toEqual({ items: null, bytes: null });
+      expect(sizes.reviews).toEqual({ items: null, bytes: null });
     }
   });
 

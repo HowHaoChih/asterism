@@ -78,25 +78,42 @@ for (const width of [1440, 390]) {
         await expect(panel).toHaveAttribute("data-reason", "measured");
         const bar = section.getByRole("progressbar", { name: "瀏覽器儲存空間" });
         await expect(bar).toHaveAttribute("aria-valuenow", "25");
-        await expect(section.getByRole("table").getByRole("row")).toHaveCount(10);
+        await expect(section.getByRole("table").getByRole("row")).toHaveCount(11);
         await expect(section.getByTestId("privacy-footprint-cache")).not.toContainText("未測量");
         await expect(section.locator("[data-guarantee]")).toHaveCount(6);
         await expect(section.locator('[data-guarantee="credentials"]')).toHaveAttribute("data-status", "kept");
         await expectNoOverflow(page);
 
-        await page.evaluate(() =>
+        await page.evaluate(() => {
           localStorage.setItem(
             "asterism:reading-queue",
             JSON.stringify([{ fullName: "acme/secret-plan", status: "queued", goalNote: "private" }]),
-          ),
-        );
-        const queue = section.getByTestId("privacy-footprint-queue").getByRole("cell").first();
+          );
+          const week = { planned: [], focus: [], done: [], step: 1 };
+          localStorage.setItem(
+            "asterism:weekly-review:demo",
+            JSON.stringify({ version: 1, weeks: { "2026-W50": week, "2026-W51": week } }),
+          );
+          localStorage.setItem(
+            "asterism:contribution-blueprints",
+            JSON.stringify({ "acme/secret-plan": ["readme"] }),
+          );
+          localStorage.setItem("asterism:last-visit:someone", "{broken");
+        });
+        const items = (category: string) =>
+          section.getByTestId(`privacy-footprint-${category}`).getByRole("cell").first();
+        const queue = items("queue");
         await expect(queue).toHaveText("0");
+        await expect(items("reviews")).toHaveText("0");
+        const snapshots = Number(await items("snapshots").textContent());
         await page.keyboard.press("Tab");
         const refresh = section.getByTestId("privacy-footprint-refresh");
         await expect(refresh).toBeFocused();
         await page.keyboard.press("Space");
         await expect(queue).toHaveText("1");
+        await expect(items("reviews")).toHaveText("3");
+        await expect(items("snapshots")).toHaveText(String(snapshots + 1));
+        await expectNoOverflow(page);
         await expect(refresh).toBeFocused();
 
         await page.keyboard.press("Tab");
@@ -109,7 +126,7 @@ for (const width of [1440, 390]) {
         const summary = await readFile(await file.path(), "utf8");
         expect(summary).toMatch(/^# 本機資料與隱私/);
         expect(summary).toContain("已用 256 MB，上限約 1 GB (25%)");
-        expect(summary).not.toMatch(/acme|secret-plan|private/);
+        expect(summary).not.toMatch(/acme|secret-plan|private|someone/);
 
         await toggle.focus();
         await page.keyboard.press("Space");
