@@ -15,6 +15,7 @@ import {
 } from "@asterism/core";
 import { readContributionSteps, writeContributionSteps } from "../lib/contributionBlueprintStorage";
 import { downloadTextFile } from "../lib/download";
+import { DrawerSectionHeader, SECTION_STATUS_CLASS } from "./DrawerSectionHeader";
 
 /** The words of the controls; the plan itself is worded by core. */
 interface BlueprintCopy {
@@ -188,33 +189,23 @@ export function ContributionBlueprintSection({ repo, locale }: ContributionBluep
       data-testid="contribution-blueprint-section"
       data-level={level}
       lang={lang}
-      className="card-surface px-4 py-4 sm:px-5"
     >
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-2">
-        <div className="min-w-0 grow basis-[140px]">
-          <h3 id={`${id}-title`} className="m-0 text-[13px] font-semibold text-[var(--ink)]">
-            {texts.title}
-          </h3>
-          <p data-testid="blueprint-status" className="tabular m-0 mt-0.5 text-[12px] text-[var(--ink-muted)]">
-            {describeContributionReadiness(blueprint, lang)}
-          </p>
-        </div>
-        <button
-          type="button"
-          data-testid="blueprint-toggle"
-          aria-expanded={expanded}
-          aria-controls={`${id}-panel`}
-          aria-label={`${expanded ? copy.hide : copy.show} — ${texts.title}`}
-          onClick={() => setExpanded(!expanded)}
-          className="btn-ghost shrink-0"
-          style={{ padding: "6px 12px", minHeight: 24 }}
-        >
-          {expanded ? copy.hide : copy.show}
-        </button>
-      </div>
-      <div id={`${id}-panel`} hidden={!expanded}>
+      <DrawerSectionHeader
+        title={texts.title}
+        titleId={`${id}-title`}
+        expanded={expanded}
+        panelId={`${id}-panel`}
+        toggleLabel={`${expanded ? copy.hide : copy.show} — ${texts.title}`}
+        toggleTestId="blueprint-toggle"
+        onToggle={() => setExpanded(!expanded)}
+      >
+        <p data-testid="blueprint-status" className={`tabular ${SECTION_STATUS_CLASS} text-[var(--ink-muted)]`}>
+          {describeContributionReadiness(blueprint, lang)}
+        </p>
+      </DrawerSectionHeader>
+      <div id={`${id}-panel`} hidden={!expanded} className="drawer-section-body">
         {expanded && (
-          <div className="mt-3 flex flex-col gap-4 text-[12px] leading-[1.5] text-[var(--ink-muted)]">
+          <div className="flex flex-col gap-4 text-[12px] leading-[1.5] text-[var(--ink-muted)]">
             {!closed && (
               <div
                 role="meter"

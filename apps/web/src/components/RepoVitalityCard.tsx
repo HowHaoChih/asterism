@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CaretDown, CaretUp, CheckCircle, WarningCircle } from "@phosphor-icons/react";
+import { DrawerSectionHeader } from "./DrawerSectionHeader";
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                       */
@@ -40,6 +41,8 @@ export interface RepoVitalityCardProps {
   defaultExpanded?: boolean;
   /** Called with the next expanded state whenever the reader folds or unfolds. */
   onToggleExpanded?: (expanded: boolean) => void;
+  /** One section of the drawer: no card of its own, and the folding header all sections share. */
+  embedded?: boolean;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -290,6 +293,7 @@ export function RepoVitalityCard({
   locale,
   defaultExpanded = true,
   onToggleExpanded,
+  embedded = false,
 }: RepoVitalityCardProps) {
   const language = resolveVitalityLocale(locale);
   const copy = VITALITY_COPY[language];
@@ -332,6 +336,55 @@ export function RepoVitalityCard({
   const lastPush =
     days === null ? copy.pushUnknown : days === 0 ? copy.pushToday : copy.pushDays(dayText, days);
 
+  const toggleLabel = `${copy.details}${copy.colon}${expanded ? copy.collapse : copy.expand}`;
+  const gradeBadge = (
+    <span
+      data-testid="vitality-grade"
+      data-tone={tone.tone}
+      aria-label={`${copy.gradeLabel} ${grade}`}
+      className="badge-subtle"
+      style={{ color: tone.ink, background: tone.background }}
+    >
+      {grade}
+    </span>
+  );
+  const scoreText = (
+    <span data-testid="vitality-score" className="tabular text-[13px] font-semibold text-[var(--ink)]">
+      {`${score}${OUT_OF}`}
+    </span>
+  );
+  const scoreBar = (
+    <div
+      role="progressbar"
+      aria-label={`${copy.scoreLabel}${copy.colon}${score}${OUT_OF}`}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={score}
+      aria-valuetext={`${score}${OUT_OF}`}
+      data-testid="vitality-score-bar"
+      className={`w-full overflow-hidden rounded-full ${embedded ? "mt-2 h-1" : "mt-1 h-1.5"}`}
+      style={{ background: TRACK }}
+    >
+      <div
+        data-testid="vitality-score-fill"
+        className="h-full rounded-full"
+        style={{ width: `${score}%`, background: tone.ink }}
+      />
+    </div>
+  );
+  const activity = (
+    <>
+      {archived ? (
+        <span data-testid="vitality-archived" className="badge-subtle">
+          {copy.archived}
+        </span>
+      ) : null}
+      <span data-testid="vitality-last-push" className="text-[12px] text-[var(--ink-muted)]">
+        {lastPush}
+      </span>
+    </>
+  );
+
   return (
     <section
       lang={language}
@@ -339,94 +392,88 @@ export function RepoVitalityCard({
       data-testid="repo-vitality-card"
       data-grade={grade}
       data-expanded={expanded ? "true" : "false"}
-      className="card-surface min-w-0 p-4"
+      className={embedded ? "min-w-0" : "card-surface min-w-0 p-4"}
     >
-      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-        <div className="min-w-0">
-          <p
-            data-testid="vitality-title"
-            className="m-0 text-[11px] font-medium tracking-[0.08em] text-[var(--ink-muted)] uppercase"
-          >
-            {copy.title}
-          </p>
-          <h3
-            id={titleId}
-            data-testid="vitality-repo-name"
-            className="heading-section m-0 mt-0.5 break-words [overflow-wrap:anywhere]"
-          >
-            {fullName}
-          </h3>
-        </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span
-            data-testid="vitality-grade"
-            data-tone={tone.tone}
-            aria-label={`${copy.gradeLabel} ${grade}`}
-            className="badge-subtle"
-            style={{ color: tone.ink, background: tone.background }}
-          >
-            {grade}
-          </span>
-          <button
-            type="button"
-            data-testid="vitality-toggle"
-            aria-expanded={expanded}
-            aria-controls={panelId}
-            /* The accessible name keeps the visible word, so voice control can say it. */
-            aria-label={`${copy.details}${copy.colon}${expanded ? copy.collapse : copy.expand}`}
-            onClick={toggle}
-            className="btn-ghost h-8 shrink-0 [@media(hover:none)]:h-10"
-          >
-            {copy.details}
-            {expanded ? (
-              <CaretUp size={14} aria-hidden="true" />
-            ) : (
-              <CaretDown size={14} aria-hidden="true" />
-            )}
-          </button>
-        </div>
-      </div>
+      {embedded ? (
+        <DrawerSectionHeader
+          title={
+            <>
+              <span data-testid="vitality-title">{copy.title}</span>
+              {/* The drawer is already titled after the project, so this is only read out. */}
+              <span data-testid="vitality-repo-name" className="sr-only">
+                {fullName}
+              </span>
+            </>
+          }
+          titleId={titleId}
+          expanded={expanded}
+          panelId={panelId}
+          toggleLabel={`${toggleLabel} — ${copy.title}`}
+          toggleTestId="vitality-toggle"
+          onToggle={toggle}
+        >
+          <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+            {gradeBadge}
+            {scoreText}
+            {activity}
+          </div>
+          {scoreBar}
+        </DrawerSectionHeader>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+            <div className="min-w-0">
+              <p
+                data-testid="vitality-title"
+                className="m-0 text-[11px] font-medium tracking-[0.08em] text-[var(--ink-muted)] uppercase"
+              >
+                {copy.title}
+              </p>
+              <h3
+                id={titleId}
+                data-testid="vitality-repo-name"
+                className="heading-section m-0 mt-0.5 break-words [overflow-wrap:anywhere]"
+              >
+                {fullName}
+              </h3>
+            </div>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {gradeBadge}
+              <button
+                type="button"
+                data-testid="vitality-toggle"
+                aria-expanded={expanded}
+                aria-controls={panelId}
+                /* The accessible name keeps the visible word, so voice control can say it. */
+                aria-label={toggleLabel}
+                onClick={toggle}
+                className="btn-ghost h-8 shrink-0 [@media(hover:none)]:h-10"
+              >
+                {copy.details}
+                {expanded ? (
+                  <CaretUp size={14} aria-hidden="true" />
+                ) : (
+                  <CaretDown size={14} aria-hidden="true" />
+                )}
+              </button>
+            </div>
+          </div>
 
-      <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <span className="text-[12px] text-[var(--ink-secondary)]">{copy.scoreLabel}</span>
-        <span data-testid="vitality-score" className="tabular text-[13px] font-semibold text-[var(--ink)]">
-          {`${score}${OUT_OF}`}
-        </span>
-      </div>
-      <div
-        role="progressbar"
-        aria-label={`${copy.scoreLabel}${copy.colon}${score}${OUT_OF}`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={score}
-        aria-valuetext={`${score}${OUT_OF}`}
-        data-testid="vitality-score-bar"
-        className="mt-1 h-1.5 w-full overflow-hidden rounded-full"
-        style={{ background: TRACK }}
-      >
-        <div
-          data-testid="vitality-score-fill"
-          className="h-full rounded-full"
-          style={{ width: `${score}%`, background: tone.ink }}
-        />
-      </div>
+          <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <span className="text-[12px] text-[var(--ink-secondary)]">{copy.scoreLabel}</span>
+            {scoreText}
+          </div>
+          {scoreBar}
 
-      <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
-        {archived ? (
-          <span data-testid="vitality-archived" className="badge-subtle">
-            {copy.archived}
-          </span>
-        ) : null}
-        <span data-testid="vitality-last-push" className="text-[12px] text-[var(--ink-muted)]">
-          {lastPush}
-        </span>
-      </div>
+          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">{activity}</div>
+        </>
+      )}
 
       <div
         id={panelId}
         data-testid="vitality-details"
         hidden={!expanded}
-        className="mt-3 border-t border-[var(--divider)] pt-3"
+        className={embedded ? "drawer-section-body" : "mt-3 border-t border-[var(--divider)] pt-3"}
       >
         <div
           role="group"

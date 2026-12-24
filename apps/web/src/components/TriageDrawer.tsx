@@ -62,9 +62,12 @@ import { EditorialText } from "./EditorialText";
 import { LicenseBadge } from "./LicenseBadge";
 import { ReadmePreview } from "./ReadmePreview";
 import { CuratorPreviewTrigger } from "./CuratorPreviewTrigger";
+import { DrawerSectionPlaceholder } from "./DrawerSectionHeader";
+import { DRAWER_NAV_COPY, DrawerSectionNav, type DrawerGroupId } from "./DrawerSectionNav";
 import { SimilarStarredList } from "./SimilarStarredList";
 import { StarSparkline } from "./StarSparkline";
 import "../views/explore/explore.css";
+import "./triageDrawer.css";
 
 /** `React.lazy`, so the card generator is only fetched once somebody opens it. */
 const ShareCardDialog = lazyView(() =>
@@ -280,6 +283,45 @@ function SectionHeading({ children }: { children: ReactNode }) {
     <h3 className="m-0 mb-2.5 text-[12px] font-semibold leading-[1.4]" style={{ color: "var(--ink-muted)" }}>
       {children}
     </h3>
+  );
+}
+
+/** One stop of the section index. With `card`, its sections fold and share a single surface. */
+function DrawerGroup({
+  id,
+  locale,
+  card = false,
+  children,
+}: {
+  id: DrawerGroupId;
+  locale: SupportedLocale;
+  card?: boolean;
+  children: ReactNode;
+}) {
+  const label = (DRAWER_NAV_COPY[locale] ?? DRAWER_NAV_COPY.en)[id];
+  return (
+    <section
+      data-drawer-group={id}
+      aria-label={label}
+      tabIndex={-1}
+      className={card ? "drawer-group" : "drawer-group flex flex-col gap-8"}
+    >
+      {card ? (
+        <>
+          {/* The name of the region says the same */}
+          <p
+            aria-hidden="true"
+            className="m-0 mb-2.5 text-[12px] font-semibold leading-[1.4]"
+            style={{ color: "var(--ink-muted)" }}
+          >
+            {label}
+          </p>
+          <div className="card-surface drawer-group-card">{children}</div>
+        </>
+      ) : (
+        children
+      )}
+    </section>
   );
 }
 
@@ -664,7 +706,7 @@ export function TriageDrawer({
     if (!title || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
       (entries) => setTitleGone(!entries[entries.length - 1].isIntersecting),
-      { root: panelRef.current, rootMargin: "-56px 0px 0px 0px" },
+      { root: panelRef.current, rootMargin: "-96px 0px 0px 0px" },
     );
     observer.observe(title);
     return () => observer.disconnect();
@@ -905,6 +947,21 @@ export function TriageDrawer({
     starredAt: datesByLogin.get(star.login.toLowerCase()) ?? star.starredAt,
   }));
   const hasAnnotations = Boolean(decision?.note?.trim() || decision?.tags?.length);
+  const showsContext = Boolean(brief?.libraryComparison) || starredBy.length > 0;
+  const showsNotes = Boolean(decision && (onUpdateNote || hasAnnotations));
+  // Nothing is known of a repository nobody fetched yet, so there is nothing to grade or plan.
+  const fetched = !isBlankRepo(repo);
+  const matchesStack = Boolean(repos && libraryRepos && openSimilar);
+  const groups = (
+    [
+      ["overview", true],
+      ["context", showsContext || showsNotes || Boolean(repos)],
+      ["health", fetched],
+      ["decision", true],
+      ["practice", fetched || matchesStack],
+      ["sources", true],
+    ] as const
+  ).flatMap(([id, shown]) => (shown ? [id] : []));
 
   return (
     <ExitWatcher open onExit={playExit}>
@@ -926,695 +983,701 @@ export function TriageDrawer({
           aria-modal="true"
           tabIndex={-1}
           aria-label={t(locale, "drawer.ariaLabel", { repo: repo.fullName })}
-          className="drawer-panel relative z-10 h-full w-full max-w-[min(560px,92vw)] overflow-y-auto overscroll-contain"
+          className="drawer-panel triage-panel relative z-10 h-full w-full max-w-[min(560px,92vw)] overflow-y-auto overscroll-contain"
           style={{
             background: "var(--surface)",
             boxShadow: "var(--shadow-drawer)",
           }}
         >
           <div className="flex min-h-full flex-col">
-            <div
-              data-testid="drawer-header"
-              className="sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between gap-4 border-b px-4 sm:px-6"
-              style={{ background: "var(--surface-elevated)", borderColor: "var(--divider)" }}
-            >
+            <div className="drawer-head">
               <div
-                className="flex min-w-0 flex-1 items-center gap-3 text-[12px] whitespace-nowrap"
-                style={{ color: "var(--ink-muted)" }}
+                data-testid="drawer-header"
+                className="flex h-14 items-center justify-between gap-4 px-4 sm:px-6"
               >
-                {backTo && (
-                  <button
-                    type="button"
-                    data-testid="drawer-back"
-                    onClick={goBack}
-                    title={backTo.fullName}
-                    className="btn-ghost -ml-2 h-7 min-w-0"
-                    style={{ padding: "0 8px", fontSize: 12.5 }}
-                  >
-                    <ArrowLeft size={14} weight="regular" aria-hidden="true" className="shrink-0" />
-                    <span className="truncate">
-                      {t(locale, "drawer.nav.back", { repo: backTo.fullName.split("/")[1] })}
-                    </span>
-                  </button>
-                )}
-                {position && (
-                  <span className="tabular shrink-0">
-                    {t(locale, "drawer.nav.position", {
-                      index: position.index,
-                      total: position.total,
-                    })}
-                  </span>
-                )}
-                {/* The dialog is already named after the repo, so this stays visual */}
-                <span
-                  aria-hidden="true"
-                  data-testid="drawer-header-repo"
-                  data-shown={titleGone ? "true" : "false"}
-                  className="drawer-header-repo min-w-0 truncate text-[13px] font-medium"
-                  style={{ color: "var(--ink)" }}
+                <div
+                  className="flex min-w-0 flex-1 items-center gap-3 text-[12px] whitespace-nowrap"
+                  style={{ color: "var(--ink-muted)" }}
                 >
-                  {repo.fullName}
-                </span>
-              </div>
-              <div className="-mr-1.5 flex shrink-0 items-center gap-1">
-                <a
-                  href={repo.htmlUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={ICON_BUTTON_CLASS}
-                  style={{ padding: 0 }}
-                  aria-label={t(locale, "explore.openRepoAria", { repo: repo.fullName })}
-                  title={t(locale, "explore.openRepoAria", { repo: repo.fullName })}
-                >
-                  <GithubLogo size={16} weight="regular" />
-                </a>
-                <IconButton label={copyLabel} onClick={() => void copyShareCard()}>
-                  {copied?.ok ? (
-                    <Check size={16} weight="bold" />
-                  ) : (
-                    <Copy size={16} weight="regular" />
+                  {backTo && (
+                    <button
+                      type="button"
+                      data-testid="drawer-back"
+                      onClick={goBack}
+                      title={backTo.fullName}
+                      className="btn-ghost -ml-2 h-7 min-w-0"
+                      style={{ padding: "0 8px", fontSize: 12.5 }}
+                    >
+                      <ArrowLeft size={14} weight="regular" aria-hidden="true" className="shrink-0" />
+                      <span className="truncate">
+                        {t(locale, "drawer.nav.back", { repo: backTo.fullName.split("/")[1] })}
+                      </span>
+                    </button>
                   )}
-                </IconButton>
-                <span className="sr-only" role="status">
-                  {copied ? copyLabel : ""}
-                </span>
-                <IconButton label={SHARE_CARD_LABELS[locale]} onClick={() => setSharing(true)}>
-                  <ImageSquare size={16} weight="regular" />
-                </IconButton>
-                <IconButton label={t(locale, "drawer.closeAria")} onClick={onClose}>
-                  <X size={16} weight="regular" />
-                </IconButton>
+                  {position && (
+                    <span className="tabular shrink-0">
+                      {t(locale, "drawer.nav.position", {
+                        index: position.index,
+                        total: position.total,
+                      })}
+                    </span>
+                  )}
+                  {/* The dialog is already named after the repo, so this stays visual */}
+                  <span
+                    aria-hidden="true"
+                    data-testid="drawer-header-repo"
+                    data-shown={titleGone ? "true" : "false"}
+                    className="drawer-header-repo min-w-0 truncate text-[13px] font-medium"
+                    style={{ color: "var(--ink)" }}
+                  >
+                    {repo.fullName}
+                  </span>
+                </div>
+                <div className="-mr-1.5 flex shrink-0 items-center gap-1">
+                  <a
+                    href={repo.htmlUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={ICON_BUTTON_CLASS}
+                    style={{ padding: 0 }}
+                    aria-label={t(locale, "explore.openRepoAria", { repo: repo.fullName })}
+                    title={t(locale, "explore.openRepoAria", { repo: repo.fullName })}
+                  >
+                    <GithubLogo size={16} weight="regular" />
+                  </a>
+                  <IconButton label={copyLabel} onClick={() => void copyShareCard()}>
+                    {copied?.ok ? (
+                      <Check size={16} weight="bold" />
+                    ) : (
+                      <Copy size={16} weight="regular" />
+                    )}
+                  </IconButton>
+                  <span className="sr-only" role="status">
+                    {copied ? copyLabel : ""}
+                  </span>
+                  <IconButton label={SHARE_CARD_LABELS[locale]} onClick={() => setSharing(true)}>
+                    <ImageSquare size={16} weight="regular" />
+                  </IconButton>
+                  <IconButton label={t(locale, "drawer.closeAria")} onClick={onClose}>
+                    <X size={16} weight="regular" />
+                  </IconButton>
+                </div>
               </div>
+              <DrawerSectionNav
+                locale={locale}
+                repoName={repo.fullName}
+                groups={groups}
+                panelRef={panelRef}
+              />
             </div>
 
             <span className="sr-only" role="status" aria-live="polite">
               {loading ? t(locale, "drawer.loading") : ""}
             </span>
-            <div className="flex flex-1 flex-col gap-8 px-4 pb-8 pt-6 sm:px-6" aria-busy={loading}>
-
-              {/* Identity: 28px above the conclusion, a little closer than the other sections */}
-              <div className="-mb-1">
-                <p
-                  className="font-mono-code m-0 truncate text-[12.5px] leading-[1.4]"
-                  style={{ color: "var(--ink-muted)" }}
-                >
-                  {owner}/
-                </p>
-                <h2
-                  ref={titleRef}
-                  className="m-0 break-words text-[26px] font-semibold leading-[1.2] tracking-[-0.028em]"
-                  style={{ color: "var(--ink)" }}
-                >
-                  {name}
-                </h2>
-                <div
-                  className="tabular mt-2 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[12px]"
-                  style={{ color: "var(--ink-muted)" }}
-                >
-                  <span className="inline-flex items-center gap-1">
-                    <Star size={13} weight="regular" />
-                    {isBlankRepo(repo) ? "–" : formatStars(repo.stars)}
-                  </span>
-                  <StarSparkline
-                    locale={locale}
-                    points={starHistory?.[repo.fullName.toLowerCase()]}
-                  />
-                  {repo.language && (
-                    <span className="inline-flex items-center gap-1.5">
-                      <span
-                        aria-hidden="true"
-                        className="h-[7px] w-[7px] shrink-0 rounded-full"
-                        style={{ background: languageColor(repo.language) }}
-                      />
-                      {repo.language}
-                    </span>
-                  )}
-                  {repo.pushedAt && (
-                    <span>
-                      {t(locale, "drawer.lastPushed", { date: repo.pushedAt.slice(0, 10) })}
-                    </span>
-                  )}
-                  {repo.archived && (
-                    <span className="badge-subtle">
-                      <span
-                        aria-hidden="true"
-                        className="status-dot"
-                        style={{ background: "var(--status-danger)" }}
-                      />
-                      {t(locale, "drawer.archived")}
-                    </span>
-                  )}
-                  <RepoLicense locale={locale} license={repo.license} />
-                  {decision?.decision === "keep" && (
-                    <StarSyncIndicator
-                      locale={locale}
-                      repo={repo.fullName}
-                      status={starSyncStatus?.[repo.fullName]}
-                      onRetry={onRetryStarSync}
-                    />
-                  )}
-                </div>
-              </div>
-
-              {/* 1. The one-sentence conclusion, then why it matters now */}
-              <section
-                style={
-                  { "--verdict": verdictInfo?.dotColor ?? "var(--ink-faint)" } as CSSProperties
-                }
-              >
-                <div className="mb-2 flex min-h-7 items-center gap-2">
-                  <span
-                    className="ml-[3px] inline-flex items-center gap-2.5 text-[12px] font-semibold"
-                    style={{ color: verdictInfo ? "var(--ink-secondary)" : "var(--ink-muted)" }}
+            <div className="flex flex-1 flex-col gap-10 px-4 pb-10 pt-6 sm:px-6" aria-busy={loading}>
+              <DrawerGroup id="overview" locale={locale}>
+                {/* Identity: 28px above the conclusion, a little closer than the other sections */}
+                <div className="-mb-1">
+                  <p
+                    className="font-mono-code m-0 truncate text-[12.5px] leading-[1.4]"
+                    style={{ color: "var(--ink-muted)" }}
                   >
-                    <span aria-hidden="true" className="verdict-dot" />
-                    {t(locale, verdictInfo?.labelKey ?? "drawer.noBriefYet")}
-                  </span>
-                  {brief?.repoKind && (
-                    <span data-testid="drawer-repo-kind" className="badge-subtle">
-                      {t(locale, REPO_KIND_KEYS[brief.repoKind])}
-                    </span>
-                  )}
-                  <span className="ml-auto inline-flex">
-                    {showRefreshText ? (
-                      <button
-                        type="button"
-                        disabled={loading}
-                        onClick={onRefresh}
-                        className="btn-secondary h-7"
-                        style={{ padding: "0 10px", fontSize: 12 }}
-                      >
-                        <ArrowsClockwise
-                          size={13}
-                          weight="regular"
-                          className={loading ? "animate-spin" : ""}
-                        />
-                        {refreshLabel}
-                      </button>
-                    ) : (
-                      <IconButton label={refreshLabel} onClick={onRefresh} disabled={loading}>
-                        <ArrowsClockwise
-                          size={15}
-                          weight="regular"
-                          className={loading ? "animate-spin" : ""}
-                        />
-                      </IconButton>
-                    )}
-                  </span>
-                </div>
-
-                <p
-                  data-testid="drawer-conclusion"
-                  className="verdict-conclusion m-0 break-words text-[18px] font-medium leading-[1.65]"
-                  style={{ color: "var(--ink)", opacity: brief ? staleOpacity : 1 }}
-                >
-                  <EditorialText>
-                    {brief?.oneLiner || repo.description || t(locale, "drawer.noDescription")}
-                  </EditorialText>
-                </p>
-
-                {brief?.whyTrending && (
+                    {owner}/
+                  </p>
+                  <h2
+                    ref={titleRef}
+                    className="m-0 break-words text-[26px] font-semibold leading-[1.2] tracking-[-0.028em]"
+                    style={{ color: "var(--ink)" }}
+                  >
+                    {name}
+                  </h2>
                   <div
-                    data-testid="drawer-why-trending"
-                    className="callout-starlight mt-5"
-                    style={{ opacity: staleOpacity }}
+                    className="tabular mt-2 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[12px]"
+                    style={{ color: "var(--ink-muted)" }}
                   >
-                    <h3 className="text-starlight m-0 mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold leading-[1.4]">
-                      <TrendUp size={13} weight="bold" aria-hidden="true" />
-                      {t(locale, "drawer.whyTrending")}
-                    </h3>
-                    <p
-                      className="m-0 break-words text-[14.5px] leading-[1.75]"
-                      style={{ color: "var(--ink)" }}
-                    >
-                      <EditorialText>{brief.whyTrending}</EditorialText>
-                    </p>
-                  </div>
-                )}
-              </section>
-
-              {/* First analysis of this repo */}
-              {showInitialSkeleton && <SkeletonBlock lines={[92, 78, 86, 64]} />}
-
-              {/* 2. Highlights */}
-              {visibleHighlights.length > 0 && (
-                <section style={{ opacity: staleOpacity }}>
-                  <SectionHeading>{t(locale, "drawer.highlights")}</SectionHeading>
-                  <BulletList items={visibleHighlights} />
-                  {hiddenHighlightCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setShowAllHighlights(true)}
-                      className="ml-[14px] mt-2 cursor-pointer border-0 bg-transparent p-0 text-[12.5px] font-medium hover:underline"
-                      style={{ color: "var(--signal-accent)" }}
-                    >
-                      {t(locale, "drawer.highlightsMore", { count: hiddenHighlightCount })}
-                    </button>
-                  )}
-                </section>
-              )}
-
-              {/* 3. Community discussion */}
-              {brief?.communityBuzz && brief.communityBuzz.length > 0 && (
-                <section data-testid="drawer-community-buzz" style={{ opacity: staleOpacity }}>
-                  <SectionHeading>{t(locale, "drawer.communityBuzz")}</SectionHeading>
-                  <BulletList items={brief.communityBuzz} />
-                </section>
-              )}
-
-              <RepoVelocity
-                key={`velocity:${repo.fullName}`}
-                locale={locale}
-                points={starHistory?.[repo.fullName.toLowerCase()]}
-              />
-
-              {/* 4. How it relates to the reader */}
-              {(brief?.libraryComparison || starredBy.length > 0) && (
-                <section>
-                  <SectionHeading>{t(locale, "drawer.context")}</SectionHeading>
-                  <div className="space-y-4">
-                    {brief?.libraryComparison && (
-                      <div>
-                        <SubHeading>{t(locale, "drawer.libraryComparison")}</SubHeading>
-                        <p
-                          className="m-0 max-w-[68ch] break-words text-[14.5px] leading-[1.75]"
-                          style={{ color: "var(--ink-secondary)" }}
-                        >
-                          <EditorialText>{brief.libraryComparison}</EditorialText>
-                        </p>
-                      </div>
+                    <span className="inline-flex items-center gap-1">
+                      <Star size={13} weight="regular" />
+                      {isBlankRepo(repo) ? "–" : formatStars(repo.stars)}
+                    </span>
+                    <StarSparkline
+                      locale={locale}
+                      points={starHistory?.[repo.fullName.toLowerCase()]}
+                    />
+                    {repo.language && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="h-[7px] w-[7px] shrink-0 rounded-full"
+                          style={{ background: languageColor(repo.language) }}
+                        />
+                        {repo.language}
+                      </span>
                     )}
-                    {starredBy.length > 0 && (
-                      <div>
-                        <SubHeading>{t(locale, "drawer.starredBy")}</SubHeading>
-                        <div data-testid="drawer-starred-by" className="pt-1.5">
-                          <ResonanceTimeline
-                            locale={locale}
-                            stars={starSources}
-                            avatarUrlFor={(login) => peopleByLogin.get(login.toLowerCase())?.avatarUrl}
-                          />
-                          <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-1.5">
-                            {starSources.map((s) => {
-                              const person = peopleByLogin.get(s.login.toLowerCase());
-                              const personClass =
-                                "group/person inline-flex min-w-0 max-w-full items-center gap-2 text-[12.5px] no-underline";
-                              const label = (
-                                <>
-                                  {person?.displayName && (
-                                    <span
-                                      className="min-w-0 truncate font-medium group-hover/person:underline"
-                                      style={{ color: "var(--ink)" }}
-                                    >
-                                      {person.displayName}
-                                    </span>
-                                  )}
-                                  <span
-                                    className="font-mono-code min-w-0 truncate group-hover/person:underline"
-                                    style={{
-                                      color: person?.displayName ? "var(--ink-secondary)" : "var(--ink)",
-                                    }}
-                                  >
-                                    @{s.login}
-                                  </span>
-                                  <span
-                                    className="tabular shrink-0 text-[12px]"
-                                    style={{ color: "var(--ink-muted)" }}
-                                    title={s.starredAt.slice(0, 10)}
-                                  >
-                                    {s.starredAt && formatRelativeTime(s.starredAt, locale)}
-                                  </span>
-                                </>
-                              );
-                              return getCuratorPreview ? (
-                                <CuratorPreviewTrigger
-                                  key={s.login}
-                                  locale={locale}
-                                  people={[{ login: s.login, avatarUrl: person?.avatarUrl }]}
-                                  getPreview={getCuratorPreview}
-                                  onFilterByCurator={onFilterByCurator}
-                                >
-                                  <span className={`${personClass} min-h-6`}>{label}</span>
-                                </CuratorPreviewTrigger>
-                              ) : (
-                                <a
-                                  key={s.login}
-                                  href={`https://github.com/${s.login}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className={personClass}
-                                >
-                                  {label}
-                                </a>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </div>
+                    {repo.pushedAt && (
+                      <span>
+                        {t(locale, "drawer.lastPushed", { date: repo.pushedAt.slice(0, 10) })}
+                      </span>
+                    )}
+                    {repo.archived && (
+                      <span className="badge-subtle">
+                        <span
+                          aria-hidden="true"
+                          className="status-dot"
+                          style={{ background: "var(--status-danger)" }}
+                        />
+                        {t(locale, "drawer.archived")}
+                      </span>
+                    )}
+                    <RepoLicense locale={locale} license={repo.license} />
+                    {decision?.decision === "keep" && (
+                      <StarSyncIndicator
+                        locale={locale}
+                        repo={repo.fullName}
+                        status={starSyncStatus?.[repo.fullName]}
+                        onRetry={onRetryStarSync}
+                      />
                     )}
                   </div>
-                </section>
-              )}
+                </div>
 
-              {/* 5. The reader's own note and tags */}
-              {decision && (onUpdateNote || hasAnnotations) && (
-                <section data-testid="drawer-notes">
-                  <SectionHeading>{t(locale, "drawer.notes.heading")}</SectionHeading>
-                  {onUpdateNote ? (
-                    <NoteEditor
-                      key={decision.repo}
-                      locale={locale}
-                      decision={decision}
-                      onSave={onUpdateNote}
-                      noteRef={noteRef}
-                      tagRef={tagRef}
-                    />
-                  ) : (
-                    <>
-                      {decision.note && (
-                        <p
-                          className="m-0 whitespace-pre-wrap break-words text-[14.5px] leading-[1.75]"
-                          style={{ color: "var(--ink-secondary)" }}
-                        >
-                          {decision.note}
-                        </p>
-                      )}
-                      {decision.tags && decision.tags.length > 0 && (
-                        <div
-                          className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 font-mono-code text-[11.5px]"
-                          style={{ color: "var(--ink-muted)" }}
-                        >
-                          {decision.tags.map((tag) => (
-                            <span key={tag}>#{tag}</span>
-                          ))}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </section>
-              )}
-
-              {/* 6. Where to look next */}
-              {repos && (
-                <SimilarStarredList
-                  locale={locale}
-                  repoFullName={repo.fullName}
-                  repos={repos}
-                  libraryRepos={libraryRepos}
-                  summaries={summaries}
-                  onOpenRepo={openSimilar}
-                  onCompare={setComparing}
-                />
-              )}
-
-              {/* 7. The source itself; nothing is requested until it is opened */}
-              <ReadmePreview
-                key={`readme:${repo.fullName}`}
-                repo={repo}
-                brief={brief}
-                locale={locale}
-                onLoadReadme={onLoadReadme}
-              />
-
-              {/* 8. How well it is looked after. Nothing is known of a repository nobody fetched yet */}
-              {!isBlankRepo(repo) && (
-                <AppErrorBoundary key={`vitality:${repo.fullName}`} locale={locale}>
-                  <Suspense fallback={<div aria-hidden="true" className="min-h-[136px]" />}>
-                    <RepoVitalitySection repo={repo} locale={locale} />
-                  </Suspense>
-                </AppErrorBoundary>
-              )}
-
-              {/* 9. Whether it is safe to build on; as above, only for a repository that was fetched */}
-              {!isBlankRepo(repo) && (
-                <AppErrorBoundary key={`posture:${repo.fullName}`} locale={locale}>
-                  <Suspense fallback={<div aria-hidden="true" className="min-h-[206px]" />}>
-                    <SupplyChainPostureSection repo={repo} locale={locale} />
-                  </Suspense>
-                </AppErrorBoundary>
-              )}
-
-              {/* 10. How it compares with what the library already has; as above */}
-              {!isBlankRepo(repo) && (
-                <AppErrorBoundary key={`scorecard:${repo.fullName}`} locale={locale}>
-                  <Suspense fallback={<div aria-hidden="true" className="min-h-[126px] sm:min-h-[72px]" />}>
-                    <DecisionScorecardSection
-                      repo={repo}
-                      repos={repos}
-                      libraryRepos={libraryRepos}
-                      events={events}
-                      tastemakers={tastemakers ?? NO_PEOPLE}
-                      locale={locale}
-                    />
-                  </Suspense>
-                </AppErrorBoundary>
-              )}
-
-              {/* 11. When to check the decision again; says so itself when there is none yet */}
-              <AppErrorBoundary key={`revisit:${repo.fullName}`} locale={locale}>
-                <Suspense
-                  fallback={
-                    <div
-                      aria-hidden="true"
-                      className={decision?.decision === "keep" ? "min-h-[72px]" : "min-h-[91px] sm:min-h-[72px]"}
-                    />
+                {/* 1. The one-sentence conclusion, then why it matters now */}
+                <section
+                  style={
+                    { "--verdict": verdictInfo?.dotColor ?? "var(--ink-faint)" } as CSSProperties
                   }
                 >
-                  <DecisionRevisitSection repo={repo} decision={decision} locale={locale} />
-                </Suspense>
-              </AppErrorBoundary>
+                  <div className="mb-2 flex min-h-7 items-center gap-2">
+                    <span
+                      className="ml-[3px] inline-flex items-center gap-2.5 text-[12px] font-semibold"
+                      style={{ color: verdictInfo ? "var(--ink-secondary)" : "var(--ink-muted)" }}
+                    >
+                      <span aria-hidden="true" className="verdict-dot" />
+                      {t(locale, verdictInfo?.labelKey ?? "drawer.noBriefYet")}
+                    </span>
+                    {brief?.repoKind && (
+                      <span data-testid="drawer-repo-kind" className="badge-subtle">
+                        {t(locale, REPO_KIND_KEYS[brief.repoKind])}
+                      </span>
+                    )}
+                    <span className="ml-auto inline-flex">
+                      {showRefreshText ? (
+                        <button
+                          type="button"
+                          disabled={loading}
+                          onClick={onRefresh}
+                          className="btn-secondary h-7"
+                          style={{ padding: "0 10px", fontSize: 12 }}
+                        >
+                          <ArrowsClockwise
+                            size={13}
+                            weight="regular"
+                            className={loading ? "animate-spin" : ""}
+                          />
+                          {refreshLabel}
+                        </button>
+                      ) : (
+                        <IconButton label={refreshLabel} onClick={onRefresh} disabled={loading}>
+                          <ArrowsClockwise
+                            size={15}
+                            weight="regular"
+                            className={loading ? "animate-spin" : ""}
+                          />
+                        </IconButton>
+                      )}
+                    </span>
+                  </div>
 
-              {/* 12. How to contribute to it; only for a repository that was fetched, as above */}
-              {!isBlankRepo(repo) && (
-                <AppErrorBoundary key={`blueprint:${repo.fullName}`} locale={locale}>
-                  <Suspense fallback={<div aria-hidden="true" className="min-h-[91px] sm:min-h-[72px]" />}>
-                    <ContributionBlueprintSection repo={repo} locale={locale} />
-                  </Suspense>
-                </AppErrorBoundary>
-              )}
+                  <p
+                    data-testid="drawer-conclusion"
+                    className="verdict-conclusion m-0 break-words text-[18px] font-medium leading-[1.65]"
+                    style={{ color: "var(--ink)", opacity: brief ? staleOpacity : 1 }}
+                  >
+                    <EditorialText>
+                      {brief?.oneLiner || repo.description || t(locale, "drawer.noDescription")}
+                    </EditorialText>
+                  </p>
 
-              {/* 13. Which projects of the library the reader's own project depends on */}
-              {repos && libraryRepos && openSimilar && (
-                <AppErrorBoundary key={`stack:${repo.fullName}`} locale={locale}>
-                  <Suspense fallback={<div aria-hidden="true" className="min-h-[126px] sm:min-h-[72px]" />}>
-                    <StackManifestSection
+                  {brief?.whyTrending && (
+                    <div
+                      data-testid="drawer-why-trending"
+                      className="callout-starlight mt-5"
+                      style={{ opacity: staleOpacity }}
+                    >
+                      <h3 className="text-starlight m-0 mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold leading-[1.4]">
+                        <TrendUp size={13} weight="bold" aria-hidden="true" />
+                        {t(locale, "drawer.whyTrending")}
+                      </h3>
+                      <p
+                        className="m-0 break-words text-[14.5px] leading-[1.75]"
+                        style={{ color: "var(--ink)" }}
+                      >
+                        <EditorialText>{brief.whyTrending}</EditorialText>
+                      </p>
+                    </div>
+                  )}
+                </section>
+
+                {/* First analysis of this repo */}
+                {showInitialSkeleton && <SkeletonBlock lines={[92, 78, 86, 64]} />}
+
+                {/* 2. Highlights */}
+                {visibleHighlights.length > 0 && (
+                  <section style={{ opacity: staleOpacity }}>
+                    <SectionHeading>{t(locale, "drawer.highlights")}</SectionHeading>
+                    <BulletList items={visibleHighlights} />
+                    {hiddenHighlightCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllHighlights(true)}
+                        className="ml-[14px] mt-2 cursor-pointer border-0 bg-transparent p-0 text-[12.5px] font-medium hover:underline"
+                        style={{ color: "var(--signal-accent)" }}
+                      >
+                        {t(locale, "drawer.highlightsMore", { count: hiddenHighlightCount })}
+                      </button>
+                    )}
+                  </section>
+                )}
+
+                {/* 3. Community discussion */}
+                {brief?.communityBuzz && brief.communityBuzz.length > 0 && (
+                  <section data-testid="drawer-community-buzz" style={{ opacity: staleOpacity }}>
+                    <SectionHeading>{t(locale, "drawer.communityBuzz")}</SectionHeading>
+                    <BulletList items={brief.communityBuzz} />
+                  </section>
+                )}
+
+                <RepoVelocity
+                  key={`velocity:${repo.fullName}`}
+                  locale={locale}
+                  points={starHistory?.[repo.fullName.toLowerCase()]}
+                />
+              </DrawerGroup>
+
+              {groups.includes("context") && (
+                <DrawerGroup id="context" locale={locale}>
+                  {/* 4. How it relates to the reader */}
+                  {showsContext && (
+                    <section>
+                      <SectionHeading>{t(locale, "drawer.context")}</SectionHeading>
+                      <div className="space-y-4">
+                        {brief?.libraryComparison && (
+                          <div>
+                            <SubHeading>{t(locale, "drawer.libraryComparison")}</SubHeading>
+                            <p
+                              className="m-0 max-w-[68ch] break-words text-[14.5px] leading-[1.75]"
+                              style={{ color: "var(--ink-secondary)" }}
+                            >
+                              <EditorialText>{brief.libraryComparison}</EditorialText>
+                            </p>
+                          </div>
+                        )}
+                        {starredBy.length > 0 && (
+                          <div>
+                            <SubHeading>{t(locale, "drawer.starredBy")}</SubHeading>
+                            <div data-testid="drawer-starred-by" className="pt-1.5">
+                              <ResonanceTimeline
+                                locale={locale}
+                                stars={starSources}
+                                avatarUrlFor={(login) => peopleByLogin.get(login.toLowerCase())?.avatarUrl}
+                              />
+                              <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-1.5">
+                                {starSources.map((s) => {
+                                  const person = peopleByLogin.get(s.login.toLowerCase());
+                                  const personClass =
+                                    "group/person inline-flex min-w-0 max-w-full items-center gap-2 text-[12.5px] no-underline";
+                                  const label = (
+                                    <>
+                                      {person?.displayName && (
+                                        <span
+                                          className="min-w-0 truncate font-medium group-hover/person:underline"
+                                          style={{ color: "var(--ink)" }}
+                                        >
+                                          {person.displayName}
+                                        </span>
+                                      )}
+                                      <span
+                                        className="font-mono-code min-w-0 truncate group-hover/person:underline"
+                                        style={{
+                                          color: person?.displayName ? "var(--ink-secondary)" : "var(--ink)",
+                                        }}
+                                      >
+                                        @{s.login}
+                                      </span>
+                                      <span
+                                        className="tabular shrink-0 text-[12px]"
+                                        style={{ color: "var(--ink-muted)" }}
+                                        title={s.starredAt.slice(0, 10)}
+                                      >
+                                        {s.starredAt && formatRelativeTime(s.starredAt, locale)}
+                                      </span>
+                                    </>
+                                  );
+                                  return getCuratorPreview ? (
+                                    <CuratorPreviewTrigger
+                                      key={s.login}
+                                      locale={locale}
+                                      people={[{ login: s.login, avatarUrl: person?.avatarUrl }]}
+                                      getPreview={getCuratorPreview}
+                                      onFilterByCurator={onFilterByCurator}
+                                    >
+                                      <span className={`${personClass} min-h-6`}>{label}</span>
+                                    </CuratorPreviewTrigger>
+                                  ) : (
+                                    <a
+                                      key={s.login}
+                                      href={`https://github.com/${s.login}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className={personClass}
+                                    >
+                                      {label}
+                                    </a>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* 5. The reader's own note and tags */}
+                  {decision && showsNotes && (
+                    <section data-testid="drawer-notes">
+                      <SectionHeading>{t(locale, "drawer.notes.heading")}</SectionHeading>
+                      {onUpdateNote ? (
+                        <NoteEditor
+                          key={decision.repo}
+                          locale={locale}
+                          decision={decision}
+                          onSave={onUpdateNote}
+                          noteRef={noteRef}
+                          tagRef={tagRef}
+                        />
+                      ) : (
+                        <>
+                          {decision.note && (
+                            <p
+                              className="m-0 whitespace-pre-wrap break-words text-[14.5px] leading-[1.75]"
+                              style={{ color: "var(--ink-secondary)" }}
+                            >
+                              {decision.note}
+                            </p>
+                          )}
+                          {decision.tags && decision.tags.length > 0 && (
+                            <div
+                              className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 font-mono-code text-[11.5px]"
+                              style={{ color: "var(--ink-muted)" }}
+                            >
+                              {decision.tags.map((tag) => (
+                                <span key={tag}>#{tag}</span>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </section>
+                  )}
+
+                  {/* 6. Where to look next */}
+                  {repos && (
+                    <SimilarStarredList
+                      locale={locale}
                       repoFullName={repo.fullName}
                       repos={repos}
                       libraryRepos={libraryRepos}
-                      locale={locale}
+                      summaries={summaries}
                       onOpenRepo={openSimilar}
+                      onCompare={setComparing}
+                    explainEmpty={!showsContext && !showsNotes}
                     />
+                  )}
+                </DrawerGroup>
+              )}
+
+              {fetched && (
+                <DrawerGroup id="health" locale={locale} card>
+                  {/* 7. How well it is looked after */}
+                  <AppErrorBoundary key={`vitality:${repo.fullName}`} locale={locale}>
+                    <Suspense fallback={<DrawerSectionPlaceholder className="min-h-[86px]" />}>
+                      <RepoVitalitySection repo={repo} locale={locale} />
+                    </Suspense>
+                  </AppErrorBoundary>
+
+                  {/* 8. Whether it is safe to build on */}
+                  <AppErrorBoundary key={`posture:${repo.fullName}`} locale={locale}>
+                    <Suspense fallback={<DrawerSectionPlaceholder className="min-h-[107px] sm:min-h-[84px]" />}>
+                      <SupplyChainPostureSection repo={repo} locale={locale} />
+                    </Suspense>
+                  </AppErrorBoundary>
+                </DrawerGroup>
+              )}
+
+              <DrawerGroup id="decision" locale={locale} card>
+                {/* 9. How it compares with what the library already has */}
+                {fetched && (
+                  <AppErrorBoundary key={`scorecard:${repo.fullName}`} locale={locale}>
+                    <Suspense fallback={<DrawerSectionPlaceholder className="min-h-[86px] sm:min-h-[68px]" />}>
+                      <DecisionScorecardSection
+                        repo={repo}
+                        repos={repos}
+                        libraryRepos={libraryRepos}
+                        events={events}
+                        tastemakers={tastemakers ?? NO_PEOPLE}
+                        locale={locale}
+                      />
+                    </Suspense>
+                  </AppErrorBoundary>
+                )}
+
+                {/* 10. When to check the decision again; says so itself when there is none yet */}
+                <AppErrorBoundary key={`revisit:${repo.fullName}`} locale={locale}>
+                  <Suspense
+                    fallback={
+                      <DrawerSectionPlaceholder
+                        className={decision?.decision === "keep" ? "min-h-[69px]" : "min-h-[87px] sm:min-h-[69px]"}
+                      />
+                    }
+                  >
+                    <DecisionRevisitSection repo={repo} decision={decision} locale={locale} />
                   </Suspense>
                 </AppErrorBoundary>
+              </DrawerGroup>
+
+              {groups.includes("practice") && (
+                <DrawerGroup id="practice" locale={locale} card>
+                  {/* 11. How to contribute to it */}
+                  {fetched && (
+                    <AppErrorBoundary key={`blueprint:${repo.fullName}`} locale={locale}>
+                      <Suspense fallback={<DrawerSectionPlaceholder className="min-h-[86px] sm:min-h-[68px]" />}>
+                        <ContributionBlueprintSection repo={repo} locale={locale} />
+                      </Suspense>
+                    </AppErrorBoundary>
+                  )}
+
+                  {/* 12. Which projects of the library the reader's own project depends on */}
+                  {repos && libraryRepos && openSimilar && (
+                    <AppErrorBoundary key={`stack:${repo.fullName}`} locale={locale}>
+                      <Suspense fallback={<DrawerSectionPlaceholder className="min-h-[86px] sm:min-h-[68px]" />}>
+                        <StackManifestSection
+                          repoFullName={repo.fullName}
+                          repos={repos}
+                          libraryRepos={libraryRepos}
+                          locale={locale}
+                          onOpenRepo={openSimilar}
+                        />
+                      </Suspense>
+                    </AppErrorBoundary>
+                  )}
+                </DrawerGroup>
               )}
 
-              {/* 14. Everything a second look needs: closed by default */}
-              {hasDetails && (
-                <details
-                  key={repo.fullName}
-                  data-testid="drawer-details"
-                  className="group/details border-t pt-4"
-                  style={{ borderColor: "var(--border-subtle)" }}
-                >
-                  <summary
-                    className="flex cursor-pointer list-none items-center justify-between text-[13px] font-semibold select-none [&::-webkit-details-marker]:hidden"
-                    style={{ color: "var(--ink)" }}
-                  >
-                    {t(locale, "drawer.details")}
-                    <CaretDown
-                      size={13}
-                      weight="regular"
-                      aria-hidden="true"
-                      className="group-open/details:rotate-180"
-                      style={{ color: "var(--ink-muted)" }}
-                    />
-                  </summary>
-                  <div className="mt-4 space-y-4">
-                    {brief?.healthSignal && (
-                      <div>
-                        <SubHeading>{t(locale, "drawer.health")}</SubHeading>
-                        <p
-                          className="m-0 text-[13px] leading-[1.6]"
-                          style={{ color: "var(--ink-secondary)" }}
-                        >
-                          <EditorialText>{brief.healthSignal}</EditorialText>
-                        </p>
-                      </div>
-                    )}
+              <DrawerGroup id="sources" locale={locale} card>
+                {/* 13. The source itself; nothing is requested until it is opened */}
+                <ReadmePreview
+                  key={`readme:${repo.fullName}`}
+                  repo={repo}
+                  brief={brief}
+                  locale={locale}
+                  onLoadReadme={onLoadReadme}
+                />
 
-                    {brief && brief.evidence.length > 0 && (
-                      <div>
-                        <SubHeading>{t(locale, "drawer.evidence")}</SubHeading>
-                        <div className="space-y-2">
-                          {brief.evidence.map((ev, idx) => (
-                            <div key={idx} className="text-[13px] leading-[1.6]">
-                              <div className="font-medium" style={{ color: "var(--ink-secondary)" }}>
-                                {ev.label}
-                              </div>
-                              <div className="break-words" style={{ color: "var(--ink-muted)" }}>
-                                {ev.excerpt}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {brief && (
-                      <div>
-                        <SubHeading>{copy.analysisHeading}</SubHeading>
-                        <div
-                          className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px]"
-                          style={{ color: "var(--ink-secondary)" }}
-                        >
-                          <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: "var(--ink)" }}>
-                            <span
-                              className="status-dot"
-                              style={{
-                                background:
-                                  brief.mode === "agent" ? "var(--status-ok)" : "var(--ink-faint)",
-                              }}
-                            />
-                            {brief.mode === "agent" ? copy.agent : copy.heuristic}
-                          </span>
-                          {brief.mode === "heuristic" && llmEnabled && (
-                            <span style={{ color: "var(--status-warn)" }}>{copy.heuristicFallback}</span>
-                          )}
-                          {brief.model && (
-                            <span className="inline-flex items-center gap-1.5">
-                              <span style={{ color: "var(--ink-muted)" }}>{copy.model}</span>
-                              <span className="font-mono-code text-[12px]">{brief.model}</span>
-                            </span>
-                          )}
-                          {brief.stats && (
-                            <>
-                              <span className="tabular">{copy.toolCalls(brief.stats.toolCalls)}</span>
-                              <span className="tabular inline-flex items-center gap-1.5">
-                                <span style={{ color: "var(--ink-muted)" }}>{copy.duration}</span>
-                                {formatDuration(brief.stats.durationMs)}
-                              </span>
-                            </>
-                          )}
-                        </div>
-                        {brief.mode === "heuristic" && (
+                {/* 14. Everything a second look needs: closed by default */}
+                {hasDetails && (
+                  <details key={repo.fullName} data-testid="drawer-details">
+                    <summary className="drawer-section-line list-none select-none [&::-webkit-details-marker]:hidden">
+                      {t(locale, "drawer.details")}
+                      <CaretDown size={13} aria-hidden="true" className="drawer-section-caret" />
+                    </summary>
+                    <div className="drawer-section-body space-y-4">
+                      {brief?.healthSignal && (
+                        <div>
+                          <SubHeading>{t(locale, "drawer.health")}</SubHeading>
                           <p
-                            data-testid="brief-fallback"
-                            className="mt-1.5 mb-0 break-words text-[12px] leading-[1.5]"
-                            style={{ color: fallbackText ? "var(--status-warn)" : "var(--ink-muted)" }}
+                            className="m-0 text-[13px] leading-[1.6]"
+                            style={{ color: "var(--ink-secondary)" }}
                           >
-                            {fallbackText || copy.heuristicNote}
+                            <EditorialText>{brief.healthSignal}</EditorialText>
                           </p>
-                        )}
-                        {brief.stats?.truncatedByBudget && !fallbackText && (
-                          <p
-                            className="mt-1.5 mb-0 text-[12px] leading-[1.5]"
-                            style={{ color: "var(--status-warn)" }}
-                          >
-                            {copy.truncated}
-                          </p>
-                        )}
+                        </div>
+                      )}
 
-                        {trace.length > 0 && (
-                          <details className="group mt-3">
-                            <summary className="flex cursor-pointer list-none items-center justify-between text-[12px] font-medium select-none text-[var(--ink-muted)] hover:text-[var(--ink-secondary)] transition-colors duration-150">
-                              <span>{copy.traceTitle(trace.length)}</span>
-                              <CaretDown
-                                size={13}
-                                weight="regular"
-                                className="transition-transform duration-150 group-open:rotate-180"
+                      {brief && brief.evidence.length > 0 && (
+                        <div>
+                          <SubHeading>{t(locale, "drawer.evidence")}</SubHeading>
+                          <div className="space-y-2">
+                            {brief.evidence.map((ev, idx) => (
+                              <div key={idx} className="text-[13px] leading-[1.6]">
+                                <div className="font-medium" style={{ color: "var(--ink-secondary)" }}>
+                                  {ev.label}
+                                </div>
+                                <div className="break-words" style={{ color: "var(--ink-muted)" }}>
+                                  {ev.excerpt}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {brief && (
+                        <div>
+                          <SubHeading>{copy.analysisHeading}</SubHeading>
+                          <div
+                            className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px]"
+                            style={{ color: "var(--ink-secondary)" }}
+                          >
+                            <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: "var(--ink)" }}>
+                              <span
+                                className="status-dot"
+                                style={{
+                                  background:
+                                    brief.mode === "agent" ? "var(--status-ok)" : "var(--ink-faint)",
+                                }}
                               />
-                            </summary>
-                            <ol
-                              className="mt-3 m-0 list-none space-y-3 border-t pl-0 pt-3"
-                              style={{ borderColor: "var(--border-subtle)" }}
+                              {brief.mode === "agent" ? copy.agent : copy.heuristic}
+                            </span>
+                            {brief.mode === "heuristic" && llmEnabled && (
+                              <span style={{ color: "var(--status-warn)" }}>{copy.heuristicFallback}</span>
+                            )}
+                            {brief.model && (
+                              <span className="inline-flex items-center gap-1.5">
+                                <span style={{ color: "var(--ink-muted)" }}>{copy.model}</span>
+                                <span className="font-mono-code text-[12px]">{brief.model}</span>
+                              </span>
+                            )}
+                            {brief.stats && (
+                              <>
+                                <span className="tabular">{copy.toolCalls(brief.stats.toolCalls)}</span>
+                                <span className="tabular inline-flex items-center gap-1.5">
+                                  <span style={{ color: "var(--ink-muted)" }}>{copy.duration}</span>
+                                  {formatDuration(brief.stats.durationMs)}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          {brief.mode === "heuristic" && (
+                            <p
+                              data-testid="brief-fallback"
+                              className="mt-1.5 mb-0 break-words text-[12px] leading-[1.5]"
+                              style={{ color: fallbackText ? "var(--status-warn)" : "var(--ink-muted)" }}
                             >
-                              {trace.map((step) => {
-                                const statusLabel =
-                                  step.status === "ok"
-                                    ? copy.statusOk
-                                    : step.status === "error"
-                                      ? copy.statusError
-                                      : copy.statusSkipped;
-                                const statusColor =
-                                  step.status === "ok"
-                                    ? "var(--status-ok)"
-                                    : step.status === "error"
-                                      ? "var(--status-danger)"
-                                      : "var(--ink-muted)";
-                                const inputText = previewInput(step.input);
-                                return (
-                                  <li key={step.step} className="text-[12.5px]">
-                                    <div className="flex items-baseline gap-2">
-                                      <span className="tabular text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
-                                        #{step.step}
-                                      </span>
-                                      <code
-                                        className="font-mono-code text-[12px] font-medium"
-                                        style={{ color: "var(--ink)" }}
-                                      >
-                                        {step.action}
-                                      </code>
-                                      <span className="text-[11.5px] font-medium" style={{ color: statusColor }}>
-                                        {statusLabel}
-                                      </span>
-                                      <span
-                                        className="tabular ml-auto text-[11.5px]"
-                                        style={{ color: "var(--ink-muted)" }}
-                                      >
-                                        {formatDuration(step.durationMs)}
-                                      </span>
-                                    </div>
-                                    {inputText && (
-                                      <div
-                                        className="font-mono-code mt-0.5 break-all text-[11.5px]"
-                                        style={{ color: "var(--ink-muted)" }}
-                                      >
-                                        {inputText}
-                                      </div>
-                                    )}
-                                    {step.summary && (
-                                      <div
-                                        className="mt-0.5 leading-[1.5]"
-                                        style={{ color: "var(--ink-secondary)" }}
-                                      >
-                                        {step.summary}
-                                      </div>
-                                    )}
-                                  </li>
-                                );
-                              })}
-                            </ol>
-                          </details>
-                        )}
-                      </div>
-                    )}
+                              {fallbackText || copy.heuristicNote}
+                            </p>
+                          )}
+                          {brief.stats?.truncatedByBudget && !fallbackText && (
+                            <p
+                              className="mt-1.5 mb-0 text-[12px] leading-[1.5]"
+                              style={{ color: "var(--status-warn)" }}
+                            >
+                              {copy.truncated}
+                            </p>
+                          )}
 
-                    {showOriginalDescription && (
-                      <p
-                        className="m-0 break-words text-[13px] leading-[1.6]"
-                        style={{ color: "var(--ink-muted)" }}
-                      >
-                        <EditorialText>
-                          {t(locale, "drawer.originalDesc", { desc: repo.description })}
-                        </EditorialText>
-                      </p>
-                    )}
+                          {trace.length > 0 && (
+                            <details className="group mt-3">
+                              <summary className="flex cursor-pointer list-none items-center justify-between text-[12px] font-medium select-none text-[var(--ink-muted)] hover:text-[var(--ink-secondary)] transition-colors duration-150">
+                                <span>{copy.traceTitle(trace.length)}</span>
+                                <CaretDown
+                                  size={13}
+                                  weight="regular"
+                                  className="transition-transform duration-150 group-open:rotate-180"
+                                />
+                              </summary>
+                              <ol
+                                className="mt-3 m-0 list-none space-y-3 border-t pl-0 pt-3"
+                                style={{ borderColor: "var(--border-subtle)" }}
+                              >
+                                {trace.map((step) => {
+                                  const statusLabel =
+                                    step.status === "ok"
+                                      ? copy.statusOk
+                                      : step.status === "error"
+                                        ? copy.statusError
+                                        : copy.statusSkipped;
+                                  const statusColor =
+                                    step.status === "ok"
+                                      ? "var(--status-ok)"
+                                      : step.status === "error"
+                                        ? "var(--status-danger)"
+                                        : "var(--ink-muted)";
+                                  const inputText = previewInput(step.input);
+                                  return (
+                                    <li key={step.step} className="text-[12.5px]">
+                                      <div className="flex items-baseline gap-2">
+                                        <span className="tabular text-[11.5px]" style={{ color: "var(--ink-muted)" }}>
+                                          #{step.step}
+                                        </span>
+                                        <code
+                                          className="font-mono-code text-[12px] font-medium"
+                                          style={{ color: "var(--ink)" }}
+                                        >
+                                          {step.action}
+                                        </code>
+                                        <span className="text-[11.5px] font-medium" style={{ color: statusColor }}>
+                                          {statusLabel}
+                                        </span>
+                                        <span
+                                          className="tabular ml-auto text-[11.5px]"
+                                          style={{ color: "var(--ink-muted)" }}
+                                        >
+                                          {formatDuration(step.durationMs)}
+                                        </span>
+                                      </div>
+                                      {inputText && (
+                                        <div
+                                          className="font-mono-code mt-0.5 break-all text-[11.5px]"
+                                          style={{ color: "var(--ink-muted)" }}
+                                        >
+                                          {inputText}
+                                        </div>
+                                      )}
+                                      {step.summary && (
+                                        <div
+                                          className="mt-0.5 leading-[1.5]"
+                                          style={{ color: "var(--ink-secondary)" }}
+                                        >
+                                          {step.summary}
+                                        </div>
+                                      )}
+                                    </li>
+                                  );
+                                })}
+                              </ol>
+                            </details>
+                          )}
+                        </div>
+                      )}
 
-                    {repo.topics.length > 0 && (
-                      <div>
-                        <SubHeading>{t(locale, "explore.why.topicsLabel")}</SubHeading>
-                        <div
-                          className="font-mono-code flex flex-wrap gap-x-2.5 gap-y-1 text-[12px]"
+                      {showOriginalDescription && (
+                        <p
+                          className="m-0 break-words text-[13px] leading-[1.6]"
                           style={{ color: "var(--ink-muted)" }}
                         >
-                          {repo.topics.slice(0, 8).map((topic) => (
-                            <span key={topic}>#{topic}</span>
-                          ))}
+                          <EditorialText>
+                            {t(locale, "drawer.originalDesc", { desc: repo.description })}
+                          </EditorialText>
+                        </p>
+                      )}
+
+                      {repo.topics.length > 0 && (
+                        <div>
+                          <SubHeading>{t(locale, "explore.why.topicsLabel")}</SubHeading>
+                          <div
+                            className="font-mono-code flex flex-wrap gap-x-2.5 gap-y-1 text-[12px]"
+                            style={{ color: "var(--ink-muted)" }}
+                          >
+                            {repo.topics.slice(0, 8).map((topic) => (
+                              <span key={topic}>#{topic}</span>
+                            ))}
+                          </div>
                         </div>
-                      </div>
-                    )}
-                  </div>
-                </details>
-              )}
+                      )}
+                    </div>
+                  </details>
+                )}
+              </DrawerGroup>
             </div>
 
             <div

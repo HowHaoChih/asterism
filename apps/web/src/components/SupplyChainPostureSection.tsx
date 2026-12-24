@@ -68,6 +68,7 @@ export function SupplyChainPostureSection({ repo, locale }: { repo: Repo; locale
   return (
     <div>
       <SupplyChainPostureCard
+        embedded
         report={report}
         locale={locale}
         defaultExpanded={false}
@@ -80,7 +81,7 @@ export function SupplyChainPostureSection({ repo, locale }: { repo: Repo; locale
       {expanded && (
         <div
           data-testid="posture-data-note"
-          className="mt-2 text-[12px] leading-[1.5] text-[var(--ink-muted)]"
+          className="px-4 pb-4 text-[12px] leading-[1.5] text-[var(--ink-muted)]"
         >
           <p className="m-0">{copy.unread}</p>
           {unsynced && (
