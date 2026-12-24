@@ -370,6 +370,32 @@ const SEEDS: readonly ShortcutSeed[] = [
     },
   },
   {
+    id: "nav-only-new",
+    category: "navigation",
+    keysMac: ["N"],
+    keysOther: ["N"],
+    copy: {
+      "zh-TW": { label: "只看新訊號", description: "在探索中切換「只看新訊號」篩選" },
+      "zh-CN": { label: "只看新信号", description: "在探索中切换“只看新信号”筛选" },
+      en: { label: "New only", description: "Toggle the “New only” filter in Explore" },
+      ja: { label: "新着のみ", description: "探索で「新着のみ」フィルターを切り替え" },
+      ko: { label: "새 신호만", description: "탐색에서 ‘새 신호만’ 필터 전환" },
+    },
+  },
+  {
+    id: "nav-add-person",
+    category: "navigation",
+    keysMac: ["A"],
+    keysOther: ["A"],
+    copy: {
+      "zh-TW": { label: "加入追蹤", description: "在人物頁加入要追蹤的策展人" },
+      "zh-CN": { label: "加入追踪", description: "在人物页加入要追踪的策展人" },
+      en: { label: "Track a new person", description: "Add a tastemaker to follow in People" },
+      ja: { label: "追跡に追加", description: "人物ページで追跡する人を追加" },
+      ko: { label: "추적 추가", description: "사람 화면에서 추적할 큐레이터 추가" },
+    },
+  },
+  {
     id: "nav-switch-view",
     category: "navigation",
     keysMac: ["⌥", "1–4"],
@@ -406,6 +432,19 @@ const SEEDS: readonly ShortcutSeed[] = [
       en: { label: "Skip", description: "Skip the current item and move on" },
       ja: { label: "スキップ", description: "現在の項目をスキップして次へ" },
       ko: { label: "건너뛰기", description: "현재 항목을 건너뛰고 다음으로" },
+    },
+  },
+  {
+    id: "triage-skip-reason",
+    category: "triage",
+    keysMac: ["Shift", "X"],
+    keysOther: ["Shift", "X"],
+    copy: {
+      "zh-TW": { label: "附上原因略過", description: "在深度解讀抽屜中選擇略過原因，再按數字鍵決定" },
+      "zh-CN": { label: "附上原因略过", description: "在深度解读抽屉中选择略过原因，再按数字键决定" },
+      en: { label: "Skip with a reason", description: "List the skip reasons in the brief drawer, then press a number" },
+      ja: { label: "理由を付けてスキップ", description: "詳細ブリーフでスキップ理由を表示し、数字キーで選択" },
+      ko: { label: "사유와 함께 건너뛰기", description: "심층 브리프에서 건너뛰기 사유를 열고 숫자 키로 선택" },
     },
   },
   {
@@ -513,6 +552,19 @@ const SEEDS: readonly ShortcutSeed[] = [
     },
   },
   {
+    id: "library-drawer-tags",
+    category: "library",
+    keysMac: ["T"],
+    keysOther: ["T"],
+    copy: {
+      "zh-TW": { label: "聚焦標籤", description: "在深度解讀抽屜中移到標籤欄位（N 移到筆記）" },
+      "zh-CN": { label: "聚焦标签", description: "在深度解读抽屉中移到标签栏（N 移到笔记）" },
+      en: { label: "Focus the tags", description: "Move to the tags in the brief drawer (N moves to the note)" },
+      ja: { label: "タグにフォーカス", description: "詳細ブリーフでタグ欄へ移動（N でメモ欄へ）" },
+      ko: { label: "태그로 이동", description: "심층 브리프에서 태그 입력란으로 이동 (N은 메모로)" },
+    },
+  },
+  {
     id: "library-select",
     category: "library",
     keysMac: ["Space"],
@@ -560,11 +612,11 @@ const SEEDS: readonly ShortcutSeed[] = [
     keysMac: ["?"],
     keysOther: ["?"],
     copy: {
-      "zh-TW": { label: "開啟快捷鍵說明", description: "用 ? 隨時叫出這張鍵盤速查表" },
-      "zh-CN": { label: "打开快捷键说明", description: "用 ? 随时叫出这张键盘速查表" },
-      en: { label: "Open the shortcut sheet", description: "Press ? to bring up the keyboard cheat sheet anywhere" },
-      ja: { label: "ショートカット一覧を開く", description: "? キーでこの早見表をいつでも表示" },
-      ko: { label: "단축키 안내 열기", description: "? 키로 이 요약표를 언제든지 표시" },
+      "zh-TW": { label: "開啟快捷鍵說明", description: "用 ? 隨時叫出目前頁面可用的按鍵" },
+      "zh-CN": { label: "打开快捷键说明", description: "用 ? 随时叫出当前页面可用的按键" },
+      en: { label: "Open the shortcut sheet", description: "Press ? anywhere for the keys of the current view" },
+      ja: { label: "ショートカット一覧を開く", description: "? キーで現在の画面のキーをいつでも表示" },
+      ko: { label: "단축키 안내 열기", description: "? 키로 현재 화면의 키를 언제든지 표시" },
     },
   },
   {
@@ -596,8 +648,8 @@ const SEEDS: readonly ShortcutSeed[] = [
   {
     id: "a11y-lists",
     category: "accessibility",
-    keysMac: ["↑", "↓"],
-    keysOther: ["↑", "↓"],
+    keysMac: ["↑/↓"],
+    keysOther: ["↑/↓"],
     copy: {
       "zh-TW": { label: "列表與選項", description: "在列表中上下移動，或用 Home／End 跳到頭尾" },
       "zh-CN": { label: "列表与选项", description: "在列表中上下移动，或用 Home／End 跳到首尾" },
@@ -774,6 +826,11 @@ function KeyboardShortcutsStudioPanel({
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const panelRef = useDialogFocus<HTMLDivElement>(true, { onClose });
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const focusSearch = () => searchRef.current?.focus({ preventScroll: true });
+
+  // Declared after useDialogFocus: the hook has to record the opener before focus moves.
+  useEffect(focusSearch, []);
 
   // The host may change the platform while the studio is open.
   useEffect(() => {
@@ -810,6 +867,8 @@ function KeyboardShortcutsStudioPanel({
   const resetFilters = () => {
     setCategory("all");
     setQuery("");
+    // The pressed button disappears together with the filters.
+    focusSearch();
   };
 
   const copyCheatsheet = async () => {
@@ -822,7 +881,8 @@ function KeyboardShortcutsStudioPanel({
     try {
       if (onCopyCheatsheet) {
         await onCopyCheatsheet(markdown);
-      } else if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      } else {
+        // Without a clipboard this throws, which is reported as a failed copy.
         await navigator.clipboard.writeText(markdown);
       }
     } catch {
@@ -931,6 +991,9 @@ function KeyboardShortcutsStudioPanel({
                   ? t.copyFailed
                   : t.copyCheatsheet}
             </button>
+            <span role="status" data-testid="keyboard-shortcuts-studio-copy-status" className="sr-only">
+              {copyState === "copied" ? t.copied : copyState === "failed" ? t.copyFailed : ""}
+            </span>
           </div>
 
           <div
@@ -974,6 +1037,7 @@ function KeyboardShortcutsStudioPanel({
                 className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--ink-muted)]"
               />
               <input
+                ref={searchRef}
                 id={id + "-search"}
                 data-testid="keyboard-shortcuts-studio-search"
                 type="search"
@@ -986,7 +1050,10 @@ function KeyboardShortcutsStudioPanel({
             </div>
             <button
               type="button"
-              onClick={() => setQuery("")}
+              onClick={() => {
+                setQuery("");
+                focusSearch();
+              }}
               data-testid="keyboard-shortcuts-studio-clear-search"
               aria-label={t.clearSearch}
               className="btn-secondary h-8 shrink-0 [@media(hover:none)]:h-11"
@@ -997,6 +1064,7 @@ function KeyboardShortcutsStudioPanel({
           </div>
 
           <p
+            role="status"
             data-testid="keyboard-shortcuts-studio-result-count"
             className="m-0 mt-2 text-[12px] leading-[1.5] text-[var(--ink-muted)]"
           >

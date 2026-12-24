@@ -33,6 +33,15 @@ export const NOTES_SEARCH_LABEL: Record<SupportedLocale, string> = {
   ko: "스타 노트 검색",
 };
 
+/** The searchable list of every shortcut; `?` keeps showing the keys of the open view. */
+export const SHORTCUT_STUDIO_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "搜尋鍵盤快捷鍵",
+  "zh-CN": "搜索键盘快捷键",
+  en: "Search keyboard shortcuts",
+  ja: "キーボードショートカットを検索",
+  ko: "키보드 단축키 검색",
+};
+
 export const RECAP_LABEL: Record<SupportedLocale, string> = {
   "zh-TW": "探索回顧",
   "zh-CN": "探索回顾",

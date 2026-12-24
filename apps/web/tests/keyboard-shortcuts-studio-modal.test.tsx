@@ -145,7 +145,7 @@ describe("KeyboardShortcutsStudioModal", () => {
     it("tells how many shortcuts are on screen", () => {
       renderStudio();
       expect(screen.getByTestId("keyboard-shortcuts-studio-result-count").textContent).toBe(
-        "23 個快捷鍵",
+        "27 個快捷鍵",
       );
     });
   });
@@ -216,7 +216,7 @@ describe("KeyboardShortcutsStudioModal", () => {
     it("renders every key inside a kbd element", () => {
       renderStudio();
       const kbd = Array.from(document.querySelectorAll("kbd"));
-      expect(kbd.length).toBeGreaterThanOrEqual(23);
+      expect(kbd.length).toBeGreaterThanOrEqual(27);
       for (const element of kbd) {
         expect(element.tagName).toBe("KBD");
         expect(element.className).toContain("kbd-key");
@@ -374,14 +374,14 @@ describe("KeyboardShortcutsStudioModal", () => {
       ).toContain(String(triage));
       expect(
         screen.getByTestId("keyboard-shortcuts-studio-filter-all").textContent,
-      ).toContain("23");
+      ).toContain("27");
     });
 
     it("shows every shortcut again when all is selected", () => {
       renderStudio();
       fireEvent.click(screen.getByTestId("keyboard-shortcuts-studio-filter-triage"));
       fireEvent.click(screen.getByTestId("keyboard-shortcuts-studio-filter-all"));
-      expect(itemIds()).toHaveLength(23);
+      expect(itemIds()).toHaveLength(27);
     });
 
     it("combines a category filter with the keyword", () => {
@@ -448,14 +448,14 @@ describe("KeyboardShortcutsStudioModal", () => {
       expect(
         (screen.getByTestId("keyboard-shortcuts-studio-search") as HTMLInputElement).value,
       ).toBe("");
-      expect(itemIds()).toHaveLength(23);
+      expect(itemIds()).toHaveLength(27);
     });
 
     it("resets the filters from the empty state", () => {
       renderStudio();
       search("zzzz-nothing");
       fireEvent.click(screen.getByTestId("keyboard-shortcuts-studio-reset-filters"));
-      expect(itemIds()).toHaveLength(23);
+      expect(itemIds()).toHaveLength(27);
       expect(
         (screen.getByTestId("keyboard-shortcuts-studio-search") as HTMLInputElement).value,
       ).toBe("");
@@ -474,7 +474,7 @@ describe("KeyboardShortcutsStudioModal", () => {
       expect(
         screen.getByTestId("keyboard-shortcuts-studio-filter-all").getAttribute("aria-pressed"),
       ).toBe("true");
-      expect(itemIds()).toHaveLength(23);
+      expect(itemIds()).toHaveLength(27);
     });
   });
 

@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { CheckCircle, WarningCircle, X } from "@phosphor-icons/react";
+import { CheckCircle, MagnifyingGlass, WarningCircle, X } from "@phosphor-icons/react";
 import {
   daysAgoIso,
   type Affinity,
@@ -48,6 +48,7 @@ import { useAppearance } from "./hooks/useAppearance";
 import { useReadingQueue } from "./hooks/useReadingQueue";
 import { useSignalWatchlist } from "./hooks/useSignalWatchlist";
 import { createTranslator, t, type MessageKey } from "./i18n";
+import { SHORTCUT_STUDIO_LABEL } from "./lib/curationLabels";
 import { lazyView, preloadLazyViews } from "./lib/lazyView";
 import { ghostExit } from "./lib/motion";
 import { completeOnboardingStep, type OnboardingStepId } from "./lib/onboarding";
@@ -114,6 +115,9 @@ const SignalWatchlistHost = lazyView(() =>
 );
 const NotesJournalSearchHost = lazyView(() =>
   import("./components/NotesJournalSearchHost").then((m) => m.NotesJournalSearchHost),
+);
+const KeyboardShortcutsStudioHost = lazyView(() =>
+  import("./components/KeyboardShortcutsStudioHost").then((m) => m.KeyboardShortcutsStudioHost),
 );
 const RetrospectiveHost = lazyView(() =>
   import("./components/RetrospectiveHost").then((m) => m.RetrospectiveHost),
@@ -387,10 +391,13 @@ function AppShellSkeleton({ label }: { label: string }) {
 function ShortcutsDialog({
   locale,
   onClose,
+  onOpenStudio,
   activeTab,
 }: {
   locale: SupportedLocale;
   onClose: () => void;
+  /** Leaves this sheet for the searchable list of every shortcut. */
+  onOpenStudio: () => void;
   /** The panel is global, but most keys only work in one view. */
   activeTab: NavTab;
 }) {
@@ -424,7 +431,18 @@ function ShortcutsDialog({
           className="flex h-12 shrink-0 items-center justify-between border-b pl-5 pr-3"
           style={{ borderColor: "var(--divider)" }}
         >
-          <h2 className="heading-section m-0">{t(locale, "shortcuts.title")}</h2>
+          <h2 className="heading-section m-0 mr-auto">{t(locale, "shortcuts.title")}</h2>
+          <button
+            type="button"
+            onClick={onOpenStudio}
+            data-testid="open-shortcut-studio"
+            className={ICON_BUTTON_CLASS}
+            style={{ padding: 0 }}
+            aria-label={SHORTCUT_STUDIO_LABEL[locale]}
+            title={SHORTCUT_STUDIO_LABEL[locale]}
+          >
+            <MagnifyingGlass size={15} weight="regular" />
+          </button>
           <button
             type="button"
             onClick={onClose}
@@ -584,7 +602,9 @@ function AppShell() {
   const [showCapture, setShowCapture] = useState(false);
   /** The open Collection Pack studio; without names it exports the whole library. */
   const [pack, setPack] = useState<{ fullNames?: string[] } | null>(null);
-  const [tool, setTool] = useState<"scout" | "queue" | "watchlist" | "notes" | "recap" | null>(null);
+  const [tool, setTool] = useState<
+    "scout" | "queue" | "watchlist" | "notes" | "recap" | "shortcut-studio" | null
+  >(null);
   const readingQueue = useReadingQueue();
   /** A dialog that lives in a view, asked for in the palette before that view is there. */
   const [requested, setRequested] = useState<"zen" | "passport" | null>(null);
@@ -665,6 +685,8 @@ function AppShell() {
         // The command palette owns the keyboard while it is open.
         if (document.querySelector('[data-testid="command-palette"]')) return;
         ev.preventDefault();
+        // The sheet takes the place of the studio instead of opening behind it.
+        setTool((open) => (open === "shortcut-studio" ? null : open));
         setShowShortcuts((v) => !v);
       }
     };
@@ -1105,6 +1127,10 @@ function AppShell() {
     setDrawerMounted(false);
   }, []);
   const handleCloseShortcuts = useCallback(() => setShowShortcuts(false), []);
+  const handleOpenShortcutStudio = useCallback(() => {
+    setShowShortcuts(false);
+    setTool("shortcut-studio");
+  }, []);
   const handleClosePalette = useCallback(() => setShowPalette(false), []);
   const handleOpenCapture = useCallback(() => setShowCapture(true), []);
   const handleCloseCapture = useCallback(() => setShowCapture(false), []);
@@ -1146,7 +1172,7 @@ function AppShell() {
     else if (id === "shortcuts") setShowShortcuts(true);
     else if (id === "pack") setPack({});
     else if (id === "scout" || id === "queue" || id === "watchlist" || id === "recap") setTool(id);
-    else if (id === "notes") setTool(id);
+    else if (id === "notes" || id === "shortcut-studio") setTool(id);
     else if (id === "zen" || id === "passport") {
       setActiveTab(id === "zen" ? "explore" : "people");
       setRequested(id);
@@ -1614,6 +1640,7 @@ function AppShell() {
         <ShortcutsDialog
           locale={locale}
           onClose={handleCloseShortcuts}
+          onOpenStudio={handleOpenShortcutStudio}
           activeTab={activeTab}
         />
       )}
@@ -1695,6 +1722,8 @@ function AppShell() {
                 }}
                 onClose={handleCloseTool}
               />
+            ) : tool === "shortcut-studio" ? (
+              <KeyboardShortcutsStudioHost locale={locale} onClose={handleCloseTool} />
             ) : tool === "recap" ? (
               <RetrospectiveHost locale={locale} state={app.state} onClose={handleCloseTool} />
             ) : (
