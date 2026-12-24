@@ -519,22 +519,20 @@ function CrossCommunityGemsPanelInner({
 
   return (
     <section
-      className="@container min-w-0"
+      className="card-surface @container min-w-0 p-3.5 sm:p-4"
       aria-label={copy.title}
       data-testid="cross-community-gems-panel"
     >
-      <div className="mb-3 flex min-w-0 flex-wrap items-end justify-between gap-x-4 gap-y-1">
-        <div className="min-w-0">
-          <h2 className="heading-section m-0">{copy.title}</h2>
-          <p className="mt-1 mb-0 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
-            {copy.subtitle}
-          </p>
-        </div>
-      </div>
+      <header className="min-w-0">
+        <h2 className="heading-section m-0">{copy.title}</h2>
+        <p className="mt-1 mb-0 text-[12.5px] leading-[1.5]" style={{ color: "var(--ink-muted)" }}>
+          {copy.subtitle}
+        </p>
+      </header>
 
       {/* Overview ---------------------------------------------------------- */}
       <div
-        className="card-surface min-w-0 px-4 py-4 sm:px-5"
+        className="mt-3 min-w-0 border-0 border-t border-solid border-[var(--divider)] pt-3"
         data-testid="cross-community-gems-overview"
       >
         <h3 className="m-0 text-[12.5px] font-medium" style={{ color: "var(--ink-secondary)" }}>
@@ -570,7 +568,7 @@ function CrossCommunityGemsPanelInner({
       </div>
 
       {/* Filters ----------------------------------------------------------- */}
-      <div className="mt-4 flex min-w-0 flex-wrap items-center gap-2">
+      <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
         <div
           role="group"
           aria-label={copy.filterLabel}
@@ -616,7 +614,7 @@ function CrossCommunityGemsPanelInner({
       {/* Gems -------------------------------------------------------------- */}
       {!hasGems ? (
         <div
-          className="card-surface min-w-0 px-6 py-8 text-center"
+          className="min-w-0 px-6 py-8 text-center"
           data-testid="cross-community-gems-empty"
         >
           <p className="m-0 text-[13px] font-medium" style={{ color: "var(--ink)" }}>
@@ -628,7 +626,7 @@ function CrossCommunityGemsPanelInner({
         </div>
       ) : visibleGems.length === 0 ? (
         <div
-          className="card-surface min-w-0 px-6 py-8 text-center"
+          className="min-w-0 px-6 py-8 text-center"
           data-testid="cross-community-gems-no-match"
         >
           <p className="m-0 text-[13px] font-medium" style={{ color: "var(--ink)" }}>
@@ -640,7 +638,7 @@ function CrossCommunityGemsPanelInner({
         </div>
       ) : (
         <ul
-          className="m-0 mt-3 flex min-w-0 list-none flex-col gap-2 p-0"
+          className="m-0 mt-3 flex min-w-0 list-none flex-col p-0"
           aria-label={copy.listLabel}
           data-testid="cross-community-gems-list"
         >
@@ -664,7 +662,7 @@ function CrossCommunityGemsPanelInner({
             return (
               <li
                 key={`${fullName}-${index}`}
-                className="card-surface min-w-0 px-4 py-3.5"
+                className="min-w-0 border-0 border-t border-solid border-[var(--divider)] py-3.5 last:pb-0"
                 data-testid="cross-community-gem-card"
                 data-full-name={fullName}
                 data-tier={tierKey}
@@ -730,7 +728,7 @@ function CrossCommunityGemsPanelInner({
                     aria-valuenow={conviction}
                     aria-valuetext={convictionText}
                     data-testid="gem-conviction-bar"
-                    className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full"
+                    className="h-1.5 min-w-0 max-w-60 flex-1 overflow-hidden rounded-full"
                     style={{ background: "var(--surface-subtle)" }}
                   >
                     <div
@@ -747,83 +745,86 @@ function CrossCommunityGemsPanelInner({
                   </span>
                 </div>
 
-                {clusters.length > 0 ? (
-                  <div className="mt-2 flex min-w-0 flex-wrap items-start gap-1.5">
-                    <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                      {copy.communitiesLabel}
-                    </span>
-                    {clusters.map((cluster) => (
-                      <span
-                        key={cluster}
-                        className="inline-block max-w-full truncate rounded-[var(--radius-xs)] px-1.5 py-0.5 text-[11px]"
-                        style={TAG_STYLE}
-                        data-testid="gem-cluster"
-                        title={cluster}
-                      >
-                        {cluster}
+                {/* The three kinds of tags share a line where they fit. */}
+                <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
+                  {clusters.length > 0 ? (
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                        {copy.communitiesLabel}
                       </span>
-                    ))}
-                  </div>
-                ) : null}
-
-                {topics.length > 0 ? (
-                  <div className="mt-1.5 flex min-w-0 flex-wrap items-start gap-1.5">
-                    <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                      {copy.topicsLabel}
-                    </span>
-                    {topics.map((topic) => (
-                      <span
-                        key={topic}
-                        className="inline-block max-w-full truncate rounded-[var(--radius-xs)] px-1.5 py-0.5 text-[11px]"
-                        style={TAG_STYLE}
-                        data-testid="gem-topic"
-                        title={topic}
-                      >
-                        {topic}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-
-                {curators.length > 0 ? (
-                  <div className="mt-1.5 flex min-w-0 flex-wrap items-start gap-1.5">
-                    <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                      {copy.curatorsLabel}
-                    </span>
-                    {curators.map((curator) => {
-                      const safe = isSafeCuratorLogin(curator);
-                      const display = safe
-                        ? `@${curator}`
-                        : sanitizeCuratorLogin(curator)
-                          ? `@${sanitizeCuratorLogin(curator)}`
-                          : MISSING;
-                      return safe ? (
-                        <button
-                          key={curator}
-                          type="button"
-                          onClick={() => onSelectCurator?.(curator)}
-                          aria-label={`${copy.selectCurator}: @${curator}`}
-                          className="inline-block max-w-full cursor-pointer truncate rounded-[var(--radius-xs)] border-0 bg-transparent px-1.5 py-0.5 font-mono-code text-[11px] hover:underline"
-                          style={TAG_STYLE}
-                          data-testid="gem-curator"
-                        >
-                          {display}
-                        </button>
-                      ) : (
+                      {clusters.map((cluster) => (
                         <span
-                          key={curator}
-                          className="inline-block max-w-full truncate rounded-[var(--radius-xs)] px-1.5 py-0.5 font-mono-code text-[11px]"
+                          key={cluster}
+                          className="inline-block max-w-full truncate rounded-[var(--radius-xs)] px-1.5 py-0.5 text-[11px]"
                           style={TAG_STYLE}
-                          data-testid="gem-curator"
-                          data-unsafe-login="true"
-                          title={typeof curator === "string" ? curator : undefined}
+                          data-testid="gem-cluster"
+                          title={cluster}
                         >
-                          {display}
+                          {cluster}
                         </span>
-                      );
-                    })}
-                  </div>
-                ) : null}
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {topics.length > 0 ? (
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                        {copy.topicsLabel}
+                      </span>
+                      {topics.map((topic) => (
+                        <span
+                          key={topic}
+                          className="inline-block max-w-full truncate rounded-[var(--radius-xs)] px-1.5 py-0.5 text-[11px]"
+                          style={TAG_STYLE}
+                          data-testid="gem-topic"
+                          title={topic}
+                        >
+                          {topic}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {curators.length > 0 ? (
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                        {copy.curatorsLabel}
+                      </span>
+                      {curators.map((curator) => {
+                        const safe = isSafeCuratorLogin(curator);
+                        const display = safe
+                          ? `@${curator}`
+                          : sanitizeCuratorLogin(curator)
+                            ? `@${sanitizeCuratorLogin(curator)}`
+                            : MISSING;
+                        return safe ? (
+                          <button
+                            key={curator}
+                            type="button"
+                            onClick={() => onSelectCurator?.(curator)}
+                            aria-label={`${copy.selectCurator}: @${curator}`}
+                            className="inline-block max-w-full cursor-pointer truncate rounded-[var(--radius-xs)] border-0 bg-transparent px-1.5 py-0.5 font-mono-code text-[11px] hover:underline"
+                            style={TAG_STYLE}
+                            data-testid="gem-curator"
+                          >
+                            {display}
+                          </button>
+                        ) : (
+                          <span
+                            key={curator}
+                            className="inline-block max-w-full truncate rounded-[var(--radius-xs)] px-1.5 py-0.5 font-mono-code text-[11px]"
+                            style={TAG_STYLE}
+                            data-testid="gem-curator"
+                            data-unsafe-login="true"
+                            title={typeof curator === "string" ? curator : undefined}
+                          >
+                            {display}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
 
                 <div className="mt-2 flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-2">
                   <p

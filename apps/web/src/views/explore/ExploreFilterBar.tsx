@@ -31,7 +31,7 @@ export interface ExploreFilterBarProps {
 }
 
 const SEGMENTED_CLASS =
-  "inline-flex h-[30px] shrink-0 items-center gap-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-active)] p-[3px]";
+  "explore-segments inline-flex h-[30px] shrink-0 items-center gap-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-active)] p-[3px]";
 const SEGMENT_CLASS =
   "btn-press inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-[var(--radius-xs)] border-0 px-2.5 text-[12px] font-medium whitespace-nowrap";
 
@@ -215,7 +215,7 @@ export function ExploreFilterBar({
       {/* Search: on a tablet it shares a row with just the 30px button after it (and the 8px gap);
           from 1024px on it is a fixed slot, over which the focused field grows to the left.
           The `!` outranks the unlayered widths in explore.css. */}
-      <div className="relative ml-auto h-[30px] min-w-[150px] flex-1 md:max-lg:basis-[calc(100%-38px)] lg:w-[180px] lg:flex-none">
+      <div className="relative ml-auto h-[30px] min-w-[110px] flex-1 sm:min-w-[150px] explore-search-slot md:max-lg:basis-[calc(100%-38px)] lg:w-[180px] lg:flex-none">
         <div className="explore-search md:max-lg:w-full!">
           <MagnifyingGlass
             size={14}

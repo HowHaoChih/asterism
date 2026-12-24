@@ -175,7 +175,7 @@ export function ImportStarsDialog({
       <p className="m-0 mb-3 leading-relaxed text-[var(--ink-secondary)]">
         {tr("library.import.intro")}
       </p>
-      <div className="mb-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="library-import-sources mb-3">
         <input
           ref={inputRef}
           type="file"
@@ -191,7 +191,7 @@ export function ImportStarsDialog({
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
-          className="btn-secondary shrink-0"
+          className="btn-secondary library-tool"
         >
           <UploadSimple size={14} weight="regular" />
           {tr("library.import.chooseFile")}
@@ -202,7 +202,7 @@ export function ImportStarsDialog({
             data-testid="library-import-bookmarks"
             aria-haspopup="dialog"
             onClick={onImportBookmarks}
-            className="btn-secondary min-w-0"
+            className="btn-secondary library-tool"
           >
             <BookmarkSimple size={14} weight="regular" aria-hidden="true" className="shrink-0" />
             <span className="truncate">{BOOKMARKS_LABEL[locale]}</span>
@@ -214,7 +214,7 @@ export function ImportStarsDialog({
             data-testid="library-import-awesome"
             aria-haspopup="dialog"
             onClick={onImportAwesomeList}
-            className="btn-secondary min-w-0"
+            className="btn-secondary library-tool"
           >
             <ListStar size={14} weight="regular" aria-hidden="true" className="shrink-0" />
             <span className="truncate">{AWESOME_LABEL[locale]}</span>
@@ -226,7 +226,7 @@ export function ImportStarsDialog({
             data-testid="library-import-star-lists"
             aria-haspopup="dialog"
             onClick={onImportStarLists}
-            className="btn-secondary min-w-0"
+            className="btn-secondary library-tool"
           >
             <ListChecks size={14} weight="regular" aria-hidden="true" className="shrink-0" />
             <span className="truncate">{STAR_LISTS_LABEL[locale]}</span>

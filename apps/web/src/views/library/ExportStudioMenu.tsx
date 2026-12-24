@@ -118,6 +118,23 @@ const DATA_LABEL: Record<SupportedLocale, string> = {
   ko: "라이브러리 데이터(CSV/JSON)…",
 };
 
+/** The two halves of the menu: done with one click, or set up in a dialog first. */
+const DIRECT_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "直接下載或複製",
+  "zh-CN": "直接下载或复制",
+  en: "Download or copy",
+  ja: "そのままダウンロード・コピー",
+  ko: "바로 다운로드 또는 복사",
+};
+
+const STUDIO_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "設定後匯出",
+  "zh-CN": "设置后导出",
+  en: "Set up, then export",
+  ja: "設定してからエクスポート",
+  ko: "설정 후 내보내기",
+};
+
 interface ExportStudioMenuProps {
   tr: Translate;
   locale: SupportedLocale;
@@ -251,16 +268,6 @@ export function ExportStudioMenu({
       run: () => copy(formatAwesomeListSnippet(state, { locale, savedRepos, summaries })),
     },
     {
-      key: "library.awesome.generate",
-      icon: ListStar,
-      disabled: entries.length === 0,
-      opensDialog: true,
-      run: () => {
-        setFeedback(null);
-        setGenerating(true);
-      },
-    },
-    {
       key: "library.awesome.copyProfile",
       icon: IdentificationCard,
       disabled: entries.length === 0,
@@ -305,8 +312,9 @@ export function ExportStudioMenu({
           </>
         }
         triggerProps={{
-          className: "btn-secondary",
-          style: { height: 32, padding: "0 10px", fontSize: 12.5 },
+          className: "btn-secondary library-tool library-tool-lg",
+          style: { paddingInline: 10, fontSize: 12.5 },
+          title: tr("library.export.menu"),
           "data-testid": "library-export",
         }}
       >
@@ -315,125 +323,146 @@ export function ExportStudioMenu({
             <p className="m-0 px-2 pb-1.5 pt-1 text-[12px] tabular text-[var(--ink-muted)]">
               {tr("library.export.scope", { count: savedRepos.length })}
             </p>
-            {actions.map(({ key, icon: Icon, disabled, run, ...rest }) => (
+            <div role="group" aria-label={DIRECT_LABEL[locale]} className="library-menu-group">
+              <p aria-hidden="true" className="library-menu-heading">
+                {DIRECT_LABEL[locale]}
+              </p>
+              {actions.map(({ key, icon: Icon, disabled, run, ...rest }) => (
+                <button
+                  key={key}
+                  type="button"
+                  disabled={disabled}
+                  title={"title" in rest ? rest.title : undefined}
+                  onClick={() => void run()}
+                  className={MENU_ITEM_CLASS}
+                >
+                  <Icon size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+                  {tr(key)}
+                </button>
+              ))}
+            </div>
+            <div role="group" aria-label={STUDIO_LABEL[locale]} className="library-menu-group">
+              <p aria-hidden="true" className="library-menu-heading">
+                {STUDIO_LABEL[locale]}
+              </p>
               <button
-                key={key}
                 type="button"
-                disabled={disabled}
-                title={"title" in rest ? rest.title : undefined}
+                aria-haspopup="dialog"
+                disabled={entries.length === 0}
                 onClick={() => {
                   // Hands the focus to the menu button first; the dialog returns it there.
-                  if ("opensDialog" in rest) close();
-                  void run();
+                  close();
+                  setFeedback(null);
+                  setGenerating(true);
                 }}
                 className={MENU_ITEM_CLASS}
               >
-                <Icon size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
-                {tr(key)}
+                <ListStar size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+                {tr("library.awesome.generate")}
               </button>
-            ))}
-            <button
-              type="button"
-              data-testid="library-awesome-readme"
-              aria-haspopup="dialog"
-              disabled={entries.length === 0}
-              onClick={() => {
-                close();
-                setWritingReadme(true);
-              }}
-              className={MENU_ITEM_CLASS}
-            >
-              <Article size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
-              {README_LABEL[locale]}
-            </button>
-            <button
-              type="button"
-              data-testid="library-syndication-feed"
-              aria-haspopup="dialog"
-              disabled={entries.length === 0}
-              title="JSON Feed 1.1 / RSS 2.0 / Atom 1.0"
-              onClick={() => {
-                close();
-                setPublishingFeed(true);
-              }}
-              className={MENU_ITEM_CLASS}
-            >
-              <Rss size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
-              {FEED_LABEL[locale] ?? FEED_LABEL.en}
-            </button>
-            <button
-              type="button"
-              data-testid="library-license-notices"
-              aria-haspopup="dialog"
-              disabled={entries.length === 0}
-              title="THIRD_PARTY_NOTICES"
-              onClick={() => {
-                close();
-                setListingNotices(true);
-              }}
-              className={MENU_ITEM_CLASS}
-            >
-              <Scales size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
-              {NOTICES_LABEL[locale] ?? NOTICES_LABEL.en}
-            </button>
-            <button
-              type="button"
-              data-testid="library-data-export"
-              aria-haspopup="dialog"
-              disabled={entries.length === 0}
-              onClick={() => {
-                close();
-                setExportingData(true);
-              }}
-              className={MENU_ITEM_CLASS}
-            >
-              <Table size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
-              {DATA_LABEL[locale] ?? DATA_LABEL.en}
-            </button>
-            <button
-              type="button"
-              data-testid="library-notes-vault"
-              aria-haspopup="dialog"
-              disabled={entries.length === 0}
-              onClick={() => {
-                close();
-                setBuildingVault(true);
-              }}
-              className={MENU_ITEM_CLASS}
-            >
-              <Graph size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
-              {VAULT_LABEL[locale]}
-            </button>
-            <button
-              type="button"
-              data-testid="library-showcase-html"
-              aria-haspopup="dialog"
-              disabled={entries.length === 0}
-              onClick={() => {
-                close();
-                setShowcasing(true);
-              }}
-              className={MENU_ITEM_CLASS}
-            >
-              <Globe size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
-              {SHOWCASE_LABEL[locale]}
-            </button>
-            {onOpenPack && (
               <button
                 type="button"
-                data-testid="library-collection-pack"
+                data-testid="library-awesome-readme"
                 aria-haspopup="dialog"
+                disabled={entries.length === 0}
                 onClick={() => {
                   close();
-                  onOpenPack(entries.map((entry) => entry.fullName));
+                  setWritingReadme(true);
                 }}
                 className={MENU_ITEM_CLASS}
               >
-                <Package size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
-                {PACK_LABEL[locale]}
+                <Article size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+                {README_LABEL[locale]}
               </button>
-            )}
-            <label className="mt-1 flex cursor-pointer items-center justify-between gap-3 border-0 border-t border-solid border-[var(--divider)] px-2 pb-1 pt-2 text-[12.5px] text-[var(--ink-secondary)]">
+              <button
+                type="button"
+                data-testid="library-syndication-feed"
+                aria-haspopup="dialog"
+                disabled={entries.length === 0}
+                title="JSON Feed 1.1 / RSS 2.0 / Atom 1.0"
+                onClick={() => {
+                  close();
+                  setPublishingFeed(true);
+                }}
+                className={MENU_ITEM_CLASS}
+              >
+                <Rss size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+                {FEED_LABEL[locale] ?? FEED_LABEL.en}
+              </button>
+              <button
+                type="button"
+                data-testid="library-license-notices"
+                aria-haspopup="dialog"
+                disabled={entries.length === 0}
+                title="THIRD_PARTY_NOTICES"
+                onClick={() => {
+                  close();
+                  setListingNotices(true);
+                }}
+                className={MENU_ITEM_CLASS}
+              >
+                <Scales size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+                {NOTICES_LABEL[locale] ?? NOTICES_LABEL.en}
+              </button>
+              <button
+                type="button"
+                data-testid="library-data-export"
+                aria-haspopup="dialog"
+                disabled={entries.length === 0}
+                onClick={() => {
+                  close();
+                  setExportingData(true);
+                }}
+                className={MENU_ITEM_CLASS}
+              >
+                <Table size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+                {DATA_LABEL[locale] ?? DATA_LABEL.en}
+              </button>
+              <button
+                type="button"
+                data-testid="library-notes-vault"
+                aria-haspopup="dialog"
+                disabled={entries.length === 0}
+                onClick={() => {
+                  close();
+                  setBuildingVault(true);
+                }}
+                className={MENU_ITEM_CLASS}
+              >
+                <Graph size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+                {VAULT_LABEL[locale]}
+              </button>
+              <button
+                type="button"
+                data-testid="library-showcase-html"
+                aria-haspopup="dialog"
+                disabled={entries.length === 0}
+                onClick={() => {
+                  close();
+                  setShowcasing(true);
+                }}
+                className={MENU_ITEM_CLASS}
+              >
+                <Globe size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+                {SHOWCASE_LABEL[locale]}
+              </button>
+              {onOpenPack && (
+                <button
+                  type="button"
+                  data-testid="library-collection-pack"
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    close();
+                    onOpenPack(entries.map((entry) => entry.fullName));
+                  }}
+                  className={MENU_ITEM_CLASS}
+                >
+                  <Package size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+                  {PACK_LABEL[locale]}
+                </button>
+              )}
+            </div>
+            <label className="library-menu-item mt-1 flex cursor-pointer items-center justify-between gap-3 border-0 border-t border-solid border-[var(--divider)] px-2 pb-1 pt-2 text-[12.5px] text-[var(--ink-secondary)]">
               {tr("library.export.includeSkipped")}
               <Switch
                 checked={includeSkipped}

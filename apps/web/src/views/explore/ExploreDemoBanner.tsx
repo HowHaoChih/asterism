@@ -35,7 +35,7 @@ export function ExploreDemoBanner({
           <button
             type="button"
             onClick={onDismiss}
-            className="btn-ghost h-6 w-6"
+            className="btn-ghost h-6 w-6 [@media(hover:none)]:-my-1.5 [@media(hover:none)]:h-9 [@media(hover:none)]:w-9"
             style={{ padding: 0 }}
             aria-label={t(locale, "explore.dismissBannerAria")}
           >

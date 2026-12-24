@@ -1,9 +1,9 @@
-import { Suspense, useId, useState } from "react";
-import { CaretDown, Check } from "@phosphor-icons/react";
+import { useState } from "react";
+import { Check } from "@phosphor-icons/react";
 import type { SupportedLocale } from "@asterism/core";
-import { AppErrorBoundary } from "../../components/AppErrorBoundary";
 import { useDailyBriefDone, useLocalDay } from "../../hooks/useDailyBriefDone";
 import { lazyView } from "../../lib/lazyView";
+import { ExploreTool } from "./ExploreTool";
 
 /** The card, its texts and the engine load on the first opening. */
 const DailyBriefHost = lazyView(() => import("./DailyBriefHost").then((m) => m.DailyBriefHost));
@@ -24,48 +24,30 @@ export interface DailyBriefStripProps {
   onOpenRepo: (fullName: string) => void;
 }
 
-/**
- * A folded line for the wrapping row above the list; the open card takes the next line. It is
- * drawn with the page, so it never moves the list later. A check mark shows that today is done.
- */
+/** The daily brief in the row above the list. A check mark shows that today is done. */
 export function DailyBriefStrip({ locale, scope, recordedAt, onOpenRepo }: DailyBriefStripProps) {
-  const id = useId();
   const [open, setOpen] = useState(false);
   const day = useLocalDay();
   const mark = useDailyBriefDone(scope, day);
   const copy = COPY[locale];
   return (
-    <div className="contents" data-testid="daily-brief">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        onClick={() => setOpen(!open)}
-        className="btn-ghost h-7 min-w-0 max-w-full shrink-0 [@media(hover:none)]:h-10"
-        data-testid="daily-brief-toggle"
-      >
-        <CaretDown
-          size={14}
-          aria-hidden="true"
-          className={`shrink-0 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
-        />
-        <span className="truncate">{copy.title}</span>
-        {mark.done && (
+    <ExploreTool
+      locale={locale}
+      testId="daily-brief"
+      title={{ name: copy.title }}
+      status={
+        mark.done && (
           <>
             <Check size={13} weight="bold" aria-hidden="true" className="shrink-0" style={{ color: "var(--status-ok)" }} />
             <span className="sr-only">{copy.done}</span>
           </>
-        )}
-      </button>
-      {open && (
-        <div id={id} className="min-w-0 basis-full pb-3 pt-1">
-          <AppErrorBoundary locale={locale}>
-            <Suspense fallback={<div aria-hidden="true" className="min-h-[260px]" />}>
-              <DailyBriefHost locale={locale} day={day} recordedAt={recordedAt} onOpenRepo={onOpenRepo} {...mark} />
-            </Suspense>
-          </AppErrorBoundary>
-        </div>
-      )}
-    </div>
+        )
+      }
+      open={open}
+      onOpenChange={setOpen}
+      placeholderClass="min-h-[260px]"
+    >
+      <DailyBriefHost locale={locale} day={day} recordedAt={recordedAt} onOpenRepo={onOpenRepo} {...mark} />
+    </ExploreTool>
   );
 }

@@ -1,5 +1,370 @@
 /* Star library. Two class names per rule where a control also uses an unlayered .btn-*. */
 
+/*
+ * ---- Pinned chrome ----
+ * The page header, the list toolbar and the filter row stick on top of each other. Their heights are
+ * tokens, so each one knows where the one above ends and J / K can scroll rows clear of all three.
+ */
+
+.library-view {
+  /* Height of the header that stays on screen, and how much of it scrolls away first */
+  --library-chrome: 96px;
+  --library-tuck: 0px;
+  --library-bar: 40px;
+  --library-filters: 40px;
+}
+
+.library-section {
+  --library-pinned: calc(var(--library-chrome) + var(--library-bar) + var(--library-filters));
+  scroll-margin-top: var(--library-chrome);
+  outline: none;
+}
+
+/* Wider than the card below, so its edge and shadow do not show beside the bar */
+.library-bar,
+.library-filters {
+  position: sticky;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline: -8px;
+  padding-inline: 8px;
+  background-color: var(--chrome-solid);
+}
+
+.library-bar {
+  top: var(--library-chrome);
+  z-index: 11;
+  height: var(--library-bar);
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.library-filters {
+  top: calc(var(--library-chrome) + var(--library-bar));
+  z-index: 10;
+  height: var(--library-filters);
+  margin-bottom: 2px;
+}
+
+/* A hairline under the lowest pinned row, only while rows really pass below it */
+@supports (container-type: scroll-state) {
+  .library-bar,
+  .library-filters {
+    container-type: scroll-state;
+  }
+
+  .library-bar::after,
+  .library-filters::after {
+    content: "";
+    position: absolute;
+    inset: auto 8px 0;
+    height: 1px;
+    background-color: var(--border-strong);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-ui) var(--ease-out);
+  }
+
+  @container scroll-state(stuck: top) {
+    .library-filters::after,
+    .library-bar[data-lowest="true"]::after {
+      opacity: 1;
+    }
+
+    @media (max-width: 639px) {
+      .library-section:not([data-filtered="true"]) > .library-bar::after {
+        opacity: 1;
+      }
+    }
+  }
+}
+
+.library-bar-heading {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.library-bar-tools {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.library-bar-tools > :not(.library-bar-progress) {
+  flex-shrink: 0;
+}
+
+/* Between what changes the projects and what changes the view of them */
+.library-bar-rule {
+  width: 1px;
+  height: 16px;
+  background-color: var(--border-strong);
+}
+
+.library-density {
+  display: contents;
+}
+
+/* The sort order: a select, or on phones an icon with the select laid over it */
+.library-sort {
+  position: relative;
+  display: inline-flex;
+}
+
+.library-sort > svg {
+  display: none;
+}
+
+.library-sort[data-active="true"] select {
+  border-color: var(--ink-faint);
+  background-color: var(--surface-active);
+}
+
+/* ---- Rows that scroll sideways: an edge fades while there is more behind it ---- */
+
+@property --library-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --library-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes library-fade-start {
+  to {
+    --library-fade-start: 28px;
+  }
+}
+
+@keyframes library-fade-end {
+  from {
+    --library-fade-end: 28px;
+  }
+}
+
+.library-scroll-x {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* A focused chip stops clear of the faded edge */
+  scroll-padding-inline: 28px;
+  overscroll-behavior-x: contain;
+}
+
+/* Tied to the scroll position, not to time. Without overflow the timeline is inactive: no fade */
+@supports (animation-timeline: scroll(self inline)) {
+  .library-scroll-x {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent,
+      black var(--library-fade-start),
+      black calc(100% - var(--library-fade-end)),
+      transparent
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black var(--library-fade-start),
+      black calc(100% - var(--library-fade-end)),
+      transparent
+    );
+    animation-name: library-fade-start, library-fade-end;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+    animation-timeline: scroll(self inline), scroll(self inline);
+    animation-range:
+      0 28px,
+      calc(100% - 28px) 100%;
+  }
+}
+
+.library-filters-scroll {
+  flex: 1 1 auto;
+  height: 100%;
+  gap: 8px;
+}
+
+/* A mouse needs the scrollbar. It fits below the chips, so the row keeps its height */
+.library-filters-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+
+.library-filters-scroll::-webkit-scrollbar-thumb {
+  border-width: 1px;
+}
+
+.library-filters-group {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Active filters first, then the tags to choose from */
+.library-filters-group + .library-filters-group {
+  border-left: 1px solid var(--border-strong);
+  padding-left: 8px;
+}
+
+/* ---- Lists of the rail: one scrolling line, from 1024px a column ---- */
+
+.library-rail-lists {
+  min-height: 0;
+  gap: 6px;
+  padding-block: 2px;
+}
+
+@media (min-width: 64rem) {
+  .library-rail-lists {
+    display: block;
+    flex: 1 1 auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-mask-image: none;
+    mask-image: none;
+    animation: none;
+  }
+}
+
+.library-caret {
+  transition: rotate var(--dur-ui) var(--ease-out);
+}
+
+/* ---- Small controls. 30px and less with a mouse, a 44px target under a finger ---- */
+
+.library-tool,
+.library-chip {
+  position: relative;
+}
+
+.library-tool.btn-secondary,
+.library-tool.btn-ghost {
+  height: 30px;
+  padding-block: 0;
+}
+
+.library-tool.library-tool-sm {
+  height: 28px;
+}
+
+.library-tool.library-tool-xs {
+  height: 24px;
+}
+
+.library-tool.library-tool-lg {
+  height: 32px;
+}
+
+.library-search-button.btn-ghost {
+  width: 26px;
+  height: 24px;
+  padding: 0;
+}
+
+/* The ways into the import: side by side, or one below the other as wide as the dialog */
+.library-import-sources {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.library-import-sources > .library-tool {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* ---- Empty states: as tall as three rows, on the edges of the list they stand in for ---- */
+
+.library-empty {
+  display: grid;
+  min-height: 216px;
+  align-content: center;
+  justify-items: center;
+  border-radius: var(--radius-md);
+  padding: 32px 16px;
+  box-shadow: inset 0 0 0 1px var(--border);
+  text-align: center;
+}
+
+/* Holds the place of the growth chart while its code is on the way, at the chart's usual height */
+.library-panel-wait {
+  min-height: 880px;
+  margin-bottom: 16px;
+}
+
+@media (min-width: 640px) {
+  .library-panel-wait {
+    min-height: 660px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .library-panel-wait {
+    min-height: 617px;
+  }
+}
+
+/* An older result stays readable while the next one is worked out; a quick one never dims */
+.library-workspace .library-list {
+  transition: opacity var(--dur-ui) var(--ease-out);
+}
+
+.library-workspace[data-stale="true"] .library-list {
+  opacity: 0.6;
+  transition-delay: 160ms;
+}
+
+/* ---- Menus ---- */
+
+@keyframes library-popover-enter {
+  from {
+    transform: translateY(var(--library-popover-shift, -4px));
+    opacity: 0;
+  }
+}
+
+.library-popover {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: library-popover-enter var(--dur-press) var(--ease-out) backwards;
+}
+
+.library-popover[data-side="top"] {
+  --library-popover-shift: 4px;
+}
+
+/* Opened with a shortcut: like everything on the keyboard, at once */
+ul[data-input="keyboard"] .library-popover {
+  animation: none;
+}
+
+.library-menu-heading {
+  margin: 0;
+  padding: 8px 8px 4px;
+  color: var(--ink-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.library-menu-group + .library-menu-group {
+  margin-top: 4px;
+  border-top: 1px solid var(--divider);
+}
+
 /* ---- Checkbox: the hollow 14px box of the Explore list, on a native input ---- */
 
 .library-checkbox {
@@ -80,9 +445,9 @@
   border-bottom-left-radius: var(--radius-md);
 }
 
-/* J / K scroll clear of the sticky page header and of the selection bar */
+/* J / K scroll clear of everything pinned at the top and of the selection bar */
 .library-row {
-  scroll-margin: 104px 0 72px;
+  scroll-margin: calc(var(--library-pinned, 96px) + 8px) 0 72px;
 }
 
 /*
@@ -327,7 +692,7 @@ ul[data-input="keyboard"] > .library-row * {
   }
 }
 
-/* Touch: facts and the 40px menu button are always there; stage and lists move to the selection bar */
+/* Touch: facts and the 44px menu button are always there; stage and lists move to the selection bar */
 @media (hover: none) {
   .library-row-check > input,
   .library-row .library-row-actions,
@@ -342,8 +707,8 @@ ul[data-input="keyboard"] > .library-row * {
 
   .library-row .library-row-actions {
     position: absolute;
-    right: -6px;
-    top: 4px;
+    right: -8px;
+    top: 2px;
   }
 
   /* An open menu stays: the L key can open the lists on a tablet with a keyboard */
@@ -357,8 +722,8 @@ ul[data-input="keyboard"] > .library-row * {
   }
 
   .library-row .library-row-menu .library-icon-button {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
   }
 }
 
@@ -433,6 +798,85 @@ ul[data-input="keyboard"] > .library-row * {
 }
 
 @media (max-width: 639px) {
+  /* The title line scrolls away; search and tabs stay. Focus and open menus bring it back */
+  .library-view {
+    --library-tuck: 44px;
+    --library-chrome: 88px;
+  }
+
+  .page-chrome.library-chrome {
+    top: calc(-1 * var(--library-tuck));
+  }
+
+  .page-chrome.library-chrome:has(
+      .library-header-tools > :not(.library-search):is(:focus-visible, :has(:focus-visible)),
+      .library-header-tools > :not(.library-search) [aria-expanded="true"]
+    ) {
+    top: 0;
+  }
+
+  /* A phone has room for the toolbar, and for the filters once one of them is on */
+  .library-section:not([data-filtered="true"]) {
+    --library-pinned: calc(var(--library-chrome) + var(--library-bar));
+  }
+
+  .library-section:not([data-filtered="true"]) > .library-filters {
+    position: relative;
+    top: auto;
+  }
+
+  .library-section .library-bar,
+  .library-section .library-bar-tools {
+    gap: 6px;
+  }
+
+  .library-bar-rule {
+    display: none;
+  }
+
+  .library-sort {
+    width: 32px;
+    height: 30px;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background-color: var(--control-bg);
+    box-shadow: var(--shadow-control);
+    color: var(--ink);
+  }
+
+  .library-sort[data-active="true"] {
+    background-color: var(--surface-active);
+    border-color: var(--ink-faint);
+  }
+
+  .library-sort > svg {
+    display: block;
+  }
+
+  .library-sort > span {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+  }
+
+  .library-sort select {
+    width: 100%;
+    height: 100%;
+    padding: 0;
+  }
+
+  .library-import-sources > .library-tool {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .library-sort:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
   /* Title and buttons keep the 56px line of the other pages; the search gets a line of its own */
   .page-header-row.library-header-row {
     flex-wrap: wrap;
@@ -454,11 +898,6 @@ ul[data-input="keyboard"] > .library-row * {
     flex: 0 0 100%;
   }
 
-  /* The sticky header is 36px taller here */
-  .library-row {
-    scroll-margin-top: 140px;
-  }
-
   /* Without a query the clear button is not there, and the hint gets its place */
   .page-header-row input[role="searchbox"]:placeholder-shown {
     padding-right: 34px;
@@ -473,7 +912,7 @@ ul[data-input="keyboard"] > .library-row * {
   }
 }
 
-/* The 40px menu button stands beside both lines */
+/* The 44px menu button stands beside both lines */
 @media (max-width: 860px) and (hover: none) {
   .library-list .library-row {
     padding-right: 48px;
@@ -485,8 +924,8 @@ ul[data-input="keyboard"] > .library-row * {
   }
 
   .library-row .library-row-actions {
-    top: 16px;
-    right: 6px;
+    top: 14px;
+    right: 4px;
   }
 
   .library-row .library-row-extra {
@@ -502,7 +941,7 @@ ul[data-input="keyboard"] > .library-row * {
 
 @media (max-width: 860px) and (hover: none) {
   .library-list[data-density="compact"] .library-row .library-row-actions {
-    top: 8px;
+    top: 6px;
   }
 }
 
@@ -510,6 +949,8 @@ ul[data-input="keyboard"] > .library-row * {
 
 .library-rail-item {
   position: relative;
+  /* The scrolling rail would cut off an outer focus ring */
+  outline-offset: -2px;
   display: flex;
   height: 28px;
   flex-shrink: 0;
@@ -540,6 +981,12 @@ ul[data-input="keyboard"] > .library-row * {
   width: 2px;
   border-radius: 2px;
   background-color: var(--starlight);
+}
+
+.library-rail-item {
+  transition:
+    background-color var(--dur-ui) var(--ease-out),
+    color var(--dur-ui) var(--ease-out);
 }
 
 .library-rail-item:disabled {
@@ -677,6 +1124,25 @@ ul[data-input="keyboard"] > .library-row * {
   padding: 10px;
 }
 
+/* Below the rail it is one line: what to do, then the bar */
+@media (max-width: 1023px) {
+  .library-health {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 10px;
+  }
+
+  .library-health > :is(.library-health-action, p) {
+    order: -1;
+    flex-shrink: 0;
+  }
+
+  .library-health > .library-health-bar {
+    flex: 1 1 auto;
+  }
+}
+
 .library-health-bar {
   display: flex;
   height: 4px;
@@ -791,4 +1257,225 @@ ul[data-input="keyboard"] > .library-row * {
 
 .library-timeline-item + .library-timeline-item > .library-timeline-body {
   box-shadow: inset 0 1px 0 var(--divider);
+}
+
+/* ---- Tab row: its tools lie over the end of the tabs on narrow screens ---- */
+
+.library-tab-tools {
+  position: sticky;
+  right: 0;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  align-self: center;
+  margin-left: auto;
+  background-color: var(--chrome-solid);
+}
+
+@media (max-width: 860px) {
+  .library-tab-tools::before {
+    content: "";
+    position: absolute;
+    inset: 0 100% 0 auto;
+    width: 28px;
+    background-image: linear-gradient(to right, transparent, var(--chrome-solid));
+    pointer-events: none;
+  }
+
+  /* A tab reached with the arrow keys stops clear of the tools */
+  .library-chrome .page-tabs-row {
+    scroll-padding-inline-end: 100px;
+  }
+}
+
+/* A column on a touch screen has no gaps to reach into */
+@media (hover: none) and (min-width: 64rem) {
+  .library-rail-lists .library-rail-item,
+  .library-rail-removed {
+    height: 44px;
+  }
+
+  .library-rail-view .library-rail-view-delete {
+    top: 0;
+  }
+}
+
+/* ---- Touch: 44px targets. What stays smaller to the eye reaches out with a pseudo element ---- */
+
+@media (hover: none) {
+  .library-view {
+    --library-bar: 48px;
+    --library-filters: 48px;
+  }
+
+  .library-tool.library-tool:is(.btn-secondary, .btn-ghost) {
+    height: 36px;
+    min-width: 36px;
+  }
+
+  .library-search-button.btn-ghost {
+    width: 36px;
+    height: 44px;
+  }
+
+  .library-tool::after {
+    content: "";
+    position: absolute;
+    inset: -5px -4px;
+  }
+
+  .library-view .library-chip {
+    height: 32px;
+  }
+
+  .library-chip::after {
+    content: "";
+    position: absolute;
+    /* One more than the 6px: with a border, the inset starts inside of it */
+    inset: -7px -2px;
+  }
+
+  .library-scroll-x {
+    min-height: 44px;
+    scrollbar-width: none;
+  }
+
+  .library-checkbox {
+    position: relative;
+  }
+
+  .library-checkbox::after {
+    content: "";
+    position: absolute;
+    inset: -16px -14px -16px -16px;
+  }
+
+  .library-menu-item {
+    min-height: 44px;
+  }
+
+  .library-row .library-row-name {
+    position: relative;
+  }
+
+  .library-row .library-row-name::after {
+    content: "";
+    position: absolute;
+    inset: -13px 0;
+  }
+
+  .library-rail-item,
+  .library-rail-removed {
+    height: 36px;
+  }
+
+  .library-rail-item::after {
+    content: "";
+    position: absolute;
+    inset: -4px -3px;
+  }
+
+  .library-rail-view-delete {
+    z-index: 1;
+    top: -4px;
+    right: 0;
+    width: 40px;
+    height: 44px;
+  }
+
+  .library-rail-view:has(.library-rail-view-delete) > .library-rail-item {
+    padding-right: 42px;
+  }
+
+  .library-health-action {
+    min-height: 44px;
+  }
+
+  .library-density > button {
+    width: 36px;
+    height: 36px;
+  }
+
+  .library-density > button::after {
+    content: "";
+    position: absolute;
+    inset: -5px -4px;
+  }
+
+  .library-density > button {
+    position: relative;
+  }
+
+  .library-density > [role="radiogroup"] {
+    height: 44px;
+  }
+
+  .library-density > [role="radiogroup"] > button {
+    width: 40px;
+    height: 38px;
+  }
+
+  .library-sort select {
+    height: 44px;
+  }
+
+  /* From 16px up, iOS does not zoom into a field that gets the focus */
+  .library-view .library-search input {
+    height: 44px;
+    padding-right: 80px;
+    font-size: 16px;
+  }
+
+  .library-view .library-search[data-saving="true"] input {
+    padding-right: 116px;
+  }
+}
+
+@media (hover: none) and (max-width: 639px) {
+  .library-view {
+    --library-tuck: 48px;
+    --library-chrome: 104px;
+  }
+
+  .page-header-row.library-header-row {
+    padding-block: 10px 8px;
+    row-gap: 10px;
+  }
+
+  .library-chrome .page-tabs-row {
+    height: 44px;
+  }
+
+  .library-sort {
+    width: 36px;
+    height: 36px;
+  }
+
+  .library-sort > span {
+    inset: -5px -4px;
+  }
+
+  .library-sort select {
+    height: 100%;
+  }
+
+  /* The help makes room for the button that saves the search */
+  .library-view .library-search[data-saving="true"] input {
+    padding-right: 80px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .library-popover {
+    animation: none;
+  }
+
+  .library-rail-item,
+  .library-caret,
+  .library-row *,
+  .library-workspace .library-list,
+  .library-bar::after,
+  .library-filters::after {
+    transition: none !important;
+  }
 }

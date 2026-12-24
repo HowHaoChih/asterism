@@ -509,8 +509,8 @@ export function LibraryRepoCard({
             <span className="inline-flex shrink-0 items-center gap-2">
               <button
                 type="button"
-                className="btn-ghost"
-                style={{ height: 26, padding: "0 8px", fontSize: 12 }}
+                className="btn-ghost library-tool library-tool-sm"
+                style={{ paddingInline: 8, fontSize: 12 }}
                 onClick={() => {
                   setConfirmingUnstar(false);
                   focusMenu();
@@ -521,8 +521,8 @@ export function LibraryRepoCard({
               <button
                 type="button"
                 autoFocus
-                className="btn-secondary"
-                style={{ height: 26, padding: "0 8px", fontSize: 12, color: "var(--status-danger)" }}
+                className="btn-secondary library-tool library-tool-sm"
+                style={{ paddingInline: 8, fontSize: 12, color: "var(--status-danger)" }}
                 onClick={() => {
                   setConfirmingUnstar(false);
                   onUnstarFromGithub?.();

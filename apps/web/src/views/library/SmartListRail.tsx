@@ -95,10 +95,10 @@ export function SmartListRail({
   };
 
   return (
-    <div className="flex min-w-0 flex-col lg:sticky lg:top-[112px] lg:max-h-[calc(100dvh-136px)] lg:self-start">
+    <div className="flex min-w-0 flex-col lg:sticky lg:top-[102px] lg:max-h-[calc(100dvh-136px)] lg:self-start">
       <nav
         aria-label={tr("library.rail.aria")}
-        className="flex min-h-0 min-w-0 items-center gap-1.5 overflow-x-auto py-0.5 lg:block lg:flex-1 lg:overflow-y-auto"
+        className="library-scroll-x library-rail-lists"
       >
         {RAIL_GROUPS.map((group) => {
           const render = (list: (typeof group.lists)[number]) =>
@@ -122,7 +122,7 @@ export function SmartListRail({
                   style={{ color: "var(--ink-muted)" }}
                 >
                   {tr("library.rail.more")}
-                  <CaretDown size={11} weight="bold" className={showEmpty ? "rotate-180" : ""} />
+                  <CaretDown size={11} weight="bold" className={`library-caret ${showEmpty ? "rotate-180" : ""}`} />
                 </button>
               )}
               {showEmpty && folded.map(render)}
@@ -147,8 +147,8 @@ export function SmartListRail({
                 }
                 aria-label={tr("library.lists.sync")}
                 onClick={onSyncGithubLists}
-                className="btn-ghost h-6 w-6 shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
-                style={{ padding: 0 }}
+                className="btn-ghost library-tool library-tool-xs w-6 shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
+                style={{ padding: 0, outlineOffset: -2 }}
               >
                 <ArrowsClockwise
                   size={13}
