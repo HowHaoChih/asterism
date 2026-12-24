@@ -1,5 +1,7 @@
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
+import { build } from "vite";
 
 /** The privacy footprint in Settings: desktop and phone, both themes, all languages, no network. */
 
@@ -30,6 +32,30 @@ async function mockEstimate(page: Page, usage: number | null) {
     Object.defineProperty(StorageManager.prototype, "estimate", { configurable: true, value: estimate });
     Object.defineProperty(StorageManager.prototype, "persisted", { configurable: true, value: async () => false });
   }, usage);
+}
+
+/** One source module of the web app and all it imports, as a single script a page can import. */
+async function bundleModule(path: string): Promise<string> {
+  const file = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
+  const result = await build({
+    configFile: false,
+    logLevel: "error",
+    publicDir: false,
+    resolve: {
+      alias: [{ find: /^@asterism\/core$/, replacement: file("../../../packages/core/src/index.ts") }],
+    },
+    build: {
+      write: false,
+      target: "es2022",
+      rolldownOptions: {
+        input: file(`../${path}`),
+        preserveEntrySignatures: "strict",
+        output: { codeSplitting: false },
+      },
+    },
+  });
+  if (!("output" in result)) throw new Error(`No bundle for ${path}`);
+  return result.output[0].code;
 }
 
 async function openSettings(page: Page, width: number) {
@@ -161,10 +187,15 @@ test("measuring creates no database, and counts what is in one", async ({ page }
   await page.route("**/blank.html", (route) =>
     route.fulfill({ contentType: "text/html", body: "<!doctype html><title>blank</title>" }),
   );
+  // The built app has no URL for a single source module, so the test serves its own bundle of it.
+  const code = await bundleModule("src/views/settings/privacyFootprintMetrics.ts");
+  await page.route("**/privacy-footprint-metrics.js", (route) =>
+    route.fulfill({ contentType: "text/javascript", body: code }),
+  );
   await page.goto("/blank.html");
   const measure = () =>
     page.evaluate(async () => {
-      const path = "/src/views/settings/privacyFootprintMetrics.ts";
+      const path = "/privacy-footprint-metrics.js";
       const { measureDatabase } = (await import(path)) as typeof import("../src/views/settings/privacyFootprintMetrics");
       const sizes = await measureDatabase();
       return { sizes, databases: (await indexedDB.databases()).map(({ name }) => name) };
