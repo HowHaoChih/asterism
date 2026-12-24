@@ -91,6 +91,10 @@ const DecisionRevisitSection = lazyView(() =>
   import("./DecisionRevisitSection").then((m) => m.DecisionRevisitSection),
 );
 
+const ContributionBlueprintSection = lazyView(() =>
+  import("./ContributionBlueprintSection").then((m) => m.ContributionBlueprintSection),
+);
+
 const StackManifestSection = lazyView(() =>
   import("./StackManifestSection").then((m) => m.StackManifestSection),
 );
@@ -1379,7 +1383,16 @@ export function TriageDrawer({
                 </Suspense>
               </AppErrorBoundary>
 
-              {/* 12. Which projects of the library the reader's own project depends on */}
+              {/* 12. How to contribute to it; only for a repository that was fetched, as above */}
+              {!isBlankRepo(repo) && (
+                <AppErrorBoundary key={`blueprint:${repo.fullName}`} locale={locale}>
+                  <Suspense fallback={<div aria-hidden="true" className="min-h-[91px] sm:min-h-[72px]" />}>
+                    <ContributionBlueprintSection repo={repo} locale={locale} />
+                  </Suspense>
+                </AppErrorBoundary>
+              )}
+
+              {/* 13. Which projects of the library the reader's own project depends on */}
               {repos && libraryRepos && openSimilar && (
                 <AppErrorBoundary key={`stack:${repo.fullName}`} locale={locale}>
                   <Suspense fallback={<div aria-hidden="true" className="min-h-[126px] sm:min-h-[72px]" />}>
@@ -1394,7 +1407,7 @@ export function TriageDrawer({
                 </AppErrorBoundary>
               )}
 
-              {/* 13. Everything a second look needs: closed by default */}
+              {/* 14. Everything a second look needs: closed by default */}
               {hasDetails && (
                 <details
                   key={repo.fullName}
