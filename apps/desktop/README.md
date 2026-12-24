@@ -10,6 +10,7 @@ Vite `local-bridge` dev server.
 | `StoragePort` | `storage_load_state` / `storage_save_state` / `storage_get_cache` / `storage_set_cache`: JSON documents in the OS app data dir (`state.json` with a revision envelope, `cache/<fnv1a64>.json`), written atomically (temp file, fsync, rename) under a write lock; `storage_save_state` takes `expected_revision` for compare-and-swap | `src-tauri/src/storage.rs` |
 | State backups | `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`: rotating snapshots of `state.json` in `backups/`, addressed by id and never by path | `src-tauri/src/backup.rs`, `storage.rs` |
 | Storage compaction | `compact_storage`: removes expired cache files, orphaned temp files and surplus snapshots on request | `src-tauri/src/compaction.rs`, `storage.rs` |
+| Notes vault export | `export_markdown_vault`: writes a notes vault as a folder of Markdown files in `exports/` | `src-tauri/src/vault_export.rs` |
 | `SecretPort` | `secret_get` / `secret_set` / `secret_clear`: OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service) via `keyring`; the webview `localStorage` copy is a fallback only if the keychain command fails | `src-tauri/src/secrets.rs` |
 | Window | `desktop_set_window_badge`: shows the unread signal count in the window title (`Asterism (5 new)`); window geometry is saved to `window-state.json` in the app data dir | `src-tauri/src/badge.rs`, `window_state.rs` |
 | Window theme | `desktop_set_window_theme`: `"dark"`, `"light"` or `"system"` for the native title bar and window frame | `src-tauri/src/theme.rs` |
@@ -46,11 +47,11 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   caller-supplied key (Settings, manual mode) always takes precedence, and nothing is injected
   alongside it.
 - **Least-privilege IPC.** `build.rs` declares an app manifest, so each custom command is opt-in.
-  `capabilities/main.json` grants only the 26 native commands to the `main` window
+  `capabilities/main.json` grants only the 27 native commands to the `main` window
   (`desktop_bootstrap`, `desktop_ollama_models`, `desktop_http_request`, `desktop_http_cancel`,
   `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache`,
   `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`, `compact_storage`,
-  `get_storage_health`,
+  `get_storage_health`, `export_markdown_vault`,
   `secret_get`, `secret_set`, `secret_clear`, `desktop_set_window_badge`, `desktop_open_external_url`,
   `desktop_notify_signals`, `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_open_data_dir`,
   `desktop_set_global_shortcut`, `desktop_runtime_info`, `export_diagnostics_report`), plus
@@ -70,6 +71,9 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
 - **State backups.** The webview passes a snapshot id, never a path. Only names the app generates
   are accepted, symbolic links and junctions are refused, and errors contain no paths or file
   content. See "State backups" below.
+- **Notes vault export.** The webview passes a title and relative paths, never a folder. Every path is
+  checked before anything is written, and links inside the data dir are refused. See "Notes vault
+  export" below.
 - **CSP.** `connect-src` is limited to `'self'` and IPC, so all network traffic goes through the
   native port. `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, and
   `frame-ancestors 'none'` are also set.
@@ -274,6 +278,42 @@ interface StorageCompactionReport {
 - A file that another program holds open stays and does not stop the rest. It is recorded in the
   diagnostics report as `storage_compaction_incomplete`.
 - `compactStorage` in `apps/web/src/adapters/tauri.ts` wraps the command. No screen uses it yet.
+
+## Notes vault export
+
+`export_markdown_vault(vault_name, files)` writes a notes vault for Obsidian or Logseq to
+`<app data dir>/exports/<title>-<UTC time>/`. Each file is `{ relativePath, content }`.
+
+```ts
+interface VaultExportResult {
+  folderName: string; // "Asterism-vault-20261224-103000Z", never a full path
+  fileCount: number;
+  totalBytes: number;
+}
+```
+
+- **Title.** Reduced to ASCII letters, digits, `-` and `_`, and cut to 48 characters. Without any of
+  them it becomes `asterism-vault`. If the folder already exists, `-2`, `-3` and so on is added.
+- **Limits.** 4,000 files, 2 MiB per file, 32 MiB in total, and 180 characters and three levels per
+  path.
+- **All or nothing.** Every file is checked first. The files then go to a hidden staging folder that
+  is renamed at the end. A failure removes it, and one left by a crash is removed by the next export
+  once it is an hour old.
+- `exportMarkdownVault` in `apps/web/src/adapters/tauri.ts` wraps the command. The notes vault dialog
+  in the Library shows a button for it in the desktop app only.
+
+An error starts with one of these codes:
+
+| Code | Meaning |
+| --- | --- |
+| `vault_empty` | there are no files |
+| `vault_too_many_files` | more than 4,000 files |
+| `vault_file_too_large` | a file is over 2 MiB |
+| `vault_too_large` | all files together are over 32 MiB |
+| `vault_invalid_path` | a path is absolute, leaves the folder, does not end in `.md`, or does not work on every platform |
+| `vault_duplicate_path` | two paths are the same when case is ignored |
+| `vault_link_refused` | `exports/` or a folder in it is a symbolic link or junction |
+| `vault_io` | the system could not write the files |
 
 ## Diagnostics report
 

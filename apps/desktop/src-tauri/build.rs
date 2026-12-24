@@ -13,6 +13,7 @@ const COMMANDS: &[&str] = &[
     "restore_state_backup",
     "compact_storage",
     "get_storage_health",
+    "export_markdown_vault",
     "export_diagnostics_report",
     "secret_get",
     "secret_set",

@@ -805,6 +805,63 @@ export async function compactStorage(
   return readShellCommand<StorageCompactionReport>("compact_storage", source, { maxAgeDays: days });
 }
 
+/** One file of a notes vault; mirrors `VaultFileInput` in `vault_export.rs`. */
+export interface VaultFileInput {
+  /** `INDEX.md`, `topics/rust.md`, ... */
+  relativePath: string;
+  content: string;
+}
+
+/** Mirrors `VaultExportResult` in `vault_export.rs`. */
+export interface VaultExportResult {
+  /** Name of the new folder inside `exports/` in the data folder, never a full path. */
+  folderName: string;
+  fileCount: number;
+  totalBytes: number;
+}
+
+/**
+ * `code` is one of the `vault_*` codes of `vault_export.rs`: outside the desktop shell
+ * `vault_unavailable`, and `vault_failed` for an error without a code.
+ */
+export type DesktopVaultExportOutcome =
+  | ({ ok: true } & VaultExportResult)
+  | { ok: false; code: string; message: string };
+
+/**
+ * Writes a notes vault to a new folder in the app's own `exports/` folder: all files or none. The
+ * native side reduces `vaultName` to a safe folder name and adds the time. It never rejects.
+ */
+export async function exportMarkdownVault(
+  files: readonly VaultFileInput[],
+  vaultName?: string,
+  source?: InvokeSource,
+): Promise<DesktopVaultExportOutcome> {
+  if (!source && !isTauriRuntime()) {
+    return { ok: false, code: "vault_unavailable", message: "Saving a vault needs the desktop app." };
+  }
+  try {
+    const invoke = await makeInvoker(source)();
+    const raw = await invoke<Partial<VaultExportResult> | null>("export_markdown_vault", {
+      vaultName: vaultName ?? null,
+      files: files.map(({ relativePath, content }) => ({ relativePath, content })),
+    });
+    const { folderName, fileCount, totalBytes } = raw ?? {};
+    if (
+      typeof folderName !== "string" ||
+      typeof fileCount !== "number" ||
+      typeof totalBytes !== "number"
+    ) {
+      throw new Error("Unexpected answer from the desktop shell.");
+    }
+    return { ok: true, folderName, fileCount, totalBytes };
+  } catch (err) {
+    const raw = errorMessage(err);
+    const [, code, message] = /^(vault_[a-z_]+): ([\s\S]*)$/.exec(raw) ?? [];
+    return code ? { ok: false, code, message } : { ok: false, code: "vault_failed", message: raw };
+  }
+}
+
 /** A native failure; mirrors `DiagnosticEvent` in `diagnostics.rs`. */
 export interface DesktopDiagnosticEvent {
   timestampUnixMs: number;

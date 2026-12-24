@@ -77,6 +77,36 @@ for (const [width, height] of [
         expect((await readFile(await file.path())).subarray(0, 4).toString("latin1")).toBe("PK\x03\x04");
       });
 
+      test("notes vault: save to a local folder in the desktop app", async ({ page }) => {
+        // Stands in for the desktop shell.
+        await page.addInitScript(() => {
+          const answers: Record<string, unknown> = {
+            desktop_bootstrap: { available: true },
+            export_markdown_vault: {
+              folderName: `${"a".repeat(48)}-20261224-103000Z`,
+              fileCount: 3,
+              totalBytes: 9,
+            },
+          };
+          Object.assign(window, {
+            __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
+            __TAURI_INTERNALS__: {
+              transformCallback: () => 0,
+              invoke: async (cmd: string) => answers[cmd] ?? null,
+            },
+          });
+        });
+        await openApp(page);
+        await page.getByTestId(nav("library")).click();
+        await page.getByTestId("library-export").click();
+        await page.getByTestId("library-notes-vault").click();
+        const dialog = page.getByTestId("notes-vault-dialog");
+        await dialog.getByRole("checkbox", { name: "納入未寫筆記的星標" }).check();
+        await dialog.getByRole("button", { name: "存到本機資料夾" }).click();
+        await expect(dialog.getByTestId("notes-vault-status")).toContainText("-20261224-103000Z");
+        await expectFits(page, "notes-vault-dialog");
+      });
+
       test("study schedule: export the calendar", async ({ page }) => {
         await openApp(page);
         await page.keyboard.press("Control+k");
