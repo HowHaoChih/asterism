@@ -83,6 +83,10 @@ const AwesomeListImportHost = lazyView(() =>
   import("./library/AwesomeListImportHost").then((m) => m.AwesomeListImportHost),
 );
 
+const StarListsImportHost = lazyView(() =>
+  import("./library/StarListsImportHost").then((m) => m.StarListsImportHost),
+);
+
 const TagTaxonomyHost = lazyView(() =>
   import("./library/TagTaxonomyHost").then((m) => m.TagTaxonomyHost),
 );
@@ -219,6 +223,7 @@ function LibraryViewInner({
   const [importing, setImporting] = useState(false);
   const [importingBookmarks, setImportingBookmarks] = useState(false);
   const [importingAwesomeList, setImportingAwesomeList] = useState(false);
+  const [importingStarLists, setImportingStarLists] = useState(false);
   const [curating, setCurating] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [matchingStack, setMatchingStack] = useState(false);
@@ -728,6 +733,13 @@ function LibraryViewInner({
               setImportingAwesomeList(true);
             })
           }
+          onImportStarLists={
+            starManager.importBookmarks &&
+            (() => {
+              setImporting(false);
+              setImportingStarLists(true);
+            })
+          }
           onClose={() => setImporting(false)}
         />
       )}
@@ -785,6 +797,17 @@ function LibraryViewInner({
             onImport={starManager.importBookmarks}
             onNotify={onNotify}
             onClose={() => setImportingAwesomeList(false)}
+          />
+        </Suspense>
+      )}
+      {importingStarLists && starManager?.importBookmarks && (
+        <Suspense fallback={null}>
+          <StarListsImportHost
+            locale={locale}
+            entries={entries}
+            onImport={starManager.importBookmarks}
+            onNotify={onNotify}
+            onClose={() => setImportingStarLists(false)}
           />
         </Suspense>
       )}
