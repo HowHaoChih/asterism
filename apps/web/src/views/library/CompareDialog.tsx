@@ -1,11 +1,14 @@
-import { useMemo, type ReactNode } from "react";
+import { Suspense, lazy, useMemo, useState, type ReactNode } from "react";
 import {
   compareRepos,
+  normalizeLocale,
   type Repo,
   type RepoComparisonRow,
   type StarEvent,
+  type SupportedLocale,
   type Tastemaker,
 } from "@asterism/core";
+import { TabList, tabPanelProps } from "../../components/TabList";
 import { AvatarStack } from "../../components/UserAvatar";
 import type { MessageKey } from "../../i18n";
 import { formatStars } from "../../lib/format";
@@ -14,7 +17,22 @@ import { CompareExportBar } from "./CompareExportBar";
 import { LibraryDialog } from "./LibraryDialog";
 import type { Translate } from "./model";
 
+/** The scoring engine and its panel load when the tab is opened. */
+const CompareScorecard = lazy(() =>
+  import("./CompareScorecard").then((m) => ({ default: m.CompareScorecard })),
+);
+
 const MAX_COMPARED = 6;
+
+type CompareTab = "matrix" | "scorecard";
+
+const TAB_COPY: Record<SupportedLocale, Record<CompareTab, string>> = {
+  "zh-TW": { matrix: "並排比較", scorecard: "加權評分與 ADR 決策" },
+  "zh-CN": { matrix: "并排比较", scorecard: "加权评分与 ADR 决策" },
+  en: { matrix: "Side by side", scorecard: "Weighted score and ADR" },
+  ja: { matrix: "並べて比較", scorecard: "加重スコアと ADR" },
+  ko: { matrix: "나란히 비교", scorecard: "가중 점수와 ADR" },
+};
 
 interface Dimension {
   key: "stars" | "freshness" | "license" | "topics" | "curators";
@@ -42,6 +60,11 @@ export function CompareDialog({
   tastemakers,
   onClose,
 }: CompareDialogProps) {
+  // The store keeps the document language in step with the UI language.
+  const locale = normalizeLocale(document.documentElement.lang, "en");
+  const [tab, setTab] = useState<CompareTab>("matrix");
+  /** Once opened, the scorecard stays mounted, so its preset and title survive a tab change. */
+  const [scored, setScored] = useState(false);
   const matrix = useMemo(
     () =>
       compareRepos(
@@ -74,6 +97,20 @@ export function CompareDialog({
       };
     });
   }, [matrix, people, repos]);
+  const candidates = useMemo(
+    () =>
+      exportRepos.map((repo) => ({
+        fullName: repo.fullName,
+        description: repo.description,
+        stars: repo.stars,
+        pushedAt: repo.pushedAt,
+        archived: repo.archived,
+        licenseSpdx: repo.license,
+        topics: repo.topics,
+        curatorCount: repo.curators.length,
+      })),
+    [exportRepos],
+  );
 
   const dimensions: Dimension[] = [
     {
@@ -160,77 +197,97 @@ export function CompareDialog({
       maxWidth={Math.max(560, 200 + rows.length * 160)}
       onClose={onClose}
     >
-      <CompareExportBar
-        tr={tr}
-        title={tr("library.compare.title", { name: title })}
-        repos={exportRepos}
+      <TabList
+        ariaLabel={tr("library.compare.title", { name: title })}
+        activeId={tab}
+        onSelect={(next) => {
+          setTab(next);
+          if (next === "scorecard") setScored(true);
+        }}
+        panelIdPrefix="compare"
+        className="mb-4 flex gap-4 border-0 border-b border-solid border-[var(--divider)]"
+        items={(["matrix", "scorecard"] as const).map((id) => ({ id, label: TAB_COPY[locale][id] }))}
       />
-      {(commonTopics.length > 0 || repos.length > rows.length) && (
-        <p className="m-0 mb-3 text-[12.5px] text-[var(--ink-muted)]">
-          {[
-            commonTopics.length > 0 &&
-              tr("library.compare.common", { topics: commonTopics.join(", ") }),
-            repos.length > rows.length && tr("library.compare.limited", { count: rows.length }),
-          ]
-            .filter(Boolean)
-            .join(" ")}
-        </p>
-      )}
-      <div
-        tabIndex={0}
-        role="region"
-        aria-label={tr("library.compare.title", { name: title })}
-        className="overflow-x-auto"
-      >
-        <table
-          className="w-full table-fixed border-collapse text-[12.5px]"
-          style={{ minWidth: 104 + rows.length * 140 }}
+      <div {...tabPanelProps("compare", "matrix")} hidden={tab !== "matrix"}>
+        <CompareExportBar
+          tr={tr}
+          title={tr("library.compare.title", { name: title })}
+          repos={exportRepos}
+        />
+        {(commonTopics.length > 0 || repos.length > rows.length) && (
+          <p className="m-0 mb-3 text-[12.5px] text-[var(--ink-muted)]">
+            {[
+              commonTopics.length > 0 &&
+                tr("library.compare.common", { topics: commonTopics.join(", ") }),
+              repos.length > rows.length && tr("library.compare.limited", { count: rows.length }),
+            ]
+              .filter(Boolean)
+              .join(" ")}
+          </p>
+        )}
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label={tr("library.compare.title", { name: title })}
+          className="overflow-x-auto"
         >
-          <thead>
-            <tr>
-              <td className={headCell} />
-              {rows.map((row) => (
-                <th
-                  key={row.fullName}
-                  scope="col"
-                  className="break-words py-2.5 pr-4 text-left align-top font-mono-code font-medium"
-                >
-                  <span className="block text-[11.5px] font-normal text-[var(--ink-muted)]">
-                    {row.fullName.split("/")[0]}/
-                  </span>
-                  {row.fullName.split("/")[1]}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {dimensions.map(({ key, best, render }) => {
-              const winners = best ? rows.filter(best.wins) : [];
-              return (
-                <tr
-                  key={key}
-                  data-testid={`compare-${key}`}
-                  className="border-0 border-t border-solid border-[var(--divider)]"
-                >
-                  <th scope="row" className={headCell}>
-                    {tr(`library.compare.dim.${key}`)}
+          <table
+            className="w-full table-fixed border-collapse text-[12.5px]"
+            style={{ minWidth: 104 + rows.length * 140 }}
+          >
+            <thead>
+              <tr>
+                <td className={headCell} />
+                {rows.map((row) => (
+                  <th
+                    key={row.fullName}
+                    scope="col"
+                    className="break-words py-2.5 pr-4 text-left align-top font-mono-code font-medium"
+                  >
+                    <span className="block text-[11.5px] font-normal text-[var(--ink-muted)]">
+                      {row.fullName.split("/")[0]}/
+                    </span>
+                    {row.fullName.split("/")[1]}
                   </th>
-                  {rows.map((row) => (
-                    <td key={row.fullName} className="break-words py-2.5 pr-4 align-top">
-                      {render(row)}
-                      {/* A dimension everybody wins separates nobody. */}
-                      {best && winners.includes(row) && winners.length < rows.length && (
-                        <span className="badge-subtle mt-1 block w-fit">
-                          {tr(best.label)}
-                        </span>
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {dimensions.map(({ key, best, render }) => {
+                const winners = best ? rows.filter(best.wins) : [];
+                return (
+                  <tr
+                    key={key}
+                    data-testid={`compare-${key}`}
+                    className="border-0 border-t border-solid border-[var(--divider)]"
+                  >
+                    <th scope="row" className={headCell}>
+                      {tr(`library.compare.dim.${key}`)}
+                    </th>
+                    {rows.map((row) => (
+                      <td key={row.fullName} className="break-words py-2.5 pr-4 align-top">
+                        {render(row)}
+                        {/* A dimension everybody wins separates nobody. */}
+                        {best && winners.includes(row) && winners.length < rows.length && (
+                          <span className="badge-subtle mt-1 block w-fit">
+                            {tr(best.label)}
+                          </span>
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div {...tabPanelProps("compare", "scorecard")} hidden={tab !== "scorecard"}>
+        {scored && (
+          <Suspense fallback={null}>
+            <CompareScorecard locale={locale} title={title} candidates={candidates} />
+          </Suspense>
+        )}
       </div>
     </LibraryDialog>
   );

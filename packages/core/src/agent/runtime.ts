@@ -54,6 +54,8 @@ export function upgradeStoredAgentBudget(budget: AgentBudget): AgentBudget {
 
 /** Time tool rounds must leave for the final answer; at most a third of a short budget. */
 export const SYNTHESIS_RESERVE_MS = 18_000;
+/** A timer can fire a few milliseconds before `Date.now()` agrees; that rest is no time for a tool round. */
+const TIMER_SLACK_MS = 5;
 /** With less time than this, repeating a cut-off answer cannot succeed. */
 const MIN_RETRY_MS = 5_000;
 
@@ -173,7 +175,7 @@ export async function runBoundedAgent(opts: {
   };
 
   while (steps < budget.maxSteps) {
-    if (toolTimeLeftMs() <= 0) {
+    if (toolTimeLeftMs() <= TIMER_SLACK_MS) {
       truncatedByBudget = true;
       break;
     }

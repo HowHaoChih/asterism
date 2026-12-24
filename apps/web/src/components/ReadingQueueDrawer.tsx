@@ -8,12 +8,22 @@
  * ship in five languages without touching the shared dictionaries.
  */
 
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { BookmarkSimple, CaretDown, CaretUp, Check, X } from "@phosphor-icons/react";
+import { Suspense, lazy, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { BookmarkSimple, CaretDown, CaretUp, Check, Path, X } from "@phosphor-icons/react";
 import { useDialogFocus } from "../hooks/useDialogFocus";
 import { formatStars } from "../lib/format";
 import { StudyScheduleExportBar } from "./StudyScheduleExportBar";
-import type { ReadingQueueEntry, ReadingQueueStatus } from "../lib/readingQueue";
+import type {
+  ReadingQueueBatchResult,
+  ReadingQueueEntry,
+  ReadingQueueStatus,
+} from "../lib/readingQueue";
+import type { LearningPathSource } from "./LearningPathStudio";
+
+/** The path builder, its dialog and their copy load on the first opening. */
+const LearningPathStudio = lazy(() =>
+  import("./LearningPathStudio").then((m) => ({ default: m.LearningPathStudio })),
+);
 
 /* -------------------------------------------------------------------------- */
 /* Public contract                                                            */
@@ -52,6 +62,10 @@ export interface ReadingQueueDrawerProps {
   addSuggestions?: readonly string[];
   /** Drops a project from the queue. */
   onRemove: (fullName: string) => void;
+  /** The starred library. Together with `onAddMany` it offers learning paths. */
+  learningPathRepos?: readonly LearningPathSource[];
+  /** Adds several projects at once and reports how many made it. */
+  onAddMany?: (fullNames: readonly string[]) => Omit<ReadingQueueBatchResult, "items">;
   /** Empties the queue of finished projects. */
   onClearCompleted?: () => void;
   /** Closes the drawer. */
@@ -91,6 +105,7 @@ export interface ReadingQueueStrings {
   goalNoteLabel: string;
   goalNotePlaceholder: string;
   clearCompleted: string;
+  learningPath: string;
   addLabel: string;
   addPlaceholder: string;
   addButton: string;
@@ -117,6 +132,7 @@ export const READING_QUEUE_STRINGS: Record<ReadingQueueLocale, ReadingQueueStrin
     goalNoteLabel: "研讀目標",
     goalNotePlaceholder: "例如：看它的 SQLite FTS 實作",
     clearCompleted: "清除已完成",
+    learningPath: "產生學習路徑",
     addLabel: "加入專案",
     addPlaceholder: "owner/repo 或 GitHub 網址",
     addButton: "加入",
@@ -145,6 +161,7 @@ export const READING_QUEUE_STRINGS: Record<ReadingQueueLocale, ReadingQueueStrin
     goalNoteLabel: "研读目标",
     goalNotePlaceholder: "例如：看它的 SQLite FTS 实现",
     clearCompleted: "清除已完成",
+    learningPath: "生成学习路径",
     addLabel: "加入项目",
     addPlaceholder: "owner/repo 或 GitHub 网址",
     addButton: "加入",
@@ -173,6 +190,7 @@ export const READING_QUEUE_STRINGS: Record<ReadingQueueLocale, ReadingQueueStrin
     goalNoteLabel: "Research goal",
     goalNotePlaceholder: "e.g. read its SQLite FTS implementation",
     clearCompleted: "Clear completed",
+    learningPath: "Build a learning path",
     addLabel: "Add a project",
     addPlaceholder: "owner/repo or GitHub URL",
     addButton: "Add",
@@ -201,6 +219,7 @@ export const READING_QUEUE_STRINGS: Record<ReadingQueueLocale, ReadingQueueStrin
     goalNoteLabel: "読書の目的",
     goalNotePlaceholder: "例：SQLite FTS の実装を読む",
     clearCompleted: "完了分を消去",
+    learningPath: "学習パスを作成",
     addLabel: "プロジェクトを追加",
     addPlaceholder: "owner/repo または GitHub の URL",
     addButton: "追加",
@@ -229,6 +248,7 @@ export const READING_QUEUE_STRINGS: Record<ReadingQueueLocale, ReadingQueueStrin
     goalNoteLabel: "독서 목표",
     goalNotePlaceholder: "예: SQLite FTS 구현 읽기",
     clearCompleted: "완료 항목 지우기",
+    learningPath: "학습 경로 만들기",
     addLabel: "프로젝트 추가",
     addPlaceholder: "owner/repo 또는 GitHub URL",
     addButton: "추가",
@@ -297,6 +317,8 @@ export function ReadingQueueDrawer({
   onAdd,
   addSuggestions = [],
   onRemove,
+  learningPathRepos,
+  onAddMany,
   onClearCompleted,
   onClose,
 }: ReadingQueueDrawerProps) {
@@ -307,6 +329,8 @@ export function ReadingQueueDrawer({
 
   const [addInput, setAddInput] = useState("");
   const [addError, setAddError] = useState<ReadingQueueAddError | null>(null);
+
+  const [studioOpen, setStudioOpen] = useState(false);
 
   const submitAdd = (event: FormEvent) => {
     event.preventDefault();
@@ -323,7 +347,9 @@ export function ReadingQueueDrawer({
 
   // A reopened drawer starts from the unfiltered list.
   useEffect(() => {
-    if (!open) setFilter("all");
+    if (open) return;
+    setFilter("all");
+    setStudioOpen(false);
   }, [open]);
 
   // Notes of projects that left the queue are dropped with them.
@@ -658,9 +684,21 @@ export function ReadingQueueDrawer({
 
         <div
           data-testid="reading-queue-footer"
-          className="flex shrink-0 items-center justify-end gap-2 border-t px-4 py-3 sm:px-5"
+          className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-4 py-3 sm:px-5"
           style={{ background: "var(--surface-elevated)", borderColor: "var(--divider)" }}
         >
+          {learningPathRepos && onAddMany && (
+            <button
+              type="button"
+              onClick={() => setStudioOpen(true)}
+              aria-haspopup="dialog"
+              data-testid="reading-queue-learning-path"
+              className="btn-secondary mr-auto h-8 px-3 text-[12.5px] [@media(hover:none)]:h-10"
+            >
+              <Path size={14} aria-hidden="true" className="shrink-0" />
+              {strings.learningPath}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onClearCompleted?.()}
@@ -672,6 +710,19 @@ export function ReadingQueueDrawer({
           </button>
         </div>
       </div>
+
+      {/* Outside the panel: React would pass its Escape on to the drawer and close both. */}
+      {studioOpen && learningPathRepos && onAddMany && (
+        <Suspense fallback={null}>
+          <LearningPathStudio
+            locale={resolveReadingQueueLocale(locale)}
+            repos={learningPathRepos}
+            onSelectRepo={onSelectRepo}
+            onAddMany={onAddMany}
+            onClose={() => setStudioOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -299,6 +299,48 @@ export function upsertReadingQueueItem(
   return applyReadingQueueLimit([entry, ...items]);
 }
 
+export interface ReadingQueueBatchResult {
+  items: ReadingQueueEntry[];
+  /** How many projects joined the queue. */
+  added: number;
+  /** How many were in it before. */
+  existing: number;
+  /** How many found no room. */
+  leftOut: number;
+}
+
+/**
+ * Pins several projects at once, on top of the list and in the given order. Projects that are
+ * already there stay as they are. Finished projects make room; unfinished ones never do.
+ */
+export function addReadingQueueItems(
+  items: readonly ReadingQueueEntry[],
+  fullNames: readonly string[],
+  now: string = new Date().toISOString(),
+): ReadingQueueBatchResult {
+  const present = new Set(items.map((item) => queueKey(item.fullName)));
+  const wanted = new Map<string, string>();
+  for (const name of fullNames) {
+    if (isValidReadingQueueFullName(name) && !wanted.has(queueKey(name))) {
+      wanted.set(queueKey(name), name);
+    }
+  }
+  const fresh = [...wanted].filter(([key]) => !present.has(key)).map(([, name]) => name);
+  const unfinished = items.filter((item) => item.status !== "done").length;
+  const accepted = fresh.slice(0, Math.max(0, MAX_READING_QUEUE_ITEMS - unfinished));
+  // Each new project goes to the top, so the last one is pinned first.
+  const next = accepted.reduceRight<ReadingQueueEntry[]>(
+    (queue, fullName) => upsertReadingQueueItem(queue, { fullName, now }),
+    items.slice(),
+  );
+  return {
+    items: next,
+    added: accepted.length,
+    existing: wanted.size - fresh.length,
+    leftOut: fresh.length - accepted.length,
+  };
+}
+
 /** Moves a project to another stage of the reading flow. */
 export function setReadingQueueStatus(
   items: readonly ReadingQueueEntry[],
