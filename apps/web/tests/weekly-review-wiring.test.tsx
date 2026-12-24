@@ -34,7 +34,8 @@ const { App } = await import("../src/App");
 const { preloadLazyViews } = await import("../src/lib/lazyView");
 const { WEEKLY_REVIEW_LABEL } = await import("../src/lib/curationLabels");
 const { paletteActions, searchCommandPalette } = await import("../src/components/CommandPalette");
-const { buildWeeklyReviewSnapshot } = await import("../src/components/WeeklyReviewHost");
+const { buildWeeklyReviewSnapshot, buildWeeklySpacedReviews } = await import("../src/components/WeeklyReviewHost");
+const { SPACED_REVIEW_STORAGE_KEY, readSpacedReviews, writeSpacedReviews } = await import("../src/lib/spacedReviewStorage");
 const { writeReadingQueue } = await import("../src/lib/readingQueue");
 await preloadLazyViews();
 
@@ -164,7 +165,8 @@ describe("the wizard in the app", () => {
     expect(first).toBe("weekly-review");
     expect(document.activeElement).toBe(modal);
     expect(new Set(actionIds())).toEqual(
-      new Set(["queue_reading:acme/noted", "breaking_release:acme/shipped", "archived:acme/archived"]),
+      // Everything in the reading queue has a spaced review.
+      new Set(["review_due:acme/noted", "breaking_release:acme/shipped", "archived:acme/archived"]),
     );
     expect(modal.textContent).not.toContain("private");
     fireEvent.keyDown(modal, { key: "Escape" });
@@ -209,6 +211,93 @@ describe("the wizard in the app", () => {
     expect(Object.keys(localStorage).filter((key) => key.includes("weekly-review"))).toEqual([
       "asterism:weekly-review:demo",
     ]);
+  });
+});
+
+describe("spaced reviews in the app", () => {
+  /** The calendar day of the reader, as the reading queue counts it. */
+  const day = (offset: number) => {
+    const date = new Date();
+    date.setDate(date.getDate() + offset);
+    return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+  };
+  const stored = (fullName: string, dueOn: string) => ({
+    fullName,
+    lastReviewedAt: ago(20),
+    reviewCount: 2,
+    confidence: "hard" as const,
+    level: 1,
+    streak: 1,
+    dueOn,
+  });
+  const entry = (fullName: string, addedAt = ago(30)) => ({
+    fullName,
+    status: "queued" as const,
+    goalNote: "private goal",
+    addedAt,
+    updatedAt: addedAt,
+  });
+  const rows = () => screen.queryAllByTestId("weekly-review-action").map((row) => row.textContent!);
+
+  it("reads the stored dates: overdue, today, and nothing for a later one", async () => {
+    writeReadingQueue(["acme/late", "acme/today", "acme/snoozed"].map((name) => entry(name)));
+    writeSpacedReviews([
+      stored("ACME/late", day(-4)),
+      stored("acme/today", day(0)),
+      stored("acme/snoozed", day(14)),
+      // Left the queue, so nobody could grade it there.
+      stored("acme/gone", day(-9)),
+    ]);
+    const before = localStorage.getItem(SPACED_REVIEW_STORAGE_KEY);
+    await openApp();
+    const { modal } = await runCommand("weekly review");
+    fireEvent.click(screen.getByTestId("weekly-review-step-review"));
+    expect(screen.getByTestId("weekly-review-due-counts").textContent).toBe("1 overdue, 1 due today");
+    expect(rows()).toHaveLength(2);
+    expect(rows()[0]).toMatch(/acme\/late.*4 days overdue/);
+    expect(rows()[1]).toMatch(/acme\/today.*Due today/);
+    expect(screen.queryByTestId("weekly-review-step-queue")).toBeNull();
+    expect(modal.textContent).not.toMatch(/private|snoozed|gone/);
+    // The wizard only reads the schedule.
+    expect(localStorage.getItem(SPACED_REVIEW_STORAGE_KEY)).toBe(before);
+  });
+
+  it("follows a grade given in another tab", async () => {
+    writeSpacedReviews([stored("acme/noted", day(-1))]);
+    await openApp();
+    await runCommand("weekly review");
+    fireEvent.click(screen.getByTestId("weekly-review-step-review"));
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /acme\/noted/ }).disabled).toBe(false);
+    writeSpacedReviews([{ ...stored("acme/noted", day(30)), lastReviewedAt: ago(0) }]);
+    fireEvent(window, new StorageEvent("storage", { key: SPACED_REVIEW_STORAGE_KEY }));
+    expect(screen.getByRole("checkbox", { name: /acme\/noted/ })).toMatchObject({ checked: true, disabled: true });
+  });
+
+  it("survives broken data and a blocked storage", async () => {
+    for (const payload of ["", "{", "7", '{"reviews":7}', '{"reviews":[null,{"fullName":"x"},{"__proto__":{"a":1}}]}']) {
+      localStorage.setItem(SPACED_REVIEW_STORAGE_KEY, payload);
+      expect(buildWeeklySpacedReviews(QUEUE, readSpacedReviews()), payload).toEqual([
+        { fullName: "acme/noted", keptAt: QUEUE[0]!.addedAt, hasNotes: true },
+      ]);
+    }
+    const blocked = {
+      getItem: () => {
+        throw new DOMException("no", "SecurityError");
+      },
+    };
+    expect(readSpacedReviews(blocked)).toEqual([]);
+    await openApp();
+    await runCommand("weekly review");
+    expect(actionIds()).toContain("review_due:acme/noted");
+  });
+
+  it("keeps what a visitor queues today out of the recorded week of the demo", async () => {
+    store.state = createDemoState();
+    writeReadingQueue([entry("acme/then", "2026-11-20T00:00:00Z"), entry("acme/now", ago(0))]);
+    await openApp();
+    await runCommand("weekly review");
+    fireEvent.click(screen.getByTestId("weekly-review-step-review"));
+    expect(actionIds()).toEqual(["review_due:acme/then"]);
   });
 });
 

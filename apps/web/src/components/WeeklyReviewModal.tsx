@@ -20,6 +20,7 @@ import {
 import {
   buildWeeklyReviewPlan,
   computeWeeklyReviewProgress,
+  formatWeeklyReviewDueCounts,
   formatWeeklyReviewMarkdown,
   getWeeklyReviewWeek,
   resolveWeeklyReviewLocale,
@@ -43,10 +44,12 @@ export interface WeeklyReviewModalProps {
   open: boolean;
   /** Unknown locales fall back to English. */
   locale?: string;
-  /** The library and the reading queue. */
+  /** The library, the reading queue and the spaced reviews. */
   snapshot?: WeeklyReviewSnapshot | null;
   /** The "now" of the plan; defaults to the moment the wizard opens. */
   referenceDate?: Date | string | number | null;
+  /** Minutes east of UTC; decides on which day a spaced review is due. Defaults to 0. */
+  utcOffsetMinutes?: number;
   /** Whose check marks these are: the demo and every account have their own. */
   scope?: string;
   /** Opens the details of a project; without it the projects are not clickable. */
@@ -74,6 +77,7 @@ function WeeklyReviewPanel({
   locale,
   snapshot,
   referenceDate,
+  utcOffsetMinutes,
   scope = "default",
   onOpenRepo,
   onClose,
@@ -101,12 +105,13 @@ function WeeklyReviewPanel({
     () =>
       buildWeeklyReviewPlan(snapshot, {
         referenceDate: now,
+        utcOffsetMinutes,
         locale: activeLocale,
         plannedActionIds: planned,
         focusActionIds: plannedFocus,
         recentlyDoneActionIds: recentlyDoneActionIds(weeks, weekKey),
       }),
-    [snapshot, now, activeLocale, planned, plannedFocus, weeks, weekKey],
+    [snapshot, now, utcOffsetMinutes, activeLocale, planned, plannedFocus, weeks, weekKey],
   );
   const done = useMemo(() => new Set(record.done), [record.done]);
   const progress = useMemo(() => computeWeeklyReviewProgress(plan, done), [plan, done]);
@@ -147,6 +152,7 @@ function WeeklyReviewPanel({
   const stepIndex = Math.min(record.step, steps.length - 1);
   const step = steps[stepIndex]!;
   const section = plan.sections.find((entry) => entry.id === step.id);
+  const dueCounts = formatWeeklyReviewDueCounts(section?.dueCounts, activeLocale);
   const isLast = stepIndex === steps.length - 1;
 
   const goTo = (index: number, target: "heading" | "step") => {
@@ -283,7 +289,10 @@ function WeeklyReviewPanel({
         ) : (
           <>
             <nav aria-label={copy.steps} className="shrink-0 px-2 pt-2 sm:px-4">
-              <ol className="m-0 grid list-none grid-cols-6 gap-1 p-0">
+              <ol
+                className="m-0 grid list-none gap-1 p-0"
+                style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}
+              >
                 {steps.map(({ id: stepId, title, short, tally }, index) => {
                   const current = index === stepIndex;
                   // The last step sums up the others, so it has no check mark of its own.
@@ -346,6 +355,14 @@ function WeeklyReviewPanel({
                 <p className="m-0 mt-1 text-[13px] leading-[1.6] text-[var(--ink-secondary)]">
                   {step.body}
                 </p>
+                {dueCounts && (
+                  <p
+                    data-testid="weekly-review-due-counts"
+                    className="tabular m-0 mt-2 text-[12.5px] font-[550] leading-[1.5] text-[var(--ink)]"
+                  >
+                    {dueCounts}
+                  </p>
+                )}
 
                 {step.id === "focus" && (
                   <>

@@ -1,4 +1,4 @@
-import type { WeeklyReviewLocale } from "@asterism/core";
+import type { WeeklyReviewLocale, WeeklyReviewSectionId } from "@asterism/core";
 
 /** The wording around the plan; titles and reasons of the actions come from the planner. */
 export interface WeeklyReviewStrings {
@@ -12,7 +12,7 @@ export interface WeeklyReviewStrings {
   focusTitle: string;
   focusShort: string;
   focusBody: string;
-  sectionShort: Record<"queue" | "notes" | "stale" | "risk", string>;
+  sectionShort: Record<WeeklyReviewSectionId, string>;
   wrapTitle: string;
   wrapShort: string;
   wrapBody: string;
@@ -54,7 +54,7 @@ export const WEEKLY_REVIEW_STRINGS: Record<WeeklyReviewLocale, WeeklyReviewStrin
     focusTitle: "本週重點",
     focusShort: "重點",
     focusBody: "時間不多的話，先完成這幾項就好。勾選會保留到這週結束。",
-    sectionShort: { queue: "研讀", notes: "筆記", stale: "停滯", risk: "風險" },
+    sectionShort: { review: "複習", queue: "研讀", notes: "筆記", stale: "停滯", risk: "風險" },
     wrapTitle: "收尾與分享",
     wrapShort: "收尾",
     wrapBody: "看看這週走到哪裡，再把摘要帶走。",
@@ -94,7 +94,7 @@ export const WEEKLY_REVIEW_STRINGS: Record<WeeklyReviewLocale, WeeklyReviewStrin
     focusTitle: "本周重点",
     focusShort: "重点",
     focusBody: "时间不多的话，先完成这几项就好。勾选会保留到这周结束。",
-    sectionShort: { queue: "研读", notes: "笔记", stale: "停滞", risk: "风险" },
+    sectionShort: { review: "复习", queue: "研读", notes: "笔记", stale: "停滞", risk: "风险" },
     wrapTitle: "收尾与分享",
     wrapShort: "收尾",
     wrapBody: "看看这周走到哪里，再把摘要带走。",
@@ -134,7 +134,7 @@ export const WEEKLY_REVIEW_STRINGS: Record<WeeklyReviewLocale, WeeklyReviewStrin
     focusTitle: "Focus this week",
     focusShort: "Focus",
     focusBody: "Short on time? These alone are enough. Check marks stay until the week ends.",
-    sectionShort: { queue: "Reading", notes: "Notes", stale: "Stale", risk: "Risks" },
+    sectionShort: { review: "Reviews", queue: "Reading", notes: "Notes", stale: "Stale", risk: "Risks" },
     wrapTitle: "Wrap up and share",
     wrapShort: "Wrap up",
     wrapBody: "See how far the week has come, then take the summary with you.",
@@ -176,7 +176,7 @@ export const WEEKLY_REVIEW_STRINGS: Record<WeeklyReviewLocale, WeeklyReviewStrin
     focusTitle: "今週の重点",
     focusShort: "重点",
     focusBody: "時間がなければ、まずこれだけで十分です。チェックは今週いっぱい残ります。",
-    sectionShort: { queue: "読書", notes: "メモ", stale: "停滞", risk: "リスク" },
+    sectionShort: { review: "復習", queue: "読書", notes: "メモ", stale: "停滞", risk: "リスク" },
     wrapTitle: "まとめと共有",
     wrapShort: "まとめ",
     wrapBody: "今週の進み具合を確かめて、要約を持ち帰りましょう。",
@@ -218,7 +218,7 @@ export const WEEKLY_REVIEW_STRINGS: Record<WeeklyReviewLocale, WeeklyReviewStrin
     focusTitle: "이번 주 핵심",
     focusShort: "핵심",
     focusBody: "시간이 부족하면 이것만 끝내도 충분합니다. 체크 표시는 이번 주가 끝날 때까지 남습니다.",
-    sectionShort: { queue: "읽기", notes: "메모", stale: "정체", risk: "위험" },
+    sectionShort: { review: "복습", queue: "읽기", notes: "메모", stale: "정체", risk: "위험" },
     wrapTitle: "마무리와 공유",
     wrapShort: "마무리",
     wrapBody: "이번 주에 얼마나 왔는지 확인하고 요약을 가져가세요.",
