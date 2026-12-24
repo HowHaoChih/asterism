@@ -87,6 +87,12 @@ export default defineConfig({
               tags: ["$initial"],
               priority: 10,
             },
+            // The rail, the bars and their loading state import only the store group above.
+            {
+              name: "app-shell",
+              test: /[\\/]src[\\/]components[\\/](?:Sidebar|ShellSkeleton|AsterismLogo)\./,
+              priority: 6,
+            },
             // The curator card, the Explore filters, the gems and daily brief lines and the radar
             // button import nothing from the app entry, so they split off it without a cycle either.
             {

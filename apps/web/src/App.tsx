@@ -28,7 +28,6 @@ import {
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import {
   CommandPalette,
-  isApplePlatform,
   isPaletteShortcut,
   viewShortcutAction,
   type PaletteActionId,
@@ -40,7 +39,8 @@ import {
 } from "./components/ListDensityToggle";
 import type { QuickCaptureSubmission } from "./components/QuickCaptureDialog";
 import { SafetyConfirmDialog } from "./components/SafetyConfirmDialog";
-import { Sidebar, type NavTab } from "./components/Sidebar";
+import { AppShellSkeleton, PageSkeleton } from "./components/ShellSkeleton";
+import { Sidebar, SkipLink, type NavTab } from "./components/Sidebar";
 import { useDialogFocus } from "./hooks/useDialogFocus";
 import { useCuratorPreview } from "./hooks/useCuratorPreview";
 import { useStableCallback } from "./hooks/useStableCallback";
@@ -52,6 +52,7 @@ import { SHORTCUT_STUDIO_LABEL } from "./lib/curationLabels";
 import { lazyView, preloadLazyViews } from "./lib/lazyView";
 import { ghostExit } from "./lib/motion";
 import { completeOnboardingStep, type OnboardingStepId } from "./lib/onboarding";
+import { isApplePlatform } from "./lib/platform";
 import { resolveTopicFilter, type TopicFilter } from "./lib/topicFilter";
 import type { QuickCaptureInput } from "./store/quickCapture";
 import { buildUnifiedStarLibrary, repoKey } from "./store/starCollections";
@@ -332,71 +333,6 @@ function isFormField(target: EventTarget | null): boolean {
   );
 }
 
-/** Stands in for a view until its state or its chunk is there. */
-function PageSkeleton() {
-  return (
-    <div className="page-shell">
-      <div className="page-header-row">
-        <div className="skeleton-line" style={{ width: 140, height: 20 }} />
-      </div>
-      <div className="page-tabs-row" style={{ alignItems: "center" }}>
-        {[72, 72, 72, 72].map((w, i) => (
-          <div key={i} className="skeleton-line" style={{ width: w }} />
-        ))}
-      </div>
-      <div className="mt-2 divide-y" style={{ borderColor: "var(--border-subtle)" }}>
-        {[0, 1, 2, 3, 4, 5].map((i) => (
-          <div key={i} className="space-y-2.5 py-5">
-            <div className="skeleton-line" style={{ width: `${34 + (i % 3) * 8}%`, height: 14 }} />
-            <div className="skeleton-line" style={{ width: "78%" }} />
-            <div className="skeleton-line" style={{ width: "52%" }} />
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** Minimal aligned shell shown until persisted state has been read (avoids a demo-content flash). */
-function AppShellSkeleton({ label }: { label: string }) {
-  return (
-    <div
-      role="status"
-      aria-busy="true"
-      aria-label={label}
-      className="app-frame flex flex-col md:flex-row"
-    >
-      <aside
-        className="hidden md:flex md:w-[232px] md:shrink-0 md:flex-col md:justify-between px-5 pt-6 pb-5"
-        aria-hidden="true"
-      >
-        <div className="space-y-6">
-          <div className="skeleton-line" style={{ width: "46%", height: 14 }} />
-          <div className="space-y-3">
-            {[72, 64, 58, 66].map((w, i) => (
-              <div key={i} className="skeleton-line" style={{ width: `${w}%` }} />
-            ))}
-          </div>
-        </div>
-        <div className="skeleton-line" style={{ width: "100%", height: 32 }} />
-      </aside>
-      <div
-        className="md:hidden border-b px-3.5 py-3.5"
-        style={{ borderColor: "var(--border)" }}
-        aria-hidden="true"
-      >
-        <div className="skeleton-line" style={{ width: "40%", height: 14 }} />
-      </div>
-      <main
-        className="workspace-canvas min-h-0 flex-1 md:my-2 md:mr-2"
-        aria-hidden="true"
-      >
-        <PageSkeleton />
-      </main>
-    </div>
-  );
-}
-
 function ShortcutsDialog({
   locale,
   onClose,
@@ -666,7 +602,14 @@ function AppShell() {
   }, [activeTab]);
 
   useLayoutEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
+    const root = document.documentElement;
+    root.setAttribute("data-theme", theme);
+    // The browser's own bar continues the frame, also when the theme is not the system's.
+    const frame = getComputedStyle(root).getPropertyValue("--frame-bg").trim();
+    if (!frame) return;
+    for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+      meta.setAttribute("content", frame);
+    }
   }, [theme]);
 
   // The native title bar. The window starts dark and its theme decides what the media query
@@ -1441,6 +1384,7 @@ function AppShell() {
 
   return (
     <div className="app-frame flex flex-col md:flex-row">
+      <SkipLink locale={locale} target={mainRef} />
       <Sidebar
         active={activeTab}
         onSelect={handleSelectTab}
@@ -1468,6 +1412,7 @@ function AppShell() {
       <div className="workspace-canvas min-h-0 min-w-0 flex-1 md:my-2 md:mr-2">
         <main
           ref={mainRef}
+          id="main"
           data-app-chrome
           data-dialog-return-fallback
           tabIndex={-1}
@@ -1833,7 +1778,7 @@ function AppShell() {
         style={{
           bottom: drawerRepo
             ? "calc(16px + var(--drawer-footer-height, 60px))"
-            : "calc(24px + var(--batch-bar-offset, 0px))",
+            : "calc(24px + var(--shell-bottom, 0px) + var(--batch-bar-offset, 0px))",
         }}
       >
         {shownToast && (
