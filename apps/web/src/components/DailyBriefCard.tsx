@@ -34,6 +34,8 @@ interface Strings {
   doneHint: string;
   notSaved: string;
   copy: string;
+  /** Before anything is copied; afterwards the result takes its place. */
+  summaryHint: string;
   copied: string;
   copyFailed: string;
   download: string;
@@ -57,6 +59,7 @@ export const DAILY_BRIEF_STRINGS: Record<SupportedLocale, Strings> = {
     doneHint: "明天會有新的計畫。",
     notSaved: "瀏覽器無法儲存這個標記，離開這個頁面後就會消失。",
     copy: "複製摘要",
+    summaryHint: "摘要不含專案名稱。",
     copied: "已複製摘要，不含專案名稱。",
     copyFailed: "無法複製，請改用下載。",
     download: "下載 .md",
@@ -78,6 +81,7 @@ export const DAILY_BRIEF_STRINGS: Record<SupportedLocale, Strings> = {
     doneHint: "明天会有新的计划。",
     notSaved: "浏览器无法保存这个标记，离开这个页面后就会消失。",
     copy: "复制摘要",
+    summaryHint: "摘要不含项目名称。",
     copied: "已复制摘要，不含项目名称。",
     copyFailed: "无法复制，请改用下载。",
     download: "下载 .md",
@@ -100,6 +104,7 @@ export const DAILY_BRIEF_STRINGS: Record<SupportedLocale, Strings> = {
     doneHint: "Tomorrow brings a new plan.",
     notSaved: "The browser could not save this mark. It is lost when you leave this page.",
     copy: "Copy summary",
+    summaryHint: "The summary leaves out project names.",
     copied: "Summary copied, without project names.",
     copyFailed: "Could not copy. Download it instead.",
     download: "Download .md",
@@ -122,6 +127,7 @@ export const DAILY_BRIEF_STRINGS: Record<SupportedLocale, Strings> = {
     doneHint: "明日、新しい計画が届きます。",
     notSaved: "ブラウザーがこの印を保存できませんでした。このページを離れると消えます。",
     copy: "要約をコピー",
+    summaryHint: "要約にプロジェクト名は含まれません。",
     copied: "要約をコピーしました。プロジェクト名は含みません。",
     copyFailed: "コピーできませんでした。ダウンロードをお使いください。",
     download: ".md をダウンロード",
@@ -144,6 +150,7 @@ export const DAILY_BRIEF_STRINGS: Record<SupportedLocale, Strings> = {
     doneHint: "내일 새 계획이 준비됩니다.",
     notSaved: "브라우저가 이 표시를 저장하지 못했습니다. 이 페이지를 떠나면 사라집니다.",
     copy: "요약 복사",
+    summaryHint: "요약에는 프로젝트 이름이 들어가지 않습니다.",
     copied: "요약을 복사했습니다. 프로젝트 이름은 포함하지 않습니다.",
     copyFailed: "복사하지 못했습니다. 다운로드를 이용하세요.",
     download: ".md 다운로드",
@@ -268,7 +275,7 @@ export function DailyBriefCard({ brief, locale, done, saved = true, onDoneChange
                   <span
                     aria-hidden="true"
                     className="tabular flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px]"
-                    style={{ background: "var(--surface-subtle)", color: "var(--ink-muted)" }}
+                    style={{ background: "var(--surface-active)", color: "var(--ink-muted)" }}
                   >
                     {index + 1}
                   </span>
@@ -300,7 +307,7 @@ export function DailyBriefCard({ brief, locale, done, saved = true, onDoneChange
                   style={
                     alert.inUse > 0
                       ? { background: "var(--status-warn-soft)", color: "var(--status-warn)" }
-                      : { background: "var(--surface-subtle)", color: "var(--ink-muted)" }
+                      : { background: "var(--surface-active)", color: "var(--ink-muted)" }
                   }
                 >
                   {labels.alert(alert)}
@@ -337,7 +344,11 @@ export function DailyBriefCard({ brief, locale, done, saved = true, onDoneChange
             )}
           </dl>
 
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {/* A grid on a phone, so no language wraps the buttons in its own way. */}
+          <div
+            className="grid min-w-0 grid-cols-2 items-center gap-1.5 border-0 border-t border-solid pt-3 sm:flex"
+            style={{ borderColor: "var(--divider)" }}
+          >
             <button
               type="button"
               data-testid="daily-brief-done"
@@ -345,7 +356,7 @@ export function DailyBriefCard({ brief, locale, done, saved = true, onDoneChange
                 setMessage("");
                 onDoneChange(!done);
               }}
-              className={`${done ? "btn-secondary" : "btn-primary"} ${smallButton}`}
+              className={`${done ? "btn-secondary" : "btn-primary"} ${smallButton} max-sm:col-span-2`}
             >
               {done ? (
                 <ArrowCounterClockwise size={14} aria-hidden="true" className="shrink-0" />
@@ -358,7 +369,7 @@ export function DailyBriefCard({ brief, locale, done, saved = true, onDoneChange
               type="button"
               data-testid="daily-brief-copy"
               onClick={() => void copySummary()}
-              className={`btn-secondary ${smallButton}`}
+              className={`btn-ghost ${smallButton}`}
             >
               <Copy size={14} aria-hidden="true" className="shrink-0" />
               {strings.copy}
@@ -367,14 +378,21 @@ export function DailyBriefCard({ brief, locale, done, saved = true, onDoneChange
               type="button"
               data-testid="daily-brief-download"
               onClick={downloadSummary}
-              className={`btn-secondary ${smallButton}`}
+              className={`btn-ghost ${smallButton}`}
             >
               <DownloadSimple size={14} aria-hidden="true" className="shrink-0" />
               {strings.download}
             </button>
-            <p role="status" data-testid="daily-brief-message" className="m-0 min-w-0 text-[12px]">
-              {message}
-            </p>
+            {/* One of the two lines is always there, so a result does not push the list down. */}
+            <div
+              className="min-w-0 text-[12px] leading-[1.5] max-sm:col-span-2 sm:order-first sm:flex-1"
+              style={{ color: "var(--ink-muted)" }}
+            >
+              {!message && <p className="m-0">{strings.summaryHint}</p>}
+              <p role="status" data-testid="daily-brief-message" className="m-0">
+                {message}
+              </p>
+            </div>
           </div>
           {!saved && (
             <p role="alert" data-testid="daily-brief-not-saved" className="m-0" style={{ color: "var(--status-danger)" }}>

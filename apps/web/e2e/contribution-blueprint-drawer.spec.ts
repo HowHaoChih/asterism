@@ -110,7 +110,8 @@ for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
       await toggle.tap();
       await expectFits(page);
       for (const target of await section.locator('[id$="-panel"] :is(button, a, label)').all()) {
-        expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        // The browser may report 43.9999 for a box of 44 px.
+        expect(Math.round((await target.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
       }
       await section.locator("label").first().tap();
       await expect(section.getByRole("checkbox").first()).toBeChecked();

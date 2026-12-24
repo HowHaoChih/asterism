@@ -360,7 +360,7 @@ export function OnboardingChecklistCard({
       className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--surface-subtle)]"
     >
       <div
-        className="h-full rounded-full bg-[var(--starlight)] transition-[width] duration-200 ease-out"
+        className="h-full rounded-full bg-[var(--starlight)] transition-[width] duration-200 ease-out motion-reduce:transition-none"
         style={{ width: `${percent}%` }}
       />
     </div>
@@ -415,19 +415,17 @@ export function OnboardingChecklistCard({
       data-collapsed="false"
       data-complete={isComplete ? "true" : "false"}
       aria-label={messages.title}
-      className={`card-surface flex w-full min-w-0 flex-col gap-3 p-4 ${className}`}
+      className={`card-surface flex w-full min-w-0 flex-col gap-3 p-3.5 sm:p-4 ${className}`}
     >
-      <header className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 flex-1">
-          <h2 className="heading-section m-0 text-[var(--ink)]">{messages.title}</h2>
-          <p className="m-0 mt-1 text-[12.5px] leading-[1.5] text-pretty text-[var(--ink-muted)]">
-            {messages.subtitle}
-          </p>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-1">
+      <header className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
+        <h2 className="heading-section m-0 text-[var(--ink)]">{messages.title}</h2>
+        <p className="order-last col-span-full m-0 text-[12.5px] leading-[1.5] text-pretty text-[var(--ink-muted)]">
+          {messages.subtitle}
+        </p>
+        <div className="-my-1 -mr-2 flex items-center">
           <button
             type="button"
-            className="btn-ghost"
+            className="btn-ghost h-8 [@media(hover:none)]:h-10"
             onClick={() => onToggleCollapse?.()}
             aria-expanded={true}
             aria-controls={isComplete ? undefined : "onboarding-checklist-steps"}
@@ -438,7 +436,7 @@ export function OnboardingChecklistCard({
           </button>
           <button
             type="button"
-            className="btn-ghost"
+            className="btn-ghost h-8 [@media(hover:none)]:h-10"
             onClick={onDismiss}
             data-testid="onboarding-dismiss"
           >
@@ -477,7 +475,7 @@ export function OnboardingChecklistCard({
         <ol
           id="onboarding-checklist-steps"
           data-testid="onboarding-steps"
-          className="m-0 flex list-none flex-col gap-2 p-0"
+          className="m-0 flex list-none flex-col p-0"
         >
           {ONBOARDING_STEP_IDS.map((id, index) => {
             const copy = messages.steps[id];
@@ -487,15 +485,15 @@ export function OnboardingChecklistCard({
                 key={id}
                 data-testid={`onboarding-step-${id}`}
                 data-completed={isDone ? "true" : "false"}
-                className="flex min-w-0 flex-col gap-2 rounded-[var(--radius-sm)] px-2.5 py-2 shadow-[inset_0_0_0_1px_var(--border-subtle)] sm:flex-row sm:items-start sm:gap-3"
+                className="flex min-w-0 flex-wrap items-start gap-x-2.5 gap-y-2 border-0 border-t border-solid border-[var(--divider)] py-2.5 last:pb-0 sm:flex-nowrap"
               >
                 <span
                   aria-hidden="true"
-                  className="tabular mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--surface-active)] text-[11px] text-[var(--ink-muted)] sm:mt-0"
+                  className="tabular mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--surface-active)] text-[11px] text-[var(--ink-muted)]"
                 >
                   {isDone ? <Check size={12} weight="bold" /> : index + 1}
                 </span>
-                <div className="min-w-0 flex-1">
+                <div className="min-w-[calc(100%-30px)] flex-1 sm:min-w-0">
                   <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-[13px] font-semibold leading-[1.35] text-pretty text-[var(--ink)]">
                     {copy.title}
                     {isDone && (
@@ -510,7 +508,7 @@ export function OnboardingChecklistCard({
                 </div>
                 <button
                   type="button"
-                  className="btn-secondary shrink-0 self-start"
+                  className={`${isDone ? "btn-ghost" : "btn-secondary"} h-8 shrink-0 max-sm:ml-[30px] [@media(hover:none)]:h-10`}
                   onClick={() => onActionStep(id)}
                   data-testid={`onboarding-action-${id}`}
                 >

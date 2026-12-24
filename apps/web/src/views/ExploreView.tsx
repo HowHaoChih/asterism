@@ -898,12 +898,13 @@ export function ExploreView({
         />
       )}
 
-      {/* Folded lines that scroll away like the notice above. They share one row where it fits, so
-          the list starts no lower than with the checklist alone. */}
+      {/* Folded tools that scroll away like the notice above. The buttons always share one row, so
+          the list starts at the same height in every language. The checklist joins them on a wide
+          page while it is folded. */}
       {(showOnboarding || state.events.length > 0) && (
-        <div className="page-shell flex flex-wrap items-center gap-x-3 gap-y-1 py-1">
+        <div className="page-shell explore-tools" data-testid="explore-tools">
           {showOnboarding && (
-            <div className={`min-w-0 grow basis-full ${onboardingCollapsed ? "sm:basis-0" : ""}`}>
+            <div className="explore-tools-checklist" data-collapsed={onboardingCollapsed}>
               <AppErrorBoundary locale={locale}>
                 <Suspense
                   fallback={onboardingCollapsed ? <div aria-hidden="true" className="h-8 [@media(hover:none)]:h-11" /> : null}
@@ -922,6 +923,14 @@ export function ExploreView({
               </AppErrorBoundary>
             </div>
           )}
+          {/* What changes every day comes first */}
+          <DailyBriefStrip
+            locale={locale}
+            scope={isDemo ? "demo" : `live-${state.config.me.trim()}`}
+            // The demo snapshot does not age: its facts are as old as its last star.
+            recordedAt={isDemo ? anchorDate : undefined}
+            onOpenRepo={openKnownRepo}
+          />
           {state.events.length > 0 && (
             <CrossCommunityGemsStrip
               locale={locale}
@@ -936,13 +945,6 @@ export function ExploreView({
             demo={state.config.mode === "demo"}
             onOpenSettings={onGoSettings}
           />
-          <DailyBriefStrip
-            locale={locale}
-            scope={isDemo ? "demo" : `live-${state.config.me.trim()}`}
-            // The demo snapshot does not age: its facts are as old as its last star.
-            recordedAt={isDemo ? anchorDate : undefined}
-            onOpenRepo={openKnownRepo}
-          />
         </div>
       )}
 
@@ -950,7 +952,7 @@ export function ExploreView({
       <div
         ref={toolbarRef}
         data-testid="explore-toolbar"
-        className="sticky-chrome sticky top-24 z-[19]"
+        className="explore-toolbar sticky-chrome sticky top-24 z-[19]"
         style={{ boxShadow: "inset 0 -1px 0 var(--divider)" }}
       >
         <div className="page-shell">
