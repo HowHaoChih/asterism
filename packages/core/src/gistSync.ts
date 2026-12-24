@@ -13,6 +13,7 @@
 import { normalizeCurationRules, type CurationRule } from "./curationRules.ts";
 import type { HttpResponse } from "./ports.ts";
 import { normalizeStarHistory, type StarHistoryPoint } from "./starHistory.ts";
+import { HIDDEN_CHARACTERS, mayContainToken, needsFolding, STYLED_CHARACTERS } from "./textScan.ts";
 
 /** Schema version of the sync payload written into the gist. */
 export const GIST_SYNC_SCHEMA_VERSION = 1;
@@ -259,6 +260,7 @@ export interface GistSyncSource {
 /**
  * Patterns that look like credentials. They are used to redact user text
  * (notes, tags, labels) so that a pasted key can never be uploaded.
+ * Each of them needs a marker in `textScan.ts`.
  */
 export const SECRET_PATTERNS: RegExp[] = [
   /-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|$)/g,
@@ -318,13 +320,8 @@ export const SECRET_PLACEHOLDER = "[redacted-secret]";
 
 const PATH_PLACEHOLDER = "[redacted-path]";
 
-/** Characters that render as nothing (or onto their neighbour) and can split a token. */
-const HIDDEN = String.raw`\p{Default_Ignorable_Code_Point}\p{Cf}\p{Mn}\p{Me}\p{Cs}\p{Co}\u2800\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f`;
-/** Full-width and styled Latin letters. */
-const STYLED = String.raw`\u2100-\u214f\u2460-\u24ff\uff00-\uffef\u{1d400}-\u{1d7ff}`;
-const HIDDEN_RE = new RegExp(`[${HIDDEN}]`, "u");
-const STYLED_RE = new RegExp(`[${STYLED}]`, "u");
-const NEEDS_FOLDING_RE = new RegExp(`[${HIDDEN}${STYLED}]`, "u");
+const HIDDEN_RE = new RegExp(`[${HIDDEN_CHARACTERS}]`, "u");
+const STYLED_RE = new RegExp(`[${STYLED_CHARACTERS}]`, "u");
 
 interface FoldedText {
   text: string;
@@ -334,7 +331,7 @@ interface FoldedText {
 
 /** The text as a reader sees it: hidden characters gone, styled letters plain. */
 function fold(original: string): FoldedText {
-  if (!NEEDS_FOLDING_RE.test(original)) return { text: original };
+  if (!needsFolding(original)) return { text: original };
   const parts: string[] = [];
   const starts: number[] = [];
   let at = 0;
@@ -363,7 +360,7 @@ const mayMatch = (text: string): boolean => TELLTALE_RE.test(text) || LONG_RUN_R
  * Hidden and styled characters count as a maybe, because the rules look through them.
  */
 export function mayContainSecret(text: string): boolean {
-  return mayMatch(text) || NEEDS_FOLDING_RE.test(text);
+  return mayMatch(text) || needsFolding(text);
 }
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -377,9 +374,12 @@ function redact(
 ): { text: string; redactions: number } {
   if (ISO_DATE_RE.test(original)) return { text: original, redactions: 0 };
   const { text, starts } = fold(original);
-  if (!mayMatch(text)) return { text: original, redactions: 0 };
+  // Almost no text holds a token, and one look shows it.
+  const hasMarker = mayContainToken(text);
+  if (!hasMarker && (redactions === TOKENS_ONLY || !mayMatch(text))) return { text: original, redactions: 0 };
   const spans: Array<{ from: number; to: number; placeholder: string }> = [];
   for (const [patterns, placeholder] of redactions) {
+    if (patterns === SECRET_PATTERNS && !hasMarker) continue;
     for (const pattern of patterns) {
       // Most patterns do not match, and `matchAll` copies the pattern before it finds that out.
       if (text.search(pattern) < 0) continue;

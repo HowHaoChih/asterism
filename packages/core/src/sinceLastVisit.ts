@@ -20,6 +20,7 @@ import {
   resolveCurationHabitLocale,
   type CurationHabitLocale,
 } from "./curationHabitGoals.ts";
+import { isoDay, isoInstant } from "./isoTime.ts";
 import { assessLicense, type LicenseTier } from "./licenseAdvisor.ts";
 import { VITALITY_STALE_DAYS } from "./repoVitalityScore.ts";
 
@@ -672,8 +673,8 @@ function momentOf(value: unknown): number | null {
   return typeof ms === "number" && Math.abs(ms) <= 8.64e15 ? ms : null;
 }
 
-const isoOf = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
-const dateOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+const isoOf = (ms: number | null): string | null => (ms === null ? null : isoInstant(ms));
+const dateOf = (ms: number): string => isoDay(Math.floor(Math.trunc(ms) / DAY_MS));
 
 function readRelease(value: unknown): ReadRepo["release"] {
   if (!value || typeof value !== "object") return null;
@@ -703,15 +704,19 @@ function readRepo(value: unknown): ReadRepo | null {
   };
 }
 
-const toSnapshotRepo = ({ pushedMs, release, savedMs, ...facts }: ReadRepo): LastVisitRepo => ({
-  ...facts,
-  pushedAt: isoOf(pushedMs),
-  latestRelease: release && {
-    tagName: release.tagName,
-    publishedAt: new Date(release.publishedMs).toISOString(),
-    isMajor: release.isMajor,
+const toSnapshotRepo = (repo: ReadRepo): LastVisitRepo => ({
+  fullName: repo.fullName,
+  archived: repo.archived,
+  stars: repo.stars,
+  license: repo.license,
+  vitality: repo.vitality,
+  pushedAt: isoOf(repo.pushedMs),
+  latestRelease: repo.release && {
+    tagName: repo.release.tagName,
+    publishedAt: isoInstant(repo.release.publishedMs),
+    isMajor: repo.release.isMajor,
   },
-  savedAt: isoOf(savedMs),
+  savedAt: isoOf(repo.savedMs),
 });
 
 /** Readable projects by lowercase name; the first of two entries with the same name wins. */
@@ -754,10 +759,16 @@ interface Change {
   kind: SinceLastVisitKind;
   key: string;
   fullName: string;
-  detail: string;
+  /** Written only for the few changes that are shown. */
+  detail: () => string;
   /** Orders changes of the same kind; higher comes first. */
   weight: number;
 }
+
+/** What the comparison of one aspect found. */
+type Finding = Pick<Change, "kind" | "detail" | "weight">;
+
+const noDetail = (): string => "";
 
 interface Clock {
   nowMs: number;
@@ -775,11 +786,11 @@ const daysBetween = (fromMs: number, toMs: number): number => Math.floor((toMs -
 const pastOf = (ms: number | null, nowMs: number): number | null =>
   ms === null || ms > nowMs + CLOCK_SKEW_MS ? null : ms;
 
-function licenseChange(before: ReadRepo, after: ReadRepo, copy: SinceLastVisitCopy) {
+function licenseChange(before: ReadRepo, after: ReadRepo, copy: SinceLastVisitCopy): Finding | null {
   const { license: from } = before;
   const { license: to } = after;
-  if (from === null || to === null || from.toLowerCase() === to.toLowerCase()) return null;
-  const detail = `${from || copy.noLicense} → ${to || copy.noLicense}`;
+  if (from === null || to === null || from === to || from.toLowerCase() === to.toLowerCase()) return null;
+  const detail = () => `${from || copy.noLicense} → ${to || copy.noLicense}`;
   const kindOf = (): SinceLastVisitKind => {
     if (!to) return "license_lost";
     if (!from) return "license_gained";
@@ -793,7 +804,7 @@ function licenseChange(before: ReadRepo, after: ReadRepo, copy: SinceLastVisitCo
   return { kind: kindOf(), detail, weight: after.stars ?? 0 };
 }
 
-function starChange(before: ReadRepo, after: ReadRepo, clock: Clock, copy: SinceLastVisitCopy) {
+function starChange(before: ReadRepo, after: ReadRepo, clock: Clock, copy: SinceLastVisitCopy): Finding | null {
   if (before.stars === null || after.stars === null) return null;
   const delta = after.stars - before.stars;
   const size = Math.abs(delta);
@@ -809,18 +820,19 @@ function starChange(before: ReadRepo, after: ReadRepo, clock: Clock, copy: Since
   if (!notable) return null;
   const perDay = days === null || delta < 0 ? 0 : Math.round(delta / days);
   return {
-    kind: delta > 0 ? ("stars_up" as const) : ("stars_down" as const),
-    detail: copy.stars(
-      signed(delta),
-      percent === null ? null : `${signed(Math.sign(delta) * Math.round(percent))}%`,
-      perDay > 0 ? formatCount(perDay) : null,
-    ),
+    kind: delta > 0 ? "stars_up" : "stars_down",
+    detail: () =>
+      copy.stars(
+        signed(delta),
+        percent === null ? null : `${signed(Math.sign(delta) * Math.round(percent))}%`,
+        perDay > 0 ? formatCount(perDay) : null,
+      ),
     // A small project that doubled ranks with a large one that gained a few percent.
     weight: size * Math.sqrt(percent ?? 100),
   };
 }
 
-function releaseChange(before: ReadRepo, after: ReadRepo, clock: Clock, copy: SinceLastVisitCopy) {
+function releaseChange(before: ReadRepo, after: ReadRepo, clock: Clock, copy: SinceLastVisitCopy): Finding | null {
   const { release } = after;
   if (!release || pastOf(release.publishedMs, clock.nowMs) === null) return null;
   const { tagName, publishedMs } = release;
@@ -831,13 +843,13 @@ function releaseChange(before: ReadRepo, after: ReadRepo, clock: Clock, copy: Si
     : clock.visitMs !== null && publishedMs > clock.visitMs;
   if (!isNew) return null;
   return {
-    kind: release.isMajor ? ("release_major" as const) : ("release" as const),
-    detail: copy.released(tagName, dateOf(publishedMs)),
+    kind: release.isMajor ? "release_major" : "release",
+    detail: () => copy.released(tagName, dateOf(publishedMs)),
     weight: publishedMs,
   };
 }
 
-function healthChange(before: ReadRepo, after: ReadRepo, clock: Clock, copy: SinceLastVisitCopy) {
+function healthChange(before: ReadRepo, after: ReadRepo, clock: Clock, copy: SinceLastVisitCopy): Finding | null {
   // Archiving explains everything that follows from it.
   if (after.archived === true) return null;
   const { nowMs, visitMs } = clock;
@@ -846,21 +858,23 @@ function healthChange(before: ReadRepo, after: ReadRepo, clock: Clock, copy: Sin
   if (pushedBefore !== null && pushedAfter !== null) {
     const pause = daysBetween(pushedBefore, pushedAfter);
     if (pause >= SINCE_LAST_VISIT_REVIVED_DAYS) {
-      return { kind: "revived" as const, detail: copy.pushedAfter(pause), weight: pause };
+      return { kind: "revived", detail: () => copy.pushedAfter(pause), weight: pause };
     }
   }
   if (pushedAfter !== null && visitMs !== null) {
     const quietDays = daysBetween(pushedAfter, nowMs);
     if (quietDays >= VITALITY_STALE_DAYS && daysBetween(pushedAfter, visitMs) < VITALITY_STALE_DAYS) {
-      return { kind: "quiet" as const, detail: copy.noPush(quietDays), weight: quietDays };
+      return { kind: "quiet", detail: () => copy.noPush(quietDays), weight: quietDays };
     }
   }
-  if (before.vitality === null || after.vitality === null) return null;
-  const delta = after.vitality - before.vitality;
+  const { vitality: from } = before;
+  const { vitality: to } = after;
+  if (from === null || to === null) return null;
+  const delta = to - from;
   if (Math.abs(delta) < SINCE_LAST_VISIT_MIN_VITALITY_DELTA) return null;
   return {
-    kind: delta > 0 ? ("vitality_up" as const) : ("vitality_down" as const),
-    detail: copy.vitality(before.vitality, after.vitality),
+    kind: delta > 0 ? "vitality_up" : "vitality_down",
+    detail: () => copy.vitality(from, to),
     weight: Math.abs(delta),
   };
 }
@@ -928,12 +942,12 @@ export function computeSinceLastVisit(
         const savedMs = pastOf(repo.savedMs, nowMs);
         const isNew = !previous?.truncated || (savedMs !== null && visitMs !== null && savedMs > visitMs);
         if (!isNew) continue;
-        const detail = savedMs === null ? "" : copy.saved(dateOf(savedMs));
+        const detail = savedMs === null ? noDetail : () => copy.saved(dateOf(savedMs));
         changes.push({ kind: "added", key, fullName, detail, weight: savedMs ?? 0 });
         continue;
       }
       if (known.archived === false && repo.archived === true) {
-        changes.push({ kind: "archived", key, fullName, detail: "", weight: repo.stars ?? 0 });
+        changes.push({ kind: "archived", key, fullName, detail: noDetail, weight: repo.stars ?? 0 });
       }
       for (const change of [
         licenseChange(known, repo, copy),
@@ -941,14 +955,14 @@ export function computeSinceLastVisit(
         starChange(known, repo, clock, copy),
         healthChange(known, repo, clock, copy),
       ]) {
-        if (change) changes.push({ ...change, key, fullName });
+        if (change) changes.push({ kind: change.kind, key, fullName, detail: change.detail, weight: change.weight });
       }
       const pushedBefore = pastOf(known.pushedMs, nowMs);
       const pushedAfter = pastOf(repo.pushedMs, nowMs);
       if (pushedBefore !== null && pushedAfter !== null && pushedAfter > pushedBefore) pushedProjects += 1;
     }
     for (const [key, { fullName, stars }] of before) {
-      if (!after.has(key)) changes.push({ kind: "removed", key, fullName, detail: "", weight: stars ?? 0 });
+      if (!after.has(key)) changes.push({ kind: "removed", key, fullName, detail: noDetail, weight: stars ?? 0 });
     }
   }
   changes.sort(compareChanges);
@@ -959,7 +973,7 @@ export function computeSinceLastVisit(
     kind,
     fullName,
     label: copy.kinds[kind],
-    detail,
+    detail: detail(),
     tone: TONE[kind],
   });
   const { sectionLimit } = options;
@@ -967,9 +981,16 @@ export function computeSinceLastVisit(
     typeof sectionLimit === "number" && sectionLimit >= 0
       ? Math.floor(sectionLimit)
       : SINCE_LAST_VISIT_SECTION_LIMIT;
+  const bySection = new Map<SinceLastVisitSectionId, Change[]>();
+  for (const change of changes) {
+    const id = SECTION_OF[change.kind];
+    const known = bySection.get(id);
+    if (known) known.push(change);
+    else bySection.set(id, [change]);
+  }
   const sections = SINCE_LAST_VISIT_SECTIONS.flatMap((id): SinceLastVisitSection[] => {
-    const all = changes.filter(({ kind }) => SECTION_OF[kind] === id);
-    if (all.length === 0) return [];
+    const all = bySection.get(id);
+    if (!all) return [];
     const kindCounts: SinceLastVisitSection["kindCounts"] = {};
     for (const { kind } of all) kindCounts[kind] = (kindCounts[kind] ?? 0) + 1;
     const items = all.slice(0, limit).map(toItem);

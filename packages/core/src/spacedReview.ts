@@ -14,6 +14,7 @@
  */
 import { parseRepoFullName } from "./graphql.ts";
 import { normalizeLocale, type SupportedLocale } from "./i18n.ts";
+import { isoDay, isoInstant, parseUtcInstant } from "./isoTime.ts";
 
 /** Days until the next review, by level. A new project starts at level 0. */
 export const SPACED_REVIEW_INTERVALS_DAYS = [1, 3, 7, 14, 30, 60, 120] as const;
@@ -108,18 +109,21 @@ const FIRST_DAY = Date.UTC(2008, 0, 1) / MS_PER_DAY;
 const DAY_PATTERN = /^\d{4}-\d\d-\d\d$/;
 const INSTANT_PATTERN = /^(\d{4}-\d\d-\d\d)(?:T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(Z|[+-]\d\d:\d\d)?)?$/;
 
-const formatDay = (day: number) => new Date(day * MS_PER_DAY).toISOString().slice(0, 10);
-
 /** Days since 1970, or null. February 30th is refused instead of becoming March 2nd. */
 function parseDay(value: unknown): number | null {
-  if (typeof value !== "string" || !DAY_PATTERN.test(value)) return null;
+  if (typeof value !== "string" || value.length !== 10) return null;
+  const common = parseUtcInstant(value);
+  if (common !== null) return common / MS_PER_DAY;
+  if (!DAY_PATTERN.test(value)) return null;
   const day = Date.parse(value) / MS_PER_DAY;
-  return Number.isFinite(day) && formatDay(day) === value ? day : null;
+  return Number.isFinite(day) && isoDay(day) === value ? day : null;
 }
 
 /** Epoch milliseconds, or null. Without an offset the time is read as UTC. */
 function parseInstant(value: unknown): number | null {
   const text = typeof value === "string" ? value.trim() : "";
+  const common = parseUtcInstant(text);
+  if (common !== null) return common;
   const match = INSTANT_PATTERN.exec(text);
   if (!match || parseDay(match[1]) === null) return null;
   const ms = Date.parse(text.includes("T") && !match[2] ? `${text}Z` : text);
@@ -207,12 +211,12 @@ function dueDayOf(reading: Reading, { offsetMs, today }: Clock): number {
 function toState(reading: Reading, dueDay: number): SpacedReviewState & { dueOn: string } {
   return {
     fullName: reading.fullName,
-    lastReviewedAt: reading.reviewedAt === null ? null : new Date(reading.reviewedAt).toISOString(),
+    lastReviewedAt: reading.reviewedAt === null ? null : isoInstant(reading.reviewedAt),
     reviewCount: reading.reviewCount,
     confidence: reading.confidence,
     level: reading.level,
     streak: reading.streak,
-    dueOn: formatDay(dueDay),
+    dueOn: isoDay(dueDay),
   };
 }
 
@@ -230,12 +234,12 @@ export function normalizeSpacedReviewState(raw: unknown): SpacedReviewState | nu
   const reviewCount = readCount(item.reviewCount, MAX_COUNT);
   return {
     fullName: item.fullName as string,
-    lastReviewedAt: reviewedAt === null ? null : new Date(reviewedAt).toISOString(),
+    lastReviewedAt: reviewedAt === null ? null : isoInstant(reviewedAt),
     reviewCount,
     confidence: isGrade(item.confidence) ? item.confidence : null,
     level: readCount(item.level, MAX_LEVEL),
     streak: readCount(item.streak, reviewCount),
-    dueOn: dueDay === null ? null : formatDay(dueDay),
+    dueOn: dueDay === null ? null : isoDay(dueDay),
   };
 }
 
@@ -266,7 +270,7 @@ export function gradeSpacedReview(
     confidence: grade,
     level,
     streak: grade === "again" ? 0 : reading.streak + (grade === "hard" ? 0 : 1),
-    dueOn: formatDay(clock.today + SPACED_REVIEW_INTERVALS_DAYS[level]),
+    dueOn: isoDay(clock.today + SPACED_REVIEW_INTERVALS_DAYS[level]),
   };
 }
 
@@ -352,7 +356,7 @@ export function buildSpacedReviewPlan(
       bucket: daysUntilDue < 0 ? "overdue" : daysUntilDue === 0 ? "dueToday" : "upcoming",
       daysUntilDue,
       lastReviewedOn:
-        reviewedAt === null ? null : formatDay(Math.floor((reviewedAt + clock.offsetMs) / MS_PER_DAY)),
+        reviewedAt === null ? null : isoDay(Math.floor((reviewedAt + clock.offsetMs) / MS_PER_DAY)),
       hasNotes: reading.hasNotes,
     };
     return { key, entry };
@@ -370,7 +374,7 @@ export function buildSpacedReviewPlan(
   const overdue = pick("overdue");
   const dueToday = pick("dueToday");
   return {
-    today: formatDay(clock.today),
+    today: isoDay(clock.today),
     overdue,
     dueToday,
     upcoming: pick("upcoming"),

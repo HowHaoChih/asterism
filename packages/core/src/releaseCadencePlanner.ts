@@ -7,6 +7,7 @@
  * so a brief can be shared without leaking a credential that a tag name happens to carry.
  */
 import { normalizeLocale } from "./i18n.ts";
+import { isoInstant, parseUtcInstant } from "./isoTime.ts";
 import { parseSemverTag } from "./releaseRadar.ts";
 
 // ---------------------------------------------------------------------------
@@ -384,7 +385,7 @@ function parseTimestamp(value: unknown): number | null {
   if (typeof value !== "string") return null;
   const text = value.trim();
   if (!text) return null;
-  const ms = Date.parse(text);
+  const ms = parseUtcInstant(text) ?? Date.parse(text);
   return Number.isFinite(ms) ? ms : null;
 }
 
@@ -408,6 +409,8 @@ function resolveNow(value: Date | string | undefined): number {
 
 interface NormalizedRelease {
   tag: string;
+  /** The version in the tag. Kept, because reading it takes longer than everything else here. */
+  version: ReturnType<typeof parseSemverTag>;
   ms: number;
   prerelease: boolean;
   breaking: boolean;
@@ -422,9 +425,9 @@ function normalizeReleases(entries: readonly ReleaseHistoryEntryInput[] | undefi
     // A release without a readable date cannot take part in any interval.
     if (ms === null) continue;
     const tag = typeof entry.tagName === "string" ? entry.tagName.trim().slice(0, MAX_TAG_LENGTH) : "";
-    const parsed = parseSemverTag(tag);
-    const prerelease = entry.prerelease === true || (parsed?.prerelease.length ?? 0) > 0;
-    out.push({ tag, ms, prerelease, breaking: entry.isBreaking === true });
+    const version = parseSemverTag(tag);
+    const prerelease = entry.prerelease === true || (version?.prerelease.length ?? 0) > 0;
+    out.push({ tag, version, ms, prerelease, breaking: entry.isBreaking === true });
   }
   return out;
 }
@@ -520,16 +523,14 @@ function analyzeRepo(
   const nextExpectedMs =
     tier !== "stale" && median !== null && newestStable ? newestStable.ms + median * DAY_MS : null;
   const nextExpectedReleaseIso =
-    nextExpectedMs === null ? null : new Date(nextExpectedMs).toISOString();
+    nextExpectedMs === null ? null : isoInstant(nextExpectedMs);
 
   // Two packages of a monorepo share no version line, so only the same package is compared.
-  const latestParsed = latestStable ? parseSemverTag(latestStable.tag) : null;
-  const sameLine = (tag: string) => {
-    const version = parseSemverTag(tag);
-    return version && version.packageName === latestParsed?.packageName ? version : null;
-  };
+  const latestParsed = latestStable ? latestStable.version : null;
+  const sameLine = (version: NormalizedRelease["version"]) =>
+    version && version.packageName === latestParsed?.packageName ? version : null;
   const currentTag = typeof repo.currentVersionTag === "string" ? repo.currentVersionTag.trim() : "";
-  const currentParsed = sameLine(currentTag);
+  const currentParsed = sameLine(parseSemverTag(currentTag));
 
   // A major jump is a version number that moved across a major boundary. The highest earlier
   // version counts, so a fix for an old version line does not make the next release a jump.
@@ -537,7 +538,7 @@ function analyzeRepo(
   if (latestStable && latestParsed) {
     const earlier = stable
       .slice(0, stable.indexOf(latestStable))
-      .flatMap((release) => sameLine(release.tag)?.major ?? []);
+      .flatMap((release) => sameLine(release.version)?.major ?? []);
     // v16.5.3 after nothing but v15 fixes is no jump either: v16.0.0 is just out of the list.
     const startsMajor = latestParsed.minor === 0 && earlier.length > 0;
     const baseline = currentParsed?.major ?? (startsMajor ? Math.max(...earlier) : null);
@@ -571,7 +572,7 @@ function analyzeRepo(
     prereleaseCount: releases.length - stable.length,
     latestStableTag: latestStable?.tag ?? null,
     latestReleaseTag: latest?.tag ?? null,
-    latestPublishedAt: latest ? new Date(latest.ms).toISOString() : null,
+    latestPublishedAt: latest ? isoInstant(latest.ms) : null,
     daysSinceLastRelease,
     medianIntervalDays: median,
     nextExpectedReleaseIso,

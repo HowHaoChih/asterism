@@ -16,6 +16,7 @@ import {
   REPO_USAGE_STATUSES,
   type RepoUsageStatus,
 } from "./smartLists.ts";
+import { mayContainToken, needsFolding } from "./textScan.ts";
 
 export type AwesomeExportGroupBy = "collection" | "language" | "topic" | "stage";
 
@@ -119,7 +120,8 @@ export const GENERIC_TOPICS: ReadonlySet<string> = new Set(["hacktoberfest", "op
 
 /**
  * Token formats missing from, or only partly consumed by, SECRET_PATTERNS. They
- * run first, so that no tail of a longer token survives.
+ * run first, so that no tail of a longer token survives. Each of them needs a
+ * marker in `textScan.ts`.
  */
 const TOKEN_SHAPES: readonly RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
@@ -143,9 +145,16 @@ const INVISIBLE = /[\u200c\u200d]/g;
 /** Replaces every known token format with a placeholder. */
 export function redactCredentialShapes(text: string): string {
   let out = text;
-  for (const shape of TOKEN_SHAPES) out = out.replace(shape, SECRET_PLACEHOLDER);
+  if (mayContainToken(text)) {
+    for (const shape of TOKEN_SHAPES) out = out.replace(shape, SECRET_PLACEHOLDER);
+  } else if (!needsFolding(text)) return text;
   return redactSecrets(out).text;
 }
+
+/** The words that the labelled rules below start with; both rules need one. */
+const SECRET_LABEL = /passw|passphrase|pwd|secret|token|(?:api|access|private|auth)[_-]?key|密碼|密码|金鑰|密钥|パスワード|비밀번호|bearer|basic/i;
+/** A run as long as the opaque strings below. The lookbehind saves a new attempt at every letter. */
+const OPAQUE_RUN = /(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{32}/;
 
 /**
  * Stricter pass for text that becomes public: it also drops values introduced as
@@ -154,19 +163,27 @@ export function redactCredentialShapes(text: string): string {
  */
 export function redactForPublic(text: string): string {
   if (!mayContainSecret(text)) return text;
-  return redactCredentialShapes(text)
-    .replace(/:\/\/[^\s/@]{1,256}@/g, `://${SECRET_PLACEHOLDER}@`)
-    .replace(
-      /((?:passw(?:or)?d|passphrase|pwd|secret|token|(?:api|access|private|auth)[_-]?key|密碼|密码|金鑰|密钥|パスワード|비밀번호)[\w-]{0,40}["']?\s{0,4}[:=：＝]\s{0,4})(?:"[^"]+"|'[^']+'|[^\s"']{4,})/gi,
-      `$1${SECRET_PLACEHOLDER}`,
-    )
-    .replace(/\b(bearer|basic)\s+(?=\S*[\d=])[A-Za-z0-9._~+/=-]{12,}/gi, `$1 ${SECRET_PLACEHOLDER}`)
-    .replace(/(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/])/g, (run) =>
-      /[a-z]/.test(run) && /[A-Z]/.test(run) && /\d/.test(run) ? SECRET_PLACEHOLDER : run,
-    )
-    .replace(/(?<![A-Za-z0-9])[A-Za-z0-9]{32,}/g, (run) =>
-      /[A-Za-z]/.test(run) && /\d/.test(run) ? SECRET_PLACEHOLDER : run,
-    );
+  let out = redactCredentialShapes(text);
+  // Each rule only runs when its text has what the rule needs, which is rare.
+  if (out.includes("@")) out = out.replace(/:\/\/[^\s/@]{1,256}@/g, `://${SECRET_PLACEHOLDER}@`);
+  if (SECRET_LABEL.test(out)) {
+    out = out
+      .replace(
+        /((?:passw(?:or)?d|passphrase|pwd|secret|token|(?:api|access|private|auth)[_-]?key|密碼|密码|金鑰|密钥|パスワード|비밀번호)[\w-]{0,40}["']?\s{0,4}[:=：＝]\s{0,4})(?:"[^"]+"|'[^']+'|[^\s"']{4,})/gi,
+        `$1${SECRET_PLACEHOLDER}`,
+      )
+      .replace(/\b(bearer|basic)\s+(?=\S*[\d=])[A-Za-z0-9._~+/=-]{12,}/gi, `$1 ${SECRET_PLACEHOLDER}`);
+  }
+  if (OPAQUE_RUN.test(out)) {
+    out = out
+      .replace(/(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/])/g, (run) =>
+        /[a-z]/.test(run) && /[A-Z]/.test(run) && /\d/.test(run) ? SECRET_PLACEHOLDER : run,
+      )
+      .replace(/(?<![A-Za-z0-9])[A-Za-z0-9]{32,}/g, (run) =>
+        /[A-Za-z]/.test(run) && /\d/.test(run) ? SECRET_PLACEHOLDER : run,
+      );
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------ *
@@ -178,6 +195,9 @@ function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/** Any whitespace that is not already one plain space between two words. */
+const UNEVEN_SPACE = /[^\S ]|[\u0000-\u001f\u007f-\u009f]| {2}/;
+
 /** One line of raw (not yet escaped) text of any length, without credentials or hidden characters. */
 export function publicLine(value: unknown): string {
   if (typeof value !== "string") return "";
@@ -186,9 +206,8 @@ export function publicLine(value: unknown): string {
   const joined = text.replace(INVISIBLE, "");
   // Joiners are legitimate in emoji and some scripts, unless they split a token.
   if (joined !== text && redactForPublic(joined) !== joined) text = joined;
-  return redactForPublic(text)
-    .replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ")
-    .trim();
+  const line = redactForPublic(text);
+  return (UNEVEN_SPACE.test(line) ? line.replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ") : line).trim();
 }
 
 /** Never cuts through a character that takes two code units. */
@@ -206,11 +225,10 @@ function publicText(value: unknown, maxLength: number): string {
 
 /** Escapes only what GitHub would interpret, to keep the source readable. */
 function escapeInline(text: string): string {
-  return text
-    .replace(/[\\`*[\]<>|~$]/g, "\\$&")
-    .replace(/&(?=#?\w+;)/g, "\\&")
-    // An underscore inside a word is literal, and may belong to a bare URL.
-    .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\_");
+  let out = text.replace(/[\\`*[\]<>|~$]/g, "\\$&");
+  if (out.includes("&")) out = out.replace(/&(?=#?\w+;)/g, "\\&");
+  // An underscore inside a word is literal, and may belong to a bare URL.
+  return out.includes("_") ? out.replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\_") : out;
 }
 
 /** Also neutralizes a start that would open a heading, list or rule. */
