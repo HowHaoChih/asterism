@@ -110,6 +110,8 @@ function expectWithin(limitMs: number, work: () => unknown): void {
   }
   expect(best).toBeLessThan(limitMs);
 }
+/** Reading 400 KB takes under 20 ms when idle and seconds if it turns quadratic. */
+const LINEAR_400_KB_MS = 100;
 const fill = (unit: string, size: number) => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
 
 const LONE_SURROGATE = /\p{Surrogate}/u;
@@ -587,15 +589,15 @@ describe("parseLlmJson: hostile structure", () => {
     '{"oneLiner":"\\"',
     ", ",
     "{,\n",
-  ])("reads 400 KB of %j in under 20 ms", (unit) => {
+  ])("reads 400 KB of %j in linear time", (unit) => {
     const text = fill(unit, 400_000);
-    expectWithin(20, () => parseLlmJson(text, KEYS));
+    expectWithin(LINEAR_400_KB_MS, () => parseLlmJson(text, KEYS));
   });
 
-  it("reads one 400 KB answer with trailing commas in under 20 ms", () => {
+  it("reads one 400 KB answer with trailing commas in linear time", () => {
     const text = `{"oneLiner":"ok","highlights":[${'{"a":[1, ], "b":"x,]"},'.repeat(17_000)}]}`;
     expect(parseLlmJson(text, KEYS)?.oneLiner).toBe("ok");
-    expectWithin(20, () => parseLlmJson(text, KEYS));
+    expectWithin(LINEAR_400_KB_MS, () => parseLlmJson(text, KEYS));
   });
 });
 

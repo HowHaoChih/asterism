@@ -49,7 +49,7 @@ for (const width of [1440, 390]) {
 
       await expect(page.getByTestId("topic-galaxy-chart")).toBeVisible();
       await expectNoOverflow(page, "galaxy");
-      await page.locator("[data-topic]").first().click();
+      await page.getByTestId("topic-galaxy").locator("[data-topic]").first().click();
       await page.getByTestId("topic-galaxy-filter").click();
       await expect(page.getByTestId("observatory-focus")).toBeInViewport();
       await expectNoOverflow(page, "galaxy with a topic");
