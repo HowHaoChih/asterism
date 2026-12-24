@@ -185,7 +185,6 @@ export function DesktopSection({ tr, config, onUpdateConfig, runtimeInfo }: Desk
             aria-disabled={applying || undefined}
             onClick={() => void handleApply()}
             className="btn-secondary shrink-0"
-            style={{ height: 32 }}
           >
             {tr("settings.secret.apply")}
           </button>
@@ -253,13 +252,12 @@ export function DesktopSection({ tr, config, onUpdateConfig, runtimeInfo }: Desk
           </>
         }
       >
-        <div className="flex justify-end">
+        <div className="settings-actions">
           <button
             type="button"
             data-testid="desktop-open-data-dir"
             onClick={() => void handleOpenFolder()}
             className="btn-secondary"
-            style={{ height: 32 }}
           >
             <FolderOpen size={14} weight="regular" />
             {tr("settings.desktop.openFolder")}

@@ -1,5 +1,6 @@
 import type { ReactNode, SelectHTMLAttributes, InputHTMLAttributes } from "react";
 import { CaretUpDown } from "@phosphor-icons/react";
+import { SETTING, SETTING_DESC, SETTING_LABEL } from "../../lib/settingsSearch";
 
 /** Native select with one shared caret and padding recipe. `className` sizes the control. */
 export function SelectField({
@@ -30,11 +31,11 @@ export function Switch(props: Omit<InputHTMLAttributes<HTMLInputElement>, "type"
       <input
         {...props}
         type="checkbox"
-        className="peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer opacity-0"
+        className="settings-switch peer absolute z-10 m-0 cursor-pointer opacity-0"
       />
       <span
         aria-hidden
-        className="absolute inset-0 rounded-full bg-[var(--border-strong)] transition-colors duration-150 peer-checked:bg-[var(--accent)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--accent)]"
+        className="absolute inset-0 rounded-full bg-[var(--border-strong)] transition-colors duration-150 motion-reduce:transition-none peer-checked:bg-[var(--accent)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--accent)]"
       />
       <span
         aria-hidden
@@ -50,6 +51,7 @@ export function SettingsGroup({
   desc,
   aside,
   tone,
+  level = 2,
   children,
 }: {
   title?: string;
@@ -57,19 +59,23 @@ export function SettingsGroup({
   aside?: ReactNode;
   /** `danger` marks destructive actions with a tinted heading and frame. */
   tone?: "danger";
+  /** 2 opens a section of the index, 3 is a further group in it. */
+  level?: 2 | 3;
   children: ReactNode;
 }) {
+  const Title = level === 2 ? "h2" : "h3";
   return (
-    <section>
+    <section className="settings-group" {...(title && SETTING)}>
       {title && (
         <div className="mb-2">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <h2
-              className="settings-title"
+            <Title
+              {...SETTING_LABEL}
+              className={level === 2 ? "settings-title" : "settings-subtitle"}
               style={tone ? { color: "var(--status-danger)" } : undefined}
             >
               {title}
-            </h2>
+            </Title>
             {aside && (
               <div
                 className="inline-flex items-center gap-2 text-[12px]"
@@ -80,7 +86,7 @@ export function SettingsGroup({
             )}
           </div>
           {desc && (
-            <p className="m-0 mt-0.5 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
+            <p {...SETTING_DESC} className="m-0 mt-0.5 text-[12.5px]" style={{ color: "var(--ink-muted)" }}>
               {desc}
             </p>
           )}
@@ -112,6 +118,8 @@ const ROW_CLASSES = {
   field: SETTINGS_ROW_CLASS,
   fit: FIT_ROW_CLASS,
   switch: SWITCH_ROW_CLASS,
+  /** Any other small control that stays beside its label on a phone. */
+  inline: SWITCH_ROW_CLASS,
 };
 
 /** Standard 52px row: label and hint on the left, a right-aligned control on the right. */
@@ -133,17 +141,20 @@ export function SettingsRow({
   control?: keyof typeof ROW_CLASSES;
 }) {
   return (
-    <div className={ROW_CLASSES[control]} data-testid={testId}>
+    <div {...SETTING} className={ROW_CLASSES[control]} data-testid={testId}>
       <div className="min-w-0">
         {htmlFor ? (
-          <label htmlFor={htmlFor} className="text-[13px] font-medium">
+          <label {...SETTING_LABEL} htmlFor={htmlFor} className="text-[13px] font-medium">
             {label}
           </label>
         ) : (
-          <span className="text-[13px] font-medium">{label}</span>
+          <span {...SETTING_LABEL} className="text-[13px] font-medium">
+            {label}
+          </span>
         )}
         {desc && (
           <div
+            {...SETTING_DESC}
             id={descId}
             className="mt-0.5 text-[12px] leading-[1.5]"
             style={{ color: "var(--ink-muted)" }}
@@ -153,7 +164,11 @@ export function SettingsRow({
         )}
       </div>
       <div
-        className={control === "switch" ? "flex" : "min-w-0 sm:w-full sm:justify-self-end"}
+        className={
+          control === "switch" || control === "inline"
+            ? "flex"
+            : "min-w-0 sm:w-full sm:justify-self-end"
+        }
       >
         {children}
       </div>

@@ -10,6 +10,7 @@ import {
 import { PROTOCOL_ORDER } from "./helpers";
 import type { Translator } from "./types";
 import { SelectField, SettingsRow, SETTINGS_ROW_CLASS } from "./controls";
+import { SETTING, SETTING_LABEL } from "../../lib/settingsSearch";
 
 interface LlmAdvancedPanelProps {
   tr: Translator;
@@ -45,14 +46,14 @@ export function LlmAdvancedPanel({
       data-testid="llm-advanced"
     >
       <summary
-        className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-3 px-4 text-[13px] font-medium select-none"
+        className="settings-summary flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-3 px-4 text-[13px] font-medium select-none"
         style={{ color: "var(--ink-secondary)" }}
       >
         <span>{tr("settings.ai.advancedSummary")}</span>
         <CaretDown
           size={14}
           weight="regular"
-          className="shrink-0 transition-transform group-open:rotate-180"
+          className="settings-caret shrink-0"
           style={{ color: "var(--ink-muted)" }}
         />
       </summary>
@@ -77,8 +78,9 @@ export function LlmAdvancedPanel({
         </SettingsRow>
 
         {/* A model id or an address needs the full row: beside its label the end of it is cut off. */}
-        <div className={SETTINGS_ROW_CLASS}>
+        <div {...SETTING} className={SETTINGS_ROW_CLASS}>
           <label
+            {...SETTING_LABEL}
             htmlFor="settings-llm-model"
             className="min-w-0 text-[13px] font-medium [overflow-wrap:anywhere] sm:col-span-2"
           >
@@ -100,8 +102,9 @@ export function LlmAdvancedPanel({
 
         {keySource}
 
-        <div className={SETTINGS_ROW_CLASS}>
+        <div {...SETTING} className={SETTINGS_ROW_CLASS}>
           <label
+            {...SETTING_LABEL}
             htmlFor="settings-llm-base-url"
             className="min-w-0 text-[13px] font-medium [overflow-wrap:anywhere] sm:col-span-2"
           >

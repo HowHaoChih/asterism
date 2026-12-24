@@ -38,8 +38,7 @@ export function SecretInput({
         spellCheck={false}
         autoCapitalize="off"
         autoCorrect="off"
-        className={`field-input font-mono-code ${className ?? ""}`}
-        style={{ paddingRight: 36 }}
+        className={`field-input settings-secret font-mono-code ${className ?? ""}`}
       />
       <button
         type="button"
@@ -52,7 +51,7 @@ export function SecretInput({
         aria-label={toggleLabel}
         aria-pressed={visible}
         title={toggleLabel}
-        className="btn-press absolute right-1 top-1/2 -translate-y-1/2 inline-flex items-center justify-center cursor-pointer bg-transparent border-0 p-1.5"
+        className="settings-secret-toggle btn-press absolute inline-flex items-center justify-center cursor-pointer bg-transparent border-0 p-0"
         style={{ color: "var(--ink-muted)" }}
       >
         {visible ? (

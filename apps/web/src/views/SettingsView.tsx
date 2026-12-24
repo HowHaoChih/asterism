@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useMemo, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { resolveLlmProtocol } from "@asterism/core";
 import { isTauriRuntime } from "../adapters/tauri";
 import { createTranslator } from "../i18n";
@@ -18,6 +18,7 @@ import {
   sectionAnchorId,
   type SettingsNavItem,
 } from "./settings/SettingsNav";
+import { SettingsFinder } from "./settings/SettingsFinder";
 import { SignalRulesSection } from "./settings/SignalRulesSection";
 import { SyncBudgetSection } from "./settings/SyncBudgetSection";
 import type { SettingsHealth, SettingsViewProps } from "./settings/types";
@@ -99,35 +100,35 @@ export function SettingsView({
   ];
 
   const activeProtocol = resolveLlmProtocol(config.llm);
+  const sectionsRef = useRef<HTMLDivElement | null>(null);
 
   return (
-    <div className="min-h-full">
-      <header className="page-chrome">
+    <div className="settings-view min-h-full">
+      <header className="page-chrome settings-chrome">
         <div className="page-shell">
           <div className="page-header-row">
             <h1 className="heading-page">{tr("settings.title")}</h1>
+            <SettingsFinder locale={locale} sections={navItems} rootRef={sectionsRef} />
           </div>
         </div>
       </header>
 
-      <div className="page-shell pb-8 pt-5">
+      <div className="page-shell settings-page">
         <div className="settings-layout">
           <SettingsNav tr={tr} items={navItems} />
 
-          <div className="settings-sections">
+          <div ref={sectionsRef} className="settings-sections">
             <SettingsAnchor id="general">
               <LanguageBand locale={locale} llmEnabled={llmEnabled} onSetUiLanguage={onSetUiLanguage} />
               {appearance && onAppearanceChange && (
-                <div className="card-surface mt-4 p-4 sm:p-5">
-                  <Suspense fallback={<div aria-hidden className="min-h-[560px]" />}>
-                    <AppearanceStudioPanel
-                      value={appearance}
-                      resolvedTheme={theme}
-                      locale={locale}
-                      onChange={onAppearanceChange}
-                    />
-                  </Suspense>
-                </div>
+                <Suspense fallback={<div aria-hidden className="settings-appearance-slot" />}>
+                  <AppearanceStudioPanel
+                    value={appearance}
+                    resolvedTheme={theme}
+                    locale={locale}
+                    onChange={onAppearanceChange}
+                  />
+                </Suspense>
               )}
             </SettingsAnchor>
             <SettingsAnchor id="github">
@@ -149,9 +150,7 @@ export function SettingsView({
                 onRetryDeadLetterSyncOps={onRetryDeadLetterSyncOps}
                 onHealthChange={reportGitHub}
               />
-              <div className="mt-8">
-                <SyncBudgetSection state={state} locale={locale} pendingSyncCount={pendingSyncCount} />
-              </div>
+              <SyncBudgetSection state={state} locale={locale} pendingSyncCount={pendingSyncCount} />
             </SettingsAnchor>
             {onPushGistSync && onPullGistSync && (
               <SettingsAnchor id="gist">
@@ -204,42 +203,41 @@ export function SettingsView({
               <BackupSection state={state} locale={locale} onImportJson={onImportJson} />
             </SettingsAnchor>
             <SettingsAnchor id="data">
-              <div className="space-y-8">
-                {/* Local dev / preview only */}
-                {localBridge.available && (
-                  <LocalBridgeSection
-                    tr={tr}
-                    config={config}
-                    localBridge={localBridge}
-                    activeProtocol={activeProtocol}
-                    onApplyLocalFollowConfig={onApplyLocalFollowConfig}
-                    onApplyLocalLlmProfile={onApplyLocalLlmProfile}
-                    onRefreshLocalBridge={onRefreshLocalBridge}
-                    onSetPreferManualKey={setPreferManualKey}
-                    onClearLlmStatus={() => setLlmStatus(null)}
-                  />
-                )}
-                <PrivacyFootprintSection
-                  state={state}
-                  locale={locale}
-                  hasManualKey={Boolean(githubToken.trim() || llmApiKey.trim())}
-                  hasEnvironmentKey={llmUsingLocalEnv || localBridge.hasGithubToken}
-                  hasGithubToken={Boolean(githubToken.trim()) || localBridge.hasGithubToken}
-                  llmEnabled={llmEnabled}
-                />
-                <DataSection
+              <h2 className="settings-title">{tr("settings.nav.data")}</h2>
+              {/* Local dev / preview only */}
+              {localBridge.available && (
+                <LocalBridgeSection
                   tr={tr}
-                  state={state}
-                  recoveryBackups={recoveryBackups}
-                  onExportRecoveryBackup={onExportRecoveryBackup}
-                  onDiscardRecoveryBackup={onDiscardRecoveryBackup}
-                  onImportJson={onImportJson}
-                  canRestorePreImport={canRestorePreImport}
-                  onRestorePreImport={onRestorePreImport}
-                  onResetDemo={onResetDemo}
-                  onNotify={onNotify}
+                  config={config}
+                  localBridge={localBridge}
+                  activeProtocol={activeProtocol}
+                  onApplyLocalFollowConfig={onApplyLocalFollowConfig}
+                  onApplyLocalLlmProfile={onApplyLocalLlmProfile}
+                  onRefreshLocalBridge={onRefreshLocalBridge}
+                  onSetPreferManualKey={setPreferManualKey}
+                  onClearLlmStatus={() => setLlmStatus(null)}
                 />
-              </div>
+              )}
+              <PrivacyFootprintSection
+                state={state}
+                locale={locale}
+                hasManualKey={Boolean(githubToken.trim() || llmApiKey.trim())}
+                hasEnvironmentKey={llmUsingLocalEnv || localBridge.hasGithubToken}
+                hasGithubToken={Boolean(githubToken.trim()) || localBridge.hasGithubToken}
+                llmEnabled={llmEnabled}
+              />
+              <DataSection
+                tr={tr}
+                state={state}
+                recoveryBackups={recoveryBackups}
+                onExportRecoveryBackup={onExportRecoveryBackup}
+                onDiscardRecoveryBackup={onDiscardRecoveryBackup}
+                onImportJson={onImportJson}
+                canRestorePreImport={canRestorePreImport}
+                onRestorePreImport={onRestorePreImport}
+                onResetDemo={onResetDemo}
+                onNotify={onNotify}
+              />
             </SettingsAnchor>
           </div>
         </div>

@@ -53,9 +53,9 @@ export function LlmKeyRow({
         )
       }
     >
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <div className="settings-actions">
         {manual && (
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-[180px]">
             <SecretInput
               tr={tr}
               id="settings-llm-manual-key"
@@ -72,7 +72,6 @@ export function LlmKeyRow({
             type="button"
             onClick={onSwitchToManualAuth}
             className="btn-ghost"
-            style={{ height: 32 }}
           >
             {tr("settings.ai.useManualKey")}
           </button>
@@ -82,7 +81,6 @@ export function LlmKeyRow({
           disabled={checking}
           onClick={onVerify}
           className="btn-secondary shrink-0"
-          style={{ height: 32 }}
           data-testid="llm-verify"
         >
           {checking ? tr("settings.ai.testing") : tr("settings.ai.testBtn")}
@@ -91,7 +89,7 @@ export function LlmKeyRow({
       <div role="status" aria-live="polite">
         {status && (
           <span
-            className="mt-1.5 flex items-start justify-end gap-1.5 text-[12.5px]"
+            className="mt-1.5 flex items-start gap-1.5 text-[12.5px] sm:justify-end"
             style={{ color: status.ok ? "var(--status-ok)" : "var(--status-danger)" }}
           >
             {status.ok ? (
@@ -138,7 +136,7 @@ export function LlmKeySourceFields({
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className="btn-press inline-flex h-6 cursor-pointer items-center whitespace-nowrap rounded-[var(--radius-xs)] border-0 px-2.5 text-[12px] font-medium"
+      className="btn-press settings-segment inline-flex h-6 cursor-pointer items-center whitespace-nowrap rounded-[var(--radius-xs)] border-0 px-2.5 text-[12px] font-medium"
       style={{
         background: active ? "var(--segment-active-bg)" : "transparent",
         color: active ? "var(--ink)" : "var(--ink-muted)",
@@ -157,9 +155,9 @@ export function LlmKeySourceFields({
         desc={localBridge.available ? undefined : tr("settings.ai.envUnavailable")}
       >
         {localBridge.available && (
-          <div className="flex justify-end">
+          <div className="flex sm:justify-end">
             <div
-              className="inline-flex h-[30px] items-center gap-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-active)] p-[3px]"
+              className="settings-segments inline-flex h-[30px] items-center gap-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-active)] p-[3px]"
               role="group"
               aria-label={tr("settings.ai.authSourceAria")}
             >

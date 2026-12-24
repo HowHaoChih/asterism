@@ -1,12 +1,42 @@
-/* Settings only: section titles, the health index and the collapsible account cards. */
+/*
+ * Settings only: titles, the index with its health dots, the search, rows and folding cards.
+ * Unlayered, so these rules win over Tailwind utilities.
+ */
+
+/* What stays pinned above the sections: the title, and below 1152px also the row of the index. */
+.settings-view {
+  --settings-row: 40px;
+  --settings-pinned: calc(56px + var(--settings-row));
+}
+
+.settings-page {
+  padding-bottom: 32px;
+}
+
+/* ---------------------------------------------------------------- Titles and groups */
 
 .settings-title {
   margin: 0;
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
   line-height: 1.35;
-  letter-spacing: -0.014em;
+  letter-spacing: -0.016em;
   color: var(--ink);
+}
+
+/* A further group of the same section */
+.settings-subtitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+/* Full-width glyphs fill their box: tightened, bold strokes touch at this size */
+:is(:lang(zh-CN), :lang(zh-TW), :lang(ja)) :is(.settings-title, .settings-subtitle) {
+  letter-spacing: 0;
 }
 
 .settings-layout {
@@ -16,69 +46,226 @@
 
 .settings-sections {
   display: grid;
-  gap: 48px;
+  gap: 56px;
   min-width: 0;
+  padding-top: 20px;
 }
 
 .settings-anchor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
   min-width: 0;
-  scroll-margin-top: 72px;
+  scroll-margin-top: calc(var(--settings-pinned) + 20px);
+}
+
+/* A title without a card of its own belongs to the group below it */
+.settings-anchor > .settings-title {
+  margin-bottom: -14px;
 }
 
 .settings-anchor:focus {
   outline: none;
 }
 
-.settings-nav {
-  display: none;
+/* A setting that was found by its name keeps this mark until the focus moves on */
+.settings-view [data-setting] {
+  scroll-margin-top: calc(var(--settings-pinned) + 20px);
 }
 
-/* 188 + 48 + 760 fills the 996px page column exactly. Below 1152px the index would squeeze the
-   fields, so the sections take the whole column. */
-@media (min-width: 72rem) {
-  .settings-layout {
-    grid-template-columns: 188px minmax(0, 760px);
-    column-gap: 48px;
-  }
+.settings-view [data-setting]:focus {
+  border-radius: var(--radius-sm);
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+  background-color: var(--surface-active);
+}
 
-  .settings-nav {
-    display: block;
-    position: sticky;
-    top: 76px;
-    align-self: start;
-  }
+.settings-view .settings-group:focus {
+  outline-offset: 6px;
+  background-color: transparent;
+}
+
+/* ---------------------------------------------------------------- Index */
+
+.settings-nav {
+  position: sticky;
+  top: 56px;
+  z-index: 10;
+  min-width: 0;
+  margin-inline: -24px;
+  background-color: var(--chrome);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
 }
 
 .settings-nav ul {
-  display: grid;
-  gap: 2px;
+  display: flex;
+  height: var(--settings-row);
+  gap: 20px;
   margin: 0;
-  padding: 0;
+  /* The row's own padding is inside its scrollport, so the first and last links keep their
+     full touch target where the row scrolls. */
+  padding: 0 24px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
   list-style: none;
+  scrollbar-width: none;
+  box-shadow: inset 0 -1px 0 var(--divider);
+}
+
+.settings-nav li {
+  flex: none;
+  min-width: 0;
+}
+
+.settings-nav ul::-webkit-scrollbar {
+  display: none;
 }
 
 .settings-nav-item {
+  position: relative;
   display: flex;
-  height: 28px;
+  height: var(--settings-row);
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border-radius: var(--radius-sm);
-  /* The label shares the page title's left edge; only the wash reaches past it */
-  margin-inline-start: -10px;
-  padding-inline: 10px;
+  gap: 7px;
+  border-radius: var(--radius-xs);
   font-size: 13px;
+  font-weight: 500;
   color: var(--ink-muted);
+  white-space: nowrap;
   text-decoration: none;
+  outline-offset: -2px;
   transition:
     background-color var(--dur-ui) var(--ease-out),
     color var(--dur-ui) var(--ease-out);
 }
 
+/* Reaches into the gaps, so a finger has more than the word itself */
+.settings-nav-item::before {
+  content: "";
+  position: absolute;
+  inset: 0 -10px;
+}
+
+.settings-nav-item::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background-color: var(--accent);
+  opacity: 0;
+  transition: opacity var(--dur-ui) var(--ease-out);
+}
+
 .settings-nav-item[aria-current] {
-  background-color: var(--surface-active);
-  font-weight: 500;
   color: var(--ink);
+}
+
+.settings-nav-item[aria-current]::after {
+  opacity: 1;
+}
+
+/* The row of the index closes the header, so the title gives its hairline away */
+@media (max-width: 71.99rem) {
+  .settings-chrome .page-header-row {
+    box-shadow: none;
+  }
+}
+
+@media (min-width: 40rem) and (max-width: 71.99rem) {
+  .settings-nav {
+    margin-inline: -32px;
+  }
+
+  .settings-nav ul {
+    padding-inline: 32px;
+  }
+}
+
+/* A phone gives the title line back to the settings; the index stays */
+@media (max-width: 47.99rem) {
+  .settings-view {
+    --settings-pinned: var(--settings-row);
+  }
+
+  .page-chrome.settings-chrome {
+    position: relative;
+  }
+
+  .settings-nav {
+    top: 0;
+  }
+
+  .settings-sections {
+    gap: 44px;
+  }
+}
+
+/* 188 + 48 + 760 fills the 996px page column exactly. Below 1152px a column for the index would
+   squeeze the fields, so there it is a row. */
+@media (min-width: 72rem) {
+  .settings-view {
+    --settings-pinned: 56px;
+  }
+
+  .settings-page {
+    padding-top: 20px;
+  }
+
+  .settings-layout {
+    grid-template-columns: 188px minmax(0, 760px);
+    column-gap: 48px;
+  }
+
+  .settings-sections {
+    padding-top: 0;
+  }
+
+  .settings-nav {
+    top: 76px;
+    align-self: start;
+    margin-inline: 0;
+    background-color: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .settings-nav ul {
+    display: grid;
+    height: auto;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    box-shadow: none;
+  }
+
+  .settings-nav-item {
+    height: 28px;
+    justify-content: space-between;
+    gap: 8px;
+    border-radius: var(--radius-sm);
+    /* The label shares the page title's left edge; only the wash reaches past it */
+    margin-inline-start: -10px;
+    padding-inline: 10px;
+    font-weight: 400;
+  }
+
+  .settings-nav-item::before,
+  .settings-nav-item::after {
+    display: none;
+  }
+
+  .settings-nav-item[aria-current] {
+    background-color: var(--surface-active);
+    font-weight: 500;
+  }
+
+  .settings-nav-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -116,9 +303,268 @@
   height: 0;
 }
 
+/* A report that was asked for fades in; the room for it is there at once */
+.settings-report {
+  animation: settings-report-in var(--dur-overlay) var(--ease-out) backwards;
+}
+
+@keyframes settings-report-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.settings-caret {
+  transition: transform var(--dur-ui) var(--ease-out);
+}
+
+.settings-caret[data-open="true"],
+details[open] > summary > .settings-caret {
+  transform: rotate(180deg);
+}
+
+/* The card clips what reaches past its edge, and with it an outer ring */
+.settings-summary {
+  outline-offset: -3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .settings-summary:hover {
+    background-color: var(--wash-hover);
+  }
+}
+
+/* ---------------------------------------------------------------- Search */
+
+.settings-finder {
+  position: relative;
+  width: 260px;
+  min-width: 0;
+}
+
+.settings-finder-icon {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  translate: 0 -50%;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+
+.settings-finder-clear {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: flex;
+  width: 32px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.settings-finder-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  width: min(380px, calc(100vw - 48px));
+  max-height: min(400px, 50vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+
+.settings-finder-option {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.settings-finder-option[aria-selected="true"] {
+  background-color: var(--surface-active);
+}
+
+.settings-finder-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.settings-finder-section {
+  flex-shrink: 0;
+  max-width: 45%;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+
+.settings-finder-none {
+  margin: 0;
+  padding: 10px;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+@media (max-width: 39.99rem) {
+  .settings-finder {
+    flex: 1;
+  }
+}
+
+/* ---------------------------------------------------------------- Controls */
+
+.settings-view button:is(.btn-primary, .btn-secondary, .btn-ghost) {
+  min-height: 32px;
+}
+
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.settings-following > div:not(:has(> .border)) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 10px;
+}
+
+/* Below their label, buttons share the edges of the fields */
+@media (max-width: 39.99rem) {
+  .settings-following > div:not(:has(> .border)) {
+    justify-content: flex-start;
+  }
+
+  .settings-actions > :is(.btn-primary, .btn-secondary),
+  .settings-following .btn-secondary {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-block: 6px;
+    line-height: 1.3;
+    white-space: normal;
+  }
+}
+
+/* Below the sticky index and header (z-index 10 and 20): a switch that scrolls under them must not
+   leave its invisible field over their links. */
+.settings-switch {
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+}
+
+.settings-inline-target {
+  position: relative;
+  display: inline-block;
+}
+
+.settings-secret {
+  padding-right: 36px;
+}
+
+.settings-secret-toggle {
+  inset: 0 2px 0 auto;
+  width: 32px;
+}
+
+/* About as tall as the appearance panel, which is usually here before the page opens */
+.settings-appearance-slot {
+  min-height: 1010px;
+}
+
+@media (min-width: 40rem) {
+  .settings-appearance-slot {
+    min-height: 680px;
+  }
+}
+
+/* ---------------------------------------------------------------- Touch: 44px targets */
+
+@media (hover: none) {
+  .settings-view {
+    --settings-row: 44px;
+  }
+
+  .settings-view button:is(.btn-primary, .btn-secondary, .btn-ghost),
+  .settings-finder-option {
+    min-height: 44px;
+  }
+
+  /* From 16px up, iOS does not zoom into a field that gets the focus */
+  .settings-view .field-input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .settings-finder-clear,
+  .settings-secret-toggle {
+    width: 44px;
+  }
+
+  .settings-secret {
+    padding-right: 46px;
+  }
+
+  /* What stays smaller to the eye reaches out */
+  .settings-switch {
+    inset: -13px -6px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .settings-inline-target::after {
+    content: "";
+    position: absolute;
+    inset: -14px -4px;
+  }
+
+  .settings-segments {
+    height: 44px;
+  }
+
+  .settings-segment {
+    position: relative;
+    height: 38px;
+  }
+
+  .settings-segment::after {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .settings-fold,
-  .settings-nav-item {
+  .settings-caret,
+  .settings-nav-item,
+  .settings-nav-item::after {
     transition: none;
+  }
+
+  .settings-report {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .settings-nav {
+    background-color: var(--chrome-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }

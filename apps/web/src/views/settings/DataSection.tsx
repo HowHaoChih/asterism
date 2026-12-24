@@ -9,6 +9,7 @@ import { downloadTextFile } from "../../lib/download";
 import { requestSafetyConfirm } from "../../store/safetyDialog";
 import type { ImportJson, Translator } from "./types";
 import { SettingsGroup, SettingsRow } from "./controls";
+import { SETTING, SETTING_LABEL } from "../../lib/settingsSearch";
 
 interface DataSectionProps {
   tr: Translator;
@@ -84,17 +85,22 @@ export function DataSection({
 
   return (
     <>
-      <SettingsGroup title={tr("settings.data.title")} desc={tr("settings.data.desc")}>
+      <SettingsGroup title={tr("settings.data.title")} desc={tr("settings.data.desc")} level={3}>
         {/* The label keeps its full width; the two long buttons wrap instead. */}
         <div
+          {...SETTING}
           className="grid min-h-[52px] gap-x-6 gap-y-2 px-4 py-2.5 sm:grid-cols-[minmax(max-content,1fr)_minmax(0,auto)] sm:items-center"
           data-testid="settings-data-backup"
         >
-          <span className="min-w-0 text-[13px] font-medium" title={tr("settings.data.backupLabel")}>
+          <span
+            {...SETTING_LABEL}
+            className="min-w-0 text-[13px] font-medium"
+            title={tr("settings.data.backupLabel")}
+          >
             {tr("settings.data.backupLabel")}
           </span>
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-            <button type="button" onClick={handleExport} className="btn-secondary" style={{ height: 32 }}>
+          <div className="settings-actions min-w-0">
+            <button type="button" onClick={handleExport} className="btn-secondary">
               <DownloadSimple size={14} weight="regular" />
               {tr("settings.data.export")}
             </button>
@@ -111,7 +117,6 @@ export function DataSection({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               className="btn-secondary"
-              style={{ height: 32 }}
             >
               <UploadSimple size={14} weight="regular" />
               {tr("settings.data.import")}
@@ -126,12 +131,11 @@ export function DataSection({
             control="fit"
             testId="restore-pre-import"
           >
-            <div className="flex justify-end">
+            <div className="settings-actions">
               <button
                 type="button"
                 onClick={() => void handleRestorePreImport()}
                 className="btn-secondary"
-                style={{ height: 32 }}
               >
                 <ArrowCounterClockwise size={14} weight="regular" />
                 {tr("settings.data.restorePreImportBtn")}
@@ -142,14 +146,14 @@ export function DataSection({
 
         {recoveryBackups.length > 0 && (
           <div className="space-y-2 px-4 py-3" data-testid="recovery-backups">
-            <h3 className="m-0 text-[13px] font-medium">{tr("settings.data.recovery.title")}</h3>
+            <h4 className="m-0 text-[13px] font-medium">{tr("settings.data.recovery.title")}</h4>
             <p className="m-0 text-[12px]" style={{ color: "var(--ink-muted)" }}>
               {tr("settings.data.recovery.desc")}
             </p>
             <ul className="m-0 list-none space-y-2 p-0">
               {recoveryBackups.map((backup) => (
-                <li key={backup.id} className="flex flex-wrap items-center justify-end gap-2">
-                  <span className="mr-auto text-[12.5px]">
+                <li key={backup.id} className="settings-actions">
+                  <span className="mr-auto basis-full text-[12.5px] sm:basis-auto">
                     {tr("settings.data.recovery.item", {
                       time: new Date(backup.savedAt).toLocaleString(),
                     })}
@@ -157,7 +161,6 @@ export function DataSection({
                   <button
                     type="button"
                     className="btn-secondary"
-                    style={{ height: 32 }}
                     onClick={() => onExportRecoveryBackup(backup.id)}
                   >
                     <DownloadSimple size={14} weight="regular" />
@@ -166,7 +169,6 @@ export function DataSection({
                   <button
                     type="button"
                     className="btn-secondary"
-                    style={{ height: 32 }}
                     onClick={() => onDiscardRecoveryBackup(backup.id)}
                   >
                     {tr("settings.data.recovery.discard")}
@@ -178,14 +180,14 @@ export function DataSection({
         )}
       </SettingsGroup>
 
-      <SettingsGroup title={tr("settings.data.dangerTitle")} tone="danger">
+      <SettingsGroup title={tr("settings.data.dangerTitle")} tone="danger" level={3}>
         <SettingsRow label={tr("settings.data.resetPrompt")} control="fit">
-          <div className="flex justify-end">
+          <div className="settings-actions">
             <button
               type="button"
               onClick={onResetDemo}
               className="btn-secondary"
-              style={{ height: 32, color: "var(--status-danger)" }}
+              style={{ color: "var(--status-danger)" }}
             >
               <ArrowCounterClockwise size={14} weight="regular" />
               {tr("settings.data.resetBtn")}

@@ -363,7 +363,7 @@ function BackupDoctorRow({ state, locale, onImportJson }: BackupSectionProps) {
   const [status, setStatus] = useState<Status | null>(null);
   return (
     <SettingsRow label={copy.doctor} desc={copy.doctorDesc} control="fit" testId="backup-doctor">
-      <div className="flex justify-end">
+      <div className="settings-actions">
         <button
           type="button"
           data-testid="backup-doctor-open"
@@ -373,7 +373,6 @@ function BackupDoctorRow({ state, locale, onImportJson }: BackupSectionProps) {
             setOpen(true);
           }}
           className="btn-secondary"
-          style={{ height: 32 }}
         >
           <Stethoscope size={14} weight="regular" aria-hidden />
           {copy.doctorAction}
@@ -411,13 +410,12 @@ function WebBackups(props: BackupSectionProps) {
   return (
     <SettingsGroup title={copy.title}>
       <SettingsRow label={copy.webTitle} desc={copy.webDesc} control="fit" testId="backup-web">
-        <div className="flex justify-end">
+        <div className="settings-actions">
           <button
             type="button"
             data-testid="backup-go-to-data"
             onClick={goToData}
             className="btn-secondary"
-            style={{ height: 32 }}
           >
             <ArrowDown size={14} weight="regular" aria-hidden />
             {copy.webAction}
@@ -598,31 +596,44 @@ function DesktopBackups(props: BackupSectionProps) {
     setMaintenance(next);
   };
 
-  const metrics: Array<[id: string, label: string, value: string, detail?: string]> = health
-    ? [
-        ["state", copy.state, health.stateExists ? formatBytes(health.stateBytes, locale) : copy.none],
-        ["cache", copy.cache, formatBytes(health.cacheTotalBytes, locale)],
-        [
-          "snapshots",
-          copy.snapshots,
-          `${health.backupCount} / ${health.maxBackups}`,
-          health.backupCount > 0 ? formatBytes(health.backupTotalBytes, locale) : undefined,
-        ],
-        ["revision", copy.revision, health.stateRevision == null ? copy.none : String(health.stateRevision)],
-      ]
-    : [];
+  // Without a value while reading, so the figures arrive in the place that is kept for them.
+  const metrics: Array<{ id: string; label: string; value?: string; detail?: string }> = [
+    {
+      id: "state",
+      label: copy.state,
+      value: health ? (health.stateExists ? formatBytes(health.stateBytes, locale) : copy.none) : undefined,
+    },
+    {
+      id: "cache",
+      label: copy.cache,
+      value: health ? formatBytes(health.cacheTotalBytes, locale) : undefined,
+    },
+    {
+      id: "snapshots",
+      label: copy.snapshots,
+      value: health ? `${health.backupCount} / ${health.maxBackups}` : undefined,
+      detail: health?.backupCount ? formatBytes(health.backupTotalBytes, locale) : undefined,
+    },
+    {
+      id: "revision",
+      label: copy.revision,
+      value: health ? String(health.stateRevision ?? copy.none) : undefined,
+    },
+  ];
 
   return (
     <>
       <SettingsGroup title={copy.title} desc={copy.desc}>
         <div className="px-4 py-3" data-testid="storage-health" aria-busy={health === undefined}>
-          {health ? (
+          {health !== null ? (
             <dl className="m-0 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
-              {metrics.map(([id, label, value, detail]) => (
+              {metrics.map(({ id, label, value, detail }) => (
                 <div key={id} className="min-w-0" data-testid={`storage-health-${id}`}>
                   <dt className="text-[12px] text-[var(--ink-muted)]">{label}</dt>
-                  <dd className="tabular m-0 mt-0.5 text-[13px] font-medium">
-                    {value}
+                  <dd className="tabular m-0 mt-0.5 min-h-5 text-[13px] font-medium">
+                    {value ?? (
+                      <span aria-hidden className="skeleton-line inline-block w-14 align-middle" />
+                    )}
                     {detail && (
                       <span className="ml-1.5 text-[12px] font-normal text-[var(--ink-muted)]">{detail}</span>
                     )}
@@ -632,20 +643,18 @@ function DesktopBackups(props: BackupSectionProps) {
             </dl>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-[var(--ink-muted)]">
-              <span>{health === undefined ? copy.loading : copy.healthFailed}</span>
-              {health === null && (
-                <button
-                  type="button"
-                  data-testid="storage-health-retry"
-                  onClick={() => void readHealth()}
-                  className="btn-secondary"
-                  style={{ height: 32 }}
-                >
-                  {copy.retry}
-                </button>
-              )}
+              <span>{copy.healthFailed}</span>
+              <button
+                type="button"
+                data-testid="storage-health-retry"
+                onClick={() => void readHealth()}
+                className="btn-secondary"
+              >
+                {copy.retry}
+              </button>
             </div>
           )}
+          {health === undefined && <span className="sr-only">{copy.loading}</span>}
           {health?.hasCorruptState && (
             <p
               data-testid="storage-health-corrupt"
@@ -658,7 +667,7 @@ function DesktopBackups(props: BackupSectionProps) {
         </div>
 
         <SettingsRow label={copy.actions} desc={copy.actionsDesc} control="fit">
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="settings-actions">
             <button
               type="button"
               data-testid="backup-create"
@@ -666,7 +675,6 @@ function DesktopBackups(props: BackupSectionProps) {
               aria-disabled={busy !== null || undefined}
               onClick={() => void handleCreate()}
               className="btn-secondary"
-              style={{ height: 32 }}
             >
               <Archive size={14} weight="regular" aria-hidden />
               {busy === "create" ? copy.creating : copy.create}
@@ -678,7 +686,6 @@ function DesktopBackups(props: BackupSectionProps) {
               aria-haspopup="dialog"
               onClick={() => void handleOpen()}
               className="btn-secondary"
-              style={{ height: 32 }}
             >
               <ClockCounterClockwise size={14} weight="regular" aria-hidden />
               {copy.manage}
@@ -690,14 +697,13 @@ function DesktopBackups(props: BackupSectionProps) {
         <BackupDoctorRow {...props} />
 
         <SettingsRow label={copy.maintenance} desc={copy.maintenanceDesc} control="fit">
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="settings-actions">
             <button
               type="button"
               data-testid="storage-compact"
               aria-disabled={busy !== null || undefined}
               onClick={() => void handleCompact()}
               className="btn-secondary"
-              style={{ height: 32 }}
             >
               <Broom size={14} weight="regular" aria-hidden />
               {busy === "compact" ? copy.compacting : copy.compact}
@@ -708,7 +714,6 @@ function DesktopBackups(props: BackupSectionProps) {
               aria-disabled={busy !== null || undefined}
               onClick={() => void handleDiagnostics()}
               className="btn-secondary"
-              style={{ height: 32 }}
             >
               <Copy size={14} weight="regular" aria-hidden />
               {busy === "diagnose" ? copy.diagnosing : copy.diagnostics}
