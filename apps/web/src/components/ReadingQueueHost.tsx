@@ -1,8 +1,9 @@
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import type { Repo, SupportedLocale } from "@asterism/core";
 import type { UpdateReadingQueue } from "../hooks/useReadingQueue";
 import {
   MAX_READING_QUEUE_ITEMS,
+  addReadingQueueItems,
   clearCompletedReadingQueue,
   isValidReadingQueueFullName,
   removeReadingQueueItem,
@@ -14,7 +15,8 @@ import {
 import { cleanRepoDescription } from "../lib/repoText";
 import { parseGitHubRepoInput } from "../lib/repoUrlParser";
 import { isBlankRepo } from "../store/quickCapture";
-import { repoKey } from "../store/starCollections";
+import { getLibrarySource, subscribeLibrarySource } from "../store/librarySource";
+import { buildUnifiedStarLibrary, repoKey } from "../store/starCollections";
 import {
   ReadingQueueDrawer,
   type ReadingQueueAddError,
@@ -61,6 +63,15 @@ export function ReadingQueueHost({
     return result;
   }, [items, known]);
 
+  const source = useSyncExternalStore(subscribeLibrarySource, getLibrarySource);
+  const library = useMemo(() => (source ? buildUnifiedStarLibrary(source) : []), [source]);
+
+  const handleAddMany = (fullNames: readonly string[]) => {
+    const { added, existing, leftOut } = addReadingQueueItems(items, fullNames);
+    if (added > 0) onUpdate((queue) => addReadingQueueItems(queue, fullNames).items);
+    return { added, existing, leftOut };
+  };
+
   const handleAdd = (input: string): ReadingQueueAddError | null => {
     const parsed = parseGitHubRepoInput(input);
     if (!parsed || !isValidReadingQueueFullName(parsed.fullName)) return "invalid";
@@ -94,6 +105,8 @@ export function ReadingQueueHost({
       onAdd={handleAdd}
       addSuggestions={recentRepoKeys.filter((name) => !queued.has(repoKey(name)))}
       onRemove={(fullName) => onUpdate((queue) => removeReadingQueueItem(queue, fullName))}
+      learningPathRepos={library}
+      onAddMany={handleAddMany}
       onClearCompleted={() => onUpdate(clearCompletedReadingQueue)}
       onClose={onClose}
     />

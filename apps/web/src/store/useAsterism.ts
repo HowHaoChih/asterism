@@ -156,6 +156,7 @@ import {
   type ColdStartFollowingPreview,
 } from "./coldStartBridge";
 import { collectSignalTimestamps } from "../lib/signalTimestamps";
+import { publishLibrarySource } from "./librarySource";
 import { isBlankRepo } from "./quickCapture";
 import { reposToHydrate } from "./starManager";
 import { useStarManager } from "./useStarManager";
@@ -452,6 +453,7 @@ export function useAsterism() {
     }),
   );
   const [hydrated, setHydrated] = useState(false);
+  useEffect(() => publishLibrarySource(state), [state]);
   const [localeRevision, setLocaleRevision] = useState(0);
   const [githubToken, setGithubTokenState] = useState("");
   const [llmApiKey, setLlmApiKeyState] = useState("");
