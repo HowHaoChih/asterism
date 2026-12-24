@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { Archive, ArrowDown, Broom, ClockCounterClockwise, Copy, Warning } from "@phosphor-icons/react";
+import { Archive, ArrowDown, Broom, ClockCounterClockwise, Copy, Stethoscope, Warning } from "@phosphor-icons/react";
 import type { AsterismState, SupportedLocale } from "@asterism/core";
 import {
   compactStorage,
@@ -13,16 +13,20 @@ import {
   type DesktopStateBackup,
   type DesktopStorageHealth,
 } from "../../adapters/tauri";
+import { AppErrorBoundary } from "../../components/AppErrorBoundary";
 import { lazyView } from "../../lib/lazyView";
 import { prefersReducedMotion } from "../../lib/motion";
 import { flushAutosave, reloadAfterRestore } from "../../store/backupRestoreFlow";
 import { previewRestore } from "./backupPreview";
 import { SettingsGroup, SettingsRow } from "./controls";
 import { sectionAnchorId } from "./SettingsNav";
+import type { ImportJson } from "./types";
 
 const BackupRestoreModal = lazyView(() =>
   import("../../components/BackupRestoreModal").then((m) => m.BackupRestoreModal),
 );
+
+const BackupDoctorHost = lazyView(() => import("./BackupDoctorHost").then((m) => m.BackupDoctorHost));
 
 interface SectionCopy {
   title: string;
@@ -58,6 +62,10 @@ interface SectionCopy {
   webTitle: string;
   webDesc: string;
   webAction: string;
+  doctor: string;
+  doctorDesc: string;
+  doctorAction: string;
+  doctorImported: string;
   error: {
     list: string;
     noState: string;
@@ -103,6 +111,10 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
     webTitle: "自動輪替快照是桌面版專屬功能",
     webDesc: "在瀏覽器中，請匯出 JSON 檔來備份，需要時再匯入。",
     webAction: "前往匯出與匯入",
+    doctor: "備份檔體檢與修復",
+    doctorDesc: "匯入前先檢查 JSON 備份：修復損壞與重複的專案，並遮罩疑似金鑰。檔案不會離開這台裝置。",
+    doctorAction: "開啟體檢工作室",
+    doctorImported: "已匯入修復後的備份。需要時可在「本機資料與備份」還原匯入前的資料。",
     error: {
       list: "無法讀取快照清單，請再試一次。",
       noState: "目前還沒有已儲存的資料可以備份。",
@@ -146,6 +158,10 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
     webTitle: "自动轮换快照是桌面版专属功能",
     webDesc: "在浏览器中，请导出 JSON 文件来备份，需要时再导入。",
     webAction: "前往导出与导入",
+    doctor: "备份文件体检与修复",
+    doctorDesc: "导入前先检查 JSON 备份：修复损坏和重复的项目，并遮罩疑似密钥。文件不会离开这台设备。",
+    doctorAction: "打开体检工作室",
+    doctorImported: "已导入修复后的备份。需要时可在“本地数据与备份”还原导入前的数据。",
     error: {
       list: "无法读取快照列表，请重试。",
       noState: "目前还没有已保存的数据可以备份。",
@@ -189,6 +205,10 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
     webTitle: "Automatic snapshots are a desktop app feature",
     webDesc: "In the browser, export a JSON file as your backup and import it when you need it.",
     webAction: "Go to export and import",
+    doctor: "Backup Doctor",
+    doctorDesc: "Check a JSON backup before you import it: damaged and duplicate projects are repaired and suspected keys are masked. The file stays on this device.",
+    doctorAction: "Check a backup file",
+    doctorImported: "Repaired backup imported. You can bring back the data from before the import further down this page.",
     error: {
       list: "Could not read the list of snapshots. Try again.",
       noState: "There is no saved data to back up yet.",
@@ -232,6 +252,10 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
     webTitle: "自動スナップショットはデスクトップ版専用の機能です",
     webDesc: "ブラウザでは JSON ファイルを書き出してバックアップし、必要なときに読み込んでください。",
     webAction: "書き出しと読み込みへ移動",
+    doctor: "バックアップの検査と修復",
+    doctorDesc: "読み込む前に JSON バックアップを検査します。破損や重複を修復し、キーと思われる値を伏せます。ファイルはこの端末から出ません。",
+    doctorAction: "バックアップを検査",
+    doctorImported: "修復したバックアップを読み込みました。読み込み前のデータは、このページの下部から復元できます。",
     error: {
       list: "スナップショットの一覧を読み込めませんでした。もう一度お試しください。",
       noState: "バックアップできる保存済みデータがまだありません。",
@@ -275,6 +299,10 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
     webTitle: "자동 스냅샷은 데스크톱 앱 전용 기능입니다",
     webDesc: "브라우저에서는 JSON 파일로 내보내 백업하고 필요할 때 가져오세요.",
     webAction: "내보내기 및 가져오기로 이동",
+    doctor: "백업 파일 검사 및 복구",
+    doctorDesc: "가져오기 전에 JSON 백업을 검사합니다. 손상되거나 중복된 프로젝트를 복구하고 의심스러운 키를 가립니다. 파일은 이 기기를 벗어나지 않습니다.",
+    doctorAction: "백업 파일 검사",
+    doctorImported: "복구한 백업을 가져왔습니다. 가져오기 전의 데이터는 이 페이지 아래쪽에서 되돌릴 수 있습니다.",
     error: {
       list: "스냅샷 목록을 읽지 못했습니다. 다시 시도하세요.",
       noState: "아직 백업할 저장된 데이터가 없습니다.",
@@ -318,11 +346,62 @@ function errorText(copy: SectionCopy, action: "create" | "restore", code: string
   }
 }
 
-export function BackupSection({ state, locale }: { state: AsterismState; locale: SupportedLocale }) {
-  return isTauriRuntime() ? <DesktopBackups state={state} locale={locale} /> : <WebBackups locale={locale} />;
+interface BackupSectionProps {
+  state: AsterismState;
+  locale: SupportedLocale;
+  onImportJson: ImportJson;
 }
 
-function WebBackups({ locale }: { locale: SupportedLocale }) {
+export function BackupSection(props: BackupSectionProps) {
+  return isTauriRuntime() ? <DesktopBackups {...props} /> : <WebBackups {...props} />;
+}
+
+/** Checks and repairs a JSON backup; the dialog and its engine load on the first opening. */
+function BackupDoctorRow({ state, locale, onImportJson }: BackupSectionProps) {
+  const copy = COPY[locale];
+  const [open, setOpen] = useState(false);
+  const [status, setStatus] = useState<Status | null>(null);
+  return (
+    <SettingsRow label={copy.doctor} desc={copy.doctorDesc} control="fit" testId="backup-doctor">
+      <div className="flex justify-end">
+        <button
+          type="button"
+          data-testid="backup-doctor-open"
+          aria-haspopup="dialog"
+          onClick={() => {
+            setStatus(null);
+            setOpen(true);
+          }}
+          className="btn-secondary"
+          style={{ height: 32 }}
+        >
+          <Stethoscope size={14} weight="regular" aria-hidden />
+          {copy.doctorAction}
+        </button>
+      </div>
+      <StatusLine status={status} testId="backup-doctor-status" />
+      {open && (
+        <AppErrorBoundary locale={locale} onClose={() => setOpen(false)}>
+          <Suspense fallback={null}>
+            <BackupDoctorHost
+              state={state}
+              locale={locale}
+              onImportJson={onImportJson}
+              onImported={() => {
+                setOpen(false);
+                setStatus({ kind: "ok", text: copy.doctorImported });
+              }}
+              onClose={() => setOpen(false)}
+            />
+          </Suspense>
+        </AppErrorBoundary>
+      )}
+    </SettingsRow>
+  );
+}
+
+function WebBackups(props: BackupSectionProps) {
+  const { locale } = props;
   const copy = COPY[locale];
   const goToData = () => {
     const target = document.getElementById(sectionAnchorId("data"));
@@ -345,6 +424,7 @@ function WebBackups({ locale }: { locale: SupportedLocale }) {
           </button>
         </div>
       </SettingsRow>
+      <BackupDoctorRow {...props} />
     </SettingsGroup>
   );
 }
@@ -369,7 +449,8 @@ function StatusLine({ status, testId }: { status: Status | null; testId: string 
   );
 }
 
-function DesktopBackups({ state, locale }: { state: AsterismState; locale: SupportedLocale }) {
+function DesktopBackups(props: BackupSectionProps) {
+  const { state, locale } = props;
   const copy = COPY[locale];
   // `undefined` while reading, `null` when the shell could not answer.
   const [health, setHealth] = useState<DesktopStorageHealth | null | undefined>(undefined);
@@ -605,6 +686,8 @@ function DesktopBackups({ state, locale }: { state: AsterismState; locale: Suppo
           </div>
           <StatusLine status={status} testId="backup-status" />
         </SettingsRow>
+
+        <BackupDoctorRow {...props} />
 
         <SettingsRow label={copy.maintenance} desc={copy.maintenanceDesc} control="fit">
           <div className="flex flex-wrap justify-end gap-2">

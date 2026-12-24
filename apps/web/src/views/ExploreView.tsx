@@ -36,6 +36,7 @@ import {
   toggleSelected,
   type Selection,
 } from "./explore/batchSelection";
+import { CrossCommunityGemsStrip } from "./explore/CrossCommunityGemsStrip";
 import { ExploreDemoBanner } from "./explore/ExploreDemoBanner";
 import { ExploreEmptyState } from "./explore/ExploreEmptyState";
 import { ExploreFilterBar } from "./explore/ExploreFilterBar";
@@ -754,14 +755,17 @@ export function ExploreView({
     }
   };
 
-  /** The brief also names repos outside the current list, so the stars come from the events. */
-  const handleOpenDigestRepo = (repoFullName: string) => {
+  /** The brief and the gems also name repos outside the current list, so the stars come from the events. */
+  const openKnownRepo = (repoFullName: string) => {
     const me = state.config.me.toLowerCase();
     const starredBy = (aggregateStarredBy(state.events)[repoFullName] ?? []).filter(
       ({ login }) => login.toLowerCase() !== me,
     );
-    setDigestOpen(false);
     onOpenDrawer(repoFullName, starredBy);
+  };
+  const handleOpenDigestRepo = (repoFullName: string) => {
+    setDigestOpen(false);
+    openKnownRepo(repoFullName);
   };
 
   const savedOnboarding = useSyncExternalStore(subscribeOnboarding, getOnboardingSnapshot);
@@ -912,6 +916,16 @@ export function ExploreView({
             </Suspense>
           </AppErrorBoundary>
         </div>
+      )}
+
+      {state.events.length > 0 && (
+        <CrossCommunityGemsStrip
+          locale={locale}
+          state={state}
+          now={anchorDate}
+          onInspectRepo={openKnownRepo}
+          onSelectCurator={filterByCurator}
+        />
       )}
 
       {/* Filters stay in reach: they stick right under the 96px page header */}

@@ -7,7 +7,7 @@ import {
 import type { AsterismState, RecoveryBackupInfo } from "@asterism/core";
 import { downloadTextFile } from "../../lib/download";
 import { requestSafetyConfirm } from "../../store/safetyDialog";
-import type { Translator } from "./types";
+import type { ImportJson, Translator } from "./types";
 import { SettingsGroup, SettingsRow } from "./controls";
 
 interface DataSectionProps {
@@ -16,7 +16,7 @@ interface DataSectionProps {
   recoveryBackups: RecoveryBackupInfo[];
   onExportRecoveryBackup: (id: string) => void;
   onDiscardRecoveryBackup: (id: string) => void;
-  onImportJson: (text: string) => void;
+  onImportJson: ImportJson;
   /** True while the data from before the last import can still be brought back. */
   canRestorePreImport?: boolean;
   onRestorePreImport?: () => void;
@@ -74,7 +74,7 @@ export function DataSection({
     if (!file) return;
     try {
       const text = await file.text();
-      onImportJson(text);
+      void onImportJson(text);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : tr("settings.data.importFailed"));
     } finally {
