@@ -156,6 +156,11 @@ function makeState(count: number): Required<StarSyncState> {
         archived: i % 11 === 0,
         htmlUrl: `https://github.com/${fullName}`,
         license: "MIT",
+        homepage: "https://example.com/tool",
+        forks: 12,
+        openIssues: 3,
+        isFork: true,
+        parentFullName: "upstream/tool",
       }),
     ),
     events: names.map((repo, i) => ({

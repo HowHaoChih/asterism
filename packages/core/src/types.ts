@@ -18,6 +18,15 @@ export interface Repo {
   htmlUrl: string;
   /** SPDX license id; absent when unknown or not a recognized license. */
   license?: string;
+  // The fields below are absent until GitHub reported them, which is not the same as "none".
+  /** Project website; an empty string means that the owner set none. */
+  homepage?: string;
+  forks?: number;
+  /** Open issues and pull requests together, the way GitHub counts them. */
+  openIssues?: number;
+  isFork?: boolean;
+  /** `owner/name` of the repository this one was forked from. */
+  parentFullName?: string;
 }
 
 export interface StarEvent {

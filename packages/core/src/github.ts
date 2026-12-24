@@ -27,6 +27,10 @@ interface RawGitHubRepo {
   archived?: boolean;
   html_url?: string;
   license?: { spdx_id?: string | null } | null;
+  homepage?: string | null;
+  forks_count?: number;
+  open_issues_count?: number;
+  fork?: boolean;
 }
 
 function mapRawGitHubRepo(r: RawGitHubRepo): Repo | null {
@@ -43,6 +47,11 @@ function mapRawGitHubRepo(r: RawGitHubRepo): Repo | null {
     archived: Boolean(r.archived),
     htmlUrl: r.html_url ?? `https://github.com/${r.full_name}`,
     ...(license ? { license } : {}),
+    // Missing in pages cached by an older version: then nothing is claimed.
+    ...(r.homepage !== undefined ? { homepage: r.homepage?.trim() ?? "" } : {}),
+    ...(typeof r.forks_count === "number" ? { forks: r.forks_count } : {}),
+    ...(typeof r.open_issues_count === "number" ? { openIssues: r.open_issues_count } : {}),
+    ...(typeof r.fork === "boolean" ? { isFork: r.fork } : {}),
   };
 }
 
@@ -64,6 +73,10 @@ function projectStarredPage(data: unknown): unknown {
         archived: r.archived,
         html_url: r.html_url,
         license: r.license ? { spdx_id: r.license.spdx_id } : null,
+        homepage: r.homepage,
+        forks_count: r.forks_count,
+        open_issues_count: r.open_issues_count,
+        fork: r.fork,
       },
     };
   });

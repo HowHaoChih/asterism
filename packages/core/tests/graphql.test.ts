@@ -218,6 +218,40 @@ describe("fetchReposFreshnessBatch", () => {
     ]);
   });
 
+  it("reads where a repository comes from and how busy it is", async () => {
+    const { client, calls } = harness(() => ({
+      body: {
+        data: {
+          r0: repoNode("o/r0", {
+            homepageUrl: null,
+            forkCount: 7,
+            isFork: true,
+            parent: { nameWithOwner: "up/stream" },
+            issues: { totalCount: 4 },
+            pullRequests: { totalCount: 2 },
+          }),
+          r1: repoNode("o/r1", { homepageUrl: "https://r1.dev/docs", isFork: false, parent: null }),
+          r2: repoNode("o/r2"),
+        },
+      },
+    }));
+    const { patches } = await fetchReposFreshnessBatch(client, names(3));
+    expect(calls[0].body.query).toContain("parent { nameWithOwner }");
+    expect(patches["o/r0"]).toMatchObject({
+      homepage: "",
+      forks: 7,
+      openIssues: 6,
+      isFork: true,
+      parentFullName: "up/stream",
+    });
+    expect(patches["o/r1"]).toMatchObject({ homepage: "https://r1.dev/docs", isFork: false });
+    expect(patches["o/r1"]).not.toHaveProperty("openIssues");
+    // Whatever GitHub did not answer stays unknown.
+    for (const field of ["homepage", "forks", "openIssues", "isFork", "parentFullName"]) {
+      expect(patches["o/r2"]).not.toHaveProperty(field);
+    }
+  });
+
   it("does not replace a fuller topic list with a truncated page", async () => {
     const nodes = Array.from({ length: 10 }, (_, i) => ({ topic: { name: `t${i}` } }));
     const { client } = harness((body) => ({
@@ -358,7 +392,7 @@ describe("syncAllStars hydration", () => {
   const starred = [
     {
       starred_at: "2026-01-01T00:00:00Z",
-      repo: { full_name: "o/new", stargazers_count: 5, license: { spdx_id: "MIT" } },
+      repo: { full_name: "o/new", stargazers_count: 5, license: { spdx_id: "MIT" }, fork: true, homepage: null, forks_count: 3, open_issues_count: 1 },
     },
   ];
   const run = (graphql: (body: GqlBody) => Reply, hydrate = true, token = "ghp_t") => {
@@ -388,7 +422,14 @@ describe("syncAllStars hydration", () => {
     expect(posts).toHaveLength(2);
     expect(posts[1].body.variables).toEqual({ o0: "o", n0: "old" });
     expect(result.updatedRepos["o/old"]).toMatchObject({ stars: 321, archived: true, license: "MIT" });
-    expect(result.updatedRepos["o/new"]).toMatchObject({ stars: 5, license: "MIT" });
+    expect(result.updatedRepos["o/new"]).toMatchObject({
+      stars: 5,
+      license: "MIT",
+      isFork: true,
+      homepage: "",
+      forks: 3,
+      openIssues: 1,
+    });
     expect(result.hydration?.users.users.alice.avatarUrl).toBe("https://a.test/1");
   });
 

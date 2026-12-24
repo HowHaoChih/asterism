@@ -75,6 +75,10 @@ const RepoVelocityCard = lazyView(() =>
   import("./RepoVelocityCard").then((m) => m.RepoVelocityCard),
 );
 
+const RepoVitalitySection = lazyView(() =>
+  import("./RepoVitalitySection").then((m) => m.RepoVitalitySection),
+);
+
 /** Repeats the dialog's title; the rest of its copy loads with the dialog. */
 const SHARE_CARD_LABELS: Record<SupportedLocale, string> = {
   "zh-TW": "視覺分享卡",
@@ -1311,7 +1315,16 @@ export function TriageDrawer({
                 onLoadReadme={onLoadReadme}
               />
 
-              {/* 8. Everything a second look needs: closed by default */}
+              {/* 8. How well it is looked after. Nothing is known of a repository nobody fetched yet */}
+              {!isBlankRepo(repo) && (
+                <AppErrorBoundary key={`vitality:${repo.fullName}`} locale={locale}>
+                  <Suspense fallback={<div aria-hidden="true" className="min-h-[136px]" />}>
+                    <RepoVitalitySection repo={repo} locale={locale} />
+                  </Suspense>
+                </AppErrorBoundary>
+              )}
+
+              {/* 9. Everything a second look needs: closed by default */}
               {hasDetails && (
                 <details
                   key={repo.fullName}
