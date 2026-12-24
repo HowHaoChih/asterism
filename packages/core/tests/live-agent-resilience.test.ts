@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_AGENT_BUDGET,
   runBoundedAgent,
@@ -197,6 +197,24 @@ describe("time budget", () => {
     expect(sent[1].tools).toBeUndefined();
     expect(result).toMatchObject({ finalText: ANSWER, truncatedByBudget: true });
     expect(result.durationMs).toBeLessThan(600);
+  });
+
+  it("does not start another tool round when a timer fires a moment before the clock", async () => {
+    vi.useFakeTimers();
+    try {
+      const now = Date.now.bind(Date);
+      const start = now();
+      vi.spyOn(Date, "now").mockImplementation(() => (now() > start ? now() - 1 : start));
+      const { llm, sent } = mockLlm((turn) => (turn === 1 ? callTool() : say(ANSWER)));
+      const running = run(llm, probe(() => wait(2_000)), { timeoutMs: 600 });
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect((await running).finalText).toBe(ANSWER);
+      expect(sent).toHaveLength(2);
+      expect(sent[1].tools).toBeUndefined();
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
   });
 
   it("synthesizes when a tool round hangs in a transport that ignores the abort signal", async () => {

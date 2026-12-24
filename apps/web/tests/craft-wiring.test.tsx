@@ -185,7 +185,8 @@ describe("App wiring", () => {
     const demo = createDemoState();
     shell.state = { ...demo, newSignalRepos: Object.keys(demo.repos).slice(0, 3) };
     await openApp();
-    expect(shell.tray).toHaveBeenLastCalledWith(3, undefined);
+    // The rows can show before the effect that updates the tray has run.
+    await waitFor(() => expect(shell.tray).toHaveBeenLastCalledWith(3, undefined));
   });
 
   it("gives the drawer every star event", async () => {
