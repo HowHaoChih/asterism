@@ -153,6 +153,8 @@ export interface LearningPathStudioProps {
   locale: SupportedLocale;
   /** The starred library. */
   repos: readonly LearningPathSource[];
+  /** The path opens on the first of these topics the library can fill, else on the whole library. */
+  preferredTopics?: readonly string[];
   onSelectRepo?: (fullName: string) => void;
   onAddMany: (fullNames: readonly string[]) => BatchCounts;
   onClose: () => void;
@@ -162,6 +164,7 @@ export interface LearningPathStudioProps {
 export function LearningPathStudio({
   locale,
   repos,
+  preferredTopics,
   onSelectRepo,
   onAddMany,
   onClose,
@@ -169,11 +172,18 @@ export function LearningPathStudio({
   const strings = LEARNING_PATH_STUDIO_STRINGS[locale];
   const selectId = useId();
   const [now] = useState(() => new Date());
-  const [scopeId, setScopeId] = useState("library");
 
   const topics = useMemo(
     () => groupBy("topic", repos, (repo) => repo.topics ?? []).slice(0, MAX_TOPICS),
     [repos],
+  );
+  const [scopeId, setScopeId] = useState(
+    () =>
+      preferredTopics
+        ?.map((topic) => `topic:${topic.toLowerCase()}`)
+        // A path leaves archived projects out, so a topic needs at least one other.
+        .find((id) => topics.some((it) => it.id === id && it.repos.some((repo) => !repo.archived))) ??
+      "library",
   );
   const languages = useMemo(() => groupBy("language", repos, (repo) => [repo.language]), [repos]);
   const scope = [...topics, ...languages].find(({ id }) => id === scopeId);

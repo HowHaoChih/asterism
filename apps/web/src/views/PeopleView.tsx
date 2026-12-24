@@ -10,6 +10,7 @@ import {
   Fingerprint,
   IdentificationCard,
   Newspaper,
+  Path,
   ShareNetwork,
   UserPlus,
   Users,
@@ -100,6 +101,19 @@ const CURATOR_DIGEST_LABEL: Record<SupportedLocale, string> = {
   en: "Curator digest",
   ja: "ダイジェスト",
   ko: "큐레이션 다이제스트",
+};
+
+/** `React.lazy` too: the path builder, its dialog and their texts load on the first opening. */
+const LearningPathHost = lazyView(() =>
+  import("./people/LearningPathHost").then((m) => m.LearningPathHost),
+);
+
+const LEARNING_PATH_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "產生學習路徑",
+  "zh-CN": "生成学习路径",
+  en: "Build a learning path",
+  ja: "学習パスを作成",
+  ko: "학습 경로 만들기",
 };
 
 type PeopleSubTab = "following" | "discover" | "taste";
@@ -400,6 +414,7 @@ function PeopleViewInner({
   const [passportOpen, setPassportOpen] = useState(false);
   const [followPackOpen, setFollowPackOpen] = useState(false);
   const [digestOpen, setDigestOpen] = useState(false);
+  const [learningPathOpen, setLearningPathOpen] = useState(false);
   const excludedLogins = useMemo(
     () => [...Object.keys(excludedPeople), ...(excludedTastemakers ?? [])],
     [excludedPeople, excludedTastemakers],
@@ -638,6 +653,19 @@ function PeopleViewInner({
               isDemo={isDemo}
               me={githubLogin}
               onClose={() => setDigestOpen(false)}
+            />
+          </Suspense>
+        </AppErrorBoundary>
+      )}
+
+      {learningPathOpen && (
+        <AppErrorBoundary locale={locale} onClose={() => setLearningPathOpen(false)}>
+          <Suspense fallback={null}>
+            <LearningPathHost
+              locale={locale}
+              tasteTopics={fingerprint.topics.map((topic) => topic.label)}
+              onOpenRepo={onOpenRepo}
+              onClose={() => setLearningPathOpen(false)}
             />
           </Suspense>
         </AppErrorBoundary>
@@ -1378,6 +1406,19 @@ function PeopleViewInner({
                         />
                       ))}
                     </div>
+                  )}
+
+                  {fingerprint.topics.length > 0 && (
+                    <button
+                      type="button"
+                      data-testid="open-learning-path"
+                      aria-haspopup="dialog"
+                      onClick={() => setLearningPathOpen(true)}
+                      className="btn-secondary mt-4 h-8 px-3 text-[12.5px] [@media(hover:none)]:h-10"
+                    >
+                      <Path size={14} aria-hidden="true" className="shrink-0" />
+                      {LEARNING_PATH_LABEL[locale] ?? LEARNING_PATH_LABEL.en}
+                    </button>
                   )}
                 </div>
               </aside>
