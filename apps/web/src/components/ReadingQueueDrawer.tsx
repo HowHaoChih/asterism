@@ -23,6 +23,7 @@ import { useDialogFocus } from "../hooks/useDialogFocus";
 import { formatStars } from "../lib/format";
 import { getFocusTimerSession, subscribeFocusTimer } from "../store/focusTimer";
 import { FocusTimerClock } from "./FocusTimerClock";
+import { SpacedReviewSection } from "./SpacedReviewSection";
 import { StudyScheduleExportBar } from "./StudyScheduleExportBar";
 import type {
   ReadingQueueBatchResult,
@@ -558,6 +559,13 @@ export function ReadingQueueDrawer({
         )}
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5">
+          {items.length > 0 && (
+            <SpacedReviewSection
+              items={items}
+              locale={resolveReadingQueueLocale(locale)}
+              onSelectRepo={onSelectRepo}
+            />
+          )}
           {items.length === 0 ? (
             <div
               data-testid="reading-queue-empty"
