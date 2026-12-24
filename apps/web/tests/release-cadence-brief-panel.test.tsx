@@ -479,6 +479,23 @@ describe("project rows", () => {
     expect(screen.getByTestId("release-cadence-days").textContent).toContain("3 days");
   });
 
+  it("shows when the next release is expected, and that it is late", () => {
+    const next = (iso: unknown, locale = "en") => {
+      cleanup();
+      const row = profile({ fullName: "acme/next", nextExpectedReleaseIso: iso as string });
+      const report = { ...REPORT, evaluatedAt: "2026-06-10T08:00:00.000Z", profiles: [row], urgentSecurityRepos: [row] };
+      renderPanel({ report, locale });
+      return screen.queryByTestId("release-cadence-next")?.textContent;
+    };
+    expect(next("2026-06-20T00:00:00.000Z")).toBe("Next expected 2026-06-20");
+    expect(next("2026-06-10T00:00:00.000Z")).toBe("Next expected 2026-06-10");
+    expect(next("2026-06-01T00:00:00.000Z")).toBe("Next expected 2026-06-01 (overdue)");
+    const texts = ["en", "zh-TW", "zh-CN", "ja", "ko"].map((locale) => next("2026-06-01T00:00:00.000Z", locale));
+    expect(new Set(texts).size).toBe(5);
+    expect(next("2026-06-01T00:00:00.000Z", "fr")).toBe(texts[0]);
+    for (const none of [null, undefined, "", "soon", 5]) expect(next(none)).toBeUndefined();
+  });
+
   it("shows a dash for a median interval that is not a number", () => {
     renderPanel({
       report: {

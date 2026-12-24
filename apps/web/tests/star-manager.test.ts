@@ -143,7 +143,7 @@ describe("release radar", () => {
           items: [],
           seen: {
             "a/new": { lastSeenTag: "v1", previousTag: null, checkedAt: T3 },
-            "b/old": { lastSeenTag: "v3", previousTag: "v2", checkedAt: T1 },
+            "b/old": { lastSeenTag: "v3", previousTag: "v2", checkedAt: T1, releases: [{ tagName: "v3", publishedAt: T1 }] },
           },
         },
       },
@@ -151,7 +151,7 @@ describe("release radar", () => {
     );
     expect(planReleaseScan(state, 2)).toEqual([
       { fullName: "c/never", lastSeenTag: undefined, previousTag: undefined },
-      { fullName: "B/old", lastSeenTag: "v3", previousTag: "v2" },
+      { fullName: "B/old", lastSeenTag: "v3", previousTag: "v2", releases: [{ tagName: "v3", publishedAt: T1 }] },
     ]);
   });
 
@@ -189,6 +189,46 @@ describe("release radar", () => {
       "d/none": { lastSeenTag: null, previousTag: null, checkedAt: T3, fullName: "d/none" },
       "e/broken": { lastSeenTag: null, previousTag: null, checkedAt: T3, fullName: "e/broken" },
     });
+  });
+
+  it("stores the release history and keeps it when a later scan fails", () => {
+    const releases = [{ tagName: "v2.0.0", publishedAt: T2 }, { tagName: "v1.0.0", publishedAt: T1 }];
+    const scanned = applyReleaseScan(
+      live({}, ["A/a"]),
+      result({ items: [item("A/a")], seen: { "A/a": { lastSeenTag: "v2.0.0", previousTag: null, releases } } }),
+      T2,
+    );
+    expect(scanned.releaseRadar!.seen["a/a"].releases).toEqual(releases);
+    const failed = applyReleaseScan(scanned, result({ errors: [{ fullName: "A/a", reason: "network" }] }), T3);
+    expect(failed.releaseRadar!.seen["a/a"]).toMatchObject({ checkedAt: T3, releases });
+    // And across a restart.
+    const saved = JSON.parse(JSON.stringify(failed)) as AsterismState;
+    expect(migrateAndNormalizeState(saved).releaseRadar!.seen["a/a"].releases).toEqual(releases);
+  });
+
+  it("reads the history of saved data defensively", () => {
+    const load = (releases: unknown) =>
+      migrateAndNormalizeState({
+        version: 2,
+        releaseRadar: { items: [], seen: { "a/a": { lastSeenTag: "v1", previousTag: null, releases } } },
+      } as unknown as AsterismState).releaseRadar!.seen["a/a"];
+    // Data from before the history has no such field, and gets none.
+    for (const none of [undefined, null, "v1", 5, {}, [], [null, "v1", { tagName: "v1" }, { publishedAt: T1 }]]) {
+      expect(load(none)).toEqual({ lastSeenTag: "v1", previousTag: null });
+    }
+    expect(
+      load([
+        { tagName: "v2-rc", publishedAt: T2, prerelease: true, url: "javascript:alert(1)" },
+        { tagName: "v1", publishedAt: T1, prerelease: "yes" },
+        { tagName: "v1", publishedAt: T2 },
+        { tagName: "v0", publishedAt: "yesterday" },
+      ]).releases,
+    ).toEqual([
+      { tagName: "v2-rc", publishedAt: T2, prerelease: true },
+      { tagName: "v1", publishedAt: T1 },
+    ]);
+    const many = Array.from({ length: 5000 }, (_, i) => ({ tagName: `v${i}`, publishedAt: T1 }));
+    expect(load(many).releases).toHaveLength(6);
   });
 
   it("changes nothing when the scan was stopped before any answer", () => {

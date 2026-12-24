@@ -1,7 +1,7 @@
 import type { CurationRule } from "./curationRules.ts";
 import type { SupportedLocale } from "./i18n.ts";
 import type { SyncQueueState } from "./syncQueue.ts";
-import type { ReleaseRadarItem } from "./releaseRadar.ts";
+import type { ReleaseRadarHistoryEntry, ReleaseRadarItem } from "./releaseRadar.ts";
 import type { SavedLibraryView } from "./savedViews.ts";
 import type { RepoUsageStatus, StarCollection } from "./smartLists.ts";
 import type { StarHistoryMap } from "./starHistory.ts";
@@ -367,6 +367,8 @@ export interface ReleaseRadarSeen {
   checkedAt?: string;
   /** The name as GitHub spells it; the key is in lower case. Missing in older data. */
   fullName?: string;
+  /** A few recent releases, newest first. Missing in older data. */
+  releases?: ReleaseRadarHistoryEntry[];
 }
 
 export interface ReleaseRadarState {

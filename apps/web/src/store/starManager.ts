@@ -374,6 +374,7 @@ export function planReleaseScan(state: AsterismState, limit: number): ReleaseRad
       fullName,
       lastSeenTag: last?.lastSeenTag,
       previousTag: last?.previousTag,
+      releases: last?.releases,
     }));
 }
 

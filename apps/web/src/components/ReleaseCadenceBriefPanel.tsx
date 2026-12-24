@@ -109,6 +109,8 @@ export interface ReleaseCadenceBriefCopy {
   flags: { major: string; security: string; archived: string };
   medianInterval: string;
   daysSince: string;
+  nextExpected: string;
+  overdue: string;
   openDetails: string;
   empty: { urgent: string; major: string; stale: string; all: string };
   emptyTotal: string;
@@ -159,6 +161,8 @@ const COPY: Record<string, ReleaseCadenceBriefCopy> = {
     flags: { major: "主版跳升", security: "資安", archived: "已封存" },
     medianInterval: "中位發布間隔",
     daysSince: "距上次發布",
+    nextExpected: "下次預估",
+    overdue: "已逾期",
     openDetails: "開啟專案",
     empty: {
       urgent: "本週沒有資安急件，所有追蹤中的專案都已落在安全版本上。",
@@ -208,6 +212,8 @@ const COPY: Record<string, ReleaseCadenceBriefCopy> = {
     flags: { major: "主版本跳升", security: "安全", archived: "已归档" },
     medianInterval: "中位发布间隔",
     daysSince: "距上次发布",
+    nextExpected: "下次预估",
+    overdue: "已逾期",
     openDetails: "打开项目",
     empty: {
       urgent: "本周没有安全急件，所有追踪中的项目都已落在安全版本上。",
@@ -257,6 +263,8 @@ const COPY: Record<string, ReleaseCadenceBriefCopy> = {
     flags: { major: "Major jump", security: "Security", archived: "Archived" },
     medianInterval: "Median interval",
     daysSince: "Days since release",
+    nextExpected: "Next expected",
+    overdue: "overdue",
     openDetails: "Open project",
     empty: {
       urgent: "No security emergencies this week. Every tracked project sits on a safe release.",
@@ -278,7 +286,7 @@ const COPY: Record<string, ReleaseCadenceBriefCopy> = {
   ja: {
     title: "週次のアップグレード保守リスクブリーフ",
     subtitle:
-      "追跡中のプロジェクトをリリースリズム順に整理します。まずセキュリティの緊急対応、次にメジャーバージョン提高到、最後に長期の更新停止を確認します。",
+      "追跡中のプロジェクトをリリースリズム順に整理します。まずセキュリティの緊急対応、次にメジャーバージョンの更新、最後に長期の更新停止を確認します。",
     kpiAriaLabel: "リリース概況",
     kpiTotal: "追跡プロジェクト",
     kpiUrgent: "セキュリティ緊急",
@@ -291,7 +299,7 @@ const COPY: Record<string, ReleaseCadenceBriefCopy> = {
     copyFailedStatus: "コピーに失敗しました。ダウンロードしてください。",
     tabsAriaLabel: "アップグレード表示",
     tabUrgent: "セキュリティ緊急",
-    tabMajor: "メジャーバージョン提高到",
+    tabMajor: "メジャーバージョン更新",
     tabStale: "更新停止の監査",
     tabAll: "全プロジェクト",
     cadenceFilterLabel: "リリースリズムの絞り込み",
@@ -306,17 +314,19 @@ const COPY: Record<string, ReleaseCadenceBriefCopy> = {
     flags: { major: "メジャー更新", security: "セキュリティ", archived: "アーカイブ済み" },
     medianInterval: "リリース間隔の中央値",
     daysSince: "最終リリースから",
+    nextExpected: "次回予定",
+    overdue: "予定超過",
     openDetails: "プロジェクトを開く",
     empty: {
       urgent: "今週のセキュリティ緊急案件はありません。追跡中のプロジェクトはすべて安全な版です。",
       major: "メジャーアップグレードが必要なプロジェクトはありません。現在のままで問題ありません。",
-      stale: "更新停止が長俸のプロジェクトはありません。リリースリズムは健全です。",
+      stale: "長期間更新が止まっているプロジェクトはありません。リリースリズムは健全です。",
       all: "追跡中のプロジェクトがまだないため、リリースリズムを整理できません。",
     },
     emptyTotal: "追跡中のプロジェクトはまだありません。スターを付けると週次のブリーフが表示されます。",
     briefTitle: "週次のアップグレード保守リスクブリーフ",
     sectionUrgent: "セキュリティ緊急",
-    sectionMajor: "メジャーバージョン提高到",
+    sectionMajor: "メジャーバージョン更新",
     sectionStale: "長期更新停止の監査",
     sectionAll: "全プロジェクトのリリースリズム",
     none: "（今週は該当なし）",
@@ -355,6 +365,8 @@ const COPY: Record<string, ReleaseCadenceBriefCopy> = {
     flags: { major: "메이저 점프", security: "보안", archived: "보관됨" },
     medianInterval: "릴리스 간격 중앙값",
     daysSince: "최근 릴리스 이후",
+    nextExpected: "다음 예상",
+    overdue: "예상일 지남",
     openDetails: "프로젝트 열기",
     empty: {
       urgent: "이번 주 보안 긴급 항목이 없습니다. 추적 중인 프로젝트는 모두 안전한 버전입니다.",
@@ -464,10 +476,24 @@ function repoLink(fullName: string): string {
   return `[${fullName}](${GITHUB_BASE}${owner}/${name})`;
 }
 
+/** The day the next release is expected, marked when it already passed. Empty without an estimate. */
+function nextExpectedText(
+  profile: RepoReleaseCadenceProfileView,
+  copy: ReleaseCadenceBriefCopy,
+  evaluatedAt: string | undefined,
+): string {
+  const iso = profile.nextExpectedReleaseIso;
+  const day = typeof iso === "string" ? iso.slice(0, 10) : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return "";
+  const overdue = typeof evaluatedAt === "string" && day < evaluatedAt.slice(0, 10);
+  return `${copy.nextExpected} ${day}${overdue ? ` (${copy.overdue})` : ""}`;
+}
+
 /** One line of the brief for one repository. */
 function markdownRow(
   profile: RepoReleaseCadenceProfileView,
   copy: ReleaseCadenceBriefCopy,
+  evaluatedAt: string | undefined,
 ): string {
   const parts: string[] = [repoLink(profile.fullName)];
   const tag = typeof profile.latestStableTag === "string" ? profile.latestStableTag.trim() : "";
@@ -477,6 +503,8 @@ function markdownRow(
   if (median !== MISSING) parts.push(`${safeText(copy.medianInterval)} ${safeText(copy.days(Number(median)))}`);
   const since = formatCadenceDays(profile.daysSinceLastRelease);
   if (since !== MISSING) parts.push(`${safeText(copy.daysSince)} ${safeText(copy.days(Number(since)))}`);
+  const next = nextExpectedText(profile, copy, evaluatedAt);
+  if (next) parts.push(safeText(next));
   if (profile.majorJumpPending) parts.push(safeText(copy.flags.major));
   if (profile.securityFlagged) parts.push(safeText(copy.flags.security));
   if (profile.archived) parts.push(safeText(copy.flags.archived));
@@ -533,7 +561,7 @@ export function buildFallbackMarkdown(
     if (rows.length === 0) {
       lines.push(`- ${safeText(copy.none)}`);
     } else {
-      for (const profile of rows) lines.push(markdownRow(profile, copy));
+      for (const profile of rows) lines.push(markdownRow(profile, copy, report?.evaluatedAt));
     }
     lines.push("");
   };
@@ -556,13 +584,15 @@ function pickInitialTab(report: WeeklyUpgradeBriefReportView | undefined): Caden
 interface RepoRowProps {
   profile: RepoReleaseCadenceProfileView;
   copy: ReleaseCadenceBriefCopy;
+  evaluatedAt: string | undefined;
   onSelectRepo?: (fullName: string) => void;
 }
 
-function RepoRow({ profile, copy, onSelectRepo }: RepoRowProps) {
+function RepoRow({ profile, copy, evaluatedAt, onSelectRepo }: RepoRowProps) {
   const [owner, name] = profile.fullName.split("/", 2);
   const median = formatCadenceDays(profile.medianIntervalDays);
   const since = formatCadenceDays(profile.daysSinceLastRelease);
+  const next = nextExpectedText(profile, copy, evaluatedAt);
   const tag = typeof profile.latestStableTag === "string" ? profile.latestStableTag.trim() : "";
   return (
     <li
@@ -620,6 +650,7 @@ function RepoRow({ profile, copy, onSelectRepo }: RepoRowProps) {
         <span data-testid="release-cadence-days">
           {copy.daysSince} {since === MISSING ? MISSING : copy.days(Number(since))}
         </span>
+        {next ? <span data-testid="release-cadence-next">{next}</span> : null}
         {profile.majorJumpPending ? (
           <span
             className="shrink-0 rounded-[var(--radius-xs)] px-2 py-0.5 text-[11.5px]"
@@ -979,6 +1010,7 @@ function ReleaseCadenceBriefPanelInner({
                 key={profile.fullName}
                 profile={profile}
                 copy={copy}
+                evaluatedAt={report?.evaluatedAt}
                 onSelectRepo={onSelectRepo}
               />
             ))}

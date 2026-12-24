@@ -22,6 +22,7 @@ import {
   type LlmProtocol,
   type LlmProviderPresetId,
   type ReleaseImpact,
+  type ReleaseRadarHistoryEntry,
   type ReleaseRadarItem,
   type ReleaseRadarSeen,
   type ReleaseRadarState,
@@ -32,6 +33,7 @@ import {
   normalizeSavedViews,
   normalizeStarHistory,
   normalizeSyncQueueState,
+  RELEASE_HISTORY_LIMIT,
   type StarCollection,
   type StarEvent,
   type SuggestedPerson,
@@ -337,17 +339,34 @@ function normalizeReleaseItem(value: unknown): ReleaseRadarItem | null {
   };
 }
 
+/** Undefined unless at least one release can be read, as in data from before the history. */
+function normalizeReleaseHistory(value: unknown): ReleaseRadarHistoryEntry[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: ReleaseRadarHistoryEntry[] = [];
+  for (const entry of value) {
+    if (out.length >= RELEASE_HISTORY_LIMIT) break;
+    if (!isPlainRecord(entry)) continue;
+    const tagName = asString(entry.tagName, "");
+    const publishedAt = asIsoDate(entry.publishedAt);
+    if (!tagName || !publishedAt || out.some((known) => known.tagName === tagName)) continue;
+    out.push(entry.prerelease === true ? { tagName, publishedAt, prerelease: true } : { tagName, publishedAt });
+  }
+  return out.length ? out : undefined;
+}
+
 function normalizeReleaseSeen(value: unknown): ReleaseRadarSeen | undefined {
   // A bare tag is accepted as shorthand.
   if (typeof value === "string") return { lastSeenTag: value || null, previousTag: null };
   if (!isPlainRecord(value)) return undefined;
   const checkedAt = asIsoDate(value.checkedAt);
   const fullName = asString(value.fullName, "").trim();
+  const releases = normalizeReleaseHistory(value.releases);
   return {
     lastSeenTag: asString(value.lastSeenTag, "") || null,
     previousTag: asString(value.previousTag, "") || null,
     ...(checkedAt ? { checkedAt } : {}),
     ...(REPO_FULL_NAME_RE.test(fullName) ? { fullName } : {}),
+    ...(releases ? { releases } : {}),
   };
 }
 
