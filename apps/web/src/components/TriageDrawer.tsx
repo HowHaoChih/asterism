@@ -87,6 +87,10 @@ const DecisionScorecardSection = lazyView(() =>
   import("./DecisionScorecardSection").then((m) => m.DecisionScorecardSection),
 );
 
+const StackManifestSection = lazyView(() =>
+  import("./StackManifestSection").then((m) => m.StackManifestSection),
+);
+
 /** Repeats the dialog's title; the rest of its copy loads with the dialog. */
 const SHARE_CARD_LABELS: Record<SupportedLocale, string> = {
   "zh-TW": "視覺分享卡",
@@ -1357,7 +1361,22 @@ export function TriageDrawer({
                 </AppErrorBoundary>
               )}
 
-              {/* 11. Everything a second look needs: closed by default */}
+              {/* 11. Which projects of the library the reader's own project depends on */}
+              {repos && libraryRepos && openSimilar && (
+                <AppErrorBoundary key={`stack:${repo.fullName}`} locale={locale}>
+                  <Suspense fallback={<div aria-hidden="true" className="min-h-[126px] sm:min-h-[72px]" />}>
+                    <StackManifestSection
+                      repoFullName={repo.fullName}
+                      repos={repos}
+                      libraryRepos={libraryRepos}
+                      locale={locale}
+                      onOpenRepo={openSimilar}
+                    />
+                  </Suspense>
+                </AppErrorBoundary>
+              )}
+
+              {/* 12. Everything a second look needs: closed by default */}
               {hasDetails && (
                 <details
                   key={repo.fullName}

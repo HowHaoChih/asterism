@@ -1,10 +1,13 @@
 import { useMemo } from "react";
-import { matchManifestAgainstLibrary, type SupportedLocale } from "@asterism/core";
+import {
+  matchManifestAgainstLibrary,
+  type StackStarredRepoInput,
+  type SupportedLocale,
+} from "@asterism/core";
 import {
   StackManifestModal,
   type StackManifestReportView,
 } from "../../components/StackManifestModal";
-import type { LibraryEntry } from "./model";
 
 /**
  * The search text for a dependency nobody tracks: `owner/repo` where the name holds one, since
@@ -19,9 +22,10 @@ export function dependencyQuery(name: string): string {
 interface StackManifestHostProps {
   locale: SupportedLocale;
   /** The whole library, whatever the list on screen. */
-  entries: readonly LibraryEntry[];
+  entries: readonly StackStarredRepoInput[];
   onOpen: (fullName: string) => void;
-  onSearch: (query: string) => void;
+  /** Searches for an untracked dependency. Without it the dialog only lists them. */
+  onSearch?: (query: string) => void;
   onClose: () => void;
 }
 
@@ -51,10 +55,13 @@ export function StackManifestHost({
         onClose();
         onOpen(fullName);
       }}
-      onSearchUntracked={(name) => {
-        onClose();
-        onSearch(dependencyQuery(name));
-      }}
+      onSearchUntracked={
+        onSearch &&
+        ((name) => {
+          onClose();
+          onSearch(dependencyQuery(name));
+        })
+      }
       onClose={onClose}
     />
   );
