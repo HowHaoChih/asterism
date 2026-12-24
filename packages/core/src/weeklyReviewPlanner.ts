@@ -12,6 +12,8 @@
  * - A plan can be carried over. Actions planned earlier in the week keep their place, and an
  *   action whose cause is gone (the note was written, the project unstarred) counts as done
  *   instead of being replaced by the next one from the backlog. The checklist therefore ends.
+ * - Projects with a spaced review follow its schedule. The waiting times of the reading queue only
+ *   serve the projects, and the callers, without one.
  * - Unusable dates, NaN and malformed names degrade quietly, and records are keyed with Maps,
  *   so a repository called "__proto__" is a plain key.
  * - The Markdown summary holds counts, minutes and progress only. No repository name, note text,
@@ -28,6 +30,12 @@ import {
   VITALITY_AT_RISK_SCORE,
   VITALITY_STALE_DAYS,
 } from "./repoVitalityScore.ts";
+import {
+  buildSpacedReviewPlan,
+  spacedReviewLabels,
+  type SpacedReviewEntry,
+  type SpacedReviewItemInput,
+} from "./spacedReview.ts";
 import { detectDeprecationSignal } from "./starHealth.ts";
 
 /* ------------------------------------------------------------------ *
@@ -37,11 +45,15 @@ import { detectDeprecationSignal } from "./starHealth.ts";
 export const WEEKLY_REVIEW_LOCALES = ["zh-TW", "zh-CN", "en", "ja", "ko"] as const;
 export type WeeklyReviewLocale = CurationHabitLocale;
 
-/** The sections of a plan, in the order they are walked through. */
-export const WEEKLY_REVIEW_SECTIONS = ["queue", "notes", "stale", "risk"] as const;
+/**
+ * The sections of a plan, in the order they are walked through. `review` needs spaced reviews in
+ * the snapshot; `queue` is left out when they already cover the whole reading queue.
+ */
+export const WEEKLY_REVIEW_SECTIONS = ["review", "queue", "notes", "stale", "risk"] as const;
 export type WeeklyReviewSectionId = (typeof WEEKLY_REVIEW_SECTIONS)[number];
 
 export const WEEKLY_REVIEW_REASONS = [
+  "review_due",
   "queue_reading",
   "queue_waiting",
   "missing_decision",
@@ -106,11 +118,19 @@ export interface WeeklyReviewQueueInput {
 export interface WeeklyReviewSnapshot {
   projects?: readonly WeeklyReviewProjectInput[] | null;
   queue?: readonly WeeklyReviewQueueInput[] | null;
+  /**
+   * The projects that take part in spaced review, with what is stored about them. A project in
+   * this list follows its schedule and not the waiting times of the reading queue. Without the
+   * list the plan has no `review` section.
+   */
+  spacedReviews?: readonly SpacedReviewItemInput[] | null;
 }
 
 export interface WeeklyReviewOptions {
   /** The "now" of the plan. Defaults to the current time. */
   referenceDate?: Date | string | number | null;
+  /** Minutes east of UTC. Decides on which day a spaced review is due; weeks stay in UTC. */
+  utcOffsetMinutes?: number;
   /** `zh-TW`, `zh-CN`, `en`, `ja` or `ko`; anything else falls back to English. */
   locale?: string | null;
   /** Action ids planned earlier this week; they keep their place in the plan. */
@@ -149,6 +169,13 @@ export interface WeeklyReviewAction {
   resolved: boolean;
 }
 
+/** Spaced reviews by the day they are due, planned or not. */
+export interface WeeklyReviewDueCounts {
+  overdue: number;
+  dueToday: number;
+  laterThisWeek: number;
+}
+
 export interface WeeklyReviewSection {
   id: WeeklyReviewSectionId;
   title: string;
@@ -159,13 +186,15 @@ export interface WeeklyReviewSection {
   /** Open candidates that did not fit into this week's plan. */
   leftOutCount: number;
   estimatedMinutes: number;
+  /** Only in the `review` section. */
+  dueCounts?: WeeklyReviewDueCounts;
 }
 
 export interface WeeklyReviewPlan extends WeeklyReviewWeek {
   locale: WeeklyReviewLocale;
   /** Reference time as an ISO timestamp. */
   referenceDate: string;
-  /** True when there is neither a project nor a queue entry to look at. */
+  /** True when there is no project, queue entry or spaced review to look at. */
   isEmpty: boolean;
   projectCount: number;
   sections: WeeklyReviewSection[];
@@ -199,6 +228,7 @@ const WEEK_MS = DAY_MS * 7;
 
 /** Open actions planned per section and week. */
 export const WEEKLY_REVIEW_SECTION_LIMITS: Readonly<Record<WeeklyReviewSectionId, number>> = {
+  review: 5,
   queue: 3,
   notes: 5,
   stale: 5,
@@ -221,6 +251,7 @@ const MAX_NAME_LENGTH = 140;
 const MAX_TAG_LENGTH = 60;
 
 const SECTION_OF: Record<WeeklyReviewReason, WeeklyReviewSectionId> = {
+  review_due: "review",
   queue_reading: "queue",
   queue_waiting: "queue",
   missing_decision: "notes",
@@ -234,6 +265,7 @@ const SECTION_OF: Record<WeeklyReviewReason, WeeklyReviewSectionId> = {
 };
 
 const MINUTES: Record<WeeklyReviewReason, number> = {
+  review_due: 5,
   queue_reading: 20,
   queue_waiting: 15,
   missing_decision: 3,
@@ -248,6 +280,7 @@ const MINUTES: Record<WeeklyReviewReason, number> = {
 
 const BASE_PRIORITY: Record<WeeklyReviewReason, number> = {
   security_release: 88,
+  review_due: 72,
   queue_reading: 70,
   breaking_release: 62,
   archived: 56,
@@ -268,6 +301,8 @@ const USAGE_BONUS = new Map<string, number>([
 const FRESH_STAR_BONUS = 14;
 /** Due later this week: it belongs in the plan, but behind what is already late. */
 const NOT_YET_DUE_PENALTY = 20;
+/** Keeps a review that is long overdue behind a security release. */
+const MAX_REVIEW_OVERDUE_BONUS = 10;
 
 /* ------------------------------------------------------------------ *
  * Locale copy
@@ -286,6 +321,12 @@ interface WeeklyReviewCopy {
     released: (date: string) => string;
     vitality: (score: number) => string;
     resolved: string;
+  };
+  dueCounts: {
+    overdue: (count: number) => string;
+    dueToday: (count: number) => string;
+    laterThisWeek: (count: number) => string;
+    separator: string;
   };
   markdown: {
     week: (key: string, start: string, end: string) => string;
@@ -306,12 +347,18 @@ const COPY: Record<WeeklyReviewLocale, WeeklyReviewCopy> = {
   "zh-TW": {
     title: "每週回顧計畫",
     sections: {
+      review: {
+        title: "到期的複習",
+        description:
+          "間隔複習排在本週結束前的專案。在研讀清單評分後，這裡就算完成。",
+      },
       queue: { title: "到期的研讀項目", description: "本週結束前該回頭看的研讀清單項目。" },
       notes: { title: "補上筆記與決定", description: "還沒決定去留，或留下了卻沒寫原因的專案。" },
       stale: { title: "封存與停滯", description: "已封存、宣告停止維護，或超過一年沒有推送的專案。" },
       risk: { title: "維護與發布風險", description: "近兩週的安全性或重大更新，以及生命力偏低的專案。" },
     },
     actions: {
+      review_due: "再看一眼，選出還記得多少",
       queue_reading: "接續讀完，或標記為完成",
       queue_waiting: "開始閱讀，或移出研讀清單",
       missing_decision: "決定保留或略過",
@@ -333,6 +380,12 @@ const COPY: Record<WeeklyReviewLocale, WeeklyReviewCopy> = {
       vitality: (score) => `生命力 ${score} / 100`,
       resolved: "已不需處理",
     },
+    dueCounts: {
+      overdue: (count) => `${count} 個已逾期`,
+      dueToday: (count) => `${count} 個今天到期`,
+      laterThisWeek: (count) => `${count} 個本週稍後到期`,
+      separator: "，",
+    },
     markdown: {
       week: (key, start, end) => `週次：${key}（${start} 至 ${end}）`,
       progress: (done, total, percent) => `進度：${done} / ${total}（${percent}%）`,
@@ -350,12 +403,18 @@ const COPY: Record<WeeklyReviewLocale, WeeklyReviewCopy> = {
   "zh-CN": {
     title: "每周回顾计划",
     sections: {
+      review: {
+        title: "到期的复习",
+        description:
+          "间隔复习排在本周结束前的项目。在研读清单评分后，这里就算完成。",
+      },
       queue: { title: "到期的研读项目", description: "本周结束前该回头看的研读清单项目。" },
       notes: { title: "补上笔记与决定", description: "还没决定去留，或留下了却没写原因的项目。" },
       stale: { title: "归档与停滞", description: "已归档、宣布停止维护，或超过一年没有推送的项目。" },
       risk: { title: "维护与发布风险", description: "近两周的安全或重大更新，以及生命力偏低的项目。" },
     },
     actions: {
+      review_due: "再看一眼，选出还记得多少",
       queue_reading: "接着读完，或标记为完成",
       queue_waiting: "开始阅读，或移出研读清单",
       missing_decision: "决定保留或略过",
@@ -377,6 +436,12 @@ const COPY: Record<WeeklyReviewLocale, WeeklyReviewCopy> = {
       vitality: (score) => `生命力 ${score} / 100`,
       resolved: "已无需处理",
     },
+    dueCounts: {
+      overdue: (count) => `${count} 个已逾期`,
+      dueToday: (count) => `${count} 个今天到期`,
+      laterThisWeek: (count) => `${count} 个本周稍后到期`,
+      separator: "，",
+    },
     markdown: {
       week: (key, start, end) => `周次：${key}（${start} 至 ${end}）`,
       progress: (done, total, percent) => `进度：${done} / ${total}（${percent}%）`,
@@ -394,6 +459,11 @@ const COPY: Record<WeeklyReviewLocale, WeeklyReviewCopy> = {
   en: {
     title: "Weekly review plan",
     sections: {
+      review: {
+        title: "Reviews due",
+        description:
+          "Spaced reviews that come up before the week ends. Grading one in the reading queue completes it here.",
+      },
       queue: {
         title: "Reading due",
         description: "Reading-queue projects to return to before the week ends.",
@@ -413,6 +483,7 @@ const COPY: Record<WeeklyReviewLocale, WeeklyReviewCopy> = {
       },
     },
     actions: {
+      review_due: "Look at it again and grade how well you remember it",
       queue_reading: "Finish reading it, or mark it done",
       queue_waiting: "Start reading it, or drop it from the queue",
       missing_decision: "Decide whether to keep or skip it",
@@ -434,6 +505,12 @@ const COPY: Record<WeeklyReviewLocale, WeeklyReviewCopy> = {
       vitality: (score) => `Vitality ${score} / 100`,
       resolved: "No longer needs attention",
     },
+    dueCounts: {
+      overdue: (count) => `${count} overdue`,
+      dueToday: (count) => `${count} due today`,
+      laterThisWeek: (count) => `${count} due later this week`,
+      separator: ", ",
+    },
     markdown: {
       week: (key, start, end) => `Week: ${key} (${start} to ${end})`,
       progress: (done, total, percent) => `Progress: ${done} / ${total} (${percent}%)`,
@@ -451,6 +528,11 @@ const COPY: Record<WeeklyReviewLocale, WeeklyReviewCopy> = {
   ja: {
     title: "週次レビュー計画",
     sections: {
+      review: {
+        title: "期限の来た復習",
+        description:
+          "今週中に期限が来る間隔復習です。読書キューで評価すると、ここでも完了になります。",
+      },
       queue: { title: "期限の来た読書", description: "今週中に見直したい読書キューのプロジェクト。" },
       notes: {
         title: "メモと判断の補完",
@@ -466,6 +548,7 @@ const COPY: Record<WeeklyReviewLocale, WeeklyReviewCopy> = {
       },
     },
     actions: {
+      review_due: "もう一度見て、どれくらい覚えているかを選ぶ",
       queue_reading: "続きを読み終えるか、完了にする",
       queue_waiting: "読み始めるか、キューから外す",
       missing_decision: "残すか見送るかを決める",
@@ -487,6 +570,12 @@ const COPY: Record<WeeklyReviewLocale, WeeklyReviewCopy> = {
       vitality: (score) => `生命力 ${score} / 100`,
       resolved: "対応は不要になりました",
     },
+    dueCounts: {
+      overdue: (count) => `期限切れ ${count} 件`,
+      dueToday: (count) => `今日が期限 ${count} 件`,
+      laterThisWeek: (count) => `今週これから ${count} 件`,
+      separator: "、",
+    },
     markdown: {
       week: (key, start, end) => `週：${key}（${start} 〜 ${end}）`,
       progress: (done, total, percent) => `進捗：${done} / ${total}（${percent}%）`,
@@ -504,6 +593,11 @@ const COPY: Record<WeeklyReviewLocale, WeeklyReviewCopy> = {
   ko: {
     title: "주간 리뷰 계획",
     sections: {
+      review: {
+        title: "기한이 된 복습",
+        description:
+          "이번 주 안에 돌아오는 간격 복습입니다. 독서 큐에서 평가하면 여기서도 완료됩니다.",
+      },
       queue: { title: "기한이 된 읽기", description: "이번 주 안에 다시 볼 독서 큐 프로젝트입니다." },
       notes: {
         title: "메모와 결정 채우기",
@@ -519,6 +613,7 @@ const COPY: Record<WeeklyReviewLocale, WeeklyReviewCopy> = {
       },
     },
     actions: {
+      review_due: "다시 살펴보고 얼마나 기억나는지 고르기",
       queue_reading: "마저 읽거나 완료로 표시하기",
       queue_waiting: "읽기 시작하거나 큐에서 빼기",
       missing_decision: "유지할지 건너뛸지 결정하기",
@@ -539,6 +634,12 @@ const COPY: Record<WeeklyReviewLocale, WeeklyReviewCopy> = {
       released: (date) => `${date} 릴리스`,
       vitality: (score) => `생명력 ${score} / 100`,
       resolved: "더 이상 처리할 필요 없음",
+    },
+    dueCounts: {
+      overdue: (count) => `기한 지남 ${count}개`,
+      dueToday: (count) => `오늘 복습 ${count}개`,
+      laterThisWeek: (count) => `이번 주 남은 복습 ${count}개`,
+      separator: ", ",
     },
     markdown: {
       week: (key, start, end) => `주간: ${key} (${start} ~ ${end})`,
@@ -732,8 +833,70 @@ function makeCandidate(
   };
 }
 
+interface ReviewReading {
+  candidates: Candidate[];
+  counts: WeeklyReviewDueCounts;
+  /** Every project with a schedule, due or not. */
+  scheduled: Set<string>;
+}
+
+/**
+ * Spaced reviews that are due by the end of the week. The engine in spacedReview.ts reads the
+ * records and decides on the days, so the plan never disagrees with the reading queue.
+ */
+function reviewCandidates(
+  input: readonly SpacedReviewItemInput[],
+  projects: ReadonlyMap<string, Project>,
+  nowMs: number,
+  week: WeeklyReviewWeek,
+  { locale, utcOffsetMinutes }: { locale: WeeklyReviewLocale; utcOffsetMinutes?: number },
+): ReviewReading {
+  const labels = spacedReviewLabels(locale);
+  const items = input.filter((item) => isRecord(item) && cleanFullName(item.fullName) !== null);
+  const plan = buildSpacedReviewPlan(items, { referenceDate: new Date(nowMs), utcOffsetMinutes });
+  const later = plan.upcoming.filter(
+    // Graded this week: the work is done, even if a short interval ends before Sunday.
+    ({ dueOn, lastReviewedOn }) =>
+      dueOn <= week.weekEnd && (lastReviewedOn === null || lastReviewedOn < week.weekStart),
+  );
+
+  const toCandidate = (entry: SpacedReviewEntry, index: number): Candidate => {
+    const key = entry.fullName.toLowerCase();
+    const project = projects.get(key);
+    const due =
+      entry.bucket === "overdue"
+        ? labels.overdueBy(-entry.daysUntilDue)
+        : entry.bucket === "dueToday"
+          ? labels.buckets.dueToday
+          : labels.dueOn(entry.dueOn);
+    const last = entry.lastReviewedOn ? labels.lastReviewed(entry.lastReviewedOn) : labels.neverReviewed;
+    return makeCandidate("review_due", { key, fullName: project?.fullName ?? entry.fullName }, {
+      detail: `${due} · ${last}`,
+      bonus:
+        usageBonus(project) +
+        (entry.bucket === "upcoming"
+          ? -NOT_YET_DUE_PENALTY
+          : Math.min(MAX_REVIEW_OVERDUE_BONUS, -entry.daysUntilDue / 3)),
+      // The engine sorts by day, memory and notes; equal priorities keep that order.
+      weight: -index,
+    });
+  };
+  return {
+    candidates: [...plan.overdue, ...plan.dueToday, ...later].map(toCandidate),
+    counts: {
+      overdue: plan.overdue.length,
+      dueToday: plan.dueToday.length,
+      laterThisWeek: later.length,
+    },
+    scheduled: new Set(
+      [...plan.overdue, ...plan.dueToday, ...plan.upcoming].map((entry) => entry.fullName.toLowerCase()),
+    ),
+  };
+}
+
 function queueCandidates(
   input: WeeklyReviewSnapshot["queue"],
+  scheduled: ReadonlySet<string> | undefined,
   projects: ReadonlyMap<string, Project>,
   nowMs: number,
   weekEndMs: number,
@@ -747,7 +910,7 @@ function queueCandidates(
     if (!fullName || seen.has(fullName.toLowerCase())) continue;
     const key = fullName.toLowerCase();
     seen.add(key);
-    if (entry.status === "done") continue;
+    if (entry.status === "done" || scheduled?.has(key)) continue;
 
     const reading = entry.status === "reading";
     const added = timeOf(entry.addedAt);
@@ -942,10 +1105,24 @@ export function buildWeeklyReviewPlan(
   const weekStartMs = startOfWeek(nowMs);
 
   const projects = readProjects(snapshot?.projects);
-  const queue = queueCandidates(snapshot?.queue, projects, nowMs, weekStartMs + WEEK_MS, copy);
-  const isEmpty = projects.size === 0 && queue.entryCount === 0;
+  const reviews = Array.isArray(snapshot?.spacedReviews)
+    ? reviewCandidates(snapshot.spacedReviews, projects, nowMs, week, {
+        locale,
+        utcOffsetMinutes: options.utcOffsetMinutes,
+      })
+    : null;
+  const queue = queueCandidates(
+    snapshot?.queue,
+    reviews?.scheduled,
+    projects,
+    nowMs,
+    weekStartMs + WEEK_MS,
+    copy,
+  );
+  const isEmpty = projects.size === 0 && queue.entryCount === 0 && !reviews?.scheduled.size;
 
   const bySection: Record<WeeklyReviewSectionId, Candidate[]> = {
+    review: reviews?.candidates ?? [],
     queue: queue.candidates,
     notes: [],
     stale: [],
@@ -971,8 +1148,14 @@ export function buildWeeklyReviewPlan(
     if (note) bySection.notes.push(note);
   }
 
-  const recentlyDone = new Set(listOf(options.recentlyDoneActionIds));
+  const recentlyDone = new Set(
+    // A review that is due again is not the same advice twice: its schedule asked for it.
+    listOf(options.recentlyDoneActionIds).filter(
+      (id) => parseWeeklyReviewActionId(id)?.reason !== "review_due",
+    ),
+  );
   const planned: Record<WeeklyReviewSectionId, Array<[string, ParsedActionId]>> = {
+    review: [],
     queue: [],
     notes: [],
     stale: [],
@@ -981,11 +1164,21 @@ export function buildWeeklyReviewPlan(
   if (!isEmpty) {
     for (const id of new Set(listOf(options.plannedActionIds))) {
       const parsed = parseWeeklyReviewActionId(id);
-      if (parsed) planned[SECTION_OF[parsed.reason]].push([id, parsed]);
+      if (!parsed) continue;
+      const sectionId = SECTION_OF[parsed.reason];
+      // Planned from the queue before the project had a schedule: its review stands for it now.
+      if (sectionId === "queue" && reviews?.scheduled.has(parsed.key)) continue;
+      planned[sectionId].push([id, parsed]);
     }
   }
+  const shown = WEEKLY_REVIEW_SECTIONS.filter((id) => {
+    if (id === "review") return reviews !== null;
+    // Next to spaced reviews the queue only matters for projects without a schedule.
+    if (id === "queue") return !reviews || bySection.queue.length > 0 || planned.queue.length > 0;
+    return true;
+  });
 
-  const sections = WEEKLY_REVIEW_SECTIONS.map((id): WeeklyReviewSection => {
+  const sections = shown.map((id): WeeklyReviewSection => {
     const limit = WEEKLY_REVIEW_SECTION_LIMITS[id];
     const candidates = bySection[id].sort(
       (a, b) =>
@@ -1016,6 +1209,7 @@ export function buildWeeklyReviewPlan(
       totalCandidates: candidates.length,
       leftOutCount: candidates.length - actions.filter((action) => !action.resolved).length,
       estimatedMinutes: actions.reduce((sum, action) => sum + action.estimatedMinutes, 0),
+      ...(id === "review" && reviews ? { dueCounts: reviews.counts } : {}),
     };
   });
 
@@ -1099,13 +1293,27 @@ export function computeWeeklyReviewProgress(
 ): WeeklyReviewProgress {
   const done = new Set(completedActionIds ?? []);
   const sections = {} as Record<WeeklyReviewSectionId, WeeklyReviewTally>;
-  for (const section of plan.sections) sections[section.id] = tally(section.actions, done);
+  // A section that is not in the plan counts as empty.
+  for (const id of WEEKLY_REVIEW_SECTIONS) {
+    sections[id] = tally(plan.sections.find((section) => section.id === id)?.actions ?? [], done);
+  }
   return { ...tally(plan.actions, done), focus: tally(plan.focus, done), sections };
 }
 
 /* ------------------------------------------------------------------ *
  * Markdown
  * ------------------------------------------------------------------ */
+
+/** "2 overdue, 1 due today": only what there is, and an empty string for nothing. */
+export function formatWeeklyReviewDueCounts(
+  counts: WeeklyReviewDueCounts | null | undefined,
+  locale?: string | null,
+): string {
+  const copy = COPY[resolveWeeklyReviewLocale(locale)].dueCounts;
+  return (["overdue", "dueToday", "laterThisWeek"] as const)
+    .flatMap((key) => (counts && counts[key] > 0 ? copy[key](counts[key]) : []))
+    .join(copy.separator);
+}
 
 /**
  * The plan and its progress as Markdown that is safe to share: built from the planner's own
@@ -1144,6 +1352,8 @@ export function formatWeeklyReviewMarkdown(
         if (group.length === 0) continue;
         lines.push(`- ${copy.reasonLine(labels[reason], group.filter(isDone).length, group.length)}`);
       }
+      const due = formatWeeklyReviewDueCounts(section.dueCounts, plan.locale);
+      if (due) lines.push(`- ${due}`);
       if (section.leftOutCount > 0) lines.push(`- ${copy.leftOut(section.leftOutCount)}`);
     }
   }
