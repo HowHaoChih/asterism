@@ -373,7 +373,7 @@ function CuratorInsightsCardInner({
       title: `@${login}`,
       "data-curator": login,
       className:
-        "inline-flex min-h-7 max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-[var(--radius-xs)] border-0 bg-transparent p-0 text-left text-[12.5px] font-medium no-underline hover:underline pointer-coarse:min-h-9",
+        "inline-flex min-h-7 max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-[var(--radius-xs)] border-0 bg-transparent p-0 text-left text-[12.5px] font-medium no-underline hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11",
       style: { color: "var(--ink)" },
       children: (
         <>

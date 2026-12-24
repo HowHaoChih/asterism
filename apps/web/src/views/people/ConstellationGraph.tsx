@@ -877,7 +877,7 @@ function ConstellationGraphInner({
         </div>
 
         <div className="cg-legend">
-          <div role="group" aria-label={copy.filterAria} className="flex flex-wrap gap-1.5">
+          <div role="group" aria-label={copy.filterAria} className="cg-filters">
             {filterButton("consensus", copy.legendConsensus, "cg-swatch-line bg-[var(--ink-secondary)]")}
             {filterButton("affinity", copy.legendAffinity, "cg-swatch-line bg-[var(--starlight)]")}
             {filterButton("luminary", copy.legendRing, "cg-swatch-ring")}

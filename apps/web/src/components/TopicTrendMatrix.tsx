@@ -279,7 +279,7 @@ function TopicTrendMatrixInner({
                 onClick={() => {
                   if (!active) onWindowChange?.(days);
                 }}
-                className={`btn-press h-7 cursor-pointer rounded-[var(--radius-xs)] border-0 px-3 text-[12.5px] font-medium tabular-nums [@media(hover:none)]:h-10 ${
+                className={`btn-press h-7 cursor-pointer rounded-[var(--radius-xs)] border-0 px-3 text-[12.5px] font-medium tabular-nums [@media(hover:none)]:h-11 [@media(hover:none)]:min-w-11 ${
                   active
                     ? "bg-[var(--segment-active-bg)] text-[var(--ink)] shadow-[inset_0_0_0_1px_var(--border-strong)]"
                     : "bg-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"
@@ -317,7 +317,8 @@ function TopicTrendMatrixInner({
                 </p>
               ) : (
                 <ul
-                  className="m-0 flex min-w-0 list-none flex-wrap gap-2 p-0"
+                  // Below the line with the total, so neither pushes the other onto a line of its own.
+                  className="order-1 m-0 flex min-w-0 basis-full list-none flex-wrap gap-2 p-0"
                   aria-label={copy.breakouts}
                 >
                   {breakouts.map((row) => (
@@ -327,7 +328,7 @@ function TopicTrendMatrixInner({
                         aria-pressed={pressed(row.topic)}
                         onClick={() => onSelectTopic?.(row.topic)}
                         title={row.topic}
-                        className="flex min-h-7 max-w-full cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] border border-solid border-[var(--starlight-line)] bg-[var(--starlight-soft)] px-2.5 py-1 text-[12.5px] text-[var(--starlight-ink)] hover:border-[var(--starlight)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] aria-pressed:border-[var(--starlight)]"
+                        className="flex min-h-7 max-w-full cursor-pointer items-center gap-1.5 [@media(hover:none)]:min-h-11 rounded-[var(--radius-sm)] border border-solid border-[var(--starlight-line)] bg-[var(--starlight-soft)] px-2.5 py-1 text-[12.5px] text-[var(--starlight-ink)] hover:border-[var(--starlight)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] aria-pressed:border-[var(--starlight)]"
                         data-testid="topic-trend-breakout"
                       >
                         <span aria-hidden="true">▲</span>
