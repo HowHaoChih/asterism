@@ -814,6 +814,25 @@ function AppShell() {
     dismissToast();
   }, [dismissToast, hideToast]);
 
+  // The focus timer reports the end of a phase while the reader is elsewhere. The notice waits
+  // for them, but leaves once the reading queue is open: on a phone it would cover its buttons.
+  const queueOpenRef = useRef(false);
+  const timerNoticeRef = useRef<string | null>(null);
+  const { showToast } = app;
+  const handleTimerNotice = useCallback(
+    (text: string) => {
+      timerNoticeRef.current = text;
+      showToast(text, { persist: !queueOpenRef.current });
+    },
+    [showToast],
+  );
+  useEffect(() => {
+    queueOpenRef.current = tool === "queue";
+    if (tool === "queue" && shownToast && shownToast.text === timerNoticeRef.current) {
+      handleDismissToast();
+    }
+  }, [tool]);
+
   // Shared Explore signals: computed once for Explore rows, People affinities
   // and the sidebar badge. Decisions are overlaid in the cheap selector below,
   // so pressing S / X never re-runs the core pipeline synchronously.
@@ -1737,6 +1756,7 @@ function AppShell() {
                   setTool(null);
                   handleOpenRepo(fullName);
                 }}
+                onNotify={handleTimerNotice}
                 onClose={handleCloseTool}
               />
             )}
