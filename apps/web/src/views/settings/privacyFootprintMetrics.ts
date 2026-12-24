@@ -25,6 +25,7 @@ import {
   STORE_STATE,
 } from "../../adapters/browser";
 import { getDesktopStorageHealth, isTauriRuntime } from "../../adapters/tauri";
+import { DECISION_REVIEW_STORAGE_KEY } from "../../lib/decisionReviewStorage";
 import { READING_QUEUE_STORAGE_KEY, readReadingQueue } from "../../lib/readingQueue";
 import { SIGNAL_WATCHLIST_STORAGE_KEY, readSignalWatchlist } from "../../lib/signalWatchlistStorage";
 import { SPACED_REVIEW_STORAGE_KEY, readSpacedReviews } from "../../lib/spacedReviewStorage";
@@ -100,6 +101,7 @@ export function measureState(state: AsterismState): FootprintMetric[] {
 // ---------------------------------------------------------------------------
 
 const LOCAL_CATEGORY: Record<string, FootprintCategoryId> = {
+  [DECISION_REVIEW_STORAGE_KEY]: "decisions",
   [READING_QUEUE_STORAGE_KEY]: "queue",
   [SPACED_REVIEW_STORAGE_KEY]: "queue",
   [SIGNAL_WATCHLIST_STORAGE_KEY]: "watchlist",

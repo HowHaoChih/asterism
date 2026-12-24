@@ -197,9 +197,11 @@ describe("measuring", () => {
     localStorage.setItem("someone-else", "x".repeat(999));
     localStorage.setItem("asterism:signal-watchlist", JSON.stringify({ watches: [] }));
     localStorage.setItem("asterism:library-changelog-baseline", "{}");
+    localStorage.setItem("asterism:decision-reviews", "[]");
     localStorage.setItem("asterism_theme", "dark");
     const { metrics, fallbackBytes } = measureLocalStorage();
     expect(totals(metrics)).toEqual({
+      decisions: { items: null, bytes: "asterism:decision-reviews".length + 2 },
       queue: { items: 0, bytes: 0 },
       watchlist: { items: 0, bytes: "asterism:signal-watchlist".length + 14 },
       snapshots: { items: 1, bytes: "asterism:library-changelog-baseline".length + 2 },
