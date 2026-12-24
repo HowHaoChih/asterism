@@ -53,6 +53,7 @@ export * from "./newsletterDigest.ts";
 export * from "./curatorDigestPublisher.ts";
 export * from "./licenseAdvisor.ts";
 export * from "./licenseNoticeGenerator.ts";
+export * from "./libraryDataExport.ts";
 export * from "./curatorDiscoveryParser.ts";
 export * from "./coStarredDiscovery.ts";
 export * from "./backupArchiveDoctor.ts";
