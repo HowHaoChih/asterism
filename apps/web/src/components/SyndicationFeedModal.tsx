@@ -237,7 +237,7 @@ export const SYNDICATION_STUDIO_STRINGS: Record<SyndicationStudioLocale, Syndica
     formatJsonFeed: "JSON Feed 1.1",
     formatRss: "RSS 2.0",
     formatAtom: "Atom 1.0",
-    defaultTitle: "Asterism オープンソース picked",
+    defaultTitle: "Asterism オープンソース セレクション",
     feedTitleLabel: "フィードのタイトル",
     feedTitlePlaceholder: "例: オープンソースのピックアップ",
     feedDescriptionLabel: "フィードの説明",
@@ -721,7 +721,7 @@ export function buildDefaultSyndicationFeed(
 /** A safe, readable file name for the feed. */
 export function syndicationFeedFilename(format: SyndicationFormat, title: string): string {
   const slug =
-    title
+    maskSyndicationSecrets(title)
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")

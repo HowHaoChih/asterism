@@ -668,6 +668,8 @@ describe("SyndicationFeedModal — copy and download", () => {
     );
     expect(syndicationFeedFilename("rss", "")).toBe("syndication-feed.rss.xml");
     expect(syndicationFeedFilename("atom", "My picks")).toBe("syndication-my-picks.atom.xml");
+    const token = ["gh", "p_", "a1B2".repeat(9)].join("");
+    expect(syndicationFeedFilename("rss", `Picks ${token}`)).toBe("syndication-picks-redacted.rss.xml");
   });
 
   it("knows the extension and the MIME type of every format", () => {

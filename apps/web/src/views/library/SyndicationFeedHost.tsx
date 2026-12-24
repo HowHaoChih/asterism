@@ -1,18 +1,11 @@
 import { useCallback, useMemo } from "react";
-import {
-  exportStarsAtomXml,
-  serializeJsonFeed11,
-  serializeRss20,
-  type ReleaseRadarItem,
-  type SupportedLocale,
-} from "@asterism/core";
+import type { ReleaseRadarItem, SupportedLocale } from "@asterism/core";
 import {
   SyndicationFeedModal,
   type SyndicationFeedBuildRequest,
   type SyndicationStudioItem,
 } from "../../components/SyndicationFeedModal";
-
-const PROJECT_URL = "https://github.com/HowHaoChih/asterism";
+import { writeFeedDocument } from "./feedDocument";
 
 const FEED_COPY: Record<SupportedLocale, { title: string; description: string }> = {
   en: {
@@ -39,47 +32,14 @@ function toFeedItem(item: ReleaseRadarItem): SyndicationStudioItem {
   };
 }
 
-/** One feed document, written by the core serializers. */
+/** The releases as one feed document. */
 export function buildReleaseFeed(
   items: readonly SyndicationStudioItem[],
   request: SyndicationFeedBuildRequest,
   locale: SupportedLocale,
   generatedAt: string,
 ): string {
-  if (request.format === "atom") {
-    const newest = [...items].sort(
-      (a, b) => (Date.parse(b.publishedAt ?? "") || 0) - (Date.parse(a.publishedAt ?? "") || 0),
-    );
-    return exportStarsAtomXml(
-      newest.slice(0, request.maxItems).map((item) => ({
-        fullName: item.fullName,
-        url: item.url ?? `https://github.com/${item.fullName}`,
-        title: item.title ?? undefined,
-        description: item.description ?? undefined,
-        savedAt: item.publishedAt,
-      })),
-      {
-        title: request.feedTitle,
-        subtitle: request.feedDescription,
-        authorName: request.includeAuthor ? request.authorName : undefined,
-        feedKey: "releases",
-        exportedAt: generatedAt,
-      },
-    ).content;
-  }
-  const options = {
-    feedTitle: request.feedTitle,
-    feedDescription: request.feedDescription,
-    homePageUrl: PROJECT_URL,
-    includeAuthor: request.includeAuthor,
-    authorName: request.authorName,
-    maxItems: request.maxItems,
-    language: locale,
-    generatedAt,
-  };
-  return request.format === "rss"
-    ? serializeRss20(items, options)
-    : serializeJsonFeed11(items, options);
+  return writeFeedDocument(items, request, { locale, generatedAt, feedKey: "releases" });
 }
 
 /** Connects the feed studio with the releases on screen. Nothing leaves the device by itself. */
