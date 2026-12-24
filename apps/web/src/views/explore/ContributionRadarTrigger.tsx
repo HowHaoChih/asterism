@@ -3,18 +3,19 @@ import { GitPullRequest } from "@phosphor-icons/react";
 import type { SupportedLocale } from "@asterism/core";
 import { AppErrorBoundary } from "../../components/AppErrorBoundary";
 import { lazyView } from "../../lib/lazyView";
+import { EXPLORE_TOOL_CLASS, ToolLabel, type ToolTitle } from "./ExploreTool";
 
 /** The dialog, its texts and the engine load on the first opening. */
 const ContributionRadarHost = lazyView(() =>
   import("./ContributionRadarHost").then((m) => m.ContributionRadarHost),
 );
 
-const TITLE: Record<SupportedLocale, string> = {
-  "zh-TW": "貢獻雷達",
-  "zh-CN": "贡献雷达",
-  en: "Contribution Radar",
-  ja: "貢献レーダー",
-  ko: "기여 레이더",
+const TITLE: Record<SupportedLocale, ToolTitle> = {
+  "zh-TW": { name: "貢獻雷達" },
+  "zh-CN": { name: "贡献雷达" },
+  en: { lead: "Contribution ", name: "Radar" },
+  ja: { name: "貢献レーダー" },
+  ko: { name: "기여 레이더" },
 };
 
 interface ContributionRadarTriggerProps {
@@ -33,11 +34,11 @@ export function ContributionRadarTrigger({ locale, demo, onOpenSettings }: Contr
         type="button"
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
-        className="btn-ghost h-7 min-w-0 max-w-full shrink-0 [@media(hover:none)]:h-10"
+        className={EXPLORE_TOOL_CLASS}
         data-testid="open-contribution-radar"
       >
         <GitPullRequest size={14} aria-hidden="true" className="shrink-0" />
-        <span className="truncate">{TITLE[locale]}</span>
+        <ToolLabel {...TITLE[locale]} />
       </button>
       {open && (
         <AppErrorBoundary locale={locale} onClose={close}>

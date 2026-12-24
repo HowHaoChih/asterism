@@ -3,6 +3,165 @@
  * over Tailwind utilities wherever the file ends up in the bundle.
  */
 
+/*
+ * The tools above the list: the checklist, then one row of buttons, then the panels they fold out.
+ * A grid instead of a wrapping line: a long name may lose its first words or get an ellipsis, but
+ * it never takes a second row, which used to push the list down in some languages.
+ */
+.explore-tools {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  align-items: center;
+  column-gap: 2px;
+  padding-block: 4px;
+}
+
+.explore-tools-checklist {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  min-width: 0;
+  padding-bottom: 4px;
+}
+
+.explore-tools-checklist[data-collapsed="false"] {
+  padding-bottom: 8px;
+}
+
+/* The button joins the row, the panel takes a line of its own */
+.explore-tool-group {
+  display: contents;
+}
+
+.btn-ghost.explore-tool {
+  position: relative;
+  grid-row: 2;
+  min-width: 0;
+  height: 32px;
+  padding-inline: 4px;
+}
+
+.btn-ghost.explore-tool[aria-expanded="true"] {
+  background-color: var(--surface-active);
+  color: var(--ink);
+}
+
+.explore-tool > svg {
+  flex-shrink: 0;
+}
+
+.explore-tool-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* `overflow` would cut the descenders off a line as high as the letters */
+  line-height: 1.5;
+}
+
+/* Out of sight, not out of the name */
+.explore-tool-lead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* It now starts the name: "gems" reads "Gems" */
+.explore-tool-lead + .explore-tool-name {
+  text-transform: capitalize;
+}
+
+.explore-tool-caret {
+  transition: rotate var(--dur-ui) var(--ease-out);
+}
+
+[aria-expanded="true"] > .explore-tool-caret {
+  rotate: 180deg;
+}
+
+/* Comes in with its content; folding away is instant, like every other exit */
+.explore-tool-panel {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  min-width: 0;
+  padding-block: 6px 12px;
+  animation: explore-tool-reveal var(--dur-overlay) var(--ease-out);
+}
+
+/* Explicit rows: the grid would put a panel into a row above the buttons that is still empty */
+.explore-tool-group ~ .explore-tool-group > .explore-tool-panel {
+  grid-row: 4;
+}
+
+@keyframes explore-tool-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* The whole names fit: without the rail from 640px on, beside it from 1200px on */
+@media (min-width: 40rem) and (max-width: 47.98rem), (min-width: 75rem) {
+  .explore-tool-lead {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    white-space: pre;
+  }
+  .explore-tool-lead + .explore-tool-name {
+    text-transform: none;
+  }
+}
+
+/* Names keep their own width from here on, at the start of the row */
+@media (min-width: 40rem) {
+  .explore-tools {
+    grid-template-columns: repeat(3, auto) minmax(0, 1fr);
+    column-gap: 8px;
+  }
+  .btn-ghost.explore-tool {
+    padding-inline: 10px;
+  }
+}
+
+/* A folded checklist shares the row */
+@media (min-width: 64rem) {
+  .explore-tools:has(> .explore-tools-checklist[data-collapsed="true"]) {
+    grid-template-columns: minmax(220px, 1fr) repeat(3, auto);
+  }
+  .explore-tools-checklist[data-collapsed="true"] {
+    grid-column: 1;
+    grid-row: 2;
+    padding-bottom: 0;
+  }
+}
+
+/* Fingers: 40px for everything above the list that is pressed */
+@media (hover: none) {
+  .btn-ghost.explore-tool,
+  .explore-tool-panel :is(.btn-primary, .btn-secondary, .btn-ghost),
+  .explore-toolbar :is(.field-input, .btn-press, .btn-ghost),
+  .explore-toolbar .explore-segments {
+    height: 40px;
+  }
+  .explore-toolbar .btn-ghost {
+    width: 40px;
+  }
+  .explore-toolbar .explore-segments > .btn-press {
+    height: 34px;
+  }
+  .explore-toolbar .explore-search-slot {
+    height: 40px;
+  }
+}
+/* The wider button still ends the row of the search on a tablet */
+@media (hover: none) and (min-width: 48rem) and (max-width: 63.98rem) {
+  .explore-toolbar .explore-search-slot {
+    flex-basis: calc(100% - 48px);
+  }
+}
+
 /* Search: grows over the free space on its left, so no neighbour ever moves */
 @media (min-width: 48rem) {
   .explore-search {
@@ -90,12 +249,12 @@ ul[data-input="keyboard"] > [data-testid="repo-row"] * {
 /* Peek: on a wide screen the list stays readable beside the drawer */
 @media (min-width: 1280px) {
   .drawer-backdrop.triage-backdrop {
-    background-color: rgba(4, 5, 7, 0.38);
+    background-color: color-mix(in srgb, var(--backdrop) 60%, transparent);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
   [data-theme="light"] .drawer-backdrop.triage-backdrop {
-    background-color: rgba(32, 30, 25, 0.14);
+    background-color: color-mix(in srgb, var(--backdrop) 47%, transparent);
   }
 }
 
@@ -142,8 +301,12 @@ ul[data-input="keyboard"] > [data-testid="repo-row"] * {
 
 @media (prefers-reduced-motion: reduce) {
   .explore-search,
+  .explore-tool-caret,
   .drawer-header-repo {
     transition: none;
+  }
+  .explore-tool-panel {
+    animation: none;
   }
 }
 
