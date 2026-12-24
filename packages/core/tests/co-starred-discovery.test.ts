@@ -736,7 +736,8 @@ describe("discoverCrossCommunityGems: scale", () => {
     console.log("5k events scanned in " + elapsed.toFixed(2) + " ms");
     expect(report.totalEventsScanned).toBe(5000);
     expect(report.uniqueReposEvaluated).toBe(500);
-    expect(elapsed).toBeLessThan(250);
+    // A regression guard, not a benchmark: shared CI runners are several times slower.
+    expect(elapsed).toBeLessThan(1000);
   });
 
   it("keeps the result deterministic at scale", () => {

@@ -747,7 +747,8 @@ describe("backup archive doctor", () => {
 
       expect(report.stats.recoveredRepos).toBe(5000);
       expect(report.healthScore).toBe(100);
-      expect(elapsed).toBeLessThan(300);
+      // A regression guard, not a benchmark: shared CI runners are several times slower.
+      expect(elapsed).toBeLessThan(1000);
     });
   });
 
