@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { settle } from "./support/settle";
 
 /** The fork audit, the HTML showcase and the vitality card, in both themes, offline. */
 
@@ -93,6 +94,7 @@ async function installDesktopShell(page: Page): Promise<void> {
 
 /** Neither the page nor anything in the dialog may be wider than its frame. */
 async function expectFits(page: Page, testId: string) {
+  await settle(page);
   const wide = await page.evaluate((id) => {
     const root = document.documentElement;
     const dialog = document.querySelector(`[data-testid="${id}"]`)!;

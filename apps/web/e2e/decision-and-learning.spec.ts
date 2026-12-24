@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { settle } from "./support/settle";
 
 /** The decision scorecard and learning paths on desktop and phone, in both themes, offline. */
 const LOCAL_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
@@ -18,6 +19,7 @@ async function openApp(page: Page) {
 
 /** Nothing inside the dialog may be wider than the dialog, and the dialog stays on screen. */
 async function expectFits(page: Page, testId: string) {
+  await settle(page);
   const overflow = await page.getByTestId(testId).evaluate((box) => {
     const root = document.documentElement;
     const rect = box.getBoundingClientRect();

@@ -196,7 +196,11 @@ test("a click on a heading keeps the keyboard working; a drag out of the field d
 
 test("moves nothing under reduced motion", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
+  // A GitHub token on this machine would complete a step of the checklist by itself.
+  await page.route("**/api/local/bootstrap", (route) => route.fulfill({ json: { available: false } }));
   await openApp(page);
+  const steps = page.getByTestId("onboarding-progress");
+  await expect(steps).toHaveAttribute("aria-valuenow", "0");
   // Looks at every frame: one look can miss a short animation. The app shortens some transitions
   // to 0.01ms instead of removing them, so that their end events still fire; those do not move.
   await page.evaluate(() => {
@@ -215,7 +219,7 @@ test("moves nothing under reduced motion", async ({ page }) => {
   await expect(input(page)).toBeFocused();
   await page.keyboard.press("ArrowDown");
   // The first opening also completes a step of the checklist behind the palette.
-  await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-valuenow", "2");
+  await expect(steps).toHaveAttribute("aria-valuenow", "1");
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   expect(await page.evaluate(() => [...(window as unknown as { __moved: Set<string> }).__moved])).toEqual([]);
   await page.keyboard.press("Escape");

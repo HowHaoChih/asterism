@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { settle } from "./support/settle";
 
 /** The Contribution Radar on the demo snapshot and on a small live library; GitHub is mocked. */
 
@@ -94,6 +95,7 @@ async function seedLive(page: Page, uiLanguage: string) {
 
 /** Neither the page nor anything in the dialog may be wider than its frame. */
 async function expectFits(page: Page, where: string) {
+  await settle(page);
   const wide = await page.evaluate(() => {
     const root = document.documentElement;
     const dialog = document.querySelector('[data-testid="contribution-radar-dialog"]');
