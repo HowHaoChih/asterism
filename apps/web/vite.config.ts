@@ -49,31 +49,34 @@ export default defineConfig({
         codeSplitting: {
           // A group also takes in what its modules import, so priority matters: a module goes
           // to the matching group with the highest one.
+          //
+          // `$initial` limits a group to modules the app loads at startup. Code that only lazy
+          // views use then stays in the chunks of those views. For core this relies on
+          // `"sideEffects": false` in its package.json: without it, importing anything from the
+          // barrel file makes every core module a startup module.
+          //
+          // `scripts/check-bundle-budgets.mjs` checks the result after `pnpm build`.
           groups: [
             { name: "vendor-icons", test: /node_modules[\\/]@phosphor-icons/, priority: 50 },
             { name: "vendor-react", test: /node_modules.*(?:react|scheduler)/, priority: 40 },
             { name: "vendor", test: /node_modules/, priority: 30 },
-            // Engines of the observatory panels, split off to keep the core chunk below 500 kB.
-            // They import nothing, so this introduces no cycle.
+            // Workspace core is aliased to its source; keeping it out of the app entry keeps that
+            // small. Core never imports React or the app, so this introduces no cycle. The demo
+            // snapshot is dynamically imported and must stay in its own lazy chunk, so never
+            // claim it here.
+            //
+            // GitHub access and signal ranking. These modules import only each other, so the
+            // rest of core depends on this chunk and never the other way round.
             {
-              name: "observatory-engines",
-              test: /packages[\\/]core[\\/]src[\\/](?:curatorTrustSignals|curationMilestones|topicGraph)\./,
+              name: "core-github",
+              test: /packages[\\/]core[\\/]src[\\/](?:signals|github|graphql|githubListsSync|discovery|syncQueue|http|errorCodes|types|ports|i18n)\./,
+              tags: ["$initial"],
               priority: 25,
             },
-            // The import and export engines import no other module, so they split off vendor-core
-            // without a cycle and keep it below the 500 kB warning.
-            {
-              name: "core-exchange",
-              test: /packages[\\/]core[\\/]src[\\/](?:notesVaultExport|studyScheduleExport|comparisonExport|collectionBundle|newsletterDigest|starImporter|bookmarkImporter)\./,
-              priority: 25,
-            },
-            // Workspace core is aliased to its source; pulling it into its own chunk keeps the
-            // app entry small. Core never imports React, so this introduces no circular
-            // dependency. The demo snapshot is dynamically imported and must stay in its own
-            // lazy chunk, so never claim it here.
             {
               name: "vendor-core",
               test: /packages[\\/]core[\\/]src[\\/](?!demo[\\/])/,
+              tags: ["$initial"],
               priority: 20,
             },
             // The store and its helpers never import a component, so they split off without a
@@ -81,6 +84,7 @@ export default defineConfig({
             {
               name: "app-store",
               test: /[\\/]src[\\/](?:store|lib|adapters|hooks|i18n[\\/](?!locales[\\/](?!zh-TW)))/,
+              tags: ["$initial"],
               priority: 10,
             },
             // The curator card and the Explore filters import no other component, so they split

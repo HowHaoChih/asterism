@@ -113,8 +113,15 @@ async function openLab(
 const openPanel = (locale: SupportedLocale, tab: "galaxy" | "signals" | "milestones") =>
   fireEvent.click(screen.getByRole("tab", { name: OBSERVATORY_LAB_COPY[locale].tabs[tab] }));
 
+/** The trend matrix above the lab marks its rows with `data-topic` too. */
+const galaxyTopics = () => [
+  ...screen.getByTestId("topic-galaxy").querySelectorAll<SVGGElement>("[data-topic]"),
+];
+const clickTopic = (id: string) =>
+  fireEvent.click(galaxyTopics().find((node) => node.dataset.topic === id)!);
+
 const selectTopic = (id: string) => {
-  fireEvent.click(document.querySelector(`[data-topic="${id}"]`)!);
+  clickTopic(id);
   fireEvent.click(screen.getByTestId("topic-galaxy-filter"));
 };
 
@@ -152,7 +159,7 @@ describe("observatory section", () => {
 
   it("opens with the demo library too", async () => {
     await openLab({}, "en", createDemoState());
-    expect(document.querySelectorAll("[data-topic]").length).toBeGreaterThan(3);
+    expect(galaxyTopics().length).toBeGreaterThan(3);
   });
 });
 
@@ -193,7 +200,7 @@ describe("topic galaxy", () => {
 
   it("returns the focus to the filter button when the result closes", async () => {
     await openLab();
-    fireEvent.click(document.querySelector('[data-topic="cli"]')!);
+    clickTopic("cli");
     const filter = screen.getByTestId("topic-galaxy-filter");
     filter.focus();
     fireEvent.click(filter);

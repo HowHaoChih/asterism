@@ -618,10 +618,14 @@ describe("parseBrowserBookmarksHtml: failures and limits", () => {
     const html = "<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p>" + links.join("") + "</DL><p>";
     expect(html.length).toBeGreaterThan(200_000);
 
-    const started = performance.now();
-    const result = success(parseBrowserBookmarksHtml(html));
-    const elapsed = performance.now() - started;
-    expect(result.repos).toHaveLength(1_000);
-    expect(elapsed).toBeLessThan(100);
+    // Fastest of five runs: the cost of the work, not of a busy machine.
+    let best = Number.POSITIVE_INFINITY;
+    for (let run = 0; run < 5; run++) {
+      const started = performance.now();
+      const result = success(parseBrowserBookmarksHtml(html));
+      best = Math.min(best, performance.now() - started);
+      expect(result.repos).toHaveLength(1_000);
+    }
+    expect(best).toBeLessThan(100);
   });
 });

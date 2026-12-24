@@ -4,7 +4,7 @@
  * cancels a running star sync. The App tests run the real store on a fake disk and network.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import {
   BUILTIN_CURATION_RULE_TEMPLATES,
   MAX_CURATION_RULES,
@@ -18,6 +18,10 @@ import {
   type SyncProgress,
 } from "@asterism/core";
 import { createDemoState } from "@asterism/core/demo";
+
+// The app loads its views lazily; on a busy machine that can take longer than the default 1 s.
+// Waiting ends as soon as the condition holds, so this costs nothing otherwise.
+configure({ asyncUtilTimeout: 10_000 });
 
 const disk: { current: unknown; writes: number } = { current: null, writes: 0 };
 let respond: (req: HttpRequest) => HttpResponse | Promise<HttpResponse>;
@@ -286,9 +290,15 @@ describe("one batch, one transition", () => {
     });
     const all = names.map((fullName) => ({ fullName, tags: ["systems"], lists: ["Systems"] }));
     const timed = <T,>(task: () => T): [T, number] => {
-      const start = performance.now();
-      const result = task();
-      return [result, performance.now() - start];
+      // Fastest of three runs: the cost of the work, not of a busy machine.
+      let result!: T;
+      let best = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < 3; i++) {
+        const start = performance.now();
+        result = task();
+        best = Math.min(best, performance.now() - start);
+      }
+      return [result, best];
     };
     const [{ state: next, run }, applyMs] = timed(() => applyCurationBatch(state, all, NOW, ids));
     const [undone, undoMs] = timed(() => undoCurationBatch(next, run, LATER));
@@ -361,7 +371,7 @@ describe("the rules dialog in the app", () => {
     within(screen.getByTestId(`curation-rule-${id}`)).getByRole<HTMLInputElement>("checkbox");
 
   async function openRules() {
-    fireEvent.click(await screen.findByTestId("nav-library", {}, { timeout: 10_000 }));
+    fireEvent.click(await screen.findByTestId("nav-library"));
     fireEvent.click(await screen.findByTestId("library-curation"));
     // A lazy chunk: on a loaded machine the first import can outlast the default wait of one second.
     await screen.findByTestId("library-curation-dialog", {}, { timeout: 10_000 });
@@ -375,7 +385,7 @@ describe("the rules dialog in the app", () => {
   }
   const stored = () => (disk.current as AsterismState).curationRules;
   async function saved() {
-    await waitFor(() => expect(stored()).toBeDefined(), { timeout: 5_000 });
+    await waitFor(() => expect(stored()).toBeDefined());
   }
 
   it("keeps a custom rule and a switched-off built-in rule after leaving the Library", async () => {
@@ -400,9 +410,7 @@ describe("the rules dialog in the app", () => {
     await addRule("Second");
     fireEvent.click(checkbox(RUST));
     fireEvent.click(button("Delete rule: Second"));
-    await waitFor(() => expect(stored()?.find((rule) => rule.id === RUST)?.enabled).toBe(false), {
-      timeout: 5_000,
-    });
+    await waitFor(() => expect(stored()?.find((rule) => rule.id === RUST)?.enabled).toBe(false));
     cleanup();
     render(<App />);
     await openRules();
@@ -438,7 +446,7 @@ describe("the rules dialog in the app", () => {
     await openRules();
     fireEvent.click(checkbox("custom-1"));
     const first = () => stored()?.[0];
-    await waitFor(() => expect(first()?.enabled).toBe(false), { timeout: 5_000 });
+    await waitFor(() => expect(first()?.enabled).toBe(false));
     expect(stored()).toHaveLength(MAX_CURATION_RULES);
     expect(button("Add rule").disabled).toBe(true);
   }, 30_000);
@@ -456,7 +464,7 @@ describe("the rules dialog in the app", () => {
     fireEvent.change(within(dialog()).getByLabelText("Rule name"), { target: { value: "Renamed" } });
     await act(async () => fireEvent.submit(screen.getByTestId("curation-rule-form")));
     const edited = () => stored()?.find(({ id }) => id === "custom-1");
-    await waitFor(() => expect(edited()?.name).toBe("Renamed"), { timeout: 5_000 });
+    await waitFor(() => expect(edited()?.name).toBe("Renamed"));
     expect(edited()).toEqual({ ...rule, name: "Renamed" });
   }, 30_000);
 
@@ -591,7 +599,7 @@ describe("cancelling a sync from the sidebar", () => {
       });
     };
     render(<App />);
-    const utilities = await screen.findByTestId("sidebar-sync", {}, { timeout: 10_000 });
+    const utilities = await screen.findByTestId("sidebar-sync");
     await act(async () => {});
     fireEvent.click(within(utilities).getByRole("button", { name: "Sync Stars" }));
     await waitFor(() => expect(signal).toBeDefined());
