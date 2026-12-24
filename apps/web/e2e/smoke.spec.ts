@@ -369,11 +369,17 @@ test.describe("Asterism web smoke", () => {
     await expect(toggle).toHaveAttribute("aria-disabled", "true");
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
 
-    await page.keyboard.press("n");
-
-    // The filter must not turn on, and the user gets an understandable explanation.
+    // The first rows can be on screen a moment before the shortcuts listen, and the first
+    // selection clears the notice. Without new signals N changes nothing, so it can be repeated.
+    await expect(async () => {
+      await page.keyboard.press("n");
+      await expect(page.getByTestId("explore-shortcut-notice")).toContainText(
+        "目前沒有新訊號可篩選",
+        { timeout: 1_000 },
+      );
+    }).toPass({ timeout: 10_000 });
+    // The filter must not turn on.
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await expect(page.getByTestId("explore-shortcut-notice")).toContainText("目前沒有新訊號可篩選");
   });
   test("Explore: open the triage drawer with Enter and close it with Escape", async ({ page }) => {
     const tracker = await openApp(page);
