@@ -158,6 +158,7 @@ import {
 } from "./coldStartBridge";
 import { collectSignalTimestamps } from "../lib/signalTimestamps";
 import { publishLibrarySource } from "./librarySource";
+import { createGithubSearch, publishGithubSearch } from "./githubSearch";
 import { publishPublicStarsReader } from "./publicStars";
 import { publishStarListsReader } from "./githubStarListsReader";
 import { isBlankRepo } from "./quickCapture";
@@ -1359,7 +1360,7 @@ export function useAsterism() {
   const canReadPublicStars =
     state.config.mode === "live" &&
     (Boolean(githubToken.trim()) || (localBridge.available && localBridge.hasGithubToken));
-  // Demo mode and an unconnected app never send this request.
+  // Demo mode and an unconnected app never send these requests.
   useEffect(
     () =>
       publishPublicStarsReader(
@@ -1393,6 +1394,10 @@ export function useAsterism() {
               })
           : null,
       ),
+    [canReadPublicStars, githubToken],
+  );
+  useEffect(
+    () => publishGithubSearch(canReadPublicStars ? createGithubSearch(http, githubToken) : null),
     [canReadPublicStars, githubToken],
   );
 
