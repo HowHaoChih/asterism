@@ -246,10 +246,13 @@ describe("the next sync", () => {
   it("estimates the requests from people, own stars and queued changes", () => {
     const report = evaluate(snapshot(), { ...LOCAL, pendingWrites: 4 });
     // 50 people x 2, 1 for the followed accounts, 3 pages of own stars, 4 changes.
-    expect(report.plan).toEqual({ coreRequests: 108, graphqlPoints: 12, fits: true, windowsNeeded: 1 });
+    // 2 batches of people, 10 of stored repos (capped at 400), 7 of own stars.
+    expect(report.plan).toEqual({ coreRequests: 108, graphqlPoints: 19, fits: true, windowsNeeded: 1 });
     expect(report).toMatchObject({ status: "healthy", reason: "healthy" });
     expect(codes(report)).toEqual(["sync_now"]);
     expect(evaluate(snapshot(), { ...LOCAL, ownStars: 4000 }).plan?.coreRequests).toBe(102);
+    // A complete library is not read again, so only the stored repos are refreshed.
+    expect(evaluate(snapshot(), { ...LOCAL, ownStars: 4000 }).plan?.graphqlPoints).toBe(12);
     expect(evaluate(snapshot(), { trackedPeople: 3 }).plan?.coreRequests).toBe(6);
   });
 
@@ -406,7 +409,7 @@ describe("texts", () => {
         "",
         "## Next sync",
         "",
-        "- Needs about 104 REST requests and 12 GraphQL points. The current quota is enough.",
+        "- Needs about 104 REST requests and 19 GraphQL points. The current quota is enough.",
         "- Last sync: 2026-12-24 09:00 UTC",
         "",
         "## Recommended actions",

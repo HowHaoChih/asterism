@@ -190,8 +190,8 @@ export const SUPPLY_CHAIN_POSTURE_COPY: Record<string, SupplyChainPostureCopy> =
       noSummary: "（引擎未提供摘要）",
       conclusionTitle: "結論",
       advice: {
-        ready: "五項檢查皆已通過，可以進入採用流程。",
-        review_needed: "有項目需要人工複核，請先釐清警告項目再決定是否採用。",
+        ready: "沒有失敗項目，最多只剩一項警告；請先查證該項，再進入採用流程。",
+        review_needed: "有項目需要人工複核，請先釐清警告與失敗項目再決定是否採用。",
         high_caution: "有項目失敗，建議先暫緩採用，釐清風險後重新評估。",
       },
       footer:
@@ -247,8 +247,8 @@ export const SUPPLY_CHAIN_POSTURE_COPY: Record<string, SupplyChainPostureCopy> =
       noSummary: "（引擎未提供摘要）",
       conclusionTitle: "结论",
       advice: {
-        ready: "五项检查皆已通过，可以进入采用流程。",
-        review_needed: "有项目需要人工复核，请先厘清警告项目再决定是否采用。",
+        ready: "没有失败项目，最多只剩一项警告；请先查证该项，再进入采用流程。",
+        review_needed: "有项目需要人工复核，请先厘清警告与失败项目再决定是否采用。",
         high_caution: "有项目失败，建议先暂缓采用，厘清风险后重新评估。",
       },
       footer:
@@ -305,9 +305,9 @@ export const SUPPLY_CHAIN_POSTURE_COPY: Record<string, SupplyChainPostureCopy> =
       noSummary: "(the engine wrote no summary)",
       conclusionTitle: "Conclusion",
       advice: {
-        ready: "All five checks pass — this project can move into the adoption flow.",
+        ready: "No check failed and at most one shows a warning. Look into that one, then move into the adoption flow.",
         review_needed:
-          "Some checks need a human review. Clear the warnings before you decide to adopt.",
+          "Some checks need a human review. Clear the warnings and failures before you decide to adopt.",
         high_caution:
           "At least one check fails. Hold off on adopting, resolve the risk, and evaluate again.",
       },
@@ -365,9 +365,9 @@ export const SUPPLY_CHAIN_POSTURE_COPY: Record<string, SupplyChainPostureCopy> =
       noSummary: "（エンジンは要約を生成しませんでした）",
       conclusionTitle: "結論",
       advice: {
-        ready: "5項目すべて合格です。採用プロセスに進めます。",
+        ready: "不合格はなく、要確認は多くても1項目です。その項目を確認してから採用プロセスに進んでください。",
         review_needed:
-          "人の確認が必要な項目があります。要確認の項目を解消してから採用を判断してください。",
+          "人の確認が必要な項目があります。要確認と不合格の項目を解消してから採用を判断してください。",
         high_caution:
           "不合格の項目があります。採用を見送り、リスクを解消して再評価してください。",
       },
@@ -425,9 +425,9 @@ export const SUPPLY_CHAIN_POSTURE_COPY: Record<string, SupplyChainPostureCopy> =
       noSummary: "(엔진이 요약을 만들지 않았습니다)",
       conclusionTitle: "결론",
       advice: {
-        ready: "다섯 항목 모두 통과했습니다. 도입 절차로 넘어갈 수 있습니다.",
+        ready: "실패한 항목이 없고 주의 항목은 많아야 하나입니다. 그 항목을 확인한 뒤 도입 절차로 넘어가세요.",
         review_needed:
-          "사람이 확인할 항목이 있습니다. 주의 항목을 정리한 뒤 도입 여부를 결정하세요.",
+          "사람이 확인할 항목이 있습니다. 주의 및 실패 항목을 정리한 뒤 도입 여부를 결정하세요.",
         high_caution:
           "실패한 항목이 있습니다. 도입을 보류하고 위험을 정리한 뒤 다시 평가하세요.",
       },

@@ -40,8 +40,12 @@ export interface SupplyChainRepoInput {
   pushedAt?: string | null;
   /** SPDX license identifier; `null` when the project declares none, absent when it is not known. */
   licenseSpdx?: string | null;
+  /** Absent or `null` when it is not known; that is a warning, `false` is a failed check. */
   hasSecurityPolicy?: boolean | null;
-  /** Absent or `null` when nobody looked them up; that is a warning, never "none". */
+  /**
+   * Absent or `null` when nobody looked them up; that is a warning, never "none".
+   * The GitHub sync does not fill it: open alert counts are visible to maintainers only.
+   */
   openSecurityAdvisories?: number | null;
   hasHomepage?: boolean;
   hasDescription?: boolean;
@@ -921,7 +925,7 @@ function evaluateWithContext(
     buildItem(
       "security_policy",
       securityPolicy,
-      securityPolicy === "present" ? "pass" : "warn",
+      securityPolicy === "present" ? "pass" : securityPolicy === "absent" ? "fail" : "warn",
       copy,
       context,
     ),
@@ -945,6 +949,7 @@ function evaluateWithContext(
   let passCount = 0;
   let warnCount = 0;
   let failCount = 0;
+  let blocked = false;
   for (const check of checks) {
     const weight = CHECK_WEIGHTS[check.id];
     if (check.status === "pass") {
@@ -955,13 +960,15 @@ function evaluateWithContext(
       rawScore += weight / 2;
     } else {
       failCount += 1;
+      // A missing security policy is a gap to review, not a known danger like the other failures.
+      if (check.id !== "security_policy") blocked = true;
     }
   }
   const score = clampPostureScore(rawScore);
 
   let verdict: AdoptionVerdict;
-  if (failCount > 0 || score < 55) verdict = "high_caution";
-  else if (warnCount >= 2 || score < 80) verdict = "review_needed";
+  if (blocked || score < 55) verdict = "high_caution";
+  else if (failCount > 0 || warnCount >= 2 || score < 80) verdict = "review_needed";
   else verdict = "ready";
 
   const displayName = rawName.length > 0 ? rawName : copy.ticket.unknownRepo;

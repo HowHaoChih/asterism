@@ -91,6 +91,23 @@ function bridge(overrides: Partial<LocalBridgeState> = {}): LocalBridgeState {
 }
 
 describe("migrateAndNormalizeState", () => {
+  it("keeps a known security policy and leaves anything else unknown", () => {
+    const answers = { yes: true, no: false, none: undefined, nil: null, text: "true", one: 1, list: [] };
+    const saved = Object.fromEntries(
+      Object.entries(answers).map(([name, hasSecurityPolicy]) => [
+        `x/${name}`,
+        { ...repo(`x/${name}`), hasSecurityPolicy } as Repo,
+      ]),
+    );
+    const { repos } = migrateAndNormalizeState({ ...demo(), repos: saved });
+    expect(Object.keys(repos)).toHaveLength(7);
+    expect(repos["x/yes"].hasSecurityPolicy).toBe(true);
+    expect(repos["x/no"].hasSecurityPolicy).toBe(false);
+    for (const name of ["none", "nil", "text", "one", "list"]) {
+      expect(repos[`x/${name}`]).not.toHaveProperty("hasSecurityPolicy");
+    }
+  });
+
   it("migrates legacy single-language summaries and briefs and normalizes defaults", () => {
     const base = demo();
     const brief: TriageBrief = {
@@ -666,6 +683,24 @@ describe("demo-to-live cleanup, dedupe & sync diff", () => {
     const known = sync(demo(), { isFork: true, parentFullName: "up/y" });
     expect(sync(known, { isFork: true }).repos["x/y"].parentFullName).toBe("up/y");
     expect(sync(known, { isFork: false }).repos["x/y"].parentFullName).toBeUndefined();
+  });
+
+  it("keeps the last known security policy until GitHub answers again", () => {
+    const sync = (state: AsterismState, name: string, patch: Partial<Repo> = {}) =>
+      applySyncResult(state, {
+        newEvents: [],
+        updatedRepos: { [name]: { ...repo(name), ...patch } },
+        userOrgs: {},
+      });
+    expect(sync(demo(), "x/y").repos["x/y"]).not.toHaveProperty("hasSecurityPolicy");
+    for (const hasSecurityPolicy of [true, false]) {
+      const known = sync(demo(), "x/y", { hasSecurityPolicy });
+      // The same repository in another casing, from a star list without the field.
+      const later = sync(known, "X/Y");
+      expect(later.repos["x/y"].hasSecurityPolicy).toBe(hasSecurityPolicy);
+      const changed = sync(later, "x/y", { hasSecurityPolicy: !hasSecurityPolicy });
+      expect(changed.repos["x/y"].hasSecurityPolicy).toBe(!hasSecurityPolicy);
+    }
   });
 
   it("clears demo-origin data when staying in demo syncs into live mode", () => {

@@ -618,8 +618,13 @@ export function applySyncResult(
     const canonicalKey = canonicalRepoKeys.get(key.trim().toLowerCase()) ?? key;
     const next = { ...repo, fullName: canonicalKey };
     // The list of stars tells that a repository is a fork, but never of which one.
-    const parent = base.repos[canonicalKey]?.parentFullName;
+    const stored = base.repos[canonicalKey];
+    const parent = stored?.parentFullName;
     if (next.isFork && !next.parentFullName && parent) next.parentFullName = parent;
+    // Nor does it tell about the security policy, so the last known answer stays.
+    if (next.hasSecurityPolicy === undefined && stored?.hasSecurityPolicy !== undefined) {
+      next.hasSecurityPolicy = stored.hasSecurityPolicy;
+    }
     mergedRepos[canonicalKey] = next;
   }
   // Events must keep pointing at the same repo key the catalog uses, otherwise lookups
