@@ -25,10 +25,16 @@ import {
   STORE_STATE,
 } from "../../adapters/browser";
 import { getDesktopStorageHealth, isTauriRuntime } from "../../adapters/tauri";
+import {
+  CONTRIBUTION_BLUEPRINT_STORAGE_KEY,
+  countContributionChecklists,
+} from "../../lib/contributionBlueprintStorage";
 import { DECISION_REVIEW_STORAGE_KEY } from "../../lib/decisionReviewStorage";
+import { LAST_VISIT_STORAGE_KEY } from "../../lib/lastVisitStorage";
 import { READING_QUEUE_STORAGE_KEY, readReadingQueue } from "../../lib/readingQueue";
 import { SIGNAL_WATCHLIST_STORAGE_KEY, readSignalWatchlist } from "../../lib/signalWatchlistStorage";
 import { SPACED_REVIEW_STORAGE_KEY, readSpacedReviews } from "../../lib/spacedReviewStorage";
+import { WEEKLY_REVIEW_STORAGE_KEY, readWeeklyReviewWeeks } from "../../lib/weeklyReviewStorage";
 import { CHANGELOG_BASELINE_KEY } from "../library/changelogBaseline";
 
 /** Longer than any healthy read; a blocked database must not keep the panel waiting. */
@@ -100,13 +106,36 @@ export function measureState(state: AsterismState): FootprintMetric[] {
 // localStorage
 // ---------------------------------------------------------------------------
 
-const LOCAL_CATEGORY: Record<string, FootprintCategoryId> = {
-  [DECISION_REVIEW_STORAGE_KEY]: "decisions",
-  [READING_QUEUE_STORAGE_KEY]: "queue",
-  [SPACED_REVIEW_STORAGE_KEY]: "queue",
-  [SIGNAL_WATCHLIST_STORAGE_KEY]: "watchlist",
-  [CHANGELOG_BASELINE_KEY]: "snapshots",
-};
+/**
+ * Every namespace this app writes to `localStorage`, except the copy of the state and the secrets,
+ * which are handled on their own. A test compares this list with the sources.
+ */
+const LOCAL_CATEGORY: ReadonlyMap<string, FootprintCategoryId> = new Map([
+  [DECISION_REVIEW_STORAGE_KEY, "decisions"],
+  [READING_QUEUE_STORAGE_KEY, "queue"],
+  [SPACED_REVIEW_STORAGE_KEY, "queue"],
+  ["asterism:reading-sessions", "queue"],
+  [WEEKLY_REVIEW_STORAGE_KEY, "reviews"],
+  [CONTRIBUTION_BLUEPRINT_STORAGE_KEY, "reviews"],
+  [SIGNAL_WATCHLIST_STORAGE_KEY, "watchlist"],
+  [CHANGELOG_BASELINE_KEY, "snapshots"],
+  [LAST_VISIT_STORAGE_KEY, "snapshots"],
+  ["asterism:appearance-preferences", "settings"],
+  ["asterism:curation-habit-goals", "settings"],
+  ["asterism:explore-filter-presets", "settings"],
+  ["asterism:list-density", "settings"],
+  ["asterism:onboarding-checklist", "settings"],
+  ["asterism_theme", "settings"],
+  ["asterism_ui_language", "settings"],
+]);
+
+/** `asterism:last-visit:demo` belongs to `asterism:last-visit`: some keys end with a library. */
+const localNamespace = (key: string) => key.split(":", 2).join(":");
+
+/** The category of an entry, or null for a name this version does not know. */
+export function localStorageCategory(key: string): FootprintCategoryId | null {
+  return LOCAL_CATEGORY.get(localNamespace(key)) ?? null;
+}
 
 function browserStorage(): Storage | null {
   try {
@@ -118,13 +147,14 @@ function browserStorage(): Storage | null {
 
 /**
  * The entries of this app in `localStorage`. Keys and tokens are left out entirely, their size
- * included. `hasFallback` tells whether a copy of the state lies here.
+ * included. An unknown entry of this app counts as `settings`, so the total stays complete, and a
+ * broken one still takes up its room. `fallbackBytes` is the size of a copy of the state, if any.
  */
 export function measureLocalStorage(storage: Storage | null = browserStorage()): {
   metrics: FootprintMetric[];
   fallbackBytes: number | null;
 } {
-  const unknown = (["queue", "watchlist", "snapshots"] as const).map(
+  const unknown = (["queue", "reviews", "watchlist", "snapshots"] as const).map(
     (category): FootprintMetric => ({ category }),
   );
   if (!storage) return { metrics: unknown, fallbackBytes: null };
@@ -132,22 +162,29 @@ export function measureLocalStorage(storage: Storage | null = browserStorage()):
     const metrics: FootprintMetric[] = [];
     let fallbackBytes: number | null = null;
     let hasWatchlist = false;
+    let reviews = countContributionChecklists(storage);
     for (let i = 0; i < storage.length; i++) {
       const key = storage.key(i);
       // Other apps can share this origin, for example on localhost.
-      if (!key?.startsWith("asterism") || key.startsWith(SECRET_PREFIX)) continue;
-      const bytes = utf8ByteLength(key) + utf8ByteLength(storage.getItem(key) ?? "");
+      if (!key || !/^asterism[:_]/.test(key) || key.startsWith(SECRET_PREFIX)) continue;
+      const text = storage.getItem(key) ?? "";
+      const bytes = utf8ByteLength(key) + utf8ByteLength(text);
       if (key === LS_FALLBACK_KEY) {
         fallbackBytes = bytes;
         continue;
       }
       hasWatchlist ||= key === SIGNAL_WATCHLIST_STORAGE_KEY;
-      const category = LOCAL_CATEGORY[key] ?? "settings";
+      if (localNamespace(key) === WEEKLY_REVIEW_STORAGE_KEY) {
+        // Reads the text at hand: looking it up by library could find another entry twice.
+        reviews += readWeeklyReviewWeeks("", { getItem: () => text }).size;
+      }
+      const category = localStorageCategory(key) ?? "settings";
       metrics.push({ category, items: category === "snapshots" ? 1 : null, bytes });
     }
     const queued = [...readReadingQueue(storage), ...readSpacedReviews(storage)];
     metrics.push(
       { category: "queue", items: new Set(queued.map(({ fullName }) => fullName.toLowerCase())).size, bytes: 0 },
+      { category: "reviews", items: reviews, bytes: 0 },
       {
         category: "watchlist",
         // Without a saved list the reader returns examples, which are not stored.
