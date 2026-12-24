@@ -1,11 +1,20 @@
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { CaretDown, FunnelSimple, Plus, X } from "@phosphor-icons/react";
-import type { SavedLibraryView, SuggestedSmartCollection } from "@asterism/core";
+import { CaretDown, FunnelSimple, Plus, Sparkle, X } from "@phosphor-icons/react";
+import type { SavedLibraryView, SuggestedSmartCollection, SupportedLocale } from "@asterism/core";
 import type { StarManagerActions, Translate } from "./model";
+
+export const STARTER_KITS_LABEL: Record<SupportedLocale, string> = {
+  en: "Starter kits",
+  "zh-TW": "檢視範本",
+  "zh-CN": "视图模板",
+  ja: "ビューのテンプレート",
+  ko: "보기 템플릿",
+};
 
 export interface SavedViewsSectionProps {
   tr: Translate;
+  locale: SupportedLocale;
   views: readonly SavedLibraryView[];
   /** Matching repositories per view id. */
   counts: Record<string, number>;
@@ -15,11 +24,14 @@ export interface SavedViewsSectionProps {
   /** Omit in read-only mode; suggestions are then hidden. */
   onCreate?: StarManagerActions["createSavedLibraryView"];
   onDelete?: StarManagerActions["deleteSavedLibraryView"];
+  /** Opens the view templates. */
+  onOpenKits?: () => void;
 }
 
-/** Saved queries of the rail. Renders nothing while there is neither a view nor a suggestion. */
+/** Saved queries of the rail. Renders nothing while it has nothing to show or offer. */
 export function SavedViewsSection({
   tr,
+  locale,
   views,
   counts,
   activeId,
@@ -27,6 +39,7 @@ export function SavedViewsSection({
   onSelect,
   onCreate,
   onDelete,
+  onOpenKits,
 }: SavedViewsSectionProps) {
   const [suggesting, setSuggesting] = useState(false);
   /** The last deleted view; its row offers the way back until something else is done here. */
@@ -35,7 +48,7 @@ export function SavedViewsSection({
   const suggestRef = useRef<HTMLButtonElement>(null);
 
   const offered = onCreate ? suggestions : [];
-  if (views.length === 0 && offered.length === 0 && !removed) return null;
+  if (views.length === 0 && offered.length === 0 && !removed && !onOpenKits) return null;
 
   const rows = views.map((view, index) => {
     const count = counts[view.id] ?? 0;
@@ -153,6 +166,19 @@ export function SavedViewsSection({
             <span className="tabular text-[11.5px]">{matchCount}</span>
           </button>
         ))}
+      {onOpenKits && (
+        <button
+          type="button"
+          data-testid="library-view-kits"
+          aria-haspopup="dialog"
+          onClick={onOpenKits}
+          className="library-rail-item"
+          style={{ color: "var(--ink-muted)" }}
+        >
+          <Sparkle size={14} weight="regular" className="shrink-0" />
+          {STARTER_KITS_LABEL[locale]}
+        </button>
+      )}
     </div>
   );
 }
