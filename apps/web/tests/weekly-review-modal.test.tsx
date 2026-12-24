@@ -195,6 +195,84 @@ describe("the steps", () => {
   });
 });
 
+describe("spaced reviews", () => {
+  const review = (fullName: string, dueOn: string) => ({
+    fullName,
+    dueOn,
+    lastReviewedAt: "2026-12-10T08:00:00Z",
+    reviewCount: 2,
+    level: 2,
+  });
+  const WITH_REVIEWS: WeeklyReviewSnapshot = {
+    ...SNAPSHOT,
+    spacedReviews: [
+      review("acme/read-me", "2026-12-20"),
+      review("acme/today", "2026-12-24"),
+      review("acme/sunday", "2026-12-27"),
+      review("acme/january", "2027-01-08"),
+    ],
+  };
+
+  it("has a step of its own, with counts and due dates, in place of the queue", () => {
+    renderWizard({ snapshot: WITH_REVIEWS });
+    expect(get("step-status").textContent).toContain("Step 1 of 6");
+    expect(screen.queryByTestId(id("step-queue"))).toBeNull();
+    expect(screen.queryByTestId(id("due-counts"))).toBeNull();
+    fireEvent.click(get("next"));
+    expect(document.activeElement).toBe(get("heading"));
+    expect(get("heading").textContent).toBe("Reviews due");
+    expect(get("due-counts").textContent).toBe("1 overdue, 1 due today, 1 due later this week");
+    const rows = screen.getAllByTestId(id("action"));
+    expect(rows.map((row) => row.dataset.actionId)).toEqual(
+      ["read-me", "today", "sunday"].map((name) => `review_due:acme/${name}`),
+    );
+    expect(rows[0]!.textContent).toContain("4 days overdue · Last reviewed 2026-12-10");
+    expect(rows[1]!.textContent).toContain("Due today");
+    expectAccessible();
+  });
+
+  it("checks a review off, saves it, and finds it again", () => {
+    renderWizard({ snapshot: WITH_REVIEWS });
+    fireEvent.click(get("step-review"));
+    fireEvent.click(screen.getByRole("checkbox", { name: /acme\/today/ }));
+    expect(get("step-review").textContent).toBe("2 Reviews: Reviews due, 1 of 3 done");
+    expect(saved()).toMatchObject({ done: ["review_due:acme/today"], step: 1 });
+    cleanup();
+    renderWizard({ snapshot: WITH_REVIEWS });
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /acme\/today/ }).checked).toBe(true);
+  });
+
+  it("keeps the queue next to it for projects without a schedule", () => {
+    const { queue, projects } = SNAPSHOT;
+    renderWizard({ snapshot: { queue, projects, spacedReviews: [review("acme/january", "2027-01-08")] } });
+    expect(get("step-status").textContent).toContain("Step 1 of 7");
+    fireEvent.click(get("step-review"));
+    expect(get("section-clear")).toBeTruthy();
+    expect(screen.queryByTestId(id("due-counts"))).toBeNull();
+    fireEvent.click(get("step-queue"));
+    expect(get("actions").textContent).toContain("acme/read-me");
+  });
+
+  it("decides on the day by the offset it is given", () => {
+    const snapshot = { spacedReviews: [review("acme/x", "2026-12-25")] };
+    const referenceDate = "2026-12-24T20:00:00Z";
+    renderWizard({ snapshot, referenceDate });
+    expect(get("actions").textContent).toContain("Due 2026-12-25");
+    cleanup();
+    renderWizard({ snapshot, referenceDate, utcOffsetMinutes: 480 });
+    expect(get("actions").textContent).toContain("Due today");
+  });
+
+  it.each(WEEKLY_REVIEW_LOCALES)("is accessible in %s", (locale) => {
+    renderWizard({ snapshot: WITH_REVIEWS, locale });
+    fireEvent.click(get("step-review"));
+    expectAccessible();
+    expect(get("step-review").textContent).toContain(WEEKLY_REVIEW_STRINGS[locale].sectionShort.review);
+    expect(get("due-counts").textContent!.match(/1/g)).toHaveLength(3);
+    expect(get("modal").textContent).not.toMatch(/undefined|NaN|\[object/);
+  });
+});
+
 describe("check marks and progress", () => {
   it("shares a check mark between the focus list and the section, and saves it", () => {
     renderWizard();

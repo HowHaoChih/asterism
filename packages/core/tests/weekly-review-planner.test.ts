@@ -109,7 +109,8 @@ describe("the sections", () => {
   it("leaves a healthy library alone", () => {
     const result = plan([project("acme/fine")]);
     expect(result).toMatchObject({ isEmpty: false, projectCount: 1, actions: [], focus: [], estimatedMinutes: 0 });
-    expect(result.sections.map(({ id }) => id)).toEqual([...WEEKLY_REVIEW_SECTIONS]);
+    // The section for spaced reviews needs their data; see weekly-review-spaced.test.ts.
+    expect(result.sections.map(({ id }) => id)).toEqual(WEEKLY_REVIEW_SECTIONS.filter((id) => id !== "review"));
   });
 
   it("takes queue entries that are due before the week ends", () => {

@@ -1,18 +1,39 @@
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   getWeeklyReviewWeek,
   parseCurationHabitTimestamp,
   type AsterismState,
   type ReleaseRadarItem,
   type Repo,
+  type SpacedReviewItemInput,
+  type SpacedReviewState,
   type SupportedLocale,
   type WeeklyReviewSnapshot,
 } from "@asterism/core";
 import type { ReadingQueueEntry } from "../lib/readingQueue";
 import { legacySkipReasonCode } from "../lib/skipReasons";
+import { SPACED_REVIEW_STORAGE_KEY, readSpacedReviews } from "../lib/spacedReviewStorage";
 import { getLibrarySource, subscribeLibrarySource, type LibrarySource } from "../store/librarySource";
 import { buildUnifiedStarLibrary, repoKey } from "../store/starCollections";
 import { WeeklyReviewModal } from "./WeeklyReviewModal";
+
+/**
+ * The projects in spaced review, as the reading queue shows them: everything in the queue takes
+ * part, with its stored dates if there are any. Records of projects that left the queue wait
+ * there until the project comes back. Of a goal only its presence is passed on.
+ */
+export function buildWeeklySpacedReviews(
+  queue: readonly ReadingQueueEntry[],
+  reviews: readonly SpacedReviewState[],
+): SpacedReviewItemInput[] {
+  const known = new Map(reviews.map((review) => [repoKey(review.fullName), review]));
+  return queue.map(({ fullName, addedAt, goalNote }) => ({
+    ...known.get(repoKey(fullName)),
+    fullName,
+    keptAt: addedAt,
+    hasNotes: goalNote.trim() !== "",
+  }));
+}
 
 /**
  * The library and the reading queue in the shape the planner reads. Of a note only its presence
@@ -95,15 +116,38 @@ export interface WeeklyReviewHostProps {
   onClose: () => void;
 }
 
-/** Connects the weekly review to the saved library and the reading queue. */
+/** The stored review dates, also when another tab changes them. */
+function useSpacedReviews(): SpacedReviewState[] {
+  const [reviews, setReviews] = useState(() => readSpacedReviews());
+  useEffect(() => {
+    const onStorage = ({ key }: StorageEvent) => {
+      // A null key means that everything was cleared.
+      if (key === null || key === SPACED_REVIEW_STORAGE_KEY) setReviews(readSpacedReviews());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+  return reviews;
+}
+
+/** Connects the weekly review to the saved library, the reading queue and its spaced reviews. */
 export function WeeklyReviewHost({ locale, queue, mode, onOpenRepo, onClose }: WeeklyReviewHostProps) {
   const source = useSyncExternalStore(subscribeLibrarySource, getLibrarySource);
-  const snapshot = useMemo(() => buildWeeklyReviewSnapshot(source, queue), [source, queue]);
+  const reviews = useSpacedReviews();
   const [openedAt] = useState(() => Date.now());
   const now = useMemo(
     () => (mode === "demo" ? demoReferenceMs(source) : null) ?? openedAt,
     [mode, source, openedAt],
   );
+  const snapshot = useMemo(() => {
+    // The week of the demo is over. What the visitor queued after it was not due in it.
+    const present =
+      mode === "demo" ? queue.filter(({ addedAt }) => !(Date.parse(addedAt) > now)) : queue;
+    return {
+      ...buildWeeklyReviewSnapshot(source, queue),
+      spacedReviews: buildWeeklySpacedReviews(present, reviews),
+    };
+  }, [source, queue, reviews, mode, now]);
   const scope = mode === "demo" ? "demo" : `live-${source?.config.me.trim() ?? ""}`;
 
   return (
@@ -114,6 +158,8 @@ export function WeeklyReviewHost({ locale, queue, mode, onOpenRepo, onClose }: W
       locale={locale}
       snapshot={snapshot}
       referenceDate={now}
+      // The reading queue counts days on the local calendar, too.
+      utcOffsetMinutes={-new Date(now).getTimezoneOffset()}
       scope={scope}
       onOpenRepo={onOpenRepo}
       onClose={onClose}
