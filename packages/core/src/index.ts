@@ -57,6 +57,7 @@ export * from "./comparisonExport.ts";
 export * from "./decisionScorecard.ts";
 export * from "./learningPathBuilder.ts";
 export * from "./focusSessionPlanner.ts";
+export * from "./focusTimer.ts";
 export * from "./libraryHealthReport.ts";
 export * from "./bookmarkImporter.ts";
 export * from "./awesomeListImporter.ts";
