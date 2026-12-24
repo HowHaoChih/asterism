@@ -17,6 +17,7 @@ import {
   Package,
   Plus,
   Star,
+  Target,
   Users,
 } from "@phosphor-icons/react";
 import {
@@ -35,6 +36,7 @@ import { useStableCallback } from "../hooks/useStableCallback";
 import { t } from "../i18n";
 import {
   ARTICLE_SCOUT_LABEL,
+  CURATION_HABIT_STUDIO_LABEL,
   NOTES_SEARCH_LABEL,
   READING_QUEUE_LABEL,
   RECAP_LABEL,
@@ -64,7 +66,8 @@ export type PaletteActionId =
   | "watchlist"
   | "notes"
   | "recap"
-  | "shortcut-studio";
+  | "shortcut-studio"
+  | "habit-studio";
 
 export interface PaletteAction {
   id: PaletteActionId;
@@ -429,6 +432,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     notes: NOTES_SEARCH_LABEL.en,
     recap: RECAP_LABEL.en,
     "shortcut-studio": SHORTCUT_STUDIO_LABEL.en,
+    "habit-studio": CURATION_HABIT_STUDIO_LABEL.en,
   },
   "zh-TW": {
     title: "命令面板",
@@ -458,6 +462,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     notes: NOTES_SEARCH_LABEL["zh-TW"],
     recap: RECAP_LABEL["zh-TW"],
     "shortcut-studio": SHORTCUT_STUDIO_LABEL["zh-TW"],
+    "habit-studio": CURATION_HABIT_STUDIO_LABEL["zh-TW"],
   },
   "zh-CN": {
     title: "命令面板",
@@ -487,6 +492,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     notes: NOTES_SEARCH_LABEL["zh-CN"],
     recap: RECAP_LABEL["zh-CN"],
     "shortcut-studio": SHORTCUT_STUDIO_LABEL["zh-CN"],
+    "habit-studio": CURATION_HABIT_STUDIO_LABEL["zh-CN"],
   },
   ja: {
     title: "コマンドパレット",
@@ -516,6 +522,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     notes: NOTES_SEARCH_LABEL.ja,
     recap: RECAP_LABEL.ja,
     "shortcut-studio": SHORTCUT_STUDIO_LABEL.ja,
+    "habit-studio": CURATION_HABIT_STUDIO_LABEL.ja,
   },
   ko: {
     title: "명령 팔레트",
@@ -545,6 +552,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     notes: NOTES_SEARCH_LABEL.ko,
     recap: RECAP_LABEL.ko,
     "shortcut-studio": SHORTCUT_STUDIO_LABEL.ko,
+    "habit-studio": CURATION_HABIT_STUDIO_LABEL.ko,
   },
 };
 
@@ -566,6 +574,7 @@ const ACTION_ICONS: Record<PaletteActionId, typeof Compass> = {
   notes: Note,
   recap: ClockCounterClockwise,
   "shortcut-studio": Keyboard,
+  "habit-studio": Target,
 };
 
 const ACTION_IDS = Object.keys(ACTION_ICONS) as PaletteActionId[];
@@ -587,7 +596,16 @@ export function paletteActions(locale: SupportedLocale): PaletteAction[] {
   const copy = COPY[locale] ?? COPY.en;
   return ACTION_IDS.map((id) => {
     if (!isViewAction(id)) {
-      return { id, label: copy[id], keywords: id === "capture" ? CAPTURE_KEYWORDS : COPY.en[id] };
+      return {
+        id,
+        label: copy[id],
+        keywords:
+          id === "capture"
+            ? CAPTURE_KEYWORDS
+            : id === "habit-studio"
+              ? "curation habit weekly goals streak progress " + COPY.en[id]
+              : COPY.en[id],
+      };
     }
     const tab = id.slice("view:".length) as "explore" | "library" | "people" | "settings";
     const view = t(locale, `nav.${tab}`);
