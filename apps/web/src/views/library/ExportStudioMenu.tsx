@@ -14,6 +14,7 @@ import {
   Package,
   Rss,
   Scales,
+  Table,
 } from "@phosphor-icons/react";
 import { formatAwesomeMarkdown, type AppConfig, type SupportedLocale } from "@asterism/core";
 import { downloadTextFile } from "../../lib/download";
@@ -50,6 +51,10 @@ const SyndicationStudioHost = lazyView(() =>
 
 const LicenseNoticeHost = lazyView(() =>
   import("./LicenseNoticeHost").then((m) => m.LicenseNoticeHost),
+);
+
+const LibraryDataExportHost = lazyView(() =>
+  import("./LibraryDataExportHost").then((m) => m.LibraryDataExportHost),
 );
 
 /** All notes in one file. The comment before each note keeps its intended file name. */
@@ -105,6 +110,14 @@ const NOTICES_LABEL: Record<SupportedLocale, string> = {
   ko: "서드파티 라이선스 고지…",
 };
 
+const DATA_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "匯出收藏資料（CSV／JSON）…",
+  "zh-CN": "导出收藏数据（CSV／JSON）…",
+  en: "Library data (CSV / JSON)…",
+  ja: "ライブラリのデータ（CSV／JSON）…",
+  ko: "라이브러리 데이터(CSV/JSON)…",
+};
+
 interface ExportStudioMenuProps {
   tr: Translate;
   locale: SupportedLocale;
@@ -143,6 +156,7 @@ export function ExportStudioMenu({
   const [writingReadme, setWritingReadme] = useState(false);
   const [publishingFeed, setPublishingFeed] = useState(false);
   const [listingNotices, setListingNotices] = useState(false);
+  const [exportingData, setExportingData] = useState(false);
   const timerRef = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
 
@@ -364,6 +378,20 @@ export function ExportStudioMenu({
             </button>
             <button
               type="button"
+              data-testid="library-data-export"
+              aria-haspopup="dialog"
+              disabled={entries.length === 0}
+              onClick={() => {
+                close();
+                setExportingData(true);
+              }}
+              className={MENU_ITEM_CLASS}
+            >
+              <Table size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+              {DATA_LABEL[locale] ?? DATA_LABEL.en}
+            </button>
+            <button
+              type="button"
               data-testid="library-notes-vault"
               aria-haspopup="dialog"
               disabled={entries.length === 0}
@@ -467,6 +495,16 @@ export function ExportStudioMenu({
             entries={entries}
             repos={state.repos}
             onClose={() => setListingNotices(false)}
+          />
+        </Suspense>
+      )}
+      {exportingData && (
+        <Suspense fallback={null}>
+          <LibraryDataExportHost
+            locale={locale}
+            entries={entries}
+            repos={state.repos}
+            onClose={() => setExportingData(false)}
           />
         </Suspense>
       )}
