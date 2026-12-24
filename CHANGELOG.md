@@ -57,7 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Accent color, reading size and reduced motion in Settings.
 - Searchable list of all keyboard shortcuts.
-- Panels for the local data footprint and the GitHub sync budget.
+- Panels for the local data footprint and the GitHub sync budget, loaded only when opened.
 - Backup Doctor, which checks and repairs a JSON backup before you import it.
 - Desktop: rotating local snapshots with a preview before restoring, storage health and cleanup, a
   redacted diagnostics report, and notes vaults saved straight to a folder.
@@ -71,7 +71,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The command palette lists frequently used commands first, groups the rest, and jumps between groups
   with `Page Up` and `Page Down`.
 - The Library toolbar and filters stay on screen, and turning on a filter no longer moves the list.
-- Navigation, drawer, command palette and Library controls have touch targets of at least 44 px.
+- Settings shares one title level and grouped cards, and its index is a sticky column on wide screens
+  and a scrolling row above the sections on narrow screens. A search field (`/`) finds any setting by
+  name, hint or section and opens the fold around it; folded reports use one disclosure.
+- Navigation, drawer, command palette, Library and Settings controls have touch targets of at least
+  44 px.
 - Sync also stores a repository's website, forks, open issues, fork parent and whether GitHub reports
   a security policy. Existing libraries receive these with the next syncs that use a GitHub token,
   up to 400 repositories at a time.
@@ -93,6 +97,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The notice about an unavailable shortcut no longer disappears when the list refreshes.
 - Deep triage no longer starts another round of tools when its time is up.
 - The getting-started progress bar no longer animates when reduced motion is on.
+- A Settings switch that scrolls under the pinned index no longer covers its links.
 
 ### Security
 
