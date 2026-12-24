@@ -7,6 +7,8 @@ import {
 } from "../src/ports.ts";
 import {
   classifyReleaseImpact,
+  RELEASE_HISTORY_FETCH,
+  RELEASE_HISTORY_LIMIT,
   parseSemverTag,
   scanReleaseRadar,
   type ReleaseRadarRepo,
@@ -337,7 +339,11 @@ describe("scanReleaseRadar: filtering, ordering and baselines", () => {
     expect(out.items.map((i) => i.fullName)).toEqual(["o/r1", "o/r3", "o/r0"]);
     expect(out.items[0]).toMatchObject({ impact: "initial", isMajorVersion: true });
     // Filtered repositories still get a baseline.
-    expect(out.seen["o/r2"]).toEqual({ lastSeenTag: "v2.0.0", previousTag: null });
+    expect(out.seen["o/r2"]).toEqual({
+      lastSeenTag: "v2.0.0",
+      previousTag: null,
+      releases: [{ tagName: "v2.0.0", publishedAt: daysAgo(45) }],
+    });
   });
 
   it("marks new releases by tag, then by lastCheckedAt", async () => {
@@ -359,6 +365,137 @@ describe("scanReleaseRadar: filtering, ordering and baselines", () => {
       "o/r2": [false, "initial"],
       "o/r3": [false, "major"],
     });
-    expect(out.seen["o/r3"]).toEqual({ lastSeenTag: "v2.0.0", previousTag: "v1.9.0" });
+    expect(out.seen["o/r3"]).toMatchObject({ lastSeenTag: "v2.0.0", previousTag: "v1.9.0" });
+  });
+});
+
+describe("scanReleaseRadar: release history", () => {
+  type Node = { tagName?: unknown; publishedAt?: unknown; isPrerelease?: boolean; isDraft?: boolean } | null;
+  const node = (tagName: string, age: number, over: object = {}): Node => ({
+    tagName,
+    publishedAt: daysAgo(age),
+    isPrerelease: false,
+    isDraft: false,
+    ...over,
+  });
+
+  /** The stored history of one repository after a scan. */
+  async function scan(
+    latest: [tag: string, age: number],
+    releases: unknown,
+    repo: Partial<ReleaseRadarRepo> = {},
+  ) {
+    const { http, calls } = fakeHttp(() =>
+      res(200, { data: { r0: { ...gqlRelease(...latest), releases } } }),
+    );
+    const out = await scanReleaseRadar([{ fullName: "o/r", ...repo }], { http, token: "t", now, sinceDays: 90 });
+    const history = out.seen["o/r"].releases;
+    return { out, calls, history, tags: history?.map((entry) => entry.tagName) };
+  }
+
+  it("asks for a bounded list in the same request and keeps the newest few", async () => {
+    const nodes = Array.from({ length: 20 }, (_, i) => node(`v1.${20 - i}.0`, 1 + i * 7));
+    const { calls, history, out } = await scan(["v1.20.0", 1], { nodes });
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0].body!).query).toContain(`releases(first: ${RELEASE_HISTORY_FETCH},`);
+    expect(history).toHaveLength(RELEASE_HISTORY_LIMIT);
+    expect(history![0]).toEqual({ tagName: "v1.20.0", publishedAt: daysAgo(1) });
+    expect(history!.at(-1)!.tagName).toBe("v1.15.0");
+    // The radar itself still shows the latest release only.
+    expect(out.items.map((item) => item.tagName)).toEqual(["v1.20.0"]);
+  });
+
+  it("counts the packages of a monorepo that ship together as one release", async () => {
+    const batch = (day: number, version: string) =>
+      Array.from({ length: 8 }, (_, i) => node(`pkg-${i}@${version}`, day + i / 1000));
+    const { tags } = await scan(["pkg-3@2.0.0", 2.003], { nodes: [...batch(2, "2.0.0"), ...batch(16, "1.9.0")] });
+    // The one GitHub calls the latest stands for its batch.
+    expect(tags).toEqual(["pkg-3@2.0.0", "pkg-0@1.9.0"]);
+  });
+
+  it("keeps fixes for an old version line next to the latest release", async () => {
+    const { tags } = await scan(["v8.1.9", 6], {
+      nodes: [node("v7.29.21", 2), node("v8.1.9", 6), node("v7.29.20", 9)],
+    });
+    expect(tags).toEqual(["v7.29.21", "v8.1.9", "v7.29.20"]);
+  });
+
+  it("keeps the latest release when nightly builds fill the whole list", async () => {
+    const nodes = Array.from({ length: 20 }, (_, i) => node(`b${900 - i}`, i / 4, { isPrerelease: true }));
+    const { history } = await scan(["v1.2.0", 8], { nodes });
+    expect(history).toEqual([
+      { tagName: "b900", publishedAt: daysAgo(0), prerelease: true },
+      { tagName: "v1.2.0", publishedAt: daysAgo(8) },
+    ]);
+  });
+
+  it("reads a prerelease from the tag and drops old ones", async () => {
+    const { history } = await scan(["v2.0.0", 3], {
+      nodes: [node("v2.0.0", 3), node("v2.0.0-rc.1", 10), node("v1.0.0", 40)],
+    });
+    expect(history!.map((entry) => entry.tagName)).toEqual(["v2.0.0", "v1.0.0"]);
+    const preview = await scan(["v2.0.0", 3], { nodes: [node("v3.0.0-beta.1", 1), node("v2.0.0", 3)] });
+    expect(preview.history![0]).toMatchObject({ tagName: "v3.0.0-beta.1", prerelease: true });
+  });
+
+  it("ignores drafts, repeats and nodes it cannot read", async () => {
+    const { tags } = await scan(["v2.0.0", 3], {
+      nodes: [
+        null,
+        node("v9.0.0", 1, { isDraft: true }),
+        node("v8.0.0", 1, { publishedAt: null }),
+        node("v7.0.0", 1, { publishedAt: "soon" }),
+        node("", 1),
+        node("x".repeat(5000), 1),
+        { tagName: 5, publishedAt: daysAgo(1) },
+        node("v2.0.0", 3),
+        node("v2.0.0", 50),
+        node("__proto__", 60),
+      ],
+    });
+    expect(tags).toEqual(["v2.0.0", "__proto__"]);
+  });
+
+  it.each([null, undefined, {}, { nodes: null }, { nodes: "x" }, { nodes: [] }])(
+    "falls back to the latest release when the list is %j",
+    async (releases) => expect((await scan(["v1.0.0", 200], releases)).tags).toEqual(["v1.0.0"]),
+  );
+
+  it("has no history without a readable date", async () => {
+    const { http } = fakeHttp(() => res(200, { ...restRelease("v1.0.0"), published_at: null }));
+    const out = await scanReleaseRadar(repos(1), { http, now });
+    expect(out.seen["o/r0"]).toEqual({ lastSeenTag: "v1.0.0", previousTag: null });
+  });
+
+  it("extends a known history over REST, but never starts one from two sightings", async () => {
+    const { http } = fakeHttp(() => res(200, restRelease("v3.0.0", 1)));
+    const old = (tagName: string, age: number) => ({ tagName, publishedAt: daysAgo(age) });
+    const out = await scanReleaseRadar(
+      [
+        { fullName: "o/r0", releases: [old("v2.0.0", 31), old("v1.0.0", 61)] },
+        { fullName: "o/r1", releases: [old("v2.0.0", 31)] },
+        { fullName: "o/r2", releases: [{ ...old("v3.0.0-rc.1", 9), prerelease: true }, old("v2.0.0", 31)] },
+        { fullName: "o/r3" },
+      ],
+      { http, now },
+    );
+    const tags = (name: string) => out.seen[name].releases!.map((entry) => entry.tagName);
+    expect(tags("o/r0")).toEqual(["v3.0.0", "v2.0.0", "v1.0.0"]);
+    for (const name of ["o/r1", "o/r2", "o/r3"]) expect(tags(name), name).toEqual(["v3.0.0"]);
+  });
+
+  it("replaces the known history with a fetched one, so deleted releases go away", async () => {
+    const { tags } = await scan(
+      ["v2.0.0", 3],
+      { nodes: [node("v2.0.0", 3), node("v1.0.0", 33)] },
+      { releases: [{ tagName: "v1.9.9", publishedAt: daysAgo(4) }, { tagName: "v1.0.0", publishedAt: daysAgo(33) }] },
+    );
+    expect(tags).toEqual(["v2.0.0", "v1.0.0"]);
+  });
+
+  it("stays small when a whole library is saved", async () => {
+    const nodes = Array.from({ length: 20 }, (_, i) => node(`release-v10.${20 - i}.11`, 1 + i * 7));
+    const { history } = await scan(["release-v10.20.11", 1], { nodes });
+    expect(JSON.stringify(history).length).toBeLessThan(480);
   });
 });

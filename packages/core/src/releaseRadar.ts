@@ -3,6 +3,8 @@
  *
  * Pure TypeScript on top of HttpPort / StoragePort. With auth, releases are read in GraphQL
  * batches; without it (or when GraphQL is unavailable) through REST with ETag revalidation.
+ * Only GraphQL reads a short release history: over REST it would double the requests, and an
+ * anonymous scan already uses half of the hourly quota.
  */
 import { headerValue, parseRetryAfterMs } from "./http.ts";
 import type { HttpPort, HttpResponse, StoragePort } from "./ports.ts";
@@ -16,6 +18,12 @@ const MAX_NOTES_SCAN = 20_000;
 export const RELEASE_RADAR_BATCH_SIZE = 30;
 export const RELEASE_RADAR_REST_CONCURRENCY = 3;
 export const RELEASE_EXCERPT_LENGTH = 240;
+/** Releases read per repository. Monorepos and nightly builds fill many of them at once. */
+export const RELEASE_HISTORY_FETCH = 20;
+/** Releases kept per repository, because all of them are saved with the state. */
+export const RELEASE_HISTORY_LIMIT = 6;
+/** Releases closer together than this are one ship: the packages of a monorepo, or a quick fix. */
+const SHIP_SPACING_MS = 12 * 3_600_000;
 
 // ---------------------------------------------------------------------------
 // SemVer and impact (pure)
@@ -305,12 +313,21 @@ export function classifyReleaseImpact(
 // Radar
 // ---------------------------------------------------------------------------
 
+/** One release of the stored history: just enough to work out a release cadence. */
+export interface ReleaseRadarHistoryEntry {
+  tagName: string;
+  publishedAt: string;
+  /** Left out for stable releases. */
+  prerelease?: true;
+}
+
 /** A starred repository plus what the previous check saw (see ReleaseRadarResult.seen). */
 export interface ReleaseRadarRepo {
   fullName: string;
   lastSeenTag?: string | null;
   /** The tag before lastSeenTag, so an unchanged release keeps its impact. */
   previousTag?: string | null;
+  releases?: readonly ReleaseRadarHistoryEntry[];
 }
 
 export interface ReleaseRadarItem {
@@ -347,7 +364,10 @@ export interface ReleaseRadarResult {
   errors: Array<{ fullName: string; reason: ReleaseRadarErrorReason }>;
   skipped: string[];
   /** Baselines to persist and pass back next time, including releases outside `sinceDays`. */
-  seen: Record<string, { lastSeenTag: string; previousTag: string | null }>;
+  seen: Record<
+    string,
+    { lastSeenTag: string; previousTag: string | null; releases?: ReleaseRadarHistoryEntry[] }
+  >;
   requests: number;
   cacheHits: number;
 }
@@ -379,7 +399,8 @@ interface RawRelease {
 interface Run {
   opts: ReleaseRadarOptions;
   result: ReleaseRadarResult;
-  releases: Array<{ repo: ReleaseRadarRepo; release: RawRelease }>;
+  /** `history` is missing when only the latest release could be read. */
+  releases: Array<{ repo: ReleaseRadarRepo; release: RawRelease; history?: ReleaseRadarHistoryEntry[] }>;
 }
 
 function isRateLimited(res: HttpResponse): boolean {
@@ -443,7 +464,60 @@ async function send(
   }
 }
 
-const RELEASE_FIELDS = "latestRelease { tagName name publishedAt url isPrerelease description }";
+function toHistoryEntry(tagName: string, publishedAt: string, flagged: boolean): ReleaseRadarHistoryEntry {
+  const prerelease = flagged || Boolean(parseSemverTag(tagName)?.prerelease.length);
+  return prerelease ? { tagName, publishedAt, prerelease } : { tagName, publishedAt };
+}
+
+/** The `releases` connection as history entries; undefined when GitHub did not answer it. */
+function toHistory(value: unknown): ReleaseRadarHistoryEntry[] | undefined {
+  const nodes = (value as { nodes?: unknown } | null | undefined)?.nodes;
+  if (!Array.isArray(nodes)) return undefined;
+  return nodes.flatMap((node: Record<string, unknown> | null) =>
+    node && node.isDraft !== true && typeof node.tagName === "string" && typeof node.publishedAt === "string"
+      ? [toHistoryEntry(node.tagName, node.publishedAt, node.isPrerelease === true)]
+      : [],
+  );
+}
+
+/**
+ * The part of a release list that is worth keeping, newest first: the release GitHub calls the
+ * latest, the stable ships around it, and a prerelease only when it is the newest of all.
+ */
+function selectHistory(
+  latest: ReleaseRadarHistoryEntry,
+  others: readonly ReleaseRadarHistoryEntry[],
+): ReleaseRadarHistoryEntry[] {
+  const time = (entry: ReleaseRadarHistoryEntry) => Date.parse(entry.publishedAt);
+  const newestFirst = [latest, ...others.filter((entry) => entry.tagName !== latest.tagName)]
+    .filter((entry) => entry.tagName && entry.tagName.length <= MAX_TAG_LENGTH && Number.isFinite(time(entry)))
+    .sort((a, b) => time(b) - time(a));
+  const preview = newestFirst[0]?.prerelease ? newestFirst.slice(0, 1) : [];
+  const stable = newestFirst.filter((entry) => !entry.prerelease);
+  const kept = stable.filter((entry) => entry === latest);
+  for (const entry of stable) {
+    if (kept.length + preview.length >= RELEASE_HISTORY_LIMIT) break;
+    if (kept.every((other) => Math.abs(time(other) - time(entry)) >= SHIP_SPACING_MS)) kept.push(entry);
+  }
+  return [...preview, ...kept.sort((a, b) => time(b) - time(a))];
+}
+
+/**
+ * Without a list from GitHub, a known history gains the latest release. Two separate sightings do
+ * not start one: whatever shipped between them is unknown, and would make the interval too long.
+ */
+function historyOf(
+  repo: ReleaseRadarRepo,
+  release: RawRelease,
+  fetched: readonly ReleaseRadarHistoryEntry[] | undefined,
+): ReleaseRadarHistoryEntry[] {
+  const known = repo.releases ?? [];
+  const others = fetched ?? (known.filter((entry) => !entry.prerelease).length > 1 ? known : []);
+  return selectHistory(toHistoryEntry(release.tagName, release.publishedAt, release.isPrerelease), others);
+}
+
+const RELEASE_FIELDS = `latestRelease { tagName name publishedAt url isPrerelease description }
+releases(first: ${RELEASE_HISTORY_FETCH}, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { tagName publishedAt isPrerelease isDraft } }`;
 
 /** Returns the repositories that still need REST because GraphQL was unavailable. */
 async function fetchGraphql(run: Run, repos: ReleaseRadarRepo[]): Promise<ReleaseRadarRepo[]> {
@@ -475,7 +549,7 @@ async function fetchGraphql(run: Run, repos: ReleaseRadarRepo[]): Promise<Releas
       break;
     }
     const body = (res ? parseJson(res.text) : null) as {
-      data?: Record<string, { latestRelease?: unknown } | null> | null;
+      data?: Record<string, { latestRelease?: unknown; releases?: unknown } | null> | null;
       errors?: Array<{ type?: string; path?: unknown[] }>;
     } | null;
     const errors = body?.errors ?? [];
@@ -491,7 +565,7 @@ async function fetchGraphql(run: Run, repos: ReleaseRadarRepo[]): Promise<Releas
       const node = body.data?.[`r${i}`];
       const error = errors.find((e) => e.path?.[0] === `r${i}`);
       const release = toRelease(node?.latestRelease);
-      if (release) run.releases.push({ repo, release });
+      if (release) run.releases.push({ repo, release, history: toHistory(node?.releases) });
       else if (node && !error) result.noRelease.push(repo.fullName);
       else if (error?.type === "RATE_LIMITED" || (!error && limited)) {
         result.skipped.push(repo.fullName);
@@ -648,9 +722,14 @@ export async function scanReleaseRadar(
 
   const cutoff =
     opts.sinceDays === undefined ? null : (opts.now ?? Date.now)() - opts.sinceDays * DAY_MS;
-  for (const { repo, release } of run.releases) {
+  for (const { repo, release, history } of run.releases) {
     const item = toItem(repo, release, opts.lastCheckedAt);
-    result.seen[repo.fullName] = { lastSeenTag: item.tagName, previousTag: item.previousTag };
+    const releases = historyOf(repo, release, history);
+    result.seen[repo.fullName] = {
+      lastSeenTag: item.tagName,
+      previousTag: item.previousTag,
+      ...(releases.length ? { releases } : {}),
+    };
     if (cutoff !== null && !(Date.parse(item.publishedAt) >= cutoff)) continue;
     result.items.push(item);
   }

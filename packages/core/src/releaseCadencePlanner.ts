@@ -40,6 +40,11 @@ export interface RepoReleaseSeriesInput {
   archived?: boolean;
   /** The version the user already tracks or follows, when it is known. */
   currentVersionTag?: string | null;
+  /**
+   * The release the project itself calls the latest. Without it the newest stable one counts,
+   * which can be a fix for an old version line.
+   */
+  latestTag?: string | null;
   releases: readonly ReleaseHistoryEntryInput[];
 }
 
@@ -56,7 +61,7 @@ export interface RepoReleaseCadenceProfile {
   daysSinceLastRelease: number | null;
   /** Median gap between stable releases; null when there is fewer than two. */
   medianIntervalDays: number | null;
-  /** The estimated next release, when the project is not archived and has a median. */
+  /** The estimated next release of a project that still ships and has a median. Can be overdue. */
   nextExpectedReleaseIso: string | null;
   cadenceTier: ReleaseCadenceTier;
   /** The tier, in the language of the report. */
@@ -102,6 +107,10 @@ const RAPID_MAX_DAYS = 14;
 const REGULAR_MAX_DAYS = 60;
 /** At most this many days is a seasonal project; anything longer is sporadic. */
 const SEASONAL_MAX_DAYS = 180;
+/** A project this many times over its usual interval went quiet, even before the stale limit. */
+const QUIET_INTERVALS = 4;
+/** But a short break of a frequent project does not count. */
+const QUIET_MIN_DAYS = 90;
 const MAX_TAG_LENGTH = 200;
 const MAX_LANGUAGE_LENGTH = 60;
 
@@ -151,6 +160,7 @@ interface CadenceCopy {
   generated: string;
   empty: string;
   none: string;
+  overdue: string;
 }
 
 const COPY: Record<ReleaseCadenceLocale, CadenceCopy> = {
@@ -192,6 +202,7 @@ const COPY: Record<ReleaseCadenceLocale, CadenceCopy> = {
     generated: "Generated",
     empty: "No repository has a release history to analyze yet.",
     none: "None",
+    overdue: "overdue",
   },
   "zh-TW": {
     title: "每週升級與維護風險",
@@ -230,6 +241,7 @@ const COPY: Record<ReleaseCadenceLocale, CadenceCopy> = {
     generated: "產生時間",
     empty: "目前沒有可分析的發布紀錄。",
     none: "無",
+    overdue: "已逾期",
   },
   "zh-CN": {
     title: "每周升级与维护风险",
@@ -268,6 +280,7 @@ const COPY: Record<ReleaseCadenceLocale, CadenceCopy> = {
     generated: "生成时间",
     empty: "目前没有可分析的发布记录。",
     none: "无",
+    overdue: "已逾期",
   },
   ja: {
     title: "毎週のアップグレードとメンテナンスリスク",
@@ -306,6 +319,7 @@ const COPY: Record<ReleaseCadenceLocale, CadenceCopy> = {
     generated: "生成日時",
     empty: "分析できるリリース履歴はまだありません。",
     none: "なし",
+    overdue: "予定超過",
   },
   ko: {
     title: "주간 업그레이드 및 유지보수 위험",
@@ -344,6 +358,7 @@ const COPY: Record<ReleaseCadenceLocale, CadenceCopy> = {
     generated: "생성 시각",
     empty: "분석할 수 있는 릴리스 기록이 아직 없습니다.",
     none: "없음",
+    overdue: "예상일 지남",
   },
 };
 
@@ -458,6 +473,7 @@ function tierOf(
   if (daysSinceLastRelease === null) return "stale";
   if (daysSinceLastRelease >= staleAfterDays) return "stale";
   if (median === null) return "sporadic";
+  if (daysSinceLastRelease >= Math.max(QUIET_MIN_DAYS, median * QUIET_INTERVALS)) return "stale";
   if (median <= RAPID_MAX_DAYS) return "rapid";
   if (median <= REGULAR_MAX_DAYS) return "regular";
   if (median <= SEASONAL_MAX_DAYS) return "seasonal";
@@ -490,43 +506,50 @@ function analyzeRepo(
   const releases = sortReleases(normalizeReleases(entries));
   const stable = releases.filter((release) => !release.prerelease);
   const latest = releases.length > 0 ? releases[releases.length - 1] : null;
-  const latestStable = stable.length > 0 ? stable[stable.length - 1] : null;
-  const previousStable = stable.length > 1 ? stable[stable.length - 2] : null;
+  const newestStable = stable.length > 0 ? stable[stable.length - 1] : null;
+  const latestStable =
+    (repo.latestTag && stable.find((release) => release.tag === repo.latestTag)) || newestStable;
 
   const daysSinceLastRelease = latest
     ? Math.max(0, Math.floor((nowMs - latest.ms) / DAY_MS))
     : null;
   const median = medianIntervalDays(stable);
 
+  const tier = tierOf(archived, daysSinceLastRelease, median, staleAfterDays);
+  // A project that stopped shipping has no next release to wait for.
   const nextExpectedMs =
-    !archived && median !== null && latestStable ? latestStable.ms + median * DAY_MS : null;
+    tier !== "stale" && median !== null && newestStable ? newestStable.ms + median * DAY_MS : null;
   const nextExpectedReleaseIso =
     nextExpectedMs === null ? null : new Date(nextExpectedMs).toISOString();
 
-  // A major jump is a version number that moved across a major boundary.
-  let majorJumpPending = false;
+  // Two packages of a monorepo share no version line, so only the same package is compared.
   const latestParsed = latestStable ? parseSemverTag(latestStable.tag) : null;
-  if (latestParsed) {
-    let baseline: number | null = null;
-    const current =
-      typeof repo.currentVersionTag === "string" ? parseSemverTag(repo.currentVersionTag) : null;
-    if (current) {
-      baseline = current.major;
-    } else if (previousStable) {
-      const previous = parseSemverTag(previousStable.tag);
-      if (previous) baseline = previous.major;
-    }
-    if (baseline !== null) majorJumpPending = latestParsed.major > baseline;
-  }
+  const sameLine = (tag: string) => {
+    const version = parseSemverTag(tag);
+    return version && version.packageName === latestParsed?.packageName ? version : null;
+  };
+  const currentTag = typeof repo.currentVersionTag === "string" ? repo.currentVersionTag.trim() : "";
+  const currentParsed = sameLine(currentTag);
 
-  const tier = tierOf(archived, daysSinceLastRelease, median, staleAfterDays);
+  // A major jump is a version number that moved across a major boundary. The highest earlier
+  // version counts, so a fix for an old version line does not make the next release a jump.
+  let majorJumpPending = false;
+  if (latestStable && latestParsed) {
+    const earlier = stable
+      .slice(0, stable.indexOf(latestStable))
+      .flatMap((release) => sameLine(release.tag)?.major ?? []);
+    // v16.5.3 after nothing but v15 fixes is no jump either: v16.0.0 is just out of the list.
+    const startsMajor = latestParsed.minor === 0 && earlier.length > 0;
+    const baseline = currentParsed?.major ?? (startsMajor ? Math.max(...earlier) : null);
+    majorJumpPending = baseline !== null && latestParsed.major > baseline;
+  }
 
   // An update is pending when the user is behind, when something fresh shipped, or when the
   // release the project promised did not arrive.
   let updatePending = false;
-  const currentParsed =
-    typeof repo.currentVersionTag === "string" ? parseSemverTag(repo.currentVersionTag) : null;
-  if (currentParsed && latestParsed) {
+  if (currentTag && currentTag === latestStable?.tag) {
+    updatePending = false;
+  } else if (currentParsed && latestParsed) {
     updatePending = compareVersions(latestParsed, currentParsed) > 0;
   } else {
     if (daysSinceLastRelease !== null && daysSinceLastRelease <= recentWindowDays) updatePending = true;
@@ -691,7 +714,7 @@ function repoLink(fullName: string): string {
   return `[${md(fullName)}](https://github.com/${fullName})`;
 }
 
-const dateOf = (iso: string | null): string => (iso ? iso.slice(0, 10) : "—");
+const dateOf = (iso: string | null | undefined): string => (iso ? iso.slice(0, 10) : "—");
 
 export function formatWeeklyUpgradeBriefMarkdown(report: WeeklyUpgradeBriefReport): string {
   const locale = normalizeLocale(report?.locale, "en");
@@ -712,7 +735,10 @@ export function formatWeeklyUpgradeBriefMarkdown(report: WeeklyUpgradeBriefRepor
     "| --- | --- | --- | --- | ---: | ---: | --- | --- |",
   ];
 
+  const evaluatedAt = typeof report?.evaluatedAt === "string" ? report.evaluatedAt : "";
   const rows = profiles.map((profile) => {
+    const next = dateOf(profile.nextExpectedReleaseIso);
+    const overdue = profile.nextExpectedReleaseIso && next < evaluatedAt.slice(0, 10);
     const days = profile.daysSinceLastRelease;
     const priority = profile.priority ? copy.priority[profile.priority] : copy.none;
     const cells = [
@@ -722,7 +748,7 @@ export function formatWeeklyUpgradeBriefMarkdown(report: WeeklyUpgradeBriefRepor
       dateOf(profile.latestPublishedAt),
       days === null ? copy.none : String(days),
       profile.medianIntervalDays === null ? copy.none : String(profile.medianIntervalDays),
-      dateOf(profile.nextExpectedReleaseIso),
+      overdue ? `${next} (${copy.overdue})` : next,
       mdCell(priority),
     ];
     return `| ${cells.join(" | ")} |`;
@@ -745,7 +771,6 @@ export function formatWeeklyUpgradeBriefMarkdown(report: WeeklyUpgradeBriefRepor
   const section = (title: string, items: readonly RepoReleaseCadenceProfile[]): string[] =>
     items.length === 0 ? [] : [`## ${title}`, ...list(items)];
 
-  const evaluatedAt = typeof report?.evaluatedAt === "string" ? report.evaluatedAt : "";
   const table = profiles.length === 0 ? copy.empty : [...header, ...rows].join("\n");
 
   return `${[

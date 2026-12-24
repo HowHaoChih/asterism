@@ -97,6 +97,34 @@ describe("radarCadenceReport", () => {
     });
   });
 
+  it("works out intervals from the stored history", () => {
+    const at = (tagName: string, days: number) => ({ tagName, publishedAt: daysAgo(days) });
+    const report = radarCadenceReport(
+      {
+        items: [item("Acme/Calm"), item("Acme/Fork", { tagName: "v8.0.0", previousTag: null, publishedAt: daysAgo(20) })],
+        seen: {
+          "acme/calm": {
+            lastSeenTag: "v2.1.0",
+            previousTag: "v2.0.0",
+            releases: [at("v2.1.0", 3), at("v2.0.0", 33), at("v1.0.0", 63)],
+          },
+          // A fix for the old version line came after the latest release.
+          "acme/fork": { lastSeenTag: "v8.0.0", previousTag: null, releases: [at("v7.9.1", 2), at("v8.0.0", 20), at("v7.9.0", 38)] },
+          // Older than the radar window, but within its usual rhythm.
+          "acme/slow": { lastSeenTag: "v2.0.0", previousTag: "v1.0.0", fullName: "Acme/Slow", releases: [at("v2.0.0", 120), at("v1.0.0", 280)] },
+          "acme/gone": { lastSeenTag: "v2.0.0", previousTag: null, fullName: "Acme/Gone", releases: [at("v2.0.0", 200), at("v1.0.0", 207)] },
+        },
+      },
+      "en",
+    );
+    const profile = (name: string) => report.profiles.find((entry) => entry.fullName === name);
+    expect(profile("Acme/Calm")).toMatchObject({ medianIntervalDays: 30, cadenceTier: "regular", stableReleaseCount: 3 });
+    expect(profile("Acme/Calm")!.nextExpectedReleaseIso!.slice(0, 10)).toBe(daysAgo(-27).slice(0, 10));
+    expect(profile("Acme/Fork")).toMatchObject({ latestStableTag: "v8.0.0", daysSinceLastRelease: 2, majorJumpPending: true });
+    expect(profile("Acme/Slow")).toMatchObject({ medianIntervalDays: 160, priority: null, majorJumpPending: false });
+    expect(report.staleAuditRepos.map((entry) => entry.fullName)).toEqual(["Acme/Gone"]);
+  });
+
   it("copes with a radar that never ran", () => {
     expect(radarCadenceReport(undefined, "en").totalRepos).toBe(0);
   });

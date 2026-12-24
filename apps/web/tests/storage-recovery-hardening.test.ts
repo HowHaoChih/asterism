@@ -235,7 +235,7 @@ function makeState(count: number): Required<StarSyncState> {
           isNewSinceLastCheck: true,
         },
       ],
-      seen: { [names[0]]: { lastSeenTag: "v2.0.0", previousTag: "v1.0.0", checkedAt: AT } },
+      seen: { [names[0]]: { lastSeenTag: "v2.0.0", previousTag: "v1.0.0", checkedAt: AT, fullName: names[0], releases: [{ tagName: "v2.0.0-rc.1", publishedAt: AT, prerelease: true }, { tagName: "v2.0.0", publishedAt: AT }] } },
       lastCheckedAt: AT,
     },
     starHistory: byRepo(

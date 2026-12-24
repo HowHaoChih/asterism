@@ -42,9 +42,27 @@ async function installDesktopShell(page: Page): Promise<void> {
       ...Array.from({ length: 50 }, (_, i) => release(`calm/repo-${i}`, "v2.1.0", "v2.0.0", 3 + i, "feat: dark mode")),
     ];
     const lastCheckedAt = new Date().toISOString();
+    const history = (...releases: Array<[tagName: string, days: number]>) =>
+      releases.map(([tagName, days]) => ({ tagName, publishedAt: new Date(Date.now() - days * DAY).toISOString() }));
     const radar = {
       items,
-      seen: { "quiet/tool": { lastSeenTag: "v0.9.0", previousTag: null, checkedAt: lastCheckedAt, fullName: "Quiet/Tool" } },
+      seen: {
+        "acme/safe": {
+          lastSeenTag: "v1.4.2",
+          previousTag: "v1.4.1",
+          checkedAt: lastCheckedAt,
+          fullName: "acme/safe",
+          releases: history(["v1.4.2", 1], ["v1.4.1", 31], ["v1.4.0", 61]),
+        },
+        "acme/a-repository-with-quite-a-long-name-for-a-phone": {
+          lastSeenTag: "v3.0.0",
+          previousTag: "v2.9.0",
+          checkedAt: lastCheckedAt,
+          releases: history(["v3.0.0", 2], ["v2.9.0", 12]),
+        },
+        // Saved before the radar kept a history: a tag without any date.
+        "quiet/tool": { lastSeenTag: "v0.9.0", previousTag: null, checkedAt: lastCheckedAt, fullName: "Quiet/Tool" },
+      },
       lastCheckedAt,
     };
     type Doc = { revision: number; savedAt: number; state: Record<string, unknown> };
@@ -130,8 +148,13 @@ for (const width of [1440, 390]) {
       await expect(brief.getByTestId("release-cadence-kpi-total")).toContainText("53");
       await expect(brief.getByTestId("release-cadence-kpi-urgent")).toContainText("1");
       await expect(brief.getByTestId("release-cadence-kpi-stale")).toContainText("1");
+      const safe = brief.locator('[data-repo="acme/safe"]');
+      await expect(safe.getByTestId("release-cadence-interval")).toHaveText("中位發布間隔 30 天");
+      const expected = new Date(Date.now() + 29 * 86_400_000).toISOString().slice(0, 10);
+      await expect(safe.getByTestId("release-cadence-next")).toHaveText(`下次預估 ${expected}`);
       await brief.getByTestId("release-cadence-copy").click();
       await expect.poll(clipboard).toContain("# 每週升級與維護風險");
+      expect(await clipboard()).toContain(`| 30 | ${expected} |`);
       await expectNoOverflow(page);
 
       const name = brief.locator('[data-repo="acme/safe"]').getByTestId("release-cadence-repo");

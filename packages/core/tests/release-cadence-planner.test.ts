@@ -363,6 +363,89 @@ describe("semver and major jumps", () => {
   });
 });
 
+describe("real release lists", () => {
+  it("does not take a fix for an old version line for the latest version", () => {
+    const releases = [release("v1.9.5", 50), release("v2.0.0", 30), release("v1.9.6", 10)];
+    const profile = only(analyze([repo("acme/tool", releases, { latestTag: "v2.0.0" })]));
+    expect(profile).toMatchObject({
+      latestStableTag: "v2.0.0",
+      latestReleaseTag: "v1.9.6",
+      daysSinceLastRelease: 10,
+      medianIntervalDays: 20,
+      majorJumpPending: true,
+    });
+    // The next release is counted from the newest one, whatever its version line.
+    expect(profile.nextExpectedReleaseIso).toBe(daysAgo(-10));
+  });
+
+  it("does not repeat a major jump because of a fix in between", () => {
+    const releases = [release("v2.0.0", 60), release("v1.9.6", 40), release("v2.0.1", 20)];
+    expect(only(analyze([repo("acme/tool", releases)])).majorJumpPending).toBe(false);
+  });
+
+  it("does not call a later minor version a major jump when the list only shows old fixes", () => {
+    const releases = [release("v15.5.31", 9), release("v16.5.3", 7)];
+    expect(only(analyze([repo("acme/tool", releases)])).majorJumpPending).toBe(false);
+    // Someone who tracks the old line still has the jump ahead.
+    const tracked = analyze([repo("acme/tool", releases, { currentVersionTag: "v15.5.31" })]);
+    expect(only(tracked).majorJumpPending).toBe(true);
+  });
+
+  it("does not compare two packages of a monorepo", () => {
+    const releases = [release("core@1.4.0", 40), release("cli@9.0.0", 20)];
+    expect(only(analyze([repo("acme/mono", releases)])).majorJumpPending).toBe(false);
+    const tracked = analyze([repo("acme/mono", releases, { currentVersionTag: "core@1.4.0" })]);
+    expect(only(tracked).majorJumpPending).toBe(false);
+    const jump = [release("cli@8.0.0", 60), ...releases];
+    expect(only(analyze([repo("acme/mono", jump)])).majorJumpPending).toBe(true);
+  });
+
+  it("ignores a latest tag that is not in the list", () => {
+    const releases = [release("v1.0.0", 60), release("v1.1.0", 30)];
+    for (const latestTag of ["v9.9.9", "", null]) {
+      expect(only(analyze([repo("acme/tool", releases, { latestTag })])).latestStableTag).toBe("v1.1.0");
+    }
+  });
+
+  it("needs nothing when the tracked version is the latest, even one without a number", () => {
+    const releases = [release("nightly-a", 60), release("nightly-b", 5)];
+    expect(only(analyze([repo("acme/tool", releases)])).priority).toBe("routine_update");
+    const tracked = analyze([repo("acme/tool", releases, { currentVersionTag: "nightly-b" })]);
+    expect(only(tracked).priority).toBeNull();
+  });
+
+  it.each([
+    [7, 89, "rapid"],
+    [7, 90, "stale"],
+    [30, 119, "regular"],
+    [30, 120, "stale"],
+    [90, 359, "seasonal"],
+    [90, 360, "stale"],
+  ])("a project with an interval of %i days is %3$s after %i days", (interval, days, tier) => {
+    const profile = only(
+      analyze([repo("acme/tool", [release("v1.0.0", days + interval), release("v1.1.0", days)])]),
+    );
+    expect(profile.cadenceTier).toBe(tier);
+    expect(profile.priority === "stale_audit").toBe(tier === "stale");
+    // Nobody waits for the next release of a project that stopped.
+    expect(profile.nextExpectedReleaseIso === null).toBe(tier === "stale");
+  });
+
+  it.each(LOCALES)("marks a passed estimate in the Markdown brief (%s)", (locale) => {
+    const report = analyze(
+      [
+        repo("acme/late", [release("v1.0.0", 70), release("v1.1.0", 40)]),
+        repo("acme/soon", [release("v1.0.0", 35), release("v1.1.0", 5)]),
+      ],
+      { locale },
+    );
+    const row = (name: string) =>
+      formatWeeklyUpgradeBriefMarkdown(report).split("\n").find((line) => line.startsWith(`| [${name}]`))!;
+    expect(row("acme/late")).toMatch(/\| 30 \| 2026-05-22 \([^)|]+\) \|/);
+    expect(row("acme/soon")).toContain("| 30 | 2026-06-26 |");
+  });
+});
+
 // ---------------------------------------------------------------------------
 
 describe("priorities and buckets", () => {
