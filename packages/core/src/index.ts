@@ -75,3 +75,4 @@ export * from "./signalWatchlistEngine.ts";
 export * from "./supplyChainPosture.ts";
 export * from "./awesomeReadmeGenerator.ts";
 export * from "./githubSyncBudget.ts";
+export * from "./sbomGenerator.ts";
