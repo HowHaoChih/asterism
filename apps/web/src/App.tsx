@@ -122,6 +122,9 @@ const KeyboardShortcutsStudioHost = lazyView(() =>
 const CurationHabitStudioHost = lazyView(() =>
   import("./components/CurationHabitStudioHost").then((m) => m.CurationHabitStudioHost),
 );
+const WeeklyReviewHost = lazyView(() =>
+  import("./components/WeeklyReviewHost").then((m) => m.WeeklyReviewHost),
+);
 const RetrospectiveHost = lazyView(() =>
   import("./components/RetrospectiveHost").then((m) => m.RetrospectiveHost),
 );
@@ -606,7 +609,15 @@ function AppShell() {
   /** The open Collection Pack studio; without names it exports the whole library. */
   const [pack, setPack] = useState<{ fullNames?: string[] } | null>(null);
   const [tool, setTool] = useState<
-    "scout" | "queue" | "watchlist" | "notes" | "recap" | "shortcut-studio" | "habit-studio" | null
+    | "scout"
+    | "queue"
+    | "watchlist"
+    | "notes"
+    | "recap"
+    | "shortcut-studio"
+    | "habit-studio"
+    | "weekly-review"
+    | null
   >(null);
   const readingQueue = useReadingQueue();
   /** A dialog that lives in a view, asked for in the palette before that view is there. */
@@ -1195,6 +1206,7 @@ function AppShell() {
     else if (id === "pack") setPack({});
     else if (id === "scout" || id === "queue" || id === "watchlist" || id === "recap") setTool(id);
     else if (id === "notes" || id === "shortcut-studio" || id === "habit-studio") setTool(id);
+    else if (id === "weekly-review") setTool(id);
     else if (id === "zen" || id === "passport") {
       setActiveTab(id === "zen" ? "explore" : "people");
       setRequested(id);
@@ -1751,6 +1763,17 @@ function AppShell() {
                 locale={locale}
                 queue={readingQueue.items}
                 mode={app.state.config.mode}
+                onClose={handleCloseTool}
+              />
+            ) : tool === "weekly-review" ? (
+              <WeeklyReviewHost
+                locale={locale}
+                queue={readingQueue.items}
+                mode={app.state.config.mode}
+                onOpenRepo={(fullName) => {
+                  setTool(null);
+                  handleOpenRepo(fullName);
+                }}
                 onClose={handleCloseTool}
               />
             ) : tool === "recap" ? (

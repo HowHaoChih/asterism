@@ -44,6 +44,7 @@ export * from "./curatorInsights.ts";
 export * from "./curatorTrustSignals.ts";
 export * from "./curationMilestones.ts";
 export * from "./curationHabitGoals.ts";
+export * from "./weeklyReviewPlanner.ts";
 export * from "./topicGraph.ts";
 export * from "./collectionBundle.ts";
 export * from "./overlapClusters.ts";

@@ -51,6 +51,15 @@ export const CURATION_HABIT_STUDIO_LABEL: Record<SupportedLocale, string> = {
   ko: "큐레이션 습관 스튜디오",
 };
 
+/** A guided plan for the week: due reading, missing notes, stale projects and release risks. */
+export const WEEKLY_REVIEW_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "每週回顧精靈",
+  "zh-CN": "每周回顾向导",
+  en: "Weekly review wizard",
+  ja: "週次レビューウィザード",
+  ko: "주간 리뷰 마법사",
+};
+
 export const RECAP_LABEL: Record<SupportedLocale, string> = {
   "zh-TW": "探索回顧",
   "zh-CN": "探索回顾",
