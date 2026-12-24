@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { ArrowsClockwise, CaretDown, FolderSimple, Plus } from "@phosphor-icons/react";
+import { ArrowsClockwise, CaretDown, FolderSimple, Lightning, Plus } from "@phosphor-icons/react";
 import type { RepoUsageStatus, StarCollection, SupportedLocale } from "@asterism/core";
 import { CollectionNameForm } from "./CollectionMenu";
 import { RAIL_GROUPS, railListName, type LibraryScope, type Translate } from "./model";
 import { SavedViewsSection, type SavedViewsSectionProps } from "./SavedViewsSection";
+import { SMART_COLLECTION_LABELS, type SmartCollectionPanel } from "./smartCollections";
 import { StageRing } from "./StageRing";
 
 interface SmartListRailProps {
@@ -27,6 +28,8 @@ interface SmartListRailProps {
   listsSyncEnabled?: boolean;
   /** True while the Star Lists sync is running. */
   syncingGithubLists?: boolean;
+  /** Collections filled by rules. */
+  smart?: SmartCollectionPanel;
 }
 
 // Groups dissolve into one scrolling row below `lg` and stack as a column above it.
@@ -56,6 +59,7 @@ export function SmartListRail({
   onSyncGithubLists,
   listsSyncEnabled = false,
   syncingGithubLists,
+  smart,
 }: SmartListRailProps) {
   const [creating, setCreating] = useState(false);
   const [showEmpty, setShowEmpty] = useState(false);
@@ -76,6 +80,9 @@ export function SmartListRail({
         {stage && <StageRing stage={stage} />}
         {next.kind === "collection" && (
           <FolderSimple size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+        )}
+        {next.kind === "rules" && (
+          <Lightning size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
         )}
         <span
           className="no-shift-label min-w-0 overflow-hidden lg:flex-1"
@@ -194,6 +201,29 @@ export function SmartListRail({
             </button>
           )}
         </div>
+        {smart && (smart.collections.length > 0 || smart.onCreate) && (
+          <div className={GROUP} data-testid="library-smart-collections">
+            {smart.collections.length > 0 && (
+              <h2 className={HEADING}>{SMART_COLLECTION_LABELS[locale].title}</h2>
+            )}
+            {smart.collections.map(({ id, name }) =>
+              item({ kind: "rules", id }, name, smart.matches.get(id)?.size ?? 0),
+            )}
+            {smart.onCreate && (
+              <button
+                type="button"
+                data-testid="library-smart-collection-new"
+                aria-haspopup="dialog"
+                onClick={smart.onCreate}
+                className="library-rail-item"
+                style={{ color: "var(--ink-muted)" }}
+              >
+                <Lightning size={14} weight="regular" className="shrink-0" />
+                <span className="min-w-0 truncate">{SMART_COLLECTION_LABELS[locale].create}</span>
+              </button>
+            )}
+          </div>
+        )}
         <SavedViewsSection tr={tr} locale={locale} {...savedViews} />
       </nav>
       {footer}

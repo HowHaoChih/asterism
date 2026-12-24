@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { FolderSimplePlus } from "@phosphor-icons/react";
-import type { StarCollection } from "@asterism/core";
+import { FolderSimplePlus, Lightning } from "@phosphor-icons/react";
+import type { SmartCollection, StarCollection } from "@asterism/core";
 import type { Translate } from "./model";
 import { MENU_ITEM_CLASS, Popover } from "./Popover";
 
@@ -94,6 +94,12 @@ interface CollectionMenuProps {
   onPick: (collectionId: string) => void;
   /** Creates a list holding the repositories; false when the name is rejected. */
   onCreate: (name: string) => boolean;
+  /** The Smart Collections the repository is in. Rules decide that, so they can only be opened. */
+  smart?: {
+    title: string;
+    collections: ReadonlyArray<Pick<SmartCollection, "id" | "name">>;
+    onOpen: (id: string) => void;
+  };
 }
 
 /** Puts one repository or a selection into lists. */
@@ -108,6 +114,7 @@ export function CollectionMenu({
   placement,
   onPick,
   onCreate,
+  smart,
 }: CollectionMenuProps) {
   return (
     <Popover
@@ -163,6 +170,27 @@ export function CollectionMenu({
                   </button>
                 ),
               )}
+            </div>
+          )}
+          {smart && smart.collections.length > 0 && (
+            <div role="group" aria-label={smart.title} className="mt-1 border-0 border-t border-solid border-[var(--divider)]">
+              <p aria-hidden="true" className="library-menu-heading">
+                {smart.title}
+              </p>
+              {smart.collections.map((collection) => (
+                <button
+                  key={collection.id}
+                  type="button"
+                  className={MENU_ITEM_CLASS}
+                  onClick={() => {
+                    close();
+                    smart.onOpen(collection.id);
+                  }}
+                >
+                  <Lightning size={14} weight="regular" className="shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 truncate">{collection.name}</span>
+                </button>
+              ))}
             </div>
           )}
           <div className="mt-1 border-0 border-t border-solid border-[var(--divider)] px-1 pb-0.5 pt-2">

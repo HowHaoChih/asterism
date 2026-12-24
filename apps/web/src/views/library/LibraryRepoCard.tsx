@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type ComponentProps, type FormEvent } from "react";
 import {
   ArrowClockwise,
   ArrowUpRight,
@@ -152,6 +152,8 @@ interface LibraryRepoCardProps {
   onRemoveFromList?: () => void;
   /** Removes the GitHub star of this repository; asks for a confirmation first. */
   onUnstarFromGithub?: () => void;
+  /** The Smart Collections this repository is in, for the list menu. */
+  smart?: ComponentProps<typeof CollectionMenu>["smart"];
 }
 
 export function LibraryRepoCard({
@@ -174,6 +176,7 @@ export function LibraryRepoCard({
   onRemove,
   onRemoveFromList,
   onUnstarFromGithub,
+  smart,
 }: LibraryRepoCardProps) {
   const rowRef = useRef<HTMLLIElement>(null);
   const [editing, setEditing] = useState(false);
@@ -380,6 +383,7 @@ export function LibraryRepoCard({
               onCreate={(listName) =>
                 Boolean(starManager?.createStarCollection(listName, { repoFullNames: [fullName] }))
               }
+              smart={smart}
             />
             <button
               type="button"
