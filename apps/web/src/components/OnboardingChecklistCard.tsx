@@ -360,7 +360,7 @@ export function OnboardingChecklistCard({
       className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--surface-subtle)]"
     >
       <div
-        className="h-full rounded-full bg-[var(--starlight)] transition-[width] duration-200 ease-out"
+        className="h-full rounded-full bg-[var(--starlight)] transition-[width] duration-200 ease-out motion-reduce:transition-none"
         style={{ width: `${percent}%` }}
       />
     </div>

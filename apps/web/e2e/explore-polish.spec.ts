@@ -200,6 +200,10 @@ test("a panel fades in, but not for readers who asked for less motion", async ({
   ] as const) {
     await page.emulateMedia({ reducedMotion });
     await openApp(page);
+    await expect(page.getByTestId("onboarding-progress").locator("> *")).toHaveCSS(
+      "transition-property",
+      reducedMotion === "reduce" ? "none" : "width",
+    );
     await page.getByTestId("daily-brief-toggle").click();
     await expect(panel).toHaveCSS("animation-name", animation);
   }
