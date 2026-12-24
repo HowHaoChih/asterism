@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { settle } from "./support/settle";
 
 /** The Awesome List import and the follow pack studio on a desktop and a phone, offline. */
 const LOCAL_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
@@ -19,6 +20,7 @@ async function openApp(page: Page, theme: string) {
 
 /** Neither the page nor the dialog may scroll sideways, and the dialog stays on screen. */
 async function expectFits(page: Page, dialog?: Locator) {
+  await settle(page);
   const pageOverflow = await page.evaluate(() =>
     Math.max(
       ...[document.documentElement, document.querySelector("main")!].map(

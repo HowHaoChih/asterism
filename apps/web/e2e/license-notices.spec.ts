@@ -1,23 +1,35 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { bundleModule } from "./support/bundle-module";
 
 /** The third-party notices of the demo library, on desktop and phone, in both themes, offline. */
 const LOCAL_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
-const SNAPSHOT = new URL("../../../packages/core/src/demo/snapshot.json", import.meta.url);
+/** The demo module: a source file on the dev server, a chunk of its own in the production build. */
+const DEMO_MODULE = /\/demo\/snapshot\.ts|\/assets\/snapshot-[\w-]+\.js/;
 /** The demo data has no licenses, so the projects get these in turn. */
 const LICENSES = ["MIT", "Apache-2.0", "GPL-3.0", "Homemade-Community-License-1.0", undefined, "BSD-3-Clause"];
 let pageErrors: string[] = [];
 
-async function demoWithLicenses(): Promise<string> {
-  const data = JSON.parse(await readFile(SNAPSHOT, "utf8")) as { repos: Record<string, object> };
-  Object.values(data.repos).forEach((repo, index) =>
-    Object.assign(repo, {
-      license: LICENSES[index % LICENSES.length],
-      homepage: "https://docs.example.org/start?from=github",
-    }),
-  );
-  return `export default ${JSON.stringify(data)};`;
-}
+/** The demo module with licenses in its data. Bundled once, for all tests of this file. */
+let demoModule: Promise<string> | undefined;
+const demoWithLicenses = () =>
+  (demoModule ??= bundleModule("packages/core/src/demo/snapshot.ts", [
+    {
+      name: "demo-licenses",
+      enforce: "pre",
+      async load(id) {
+        if (!/[\\/]demo[\\/]snapshot\.json$/.test(id)) return null;
+        const data = JSON.parse(await readFile(id, "utf8")) as { repos: Record<string, object> };
+        Object.values(data.repos).forEach((repo, index) =>
+          Object.assign(repo, {
+            license: LICENSES[index % LICENSES.length],
+            homepage: "https://docs.example.org/start?from=github",
+          }),
+        );
+        return JSON.stringify(data);
+      },
+    },
+  ]));
 
 test.beforeEach(async ({ page }) => {
   pageErrors = [];
@@ -28,7 +40,7 @@ test.beforeEach(async ({ page }) => {
     return LOCAL_HOSTS.includes(new URL(url).hostname) ? route.continue() : route.abort();
   });
   const snapshot = await demoWithLicenses();
-  await page.route(/\/demo\/snapshot\.json/, (route) =>
+  await page.route(DEMO_MODULE, (route) =>
     route.fulfill({ contentType: "text/javascript", body: snapshot }),
   );
 });

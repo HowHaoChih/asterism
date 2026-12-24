@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { settle } from "./support/settle";
 
 /** The review reminder in the drawer, on desktop and phone, in both themes and all languages, offline. */
 const LOCAL_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
@@ -31,9 +32,9 @@ async function openSection(page: Page, repo = KEPT) {
 
 /** Neither the page nor the drawer scrolls sideways, and nothing in the section leaves it. */
 async function expectFits(page: Page) {
-  const wide = await page.getByTestId("decision-revisit-section").evaluate(async (section) => {
+  await settle(page);
+  const wide = await page.getByTestId("decision-revisit-section").evaluate((section) => {
     const drawer = document.querySelector('[data-testid="triage-drawer"]')!;
-    await Promise.all(drawer.getAnimations().map((animation) => animation.finished));
     const { left, right } = section.getBoundingClientRect();
     return {
       scroll: Math.max(

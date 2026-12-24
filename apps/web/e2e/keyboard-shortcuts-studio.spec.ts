@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { settle } from "./support/settle";
 
 /** The shortcut studio on desktop and phone, in both themes, offline. */
 const LOCAL_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
@@ -22,6 +23,7 @@ test.afterEach(() => expect(pageErrors, "the page must not throw").toEqual([]));
 
 /** Nothing inside the dialog may be wider than the dialog, and the dialog stays on screen. */
 async function expectFits(page: Page) {
+  await settle(page);
   const overflow = await page.getByRole("dialog").evaluate((box) => {
     const root = document.documentElement;
     const rect = box.getBoundingClientRect();

@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { bundleModule } from "./support/bundle-module";
 
 /** The privacy footprint in Settings: desktop and phone, both themes, all languages, no network. */
 
@@ -161,10 +162,14 @@ test("measuring creates no database, and counts what is in one", async ({ page }
   await page.route("**/blank.html", (route) =>
     route.fulfill({ contentType: "text/html", body: "<!doctype html><title>blank</title>" }),
   );
+  const code = await bundleModule("apps/web/src/views/settings/privacyFootprintMetrics.ts");
+  await page.route("**/privacy-footprint-metrics.js", (route) =>
+    route.fulfill({ contentType: "text/javascript", body: code }),
+  );
   await page.goto("/blank.html");
   const measure = () =>
     page.evaluate(async () => {
-      const path = "/src/views/settings/privacyFootprintMetrics.ts";
+      const path = "/privacy-footprint-metrics.js";
       const { measureDatabase } = (await import(path)) as typeof import("../src/views/settings/privacyFootprintMetrics");
       const sizes = await measureDatabase();
       return { sizes, databases: (await indexedDB.databases()).map(({ name }) => name) };

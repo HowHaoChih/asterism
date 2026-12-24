@@ -363,7 +363,7 @@ The automated suites never call GitHub or a model provider. They use fixtures, f
 | --- | --- | --- |
 | Core and web | `pnpm test` | Vitest suites for signals, sync, storage, localization, UI behavior and the local bridge |
 | Agent evaluation | `pnpm eval` | Grounded briefs, tool-call budget, malformed output and preserved manual preferences |
-| Browser | `pnpm e2e` | Playwright in Chromium against a local Vite server, with every non-localhost request blocked |
+| Browser | `pnpm e2e` | Playwright in Chromium against a local Vite server (in CI, one that serves the production build), with every non-localhost request blocked |
 | Desktop | `pnpm desktop:check` | `cargo check`, Clippy with warnings as errors, and more than 500 Rust tests |
 
 - **Location**: larger suites live in `packages/core/tests/` and `apps/web/tests/`; focused unit tests sit next to their module as `src/**/*.test.ts(x)`. Vitest collects both.

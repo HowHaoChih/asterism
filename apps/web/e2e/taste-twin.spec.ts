@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { settle } from "./support/settle";
 
 /** Taste Twin on the demo snapshot, in both themes, offline. */
 
@@ -30,6 +31,7 @@ async function openTaste(page: Page, width: number): Promise<string[]> {
 
 /** Neither the page, its header nor anything in the dialog may be wider than its frame. */
 async function expectFits(page: Page, where: string) {
+  await settle(page);
   const wide = await page.evaluate(() => {
     const root = document.documentElement;
     const dialog = document.querySelector('[data-testid="taste-twin-dialog"]');

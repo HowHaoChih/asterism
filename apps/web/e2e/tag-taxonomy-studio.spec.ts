@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { settle } from "./support/settle";
 
 /** The tag studio on the demo library: merge, orphan and topic, in both themes, offline. */
 
@@ -22,6 +23,7 @@ test.afterEach(() => expect(pageErrors, "the page must not throw").toEqual([]));
 
 /** Neither the page nor anything in the dialog may be wider than its frame. */
 async function expectFits(page: Page) {
+  await settle(page);
   const wide = await page.evaluate(() => {
     const root = document.documentElement;
     const main = document.querySelector("main")!;

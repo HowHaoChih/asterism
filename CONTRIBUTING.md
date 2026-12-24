@@ -107,7 +107,7 @@ Before your first `pnpm e2e` run, install the browser:
 pnpm --filter @asterism/web exec playwright install chromium
 ```
 
-The end-to-end tests start their own server on port 5199. Set `ASTERISM_E2E_PORT` to use another port.
+The end-to-end tests start their own server on port 5199. Set `ASTERISM_E2E_PORT` to use another port. By default they run against the Vite dev server. To test the production build as CI does, which is also much faster, run `pnpm build` first and set `ASTERISM_E2E_SERVER=build`.
 
 CI runs `pnpm typecheck`, `pnpm test`, `pnpm eval` and `pnpm build` on Ubuntu, macOS and Windows, and `pnpm e2e` on Ubuntu. It also runs `cargo check`, `cargo clippy` and `cargo test` for the desktop app on all three systems, and any Rust warning fails the build. `pnpm desktop:check` runs the same three checks locally, so run it when you change Rust code.
 

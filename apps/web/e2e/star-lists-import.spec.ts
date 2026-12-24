@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { settle } from "./support/settle";
 
 /** The Star Lists import on the demo library, on a desktop and a phone, offline. */
 
@@ -62,6 +63,7 @@ async function openImport(page: Page, theme: string): Promise<{ dialog: Locator;
 
 /** Neither the page nor anything in the dialog may be wider than its frame. */
 async function expectFits(dialog: Locator, where: string) {
+  await settle(dialog.page());
   const wide = await dialog.evaluate((el) => {
     const root = document.documentElement;
     const main = document.querySelector("main")!;

@@ -107,7 +107,7 @@ pnpm dev
 pnpm --filter @asterism/web exec playwright install chromium
 ```
 
-端對端測試會在埠 5199 啟動自己的伺服器，可用 `ASTERISM_E2E_PORT` 改用其他埠。
+端對端測試會在埠 5199 啟動自己的伺服器，可用 `ASTERISM_E2E_PORT` 改用其他埠。預設使用 Vite 開發伺服器；若要像 CI 一樣測試正式建置（也快得多），請先執行 `pnpm build`，再設定 `ASTERISM_E2E_SERVER=build`。
 
 CI 會在 Ubuntu、macOS 與 Windows 執行 `pnpm typecheck`、`pnpm test`、`pnpm eval` 與 `pnpm build`，並在 Ubuntu 執行 `pnpm e2e`。桌面版的 `cargo check`、`cargo clippy` 與 `cargo test` 也會在這三個系統上執行，只要有 Rust 警告就會失敗。`pnpm desktop:check` 會在本機執行同樣三項檢查，改動 Rust 程式碼時請執行它。
 

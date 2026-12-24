@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { settle } from "./support/settle";
 
 /** Learning paths opened from the taste profile of the demo snapshot, in both themes, offline. */
 
@@ -24,6 +25,7 @@ async function openTaste(page: Page, width: number): Promise<void> {
 
 /** Neither the page, the button nor anything in the dialog may be wider than its frame. */
 async function expectFits(page: Page, where: string) {
+  await settle(page);
   const wide = await page.evaluate(() => {
     const root = document.documentElement;
     const dialog = document.querySelector('[data-testid="learning-path-dialog"]');

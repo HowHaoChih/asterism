@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { settle } from "./support/settle";
 
 /** Manifest match, view templates and the changelog on the demo library, in both themes, offline. */
 
@@ -23,6 +24,7 @@ test.afterEach(() => expect(pageErrors, "the page must not throw").toEqual([]));
 
 /** Neither the page nor anything in the dialog may be wider than its frame. */
 async function expectFits(page: Page, testId?: string) {
+  await settle(page);
   const wide = await page.evaluate((id) => {
     const root = document.documentElement;
     const main = document.querySelector("main")!;

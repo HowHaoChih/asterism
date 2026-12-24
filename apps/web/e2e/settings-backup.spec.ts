@@ -113,6 +113,9 @@ for (const width of [1440, 390]) {
     await openSettings(page);
     await expect(page.getByTestId("backup-web")).toBeVisible();
     await expect(page.getByTestId("backup-create")).toHaveCount(0);
+    // Both load late, above the target. Landing during the smooth scroll, they would push it away.
+    await expect(page.locator('[data-testid^="accent-swatch-"]').first()).toBeVisible();
+    await expect(page.getByText("Local Bridge 已連線")).toBeVisible();
     await page.getByTestId("backup-go-to-data").click();
     await expect(page.locator("#settings-section-data")).toBeFocused();
     await expect(page.getByTestId("settings-data-backup")).toBeInViewport();

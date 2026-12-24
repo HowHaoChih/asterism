@@ -55,8 +55,8 @@ jobs:
   e2e:
     name: Playwright (Chromium)
     runs-on: ubuntu-24.04
-    # The specs run one at a time. A full run takes about 20 to 29 minutes, depending on
-    # the runner. The limit is about twice the slowest run, so it only stops a hung job.
+    # The specs run against the production build, two files at a time. The limit is several
+    # times a full run, so it only stops a hung job.
     timeout-minutes: 60
     steps:
       - name: Checkout
@@ -102,7 +102,12 @@ jobs:
             echo "U+$char: $font"
           done
 
+      - name: Build
+        run: pnpm build
+
       - name: End-to-end tests
+        env:
+          ASTERISM_E2E_SERVER: build
         run: pnpm e2e
 
       - name: Upload traces

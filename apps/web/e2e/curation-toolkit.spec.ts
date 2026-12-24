@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { settle } from "./support/settle";
 
 /** The reading queue, the article scout and the comparison export at four widths, offline. */
 const LOCAL_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
@@ -17,6 +18,7 @@ async function openApp(page: Page) {
 
 /** Neither the page nor the dialog may scroll sideways, and the dialog stays on screen. */
 async function expectFits(page: Page, testId?: string) {
+  await settle(page);
   const overflow = await page.evaluate((id) => {
     const root = document.documentElement;
     const main = document.querySelector("main")!;
