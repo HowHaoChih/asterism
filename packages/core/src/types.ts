@@ -27,6 +27,8 @@ export interface Repo {
   isFork?: boolean;
   /** `owner/name` of the repository this one was forked from. */
   parentFullName?: string;
+  /** Whether GitHub reports a security policy for the repository (`isSecurityPolicyEnabled`). */
+  hasSecurityPolicy?: boolean;
 }
 
 export interface StarEvent {

@@ -234,7 +234,7 @@ describe("evaluateSupplyChainPosture：授權檢查", () => {
   });
 
   it("弱 Copyleft 加上一個警告就落入需人工審查", () => {
-    const report = evaluate({ licenseSpdx: "MPL-2.0", hasSecurityPolicy: false });
+    const report = evaluate({ licenseSpdx: "MPL-2.0", hasSecurityPolicy: undefined });
     expect(report.warnCount).toBe(2);
     expect(report.verdict).toBe("review_needed");
   });
@@ -245,12 +245,44 @@ describe("evaluateSupplyChainPosture：安全政策與資安警示", () => {
     expect(checkOf(evaluate({ hasSecurityPolicy: true }), "security_policy").status).toBe("pass");
   });
 
-  it("明確沒有安全政策時視為警告", () => {
-    expect(checkOf(evaluate({ hasSecurityPolicy: false }), "security_policy").status).toBe("warn");
+  it("明確沒有安全政策時視為失敗", () => {
+    expect(checkOf(evaluate({ hasSecurityPolicy: false }), "security_policy").status).toBe("fail");
   });
 
-  it("未提供安全政策資訊時視為警告", () => {
-    expect(checkOf(evaluate({ hasSecurityPolicy: undefined }), "security_policy").status).toBe("warn");
+  it("不知道有沒有安全政策時只給警告，不說成有或沒有", () => {
+    const junk = ["true", "false", 0, 1, {}, []] as unknown as boolean[];
+    for (const locale of SUPPLY_CHAIN_POSTURE_LOCALES) {
+      const known = [true, false].map(
+        (value) => checkOf(evaluate({ hasSecurityPolicy: value }, { locale }), "security_policy").detail,
+      );
+      for (const value of [undefined, null, ...junk]) {
+        const item = checkOf(evaluate({ hasSecurityPolicy: value }, { locale }), "security_policy");
+        expect(item.status).toBe("warn");
+        expect(known).not.toContain(item.detail);
+      }
+    }
+  });
+
+  it("只缺安全政策時需人工審查：不可直接採用，也不到高度警戒", () => {
+    const report = evaluate({ hasSecurityPolicy: false });
+    expect(report).toMatchObject({ verdict: "review_needed", score: 84, failCount: 1, warnCount: 0 });
+  });
+
+  it("安全政策補不了其他失敗，缺少時也不會蓋過其他失敗", () => {
+    for (const hasSecurityPolicy of [true, false, undefined]) {
+      for (const broken of [{ archived: true }, { licenseSpdx: null }, { openSecurityAdvisories: 1 }]) {
+        expect(evaluate({ hasSecurityPolicy, ...broken }).verdict).toBe("high_caution");
+      }
+    }
+  });
+
+  it("沒查過警示時，有安全政策才可能直接採用，而且警告仍然留著", () => {
+    const verdictFor = (hasSecurityPolicy: boolean | undefined) =>
+      evaluate({ hasSecurityPolicy, openSecurityAdvisories: undefined });
+    expect(verdictFor(true)).toMatchObject({ verdict: "ready", score: 88, warnCount: 1 });
+    expect(checkOf(verdictFor(true), "advisories").status).toBe("warn");
+    expect(verdictFor(false).verdict).toBe("review_needed");
+    expect(verdictFor(undefined).verdict).toBe("review_needed");
   });
 
   it("沒有未處理警示時視為通過", () => {
@@ -325,26 +357,26 @@ describe("evaluateSupplyChainPosture：採用建議與評分", () => {
   });
 
   it("只有一項警告時仍可直接採用", () => {
-    const report = evaluate({ hasSecurityPolicy: false });
+    const report = evaluate({ hasSecurityPolicy: undefined });
     expect(report.warnCount).toBe(1);
     expect(report.failCount).toBe(0);
     expect(report.verdict).toBe("ready");
   });
 
   it("兩項警告時建議為需人工審查", () => {
-    const report = evaluate({ hasSecurityPolicy: false, isFork: true });
+    const report = evaluate({ hasSecurityPolicy: undefined, isFork: true });
     expect(report.warnCount).toBe(2);
     expect(report.verdict).toBe("review_needed");
   });
 
   it("分數低於門檻時建議為需人工審查", () => {
-    const report = evaluate({ hasSecurityPolicy: false, isFork: true, licenseSpdx: "MPL-2.0" });
+    const report = evaluate({ hasSecurityPolicy: undefined, isFork: true, licenseSpdx: "MPL-2.0" });
     expect(report.warnCount).toBe(3);
     expect(report.score).toBeLessThan(80);
     expect(report.verdict).toBe("review_needed");
   });
 
-  it("任一失敗即為高度警戒", () => {
+  it("安全政策以外的任一失敗即為高度警戒", () => {
     const report = evaluate({ archived: true });
     expect(report.failCount).toBe(1);
     expect(report.verdict).toBe("high_caution");
@@ -458,7 +490,7 @@ describe("evaluateSupplyChainBatch：批次評估", () => {
     const batch = evaluateSupplyChainBatch(
       [
         repo({ fullName: "acme/perfect" }),
-        repo({ fullName: "acme/onewarn", hasSecurityPolicy: false }),
+        repo({ fullName: "acme/onewarn", hasSecurityPolicy: undefined }),
       ],
       { now: NOW },
     );

@@ -102,7 +102,17 @@ export interface UsersMetadataResult extends GraphqlBatchReport {
  */
 export type RepoFreshnessPatch = Pick<Repo, "stars" | "archived" | "description" | "language"> &
   Partial<
-    Pick<Repo, "pushedAt" | "topics" | "homepage" | "forks" | "openIssues" | "isFork" | "parentFullName">
+    Pick<
+      Repo,
+      | "pushedAt"
+      | "topics"
+      | "homepage"
+      | "forks"
+      | "openIssues"
+      | "isFork"
+      | "parentFullName"
+      | "hasSecurityPolicy"
+    >
   > & { license: string | undefined };
 
 /** An established repository whose stars surged since it was last stored. */
@@ -147,6 +157,14 @@ export interface ReposFreshnessResult extends GraphqlBatchReport {
   breakouts: RepoBreakout[];
   /** Requested name -> current name, for renamed or transferred repositories. */
   renamed: Record<string, string>;
+}
+
+export interface ReposSecurityPolicyResult extends GraphqlBatchReport {
+  /**
+   * Whether a security policy exists, keyed by the full name exactly as requested. A repository
+   * GitHub gave no clear answer for is missing here: it is unknown, not "no".
+   */
+  policies: Record<string, boolean>;
 }
 
 /** Validates a GitHub login (underscores occur in enterprise-managed accounts). */
@@ -393,6 +411,15 @@ export function detectRepoBreakout(
   return { fullName: previous.fullName, previousStars: previous.stars, stars, starsDelta, growth };
 }
 
+/** Selects one repository by variables, with the fields of the named fragment. */
+const repoField =
+  (fragment: string): BatchSpec<{ owner: string; name: string }>["field"] =>
+  ({ owner, name }, i) => ({
+    declaration: `$o${i}: String!, $n${i}: String!`,
+    selection: `r${i}: repository(owner: $o${i}, name: $n${i}) { ...${fragment} }`,
+    variables: { [`o${i}`]: owner, [`n${i}`]: name },
+  });
+
 /** Fetches current stars, activity, archive state, license and topics, 40 repos per query. */
 export async function fetchReposFreshnessBatch(
   client: GraphqlClient,
@@ -407,11 +434,7 @@ export async function fetchReposFreshnessBatch(
   const report = await runBatches(client, fullNames, opts, {
     aliasPrefix: "r",
     parse: parseRepoFullName,
-    field: ({ owner, name }, i) => ({
-      declaration: `$o${i}: String!, $n${i}: String!`,
-      selection: `r${i}: repository(owner: $o${i}, name: $n${i}) { ...RepoFields }`,
-      variables: { [`o${i}`]: owner, [`n${i}`]: name },
-    }),
+    field: repoField("RepoFields"),
     fragment: `fragment RepoFields on Repository {
   nameWithOwner
   stargazerCount
@@ -424,6 +447,7 @@ export async function fetchReposFreshnessBatch(
   forkCount
   isFork
   parent { nameWithOwner }
+  isSecurityPolicyEnabled
   issues(states: OPEN) { totalCount }
   pullRequests(states: OPEN) { totalCount }
   repositoryTopics(first: ${TOPICS_PER_REPO}) { totalCount nodes { topic { name } } }
@@ -454,6 +478,10 @@ export async function fetchReposFreshnessBatch(
         // Also clears the parent of a fork that was detached from it.
         patch.parentFullName = asText(asRecord(node.parent)?.nameWithOwner) || undefined;
       }
+      // The field is nullable; without an answer the last known one stays.
+      if (typeof node.isSecurityPolicyEnabled === "boolean") {
+        patch.hasSecurityPolicy = node.isSecurityPolicyEnabled;
+      }
 
       const topicPage = asRecord(node.repositoryTopics);
       if (Array.isArray(topicPage?.nodes)) {
@@ -483,6 +511,34 @@ export async function fetchReposFreshnessBatch(
   });
   breakouts.sort((a, b) => b.starsDelta - a.starsDelta);
   return { patches, starsDelta, breakouts, renamed, ...report };
+}
+
+/**
+ * Asks only for the security policy, for repos whose other fields the REST star list delivered:
+ * REST does not tell whether there is one.
+ *
+ * Open security alerts are left out on purpose. GitHub exposes the count of open alerts only to
+ * maintainers, and a token without that access gets an empty or refused answer; a stored 0
+ * would clear unsafe projects.
+ */
+export async function fetchReposSecurityPolicyBatch(
+  client: GraphqlClient,
+  fullNames: readonly string[],
+  opts: GraphqlBatchOptions = {},
+): Promise<ReposSecurityPolicyResult> {
+  const policies: Record<string, boolean> = {};
+  const report = await runBatches(client, fullNames, opts, {
+    aliasPrefix: "r",
+    parse: parseRepoFullName,
+    field: repoField("PolicyFields"),
+    fragment: "fragment PolicyFields on Repository { isSecurityPolicyEnabled }",
+    accept: (input, node) => {
+      if (typeof node.isSecurityPolicyEnabled !== "boolean") return false;
+      policies[input] = node.isSecurityPolicyEnabled;
+      return true;
+    },
+  });
+  return { policies, ...report };
 }
 
 /** Merges patches into a repo map without mutating it; unknown repos are ignored. */
@@ -519,21 +575,30 @@ export interface HydrateLibraryOptions extends Omit<ReposFreshnessOptions, "prev
   logins: readonly string[];
   /** Stored repos to refresh, in priority order (insertion order of the record). */
   repos: Record<string, Repo>;
-  /** Repos beyond this cap are listed in `repos.pending`. */
+  /** Repos that only lack the security policy, in priority order. */
+  policyRepos?: readonly string[];
+  /** Applies to `repos` and to `policyRepos`; what is beyond it is listed as `pending`. */
   maxRepos?: number;
 }
 
 export interface LibraryHydration {
   users: UsersMetadataResult;
   repos: ReposFreshnessResult;
+  security: ReposSecurityPolicyResult;
 }
 
-/** Refreshes tastemaker profiles, then stored repos. Never rejects for upstream failures. */
+/** Refreshes tastemaker profiles, then stored repos, then security policies. Never rejects for upstream failures. */
 export async function hydrateLibraryMetadata(
   client: GraphqlClient,
   opts: HydrateLibraryOptions,
 ): Promise<LibraryHydration> {
-  const { logins, repos, maxRepos = DEFAULT_HYDRATE_MAX_REPOS, ...rest } = opts;
+  const {
+    logins,
+    repos,
+    policyRepos = [],
+    maxRepos = DEFAULT_HYDRATE_MAX_REPOS,
+    ...rest
+  } = opts;
   const names = Object.keys(repos);
   const cap = Math.max(0, Math.floor(maxRepos) || 0);
 
@@ -546,5 +611,10 @@ export async function hydrateLibraryMetadata(
   });
   freshness.pending.push(...names.slice(selected.length));
   if (users.aborted) freshness.aborted = users.aborted;
-  return { users, repos: freshness };
+
+  const asked = freshness.aborted ? [] : policyRepos.slice(0, cap);
+  const security = await fetchReposSecurityPolicyBatch(client, asked, rest);
+  security.pending.push(...policyRepos.slice(asked.length));
+  if (freshness.aborted) security.aborted = freshness.aborted;
+  return { users, repos: freshness, security };
 }

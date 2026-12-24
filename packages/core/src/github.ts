@@ -1394,7 +1394,8 @@ export async function syncAllStars(opts: {
   concurrency?: number;
   /**
    * When set, tastemaker profiles and stored repos missing from this sync are refreshed through
-   * GraphQL. Refreshed repos are added to `updatedRepos`; failures never fail the sync.
+   * GraphQL, and the synced repos get their security policy. Refreshed repos are added to
+   * `updatedRepos`; failures never fail the sync.
    */
   hydrate?: SyncHydrateOptions;
   /** Cancels the sync; stars fetched so far are still returned, with progress phase "error". */
@@ -1615,8 +1616,15 @@ export async function syncAllStars(opts: {
   let hydration: LibraryHydration | undefined;
   if (opts.hydrate) {
     const { existingRepos = {}, ...hydrateOpts } = opts.hydrate;
-    // Repos returned by this sync are already fresh.
-    const syncedLower = new Set(Object.keys(updatedRepos).map((name) => name.toLowerCase()));
+    // Repos returned by this sync are already fresh, except for the security policy.
+    const synced = Object.keys(updatedRepos);
+    const syncedLower = new Set(synced.map((name) => name.toLowerCase()));
+    const policyKnown = new Set(
+      Object.entries(existingRepos)
+        .filter(([, repo]) => typeof repo.hasSecurityPolicy === "boolean")
+        .map(([name]) => name.toLowerCase()),
+    );
+    const isKnown = (name: string) => policyKnown.has(name.toLowerCase());
     const stale = Object.fromEntries(
       Object.entries(existingRepos).filter(([name]) => !syncedLower.has(name.toLowerCase())),
     );
@@ -1625,9 +1633,14 @@ export async function syncAllStars(opts: {
       ...hydrateOpts,
       logins: tastemakerLogins,
       repos: stale,
+      // Known answers are asked for again, but only after the missing ones.
+      policyRepos: [...synced.filter((name) => !isKnown(name)), ...synced.filter(isKnown)],
     });
     const refreshed = applyRepoFreshness(stale, hydration.repos.patches);
     for (const name of Object.keys(hydration.repos.patches)) updatedRepos[name] = refreshed[name];
+    for (const [name, hasSecurityPolicy] of Object.entries(hydration.security.policies)) {
+      updatedRepos[name] = { ...updatedRepos[name], hasSecurityPolicy };
+    }
   }
 
   const failedText =

@@ -5,6 +5,7 @@ import {
   applyUsersMetadata,
   detectRepoBreakout,
   fetchReposFreshnessBatch,
+  fetchReposSecurityPolicyBatch,
   fetchUsersMetadataBatch,
   isValidGithubLogin,
   normalizeSpdxId,
@@ -252,6 +253,31 @@ describe("fetchReposFreshnessBatch", () => {
     }
   });
 
+  it("reads the security policy and never guesses it", async () => {
+    const answers = [true, false, null, undefined, "true", 1, {}];
+    const { client, calls } = harness(() => ({
+      body: {
+        data: Object.fromEntries(
+          answers.map((value, i) => [`r${i}`, repoNode(`o/r${i}`, { isSecurityPolicyEnabled: value })]),
+        ),
+      },
+    }));
+    const { patches } = await fetchReposFreshnessBatch(client, names(answers.length));
+    expect(calls[0].body.query).toContain("isSecurityPolicyEnabled");
+    // Open alert counts are maintainer-only, so that field is never asked for.
+    expect(calls[0].body.query).not.toMatch(/vulnerabilityAlerts|hasVulnerabilityAlertsEnabled/);
+    expect(patches["o/r0"].hasSecurityPolicy).toBe(true);
+    expect(patches["o/r1"].hasSecurityPolicy).toBe(false);
+    for (let i = 2; i < answers.length; i++) {
+      expect(patches[`o/r${i}`]).not.toHaveProperty("hasSecurityPolicy");
+    }
+    // No clear answer keeps the last known one.
+    const stored = { "o/r2": repo("o/r2", { hasSecurityPolicy: true }), "o/r1": repo("o/r1", { hasSecurityPolicy: true }) };
+    const merged = applyRepoFreshness(stored, patches);
+    expect(merged["o/r2"].hasSecurityPolicy).toBe(true);
+    expect(merged["o/r1"].hasSecurityPolicy).toBe(false);
+  });
+
   it("does not replace a fuller topic list with a truncated page", async () => {
     const nodes = Array.from({ length: 10 }, (_, i) => ({ topic: { name: `t${i}` } }));
     const { client } = harness((body) => ({
@@ -294,6 +320,50 @@ describe("fetchReposFreshnessBatch", () => {
     expect(detectRepoBreakout({ ...old, stars: 10_000 }, 10_500, { now })).toBeNull();
     expect(detectRepoBreakout({ ...old, createdAt: "2025-12-01T00:00:00Z" }, 5000, { now })).toBeNull();
     expect(detectRepoBreakout({ ...old, createdAt: "" }, 5000, { now })).toBeNull();
+  });
+});
+
+describe("fetchReposSecurityPolicyBatch", () => {
+  it("asks for that one field, in batches, and sorts out every kind of answer", async () => {
+    const { client, calls } = harness((_body, call) =>
+      call === 1
+        ? {
+            body: {
+              data: {
+                r0: { isSecurityPolicyEnabled: true },
+                r1: { isSecurityPolicyEnabled: false },
+                r2: { isSecurityPolicyEnabled: null },
+                r3: null,
+                r4: null,
+              },
+              errors: [
+                { type: "FORBIDDEN", path: ["r2", "isSecurityPolicyEnabled"], message: "SSO" },
+                { type: "NOT_FOUND", path: ["r3"], message: "gone" },
+              ],
+            },
+          }
+        : { status: 429, body: { message: "slow down" } },
+    );
+    const result = await fetchReposSecurityPolicyBatch(
+      client,
+      ["o/a", "o/b", "o/c", "o/d", "o/e", "o/f", "../evil", "o/a) { x }"],
+      { batchSize: 5 },
+    );
+    expect(result.policies).toEqual({ "o/a": true, "o/b": false });
+    expect(result).toMatchObject({
+      unavailable: ["o/c", "o/e"],
+      notFound: ["o/d"],
+      invalid: ["../evil", "o/a) { x }"],
+      pending: ["o/f"],
+      aborted: { reason: "rate_limit" },
+    });
+    expect(calls).toHaveLength(2);
+    for (const { req, body } of calls) {
+      expect(req.url).toBe("https://api.github.com/graphql");
+      expect(body.query).not.toMatch(/evil|vulnerabilityAlerts|stargazerCount/);
+      expect(req.body).not.toContain("ghp_t");
+    }
+    expect(JSON.stringify(result)).not.toContain("ghp_t");
   });
 });
 
@@ -395,10 +465,15 @@ describe("syncAllStars hydration", () => {
       repo: { full_name: "o/new", stargazers_count: 5, license: { spdx_id: "MIT" }, fork: true, homepage: null, forks_count: 3, open_issues_count: 1 },
     },
   ];
-  const run = (graphql: (body: GqlBody) => Reply, hydrate = true, token = "ghp_t") => {
+  const run = (
+    graphql: (body: GqlBody) => Reply,
+    hydrate = true,
+    token = "ghp_t",
+    more: { existing?: Record<string, Repo>; maxRepos?: number; stars?: unknown[] } = {},
+  ) => {
     const h = harness((body, _call, req) => {
       if (req.method === "POST") return graphql(body);
-      return { body: req.url.includes("/starred") ? starred : [] };
+      return { body: req.url.includes("/starred") ? (more.stars ?? starred) : [] };
     }, token);
     return syncAllStars({
       client: h.client,
@@ -406,7 +481,12 @@ describe("syncAllStars hydration", () => {
       tastemakers: [{ login: "alice", note: "", weight: 1 }],
       existingEvents: [],
       ...(hydrate
-        ? { hydrate: { existingRepos: { "o/old": repo("o/old"), "O/New": repo("O/New") } } }
+        ? {
+            hydrate: {
+              existingRepos: more.existing ?? { "o/old": repo("o/old"), "O/New": repo("O/New") },
+              maxRepos: more.maxRepos,
+            },
+          }
         : {}),
     }).then((result) => ({ result, posts: h.calls.filter((c) => c.req.method === "POST") }));
   };
@@ -419,8 +499,12 @@ describe("syncAllStars hydration", () => {
           : answerRepos(body, { stargazerCount: 321, isArchived: true }),
       },
     }));
-    expect(posts).toHaveLength(2);
+    expect(posts).toHaveLength(3);
     expect(posts[1].body.variables).toEqual({ o0: "o", n0: "old" });
+    // The synced repo is fresh, except for the policy, which this answer leaves open.
+    expect(posts[2].body.variables).toEqual({ o0: "o", n0: "new" });
+    expect(posts[2].body.query).not.toContain("stargazerCount");
+    expect(result.updatedRepos["o/new"]).not.toHaveProperty("hasSecurityPolicy");
     expect(result.updatedRepos["o/old"]).toMatchObject({ stars: 321, archived: true, license: "MIT" });
     expect(result.updatedRepos["o/new"]).toMatchObject({
       stars: 5,
@@ -433,6 +517,48 @@ describe("syncAllStars hydration", () => {
     expect(result.hydration?.users.users.alice.avatarUrl).toBe("https://a.test/1");
   });
 
+  it("adds the security policy to synced and refreshed repos, unknown ones first", async () => {
+    const stars = ["o/known", "o/missing", "o/fresh"].map((full_name, i) => ({
+      starred_at: `2026-01-0${3 - i}T00:00:00Z`,
+      repo: { full_name, stargazers_count: 5 },
+    }));
+    const existing = {
+      "o/old": repo("o/old"),
+      "O/Known": repo("O/Known", { hasSecurityPolicy: true }),
+      "o/missing": repo("o/missing"),
+    };
+    const answer = (body: GqlBody) => ({
+      body: { data: answerRepos(body, { isSecurityPolicyEnabled: false }) },
+    });
+    const { result, posts } = await run(answer, true, "ghp_t", { stars, existing });
+    expect(Object.values(posts.at(-1)!.body.variables)).toEqual(["o", "missing", "o", "fresh", "o", "known"]);
+    for (const name of ["o/old", "o/known", "o/missing", "o/fresh"]) {
+      expect(result.updatedRepos[name].hasSecurityPolicy).toBe(false);
+    }
+    expect(result.updatedRepos["o/fresh"].stars).toBe(5);
+
+    const capped = await run(answer, true, "ghp_t", { stars, existing, maxRepos: 1 });
+    expect(capped.result.hydration?.security).toMatchObject({
+      policies: { "o/missing": false },
+      pending: ["o/fresh", "o/known"],
+    });
+    expect(capped.result.updatedRepos["o/fresh"]).not.toHaveProperty("hasSecurityPolicy");
+  });
+
+  it("keeps the stars and the refresh when only the policy query fails", async () => {
+    const { result } = await run((body) =>
+      body.query.includes("PolicyFields")
+        ? { status: 502, body: "<html>" }
+        : { body: { data: answerRepos(body, { stargazerCount: 321 }) } },
+    );
+    expect(result.progress.phase).toBe("done");
+    expect(result.failures).toEqual([]);
+    expect(result.updatedRepos["o/old"].stars).toBe(321);
+    expect(result.updatedRepos["o/new"].stars).toBe(5);
+    expect(result.updatedRepos["o/new"]).not.toHaveProperty("hasSecurityPolicy");
+    expect(result.hydration?.security.pending).toEqual(["o/new"]);
+  });
+
   it("still completes when GraphQL is throttled, without a second query", async () => {
     const { result, posts } = await run(() => ({ status: 429, body: { message: "slow down" } }));
     expect(posts).toHaveLength(1);
@@ -443,12 +569,18 @@ describe("syncAllStars hydration", () => {
       aborted: { reason: "rate_limit" },
       pending: ["o/old"],
     });
+    expect(result.hydration?.security).toMatchObject({
+      aborted: { reason: "rate_limit" },
+      policies: {},
+      pending: ["o/new"],
+    });
   });
 
   it("sends no GraphQL request when anonymous or not requested", async () => {
     const anonymous = await run(() => ({ body: {} }), true, "");
     expect(anonymous.posts).toHaveLength(0);
     expect(anonymous.result.hydration?.users.skipped).toBe("auth_required");
+    expect(anonymous.result.hydration?.security.skipped).toBe("auth_required");
     expect(anonymous.result.progress.phase).toBe("done");
 
     const plain = await run(() => ({ body: {} }), false);

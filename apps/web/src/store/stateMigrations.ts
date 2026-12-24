@@ -451,6 +451,9 @@ function normalizeRepo(value: unknown, fallbackFullName: string): Repo | null {
     ...(typeof value.parentFullName === "string" && value.parentFullName
       ? { parentFullName: value.parentFullName }
       : {}),
+    ...(typeof value.hasSecurityPolicy === "boolean"
+      ? { hasSecurityPolicy: value.hasSecurityPolicy }
+      : {}),
   };
 }
 

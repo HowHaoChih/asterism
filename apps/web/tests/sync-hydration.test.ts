@@ -23,6 +23,10 @@ function graphqlBody(req: HttpRequest): unknown {
   };
   if (query.includes("UserFields")) {
     data.u0 = { login: variables.u0, name: "Alice A.", avatarUrl: AVATAR, bio: "builds tools" };
+  } else if (query.includes("PolicyFields")) {
+    for (let i = 0; `o${i}` in variables; i++) {
+      data[`r${i}`] = { isSecurityPolicyEnabled: true };
+    }
   } else {
     data.r0 = {
       nameWithOwner: `${variables.o0}/${variables.n0}`,
@@ -156,8 +160,15 @@ describe("GraphQL hydration on sync", () => {
         },
       ]);
       expect(s.repos["old/repo"]).toMatchObject({ stars: 321, archived: true, license: "MIT" });
+      // Synced repos are fresh except for the security policy, which the third query answers.
+      expect(s.repos["my-handle/pick"].hasSecurityPolicy).toBe(true);
+      expect(s.repos["alice/pick"].hasSecurityPolicy).toBe(true);
     }
-    expect(graphqlCalls).toHaveLength(2);
+    expect(graphqlCalls).toHaveLength(3);
+    const policyQuery = JSON.parse(graphqlCalls[2].body ?? "{}").query as string;
+    expect(policyQuery).toContain("...PolicyFields");
+    expect(policyQuery).not.toContain("stargazerCount");
+    expect(policyQuery).not.toContain("vulnerabilityAlerts");
   });
 
   it("still completes the star sync when GraphQL is unavailable", async () => {

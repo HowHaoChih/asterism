@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   GitHubClient,
   fetchReposFreshnessBatch,
+  fetchReposSecurityPolicyBatch,
   fetchUsersMetadataBatch,
   scanReleaseRadar,
   syncStarListsBidirectional,
@@ -174,6 +175,7 @@ describe("operations sent by the app", () => {
     const client = new GitHubClient({ http, token: "t" });
     await fetchUsersMetadataBatch(client, Array.from({ length: 40 }, (_, i) => `user-${i}`));
     await fetchReposFreshnessBatch(client, names);
+    await fetchReposSecurityPolicyBatch(client, names);
     await scanReleaseRadar(names.map((fullName) => ({ fullName })), { http, token: "t" });
     const createdAt = "2026-01-01T00:00:00.000Z";
     await syncStarListsBidirectional(http, [{ id: "n", name: "New", createdAt, repoFullNames: names }], { token: "t" });
@@ -188,7 +190,7 @@ describe("operations sent by the app", () => {
     }
     const queries = sent.map((s) => (JSON.parse(s.body) as { query: string }).query);
     for (const marker of [
-      "...UserFields", "...RepoFields", "latestRelease", "lists(first", "on UserList", "{ id }",
+      "...UserFields", "...RepoFields", "...PolicyFields", "latestRelease", "lists(first", "on UserList", "{ id }",
       ...ALLOWED_GRAPHQL_MUTATIONS,
     ]) {
       expect(queries.some((q) => q.includes(marker)), marker).toBe(true);

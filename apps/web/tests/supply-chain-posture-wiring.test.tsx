@@ -36,6 +36,7 @@ function repo(fullName: string, patch: Partial<Repo> = {}): Repo {
     isFork: false,
     forks: 600,
     openIssues: 10,
+    hasSecurityPolicy: true,
     ...patch,
   };
 }
@@ -114,22 +115,45 @@ describe("supply chain card in the drawer", () => {
     expect(screen.getByTestId("posture-repo").textContent).toBe("next/one");
   });
 
-  it("grades what the library knows and never clears what nobody looked up", () => {
+  it("can recommend a project with a security policy, and still warns about the advisories", () => {
     render(drawer(repo("up/stream")));
-    expect(card().dataset.verdict).toBe("review_needed");
+    expect(card().dataset.verdict).toBe("ready");
     click("posture-toggle");
     expect(statuses()).toEqual({
       maintenance: "pass",
       license: "pass",
-      security_policy: "warn",
+      security_policy: "pass",
       advisories: "warn",
       origin_and_docs: "pass",
     });
     expect(detail("advisories")).toContain("not looked up");
+    expect(screen.getByTestId("posture-data-note").textContent).toContain(
+      '"Ready to adopt" does not mean free of vulnerabilities',
+    );
     expect(screen.queryByTestId("posture-unsynced")).toBeNull();
+    expect(screen.queryByTestId("posture-policy-unknown")).toBeNull();
     expect(screen.getByTestId("posture-security-link").getAttribute("href")).toBe(
       "https://github.com/up/stream/security",
     );
+  });
+
+  it("fails a project without a security policy and asks for a review", () => {
+    render(drawer(repo("up/stream", { hasSecurityPolicy: false })));
+    expect(card().dataset.verdict).toBe("review_needed");
+    click("posture-toggle");
+    expect(statuses().security_policy).toBe("fail");
+    expect(detail("security_policy")).toContain("No security policy is published");
+    expect(screen.queryByTestId("posture-policy-unknown")).toBeNull();
+  });
+
+  it("only warns when the security policy is not known, as in a library saved earlier", () => {
+    render(drawer(repo("up/stream", { hasSecurityPolicy: undefined })));
+    expect(card().dataset.verdict).toBe("review_needed");
+    click("posture-toggle");
+    expect(statuses()).toMatchObject({ security_policy: "warn", advisories: "warn" });
+    expect(detail("security_policy")).toContain("could not be confirmed");
+    expect(screen.getByTestId("posture-policy-unknown").textContent).toContain("Connect GitHub");
+    expect(screen.queryByTestId("posture-unsynced")).toBeNull();
   });
 
   it("warns about an archived fork without a license", () => {
@@ -178,7 +202,7 @@ describe("supply chain card in the drawer", () => {
   it("speaks all five languages, and English for any other", () => {
     const seen = new Set<string>();
     for (const locale of LOCALES) {
-      const { unmount } = render(drawer(repo("up/stream"), locale));
+      const { unmount } = render(drawer(repo("up/stream", { hasSecurityPolicy: undefined }), locale));
       expect(card().lang).toBe(locale);
       click("posture-toggle");
       seen.add(card().textContent!).add(screen.getByTestId("posture-data-note").textContent!);
@@ -186,7 +210,7 @@ describe("supply chain card in the drawer", () => {
     }
     expect(seen.size).toBe(LOCALES.length * 2);
 
-    render(<SupplyChainPostureSection repo={repo("up/stream")} locale={"fr" as SupportedLocale} />);
+    render(<SupplyChainPostureSection repo={repo("up/stream", { hasSecurityPolicy: undefined })} locale={"fr" as SupportedLocale} />);
     expect(card().lang).toBe("en");
     click("posture-toggle");
     expect(seen.has(card().textContent!)).toBe(true);

@@ -648,11 +648,16 @@ function planSync(
     const complete = authenticated === false || ownStars >= ME_SYNC_MAX_PAGES * 100;
     coreRequests += 1 + (complete ? 1 : Math.max(1, Math.ceil(ownStars / 100)));
   }
-  const repos = Math.min(toCount(local.libraryRepos) ?? 0, DEFAULT_HYDRATE_MAX_REPOS);
+  const library = toCount(local.libraryRepos) ?? 0;
+  // Own stars that are read again only need their security policy, the others a full refresh.
+  const reread =
+    ownStars !== null && ownStars < ME_SYNC_MAX_PAGES * 100 ? Math.min(ownStars, library) : 0;
+  const batches = (repos: number) =>
+    Math.ceil(Math.min(repos, DEFAULT_HYDRATE_MAX_REPOS) / GRAPHQL_BATCH_SIZE);
   const graphqlPoints =
     authenticated === false
       ? 0
-      : Math.ceil(people / GRAPHQL_BATCH_SIZE) + Math.ceil(repos / GRAPHQL_BATCH_SIZE);
+      : Math.ceil(people / GRAPHQL_BATCH_SIZE) + batches(library - reread) + batches(reread);
   return {
     coreRequests,
     graphqlPoints,
