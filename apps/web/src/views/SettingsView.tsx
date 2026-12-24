@@ -18,6 +18,7 @@ import {
   type SettingsNavItem,
 } from "./settings/SettingsNav";
 import { SignalRulesSection } from "./settings/SignalRulesSection";
+import { SyncBudgetSection } from "./settings/SyncBudgetSection";
 import type { SettingsHealth, SettingsViewProps } from "./settings/types";
 import "./settings/settings.css";
 
@@ -147,6 +148,9 @@ export function SettingsView({
                 onRetryDeadLetterSyncOps={onRetryDeadLetterSyncOps}
                 onHealthChange={reportGitHub}
               />
+              <div className="mt-8">
+                <SyncBudgetSection state={state} locale={locale} pendingSyncCount={pendingSyncCount} />
+              </div>
             </SettingsAnchor>
             {onPushGistSync && onPullGistSync && (
               <SettingsAnchor id="gist">

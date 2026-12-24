@@ -159,6 +159,7 @@ import { collectSignalTimestamps } from "../lib/signalTimestamps";
 import { publishLibrarySource } from "./librarySource";
 import { isBlankRepo } from "./quickCapture";
 import { reposToHydrate } from "./starManager";
+import { setSyncBudgetSource } from "./syncBudgetSource";
 import { useStarManager } from "./useStarManager";
 
 export interface ToastMessage {
@@ -1963,6 +1964,21 @@ export function useAsterism() {
       }
     }
     return res;
+  }, [githubToken, localBridge.available, localBridge.hasGithubToken]);
+
+  useEffect(() => {
+    setSyncBudgetSource({
+      authenticated: Boolean(
+        githubToken.trim() || (localBridge.available && localBridge.hasGithubToken),
+      ),
+      // A new client each time: neither a cached answer nor an earlier error may stand in for it.
+      readRateLimit: async (signal) => {
+        const client = new GitHubClient({ http, token: githubToken });
+        const url = "https://api.github.com/rate_limit";
+        return (await client.getJson(url, undefined, { signal })).data;
+      },
+    });
+    return () => setSyncBudgetSource(null);
   }, [githubToken, localBridge.available, localBridge.hasGithubToken]);
 
   const testLlm = useCallback(async () => {

@@ -74,3 +74,4 @@ export * from "./repoVitalityScore.ts";
 export * from "./signalWatchlistEngine.ts";
 export * from "./supplyChainPosture.ts";
 export * from "./awesomeReadmeGenerator.ts";
+export * from "./githubSyncBudget.ts";
