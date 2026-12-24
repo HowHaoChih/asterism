@@ -20,6 +20,7 @@ import {
   createDesktopStateBackup,
   type DesktopDiagnosticsReport,
   exportDesktopDiagnosticsReport,
+  exportMarkdownVault,
   fetchTauriBootstrap,
   getDesktopRuntimeInfo,
   getDesktopStorageHealth,
@@ -42,6 +43,8 @@ import {
   TauriSecretPort,
   TauriStoragePort,
   type TauriInvoke,
+  type VaultExportResult,
+  type VaultFileInput,
 } from "./tauri";
 import { createRuntimeAdapters } from "./index";
 import { BridgeHttpPort } from "./bridge";
@@ -842,6 +845,65 @@ describe("storage compaction", () => {
     expect(warnSpy).toHaveBeenCalledTimes(1);
     warnSpy.mockRestore();
   });
+});
+
+describe("notes vault export", () => {
+  const files: VaultFileInput[] = [
+    { relativePath: "INDEX.md", content: "# Index" },
+    { relativePath: "topics/rust.md", content: "# Rust" },
+  ];
+  const result: VaultExportResult = {
+    folderName: "Notes-20261224-103000Z",
+    fileCount: 2,
+    totalBytes: 13,
+  };
+
+  it("calls nothing outside the Tauri runtime", async () => {
+    invokeMock.mockReset();
+    expect(await exportMarkdownVault(files)).toMatchObject({ ok: false, code: "vault_unavailable" });
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("sends the title and only the documented fields of each file", async () => {
+    const { fn, calls } = fakeInvoke({ export_markdown_vault: () => result });
+    const extended = files.map((file) => ({ ...file, note: "not for the shell" }));
+    expect(await exportMarkdownVault(extended, "Notes", fn)).toEqual({ ok: true, ...result });
+    expect(calls).toEqual([{ cmd: "export_markdown_vault", args: { vaultName: "Notes", files } }]);
+  });
+
+  it("leaves a missing title to the native side", async () => {
+    const { fn, calls } = fakeInvoke({ export_markdown_vault: () => result });
+    await exportMarkdownVault(files, undefined, fn);
+    expect(calls[0].args).toMatchObject({ vaultName: null });
+  });
+
+  it("splits the error code from the message", async () => {
+    const failWith = (error: unknown) =>
+      exportMarkdownVault(files, "Notes", (async () => {
+        throw error;
+      }) as TauriInvoke);
+    expect(await failWith("vault_too_large: the vault exceeds the total size limit")).toEqual({
+      ok: false,
+      code: "vault_too_large",
+      message: "the vault exceeds the total size limit",
+    });
+    expect(await failWith(new Error("ipc: closed"))).toEqual({
+      ok: false,
+      code: "vault_failed",
+      message: "ipc: closed",
+    });
+  });
+
+  it.each([null, {}, { ...result, folderName: 7 }, { folderName: "x" }])(
+    "reports the unexpected answer %j as a failure",
+    async (answer) => {
+      const { fn } = fakeInvoke({ export_markdown_vault: () => answer });
+      expect(await exportMarkdownVault(files, "Notes", fn)).toMatchObject({
+        ok: false,
+        code: "vault_failed",
+      });
+    },
+  );
 });
 
 describe("diagnostics report", () => {

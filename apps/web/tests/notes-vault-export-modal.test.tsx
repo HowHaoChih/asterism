@@ -517,6 +517,7 @@ describe("locales", () => {
       const copy = NOTES_VAULT_STRINGS[locale];
       expect(Object.keys(copy).sort()).toEqual(Object.keys(en).sort());
       for (const text of Object.values(copy)) expect(text.trim()).not.toBe("");
+      expect(copy.savedToFolder).toMatch(/\{count\}.*\{folder\}|\{folder\}.*\{count\}/);
     }
   });
 
@@ -532,6 +533,58 @@ describe("locales", () => {
     expect(resolveNotesVaultLocale("zh-Hans-TW")).toBe("zh-CN");
     expect(resolveNotesVaultLocale("ja-JP")).toBe("ja");
     expect(resolveNotesVaultLocale("ko-KR")).toBe("ko");
+  });
+});
+
+describe("saving to a local folder", () => {
+  const save = () => screen.getByTestId("notes-vault-save-folder") as HTMLButtonElement;
+
+  it("has no button for it unless the host can do it", () => {
+    renderModal();
+    expect(screen.queryByTestId("notes-vault-save-folder")).toBeNull();
+  });
+
+  it("hands over the previewed vault and says where it went", async () => {
+    const onSaveToFolder = vi.fn(async () => ({ folderName: "Notes-20261224-103000Z", fileCount: 4 }));
+    renderModal({ onSaveToFolder });
+    fireEvent.change(titleInput(), { target: { value: "Notes" } });
+    await click(save());
+    expect(onSaveToFolder).toHaveBeenCalledExactlyOnceWith(makeResult(), "Notes");
+    expect(statusText()).toBe(
+      "Files saved: 4. Location: exports/Notes-20261224-103000Z in the local data folder",
+    );
+  });
+
+  it("does not start a second save while one is running", async () => {
+    let finish = (_: { folderName: string; fileCount: number }) => {};
+    const onSaveToFolder = vi.fn(
+      () => new Promise<{ folderName: string; fileCount: number }>((resolve) => (finish = resolve)),
+    );
+    renderModal({ onSaveToFolder });
+    await click(save());
+    await click(save());
+    expect(onSaveToFolder).toHaveBeenCalledTimes(1);
+    expect(save().getAttribute("aria-busy")).toBe("true");
+    expect(statusText()).toBe(en.savingToFolder);
+    await act(async () => finish({ folderName: "x", fileCount: 1 }));
+    expect(save().getAttribute("aria-busy")).toBe("false");
+  });
+
+  it("reports a failure and allows another try", async () => {
+    const onSaveToFolder = vi
+      .fn<NonNullable<Props["onSaveToFolder"]>>()
+      .mockRejectedValueOnce(new Error("vault_io"))
+      .mockResolvedValueOnce({ folderName: "x", fileCount: 1 });
+    renderModal({ onSaveToFolder });
+    await click(save());
+    expect(statusText()).toBe(en.saveToFolderFailed);
+    await click(save());
+    expect(statusText()).toContain("exports/x");
+  });
+
+  it("is off while there is nothing to save", () => {
+    renderModal({ onBuildVault: () => makeResult([]), onSaveToFolder: vi.fn() });
+    expect(save().disabled).toBe(true);
   });
 });
 

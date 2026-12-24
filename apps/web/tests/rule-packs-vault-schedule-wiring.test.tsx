@@ -15,6 +15,9 @@ import type { DownloadBlobOptions, DownloadTextFileOptions } from "../src/lib/do
 
 const store = vi.hoisted(() => ({ state: null as unknown, saved: [] as unknown[] }));
 
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+
 vi.mock("../src/adapters", () => ({
   createRuntimeAdapters: () => ({
     storage: {
@@ -249,6 +252,32 @@ describe("notes vault", () => {
     expect(screen.getByTestId("notes-vault-empty").textContent).toContain(strings.notesOffEmptyHint);
     fireEvent.click(screen.getByRole("checkbox", { name: strings.includeNotes }));
     expect(screen.queryByTestId("notes-vault-empty")).toBeNull();
+  });
+
+  it("offers the local folder only in the desktop app, with the same privacy defaults", async () => {
+    await openVault();
+    expect(screen.queryByTestId("notes-vault-save-folder")).toBeNull();
+    cleanup();
+
+    invoke.mockReset();
+    invoke.mockImplementation(async (cmd: string) =>
+      cmd === "export_markdown_vault"
+        ? { folderName: "Asterism-vault-20261224-103000Z", fileCount: 3, totalBytes: 9 }
+        : null,
+    );
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    await openVault();
+    await act(async () => fireEvent.click(screen.getByTestId("notes-vault-save-folder")));
+    await waitFor(() =>
+      expect(screen.getByTestId("notes-vault-status").textContent).toContain(
+        "exports/Asterism-vault-20261224-103000Z",
+      ),
+    );
+    const [, args] = invoke.mock.calls.find(([cmd]) => cmd === "export_markdown_vault")!;
+    expect(args.vaultName).toBe(strings.defaultVaultTitle);
+    const paths = args.files.map((file: { relativePath: string }) => file.relativePath);
+    expect(paths).toEqual(expect.arrayContaining(["INDEX.md", "repos/acme--noted.md"]));
+    expect(JSON.stringify(args)).not.toContain(PRIVATE_NOTE);
   });
 
   it("writes an archive whose directory matches its entries", () => {

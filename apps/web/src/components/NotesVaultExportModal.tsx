@@ -60,6 +60,14 @@ export interface NotesVaultExportModalProps {
   }) => VaultBuildResultView;
   /** Without it, the dialog downloads every file merged into one Markdown file. */
   onDownloadAll?: (result: VaultBuildResultView, vaultTitle: string) => void | Promise<void>;
+  /**
+   * Writes the vault to a local folder and resolves to where it went. Desktop only: without it, the
+   * dialog has no button for it.
+   */
+  onSaveToFolder?: (
+    result: VaultBuildResultView,
+    vaultTitle: string,
+  ) => Promise<{ folderName: string; fileCount: number }>;
   onClose: () => void;
 }
 
@@ -104,6 +112,11 @@ export interface NotesVaultStrings {
   downloaded: string;
   downloadFailed: string;
   mergedHint: string;
+  saveToFolder: string;
+  savingToFolder: string;
+  /** Holds `{count}` and `{folder}`. */
+  savedToFolder: string;
+  saveToFolderFailed: string;
 }
 
 export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = {
@@ -139,6 +152,10 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     downloaded: "已開始下載",
     downloadFailed: "下載失敗，請再試一次。",
     mergedHint: "會下載成一個合併的 Markdown 檔。",
+    saveToFolder: "存到本機資料夾",
+    savingToFolder: "正在儲存…",
+    savedToFolder: "已將 {count} 個檔案存到本機資料目錄的 exports/{folder}",
+    saveToFolderFailed: "無法存到本機資料夾。請再試一次，或改用下載。",
   },
   "zh-CN": {
     title: "知识库导出工作室",
@@ -172,6 +189,10 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     downloaded: "已开始下载",
     downloadFailed: "下载失败，请重试。",
     mergedHint: "会下载为一个合并的 Markdown 文件。",
+    saveToFolder: "保存到本地文件夹",
+    savingToFolder: "正在保存…",
+    savedToFolder: "已将 {count} 个文件保存到本地数据目录的 exports/{folder}",
+    saveToFolderFailed: "无法保存到本地文件夹。请重试，或改用下载。",
   },
   en: {
     title: "Notes vault studio",
@@ -205,6 +226,10 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     downloaded: "Download started",
     downloadFailed: "The download failed. Try again.",
     mergedHint: "Downloads as one merged Markdown file.",
+    saveToFolder: "Save to local folder",
+    savingToFolder: "Saving…",
+    savedToFolder: "Files saved: {count}. Location: exports/{folder} in the local data folder",
+    saveToFolderFailed: "Could not save to the local folder. Try again, or download the vault instead.",
   },
   ja: {
     title: "ノート保管庫スタジオ",
@@ -238,6 +263,10 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     downloaded: "ダウンロードを開始しました",
     downloadFailed: "ダウンロードに失敗しました。もう一度お試しください。",
     mergedHint: "1 つにまとめた Markdown ファイルとして保存します。",
+    saveToFolder: "ローカルフォルダーに保存",
+    savingToFolder: "保存しています…",
+    savedToFolder: "{count} 件のファイルをローカルデータフォルダー内の exports/{folder} に保存しました",
+    saveToFolderFailed: "ローカルフォルダーに保存できませんでした。もう一度試すか、ダウンロードをご利用ください。",
   },
   ko: {
     title: "노트 보관함 스튜디오",
@@ -271,6 +300,10 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     downloaded: "다운로드를 시작했습니다",
     downloadFailed: "다운로드하지 못했습니다. 다시 시도하세요.",
     mergedHint: "하나로 합친 Markdown 파일로 저장합니다.",
+    saveToFolder: "로컬 폴더에 저장",
+    savingToFolder: "저장하는 중…",
+    savedToFolder: "로컬 데이터 폴더의 exports/{folder}에 파일 {count}개를 저장했습니다",
+    saveToFolderFailed: "로컬 폴더에 저장하지 못했습니다. 다시 시도하거나 다운로드를 이용하세요.",
   },
 };
 
@@ -494,6 +527,10 @@ const ACTION_CLASS = "h-9 max-sm:w-full [@media(hover:none)]:h-11";
 
 type Status = "copied" | "copyFailed" | "downloaded" | "downloadFailed";
 
+type FolderSave =
+  | { state: "saving" | "failed" }
+  | { state: "saved"; fileCount: number; folderName: string };
+
 export function NotesVaultExportModal({ open, ...props }: NotesVaultExportModalProps) {
   // Mounting per opening restores the safe defaults (no notes, masking on) every time.
   return open ? <NotesVaultDialog {...props} /> : null;
@@ -504,6 +541,7 @@ function NotesVaultDialog({
   locale,
   onBuildVault,
   onDownloadAll,
+  onSaveToFolder,
   onClose,
 }: Omit<NotesVaultExportModalProps, "open">) {
   const activeLocale = resolveNotesVaultLocale(locale);
@@ -518,6 +556,8 @@ function NotesVaultDialog({
   const [selection, setSelection] = useState({ index: 0, path: "" });
   const [status, setStatus] = useState<Status | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const [folderSave, setFolderSave] = useState<FolderSave | null>(null);
+  const saving = folderSave?.state === "saving";
   /** Bumped whenever the preview changes, so a late clipboard answer is ignored. */
   const previewVersion = useRef(0);
 
@@ -592,6 +632,24 @@ function NotesVaultDialog({
       setDownloading(false);
     }
   };
+
+  const saveToFolder = async () => {
+    if (!onSaveToFolder || isEmpty || saving) return;
+    setStatus(null);
+    setFolderSave({ state: "saving" });
+    try {
+      const { fileCount, folderName } = await onSaveToFolder(result, vaultTitle);
+      setFolderSave({ state: "saved", fileCount, folderName });
+    } catch {
+      setFolderSave({ state: "failed" });
+    }
+  };
+  const folderText =
+    folderSave?.state === "saved"
+      ? copy.savedToFolder
+          .replace("{count}", String(folderSave.fileCount))
+          .replace("{folder}", folderSave.folderName)
+      : folderSave && (saving ? copy.savingToFolder : copy.saveToFolderFailed);
 
   const stats: [label: string, value: number][] = [
     [copy.statRepoPages, result.stats.repoPageCount],
@@ -799,7 +857,7 @@ function NotesVaultDialog({
         </div>
 
         <div className="shrink-0 border-0 border-t border-solid border-[var(--divider)] px-4 pb-2 pt-3 sm:px-6">
-          <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             <button
               type="button"
               onClick={() => selectedFile && void copyText(selectedFile.content)}
@@ -832,22 +890,37 @@ function NotesVaultDialog({
               <DownloadSimple size={15} aria-hidden="true" />
               {copy.downloadAll}
             </button>
+            {onSaveToFolder && (
+              <button
+                type="button"
+                onClick={() => void saveToFolder()}
+                disabled={isEmpty}
+                aria-busy={saving}
+                data-testid="notes-vault-save-folder"
+                className={`btn-secondary ${ACTION_CLASS}`}
+              >
+                <FolderOpen size={15} aria-hidden="true" />
+                {copy.saveToFolder}
+              </button>
+            )}
           </div>
           <div className="mt-1.5 min-h-[18px] text-[12px] leading-[1.5]">
             <p
               role="status"
               data-testid="notes-vault-status"
-              className="m-0"
+              className="m-0 [overflow-wrap:anywhere]"
               style={{
                 color:
-                  status === "copyFailed" || status === "downloadFailed"
+                  status === "copyFailed" ||
+                  status === "downloadFailed" ||
+                  (!status && folderSave?.state === "failed")
                     ? "var(--status-danger)"
                     : "var(--ink-muted)",
               }}
             >
-              {status ? copy[status] : ""}
+              {status ? copy[status] : folderText}
             </p>
-            {!status && !onDownloadAll && !isEmpty && (
+            {!status && !folderText && !onDownloadAll && !isEmpty && (
               <p className="m-0" style={{ color: "var(--ink-faint)" }}>
                 {copy.mergedHint}
               </p>

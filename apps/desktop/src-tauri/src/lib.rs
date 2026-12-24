@@ -16,7 +16,8 @@
 //! persistence ([`window_state`]).
 //! `list_state_backups`, `read_state_backup`, `create_state_backup` and `restore_state_backup`
 //! manage the rotating state snapshots ([`backup`]), and `compact_storage` frees disk space
-//! ([`compaction`]). Only one instance runs at a time; a second launch shows the first one.
+//! ([`compaction`]). `export_markdown_vault` writes a notes vault as Markdown files
+//! ([`vault_export`]). Only one instance runs at a time; a second launch shows the first one.
 
 // Release builds abort on panic, so one unchecked shortcut would take down the whole app.
 #![cfg_attr(
@@ -49,6 +50,7 @@ pub mod shortcut;
 pub mod storage;
 pub mod theme;
 pub mod tray;
+pub mod vault_export;
 pub mod window_state;
 
 use std::collections::HashMap;
@@ -499,6 +501,7 @@ pub fn run() {
             restore_state_backup,
             compact_storage,
             diagnostics::get_storage_health,
+            vault_export::export_markdown_vault,
             diagnostics::export_diagnostics_report,
             secret_get,
             secret_set,
@@ -661,7 +664,7 @@ mod tests {
             capability["permissions"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
         let mut expected: Vec<String> =
             declared_commands().iter().map(|name| format!("allow-{}", name.replace('_', "-"))).collect();
-        assert_eq!(expected.len(), 26, "update the command lists in the documentation too");
+        assert_eq!(expected.len(), 27, "update the command lists in the documentation too");
         expected.extend(["core:event:allow-listen", "core:event:allow-unlisten"].map(String::from));
         granted.sort_unstable();
         expected.sort_unstable();
@@ -676,7 +679,7 @@ mod tests {
             ("README.md", include_str!("../../README.md")),
         ];
         for (file, text) in docs {
-            assert!(text.contains("26 native commands"), "{file}");
+            assert!(text.contains("27 native commands"), "{file}");
             for name in declared_commands() {
                 assert!(text.contains(&format!("`{name}")), "{file} does not mention {name}");
             }

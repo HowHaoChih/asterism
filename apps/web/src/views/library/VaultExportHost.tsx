@@ -6,6 +6,7 @@ import {
   type TriageBrief,
   type VaultNoteRepoInput,
 } from "@asterism/core";
+import { exportMarkdownVault, isTauriRuntime } from "../../adapters/tauri";
 import {
   NotesVaultExportModal,
   notesVaultFilename,
@@ -26,6 +27,12 @@ interface VaultExportHostProps {
 }
 
 const EMPTY: VaultBuildResultView["files"] = [];
+
+const saveToFolder: NotesVaultExportModalProps["onSaveToFolder"] = async ({ files }, title) => {
+  const outcome = await exportMarkdownVault(files, title);
+  if (!outcome.ok) throw new Error(outcome.code);
+  return outcome;
+};
 
 /** Builds the notes vault from the current view and downloads it as a ZIP archive. */
 export function VaultExportHost({
@@ -85,6 +92,7 @@ export function VaultExportHost({
           blob: new Blob([zipTextFiles(files, openedAt)], { type: "application/zip" }),
         })
       }
+      onSaveToFolder={isTauriRuntime() ? saveToFolder : undefined}
       onClose={onClose}
     />
   );

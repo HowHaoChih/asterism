@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-export-markdown-vault"
+description = "Enables the export_markdown_vault command without any pre-configured scope."
+commands.allow = ["export_markdown_vault"]
+
+[[permission]]
+identifier = "deny-export-markdown-vault"
+description = "Denies the export_markdown_vault command without any pre-configured scope."
+commands.deny = ["export_markdown_vault"]
