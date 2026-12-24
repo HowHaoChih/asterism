@@ -157,6 +157,7 @@ import {
 } from "./coldStartBridge";
 import { collectSignalTimestamps } from "../lib/signalTimestamps";
 import { publishLibrarySource } from "./librarySource";
+import { publishPublicStarsReader } from "./publicStars";
 import { isBlankRepo } from "./quickCapture";
 import { reposToHydrate } from "./starManager";
 import { setSyncBudgetSource } from "./syncBudgetSource";
@@ -444,6 +445,9 @@ function collectTopReposForSummary(st: AsterismState, limit = 20): string[] {
 
 /** One more than the reader renders, so it can tell that a README was cut. */
 const README_PREVIEW_CHARS = 40_001;
+
+/** The newest 1,000 public stars of somebody else; one request per 100. */
+const PUBLIC_STARS_MAX_PAGES = 10;
 
 export function useAsterism() {
   // Lightweight placeholder until hydration decides between persisted state and
@@ -1348,6 +1352,30 @@ export function useAsterism() {
       return readme;
     },
     [githubToken, localBridge.available, localBridge.hasGithubToken],
+  );
+
+  const canReadPublicStars =
+    state.config.mode === "live" &&
+    (Boolean(githubToken.trim()) || (localBridge.available && localBridge.hasGithubToken));
+  // Demo mode and an unconnected app never send this request.
+  useEffect(
+    () =>
+      publishPublicStarsReader(
+        canReadPublicStars
+          ? async (login, signal) => {
+              const client = new GitHubClient({ http, storage, token: githubToken });
+              const stars = await client.fetchStarred(login, {
+                maxPages: PUBLIC_STARS_MAX_PAGES,
+                signal,
+              });
+              return {
+                repos: stars.map(({ repo }) => repo),
+                truncated: stars.length >= PUBLIC_STARS_MAX_PAGES * 100,
+              };
+            }
+          : null,
+      ),
+    [canReadPublicStars, githubToken],
   );
 
   const applyLocalFollowConfig = useCallback(
