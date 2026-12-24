@@ -21,6 +21,7 @@ import {
   Star,
   Target,
   Users,
+  X,
 } from "@phosphor-icons/react";
 import {
   parseLibraryQuery,
@@ -50,8 +51,11 @@ import {
 import { formatStars, languageColor } from "../lib/format";
 import { ghostExit } from "../lib/motion";
 import { highlightRanges, rankByAbbreviation } from "../lib/paletteFuzzy";
+import { clearPaletteHistory, readPaletteHistory, recordPaletteCommand } from "../lib/paletteHistory";
+import { PALETTE_STRINGS } from "../lib/paletteStrings";
 import { localizeDemoNote } from "../store/demoLocale";
 import { UserAvatar } from "./UserAvatar";
+import "./commandPalette.css";
 
 export type PaletteActionId =
   | "sync"
@@ -90,6 +94,8 @@ export interface PaletteData {
   me: string;
   /** Repositories opened in the drawer this session, newest first. */
   recentRepoKeys?: readonly string[];
+  /** Commands used before, the most used first. */
+  usedActionIds?: readonly PaletteActionId[];
 }
 
 export type StarredBy = Array<{ login: string; starredAt: string }>;
@@ -105,6 +111,8 @@ export interface PaletteRepoResult {
 export interface PaletteResults {
   /** "Continue reading": only filled for an empty query. */
   recent: PaletteRepoResult[];
+  /** The most used commands, which then leave the lists below; only filled for an empty query. */
+  used: PaletteAction[];
   actions: PaletteAction[];
   /** The studios, which follow the everyday actions; only filled for an empty query. */
   studios: PaletteAction[];
@@ -113,7 +121,7 @@ export interface PaletteResults {
 }
 
 /** The eight everyday actions come first; an empty query also lists the studios after them. */
-export const PALETTE_LIMITS = { actions: 8, recent: 3, repos: 8, tastemakers: 5 } as const;
+export const PALETTE_LIMITS = { actions: 8, recent: 3, used: 4, repos: 8, tastemakers: 5 } as const;
 
 const RECENT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -244,8 +252,10 @@ function relatedRepos(query: string, index: PaletteIndex, literal: RepoEntry[]):
 /**
  * Pure search over the three palette groups. Every whitespace-separated term must
  * match (case-insensitive). Actions and repositories may also match by an abbreviation of
- * their name, and repositories by concept, always after the literal matches. An empty query lists what was read last, the actions, the
- * recently popular repositories (skipped ones left out) and no tastemakers.
+ * their name, and repositories by concept, always after the literal matches. Between actions that
+ * match equally well, the more used one wins. An empty query lists what was read last, the most
+ * used actions, the other actions, the recently popular repositories (skipped ones left out) and
+ * no tastemakers.
  */
 export function searchCommandPalette(
   query: string,
@@ -259,7 +269,13 @@ export function searchCommandPalette(
     status,
   });
 
+  const usedIds = data.usedActionIds ?? [];
+
   if (terms.length === 0) {
+    const used = usedIds
+      .flatMap((id) => data.actions.find((action) => action.id === id) ?? [])
+      .slice(0, PALETTE_LIMITS.used);
+    const unused = (action: PaletteAction) => !used.includes(action);
     const byName = new Map(index.repos.map((entry) => [entry.repo.fullName, entry]));
     // A sync or an import can drop a repository that was open earlier.
     const recent = [...new Set(data.recentRepoKeys)]
@@ -277,8 +293,9 @@ export function searchCommandPalette(
       .map(toResult);
     return {
       recent: recent.map(toResult),
-      actions: data.actions.slice(0, PALETTE_LIMITS.actions),
-      studios: data.actions.slice(PALETTE_LIMITS.actions),
+      used,
+      actions: data.actions.slice(0, PALETTE_LIMITS.actions).filter(unused),
+      studios: data.actions.slice(PALETTE_LIMITS.actions).filter(unused),
       repos: popular,
       tastemakers: [],
     };
@@ -287,8 +304,10 @@ export function searchCommandPalette(
   const matches = (haystack: string) => terms.every((term) => haystack.includes(term));
   const whole = terms.join(" ");
 
+  const usage = ({ id }: PaletteAction) => (usedIds.includes(id) ? usedIds.indexOf(id) : usedIds.length);
+  const byUsage = [...data.actions].sort((a, b) => usage(a) - usage(b));
   const literalActions = rank(
-    data.actions.flatMap((action) => {
+    byUsage.flatMap((action) => {
       const label = action.label.toLowerCase();
       return matches(`${label}\n${action.keywords.toLowerCase()}`)
         ? [{ item: action, score: scoreText(label, terms) }]
@@ -299,7 +318,7 @@ export function searchCommandPalette(
   const actions = [
     ...literalActions,
     ...rankByAbbreviation(
-      data.actions.filter((action) => !literalActions.includes(action)),
+      byUsage.filter((action) => !literalActions.includes(action)),
       query,
       (action) => action.label,
       PALETTE_LIMITS.actions - literalActions.length,
@@ -340,7 +359,7 @@ export function searchCommandPalette(
     PALETTE_LIMITS.tastemakers,
   );
 
-  return { recent: [], actions, studios: [], repos, tastemakers };
+  return { recent: [], used: [], actions, studios: [], repos, tastemakers };
 }
 
 export function isApplePlatform(): boolean {
@@ -601,6 +620,18 @@ function isViewAction(id: PaletteActionId): id is (typeof VIEW_ACTIONS)[number] 
   return id.startsWith("view:");
 }
 
+/** The headings of the studios without a query. Any other command stays under "Actions". */
+const READ_ACTIONS: ReadonlySet<PaletteActionId> = new Set([
+  "zen",
+  "queue",
+  "notes",
+  "recap",
+  "habit-studio",
+  "since-last-visit",
+  "weekly-review",
+]);
+const DISCOVER_ACTIONS: ReadonlySet<PaletteActionId> = new Set(["passport", "pack", "scout", "watchlist"]);
+
 const CAPTURE_KEYWORDS = "quick capture add new repo repository github url paste import +";
 
 /** Wording used by the product brief, still searchable next to the on-screen view names. */
@@ -639,7 +670,7 @@ export function paletteActions(locale: SupportedLocale): PaletteAction[] {
   });
 }
 
-export interface CommandPaletteProps extends Omit<PaletteData, "actions"> {
+export interface CommandPaletteProps extends Omit<PaletteData, "actions" | "usedActionIds"> {
   locale: SupportedLocale;
   /** Demo mode shows, and searches, the built-in notes in the UI language. */
   mode: AsterismState["config"]["mode"];
@@ -672,6 +703,22 @@ interface Option {
   tail?: React.ReactNode;
 }
 
+/** Long enough that a screen reader hears one count after typing, not one per letter. */
+const ANNOUNCE_DELAY_MS = 400;
+
+function KeyHint({ keys, label, className = "" }: { keys: string[]; label: string; className?: string }) {
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap ${className}`}>
+      {keys.map((key) => (
+        <kbd key={key} className="kbd-key">
+          {key}
+        </kbd>
+      ))}
+      {label}
+    </span>
+  );
+}
+
 /** Mounted only while open, so the query and selection reset on every opening. */
 export function CommandPalette({
   locale,
@@ -688,7 +735,10 @@ export function CommandPalette({
   onSelectTastemaker,
 }: CommandPaletteProps) {
   const copy = COPY[locale] ?? COPY.en;
+  const strings = PALETTE_STRINGS[locale] ?? PALETTE_STRINGS.en;
   const [query, setQuery] = useState("");
+  const [usedActionIds, setUsedActionIds] = useState(() => readPaletteHistory(ACTION_IDS));
+  const [announcement, setAnnouncement] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -699,6 +749,8 @@ export function CommandPalette({
   const panelRef = useDialogFocus<HTMLDivElement>(true, { onClose: close });
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  /** The press began in the palette, e.g. to select the query, and ended on the backdrop. */
+  const pressedInsideRef = useRef(false);
 
   // Declared after useDialogFocus: the hook has to record the opener before focus moves.
   useEffect(() => {
@@ -740,10 +792,11 @@ export function CommandPalette({
           tastemakers: shownTastemakers,
           me,
           recentRepoKeys,
+          usedActionIds,
         },
         index,
       ),
-    [query, locale, repos, events, decisions, shownTastemakers, me, recentRepoKeys, index],
+    [query, locale, repos, events, decisions, shownTastemakers, me, recentRepoKeys, usedActionIds, index],
   );
 
   const choose = (run: () => void) => {
@@ -756,10 +809,13 @@ export function CommandPalette({
     const shortcut = action.id === "shortcuts" ? "?" : viewShortcutLabel(action.id);
     return {
       key: action.id,
-      run: () => choose(() => onAction(action.id)),
+      run: () => {
+        recordPaletteCommand(action.id, ACTION_IDS);
+        choose(() => onAction(action.id));
+      },
       icon: <Icon size={16} style={{ color: "var(--ink-muted)" }} />,
       label: <Matched text={action.label} ranges={highlightRanges(action.label, query)} />,
-      tail: shortcut && <kbd className="kbd-key">{shortcut}</kbd>,
+      tail: shortcut && <kbd className="kbd-key [@media(hover:none)]:hidden">{shortcut}</kbd>,
     };
   };
 
@@ -820,11 +876,11 @@ export function CommandPalette({
                 className="status-dot"
                 style={{ background: status === "keep" ? "var(--status-ok)" : "var(--ink-faint)" }}
               />
-              {status === "keep" ? copy.kept : copy.skipped}
+              <span className="max-sm:sr-only">{status === "keep" ? copy.kept : copy.skipped}</span>
             </span>
           )}
           {repo.language && (
-            <span className={showLanguage ? undefined : "sr-only"}>{repo.language}</span>
+            <span className={showLanguage ? "max-sm:sr-only" : "sr-only"}>{repo.language}</span>
           )}
           <span className="tabular inline-flex items-center gap-1">
             <Star size={13} aria-hidden="true" />
@@ -852,26 +908,36 @@ export function CommandPalette({
     ),
   }));
 
-  const shownActions = [...results.actions, ...results.studios];
   const searching = query.trim() !== "";
-  // While searching, actions and views stay one list so the best match comes first.
-  const isView = (action: PaletteAction) => !searching && action.id.startsWith("view:");
+  // While searching, all actions stay one list so the best match comes first.
+  const sectionOf = ({ id }: PaletteAction) =>
+    searching
+      ? "actions"
+      : isViewAction(id)
+        ? "views"
+        : READ_ACTIONS.has(id)
+          ? "read"
+          : DISCOVER_ACTIONS.has(id)
+            ? "discover"
+            : "actions";
+  const actionGroup = (id: ReturnType<typeof sectionOf>, label: string) => ({
+    id,
+    label,
+    options: [...results.actions, ...results.studios]
+      .filter((action) => sectionOf(action) === id)
+      .map(toActionOption),
+  });
   const groups = [
     {
       id: "recent",
       label: copy.recent,
       options: results.recent.map((result) => toRepoOption(result, true)),
     },
-    {
-      id: "actions",
-      label: copy.actions,
-      options: shownActions.filter((action) => !isView(action)).map(toActionOption),
-    },
-    {
-      id: "views",
-      label: copy.views,
-      options: shownActions.filter(isView).map(toActionOption),
-    },
+    { id: "used", label: strings.used, options: results.used.map(toActionOption) },
+    actionGroup("actions", copy.actions),
+    actionGroup("views", copy.views),
+    actionGroup("read", strings.read),
+    actionGroup("discover", strings.discover),
     {
       id: "repos",
       label: searching ? copy.repos : copy.popular,
@@ -883,6 +949,9 @@ export function CommandPalette({
   // The list can shrink underneath the selection (e.g. a sync finishing while open).
   const active = Math.min(activeIndex, Math.max(0, options.length - 1));
   const activeKey = options[active]?.key;
+  const empty = options.length === 0;
+  const resultCount =
+    options.length === 1 ? strings.oneResult : strings.results.replace("{count}", String(options.length));
 
   useEffect(() => {
     // The first row brings its group heading back into view with it.
@@ -890,10 +959,44 @@ export function CommandPalette({
       listRef.current?.scrollTo({ top: 0 });
       return;
     }
-    listRef.current
-      ?.querySelector('[aria-selected="true"]')
-      ?.scrollIntoView({ block: "nearest" });
+    const row = listRef.current?.querySelector('[aria-selected="true"]');
+    // So does the first row of any other group. The row comes last: it matters most.
+    if (row?.previousElementSibling?.id) row.previousElementSibling.scrollIntoView({ block: "nearest" });
+    row?.scrollIntoView({ block: "nearest" });
   }, [active, activeKey]);
+
+  useEffect(() => {
+    if (!searching || empty) {
+      setAnnouncement("");
+      return;
+    }
+    const timer = setTimeout(() => setAnnouncement(resultCount), ANNOUNCE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [searching, empty, resultCount]);
+
+  const clearQuery = () => {
+    setQuery("");
+    setActiveIndex(0);
+    inputRef.current?.focus({ preventScroll: true });
+  };
+
+  const clearUsed = () => {
+    clearPaletteHistory();
+    setUsedActionIds([]);
+    setActiveIndex(0);
+    setAnnouncement(strings.usedCleared);
+    // The button goes away with the group.
+    inputRef.current?.focus({ preventScroll: true });
+  };
+
+  /** The first row of the next group, or of this one and then the ones before. */
+  const jumpGroup = (forward: boolean) => {
+    let start = 0;
+    const starts = groups.map((group) => (start += group.options.length) - group.options.length);
+    return forward
+      ? (starts.find((first) => first > active) ?? options.length - 1)
+      : Math.max(0, ...starts.filter((first) => first < active));
+  };
 
   const onKeyDown = (ev: ReactKeyboardEvent) => {
     // Enter / arrows / Escape belong to the IME while a CJK composition is open.
@@ -913,6 +1016,9 @@ export function CommandPalette({
     if (delta !== 0) {
       ev.preventDefault();
       if (options.length > 0) setActiveIndex((active + delta + options.length) % options.length);
+    } else if ((ev.key === "PageDown" || ev.key === "PageUp") && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      ev.preventDefault();
+      if (!empty) setActiveIndex(jumpGroup(ev.key === "PageDown"));
     } else if (ev.key === "Enter") {
       ev.preventDefault();
       if (!ev.repeat) options[active]?.run();
@@ -924,8 +1030,18 @@ export function CommandPalette({
   return (
     <div
       ref={panelRef}
-      className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-[14vh]"
-      onClick={close}
+      className="fixed inset-0 z-50 flex items-start justify-center p-3 pt-[8vh] sm:p-4 sm:pt-[14vh]"
+      onMouseDown={(ev) => {
+        pressedInsideRef.current = surfaceRef.current?.contains(ev.target as Node) ?? false;
+      }}
+      onClick={() => {
+        if (!pressedInsideRef.current) close();
+        pressedInsideRef.current = false;
+      }}
+      // A press on a heading moves the focus here, where typing would do nothing.
+      onFocus={(ev) => {
+        if (ev.target === ev.currentTarget) inputRef.current?.focus({ preventScroll: true });
+      }}
       role="dialog"
       aria-modal="true"
       aria-label={copy.title}
@@ -937,21 +1053,28 @@ export function CommandPalette({
       <div
         ref={surfaceRef}
         // `!` because .dialog-surface is unlayered. Reduced transparency falls back to the solid surface.
-        className="dialog-surface modal-enter relative flex max-h-[min(520px,72vh)] w-full max-w-[600px] flex-col overflow-hidden bg-[color-mix(in_srgb,var(--surface-elevated)_88%,transparent)]! backdrop-blur-xl backdrop-saturate-150 [@media(prefers-reduced-transparency:reduce)]:bg-[var(--surface-elevated)]! [@media(prefers-reduced-transparency:reduce)]:backdrop-filter-none"
-        onClick={(ev) => ev.stopPropagation()}
+        className="dialog-surface modal-enter relative flex max-h-[min(520px,72dvh)] w-full max-w-[600px] flex-col overflow-hidden bg-[color-mix(in_srgb,var(--surface-elevated)_88%,transparent)]! backdrop-blur-xl backdrop-saturate-150 [@media(prefers-reduced-transparency:reduce)]:bg-[var(--surface-elevated)]! [@media(prefers-reduced-transparency:reduce)]:backdrop-filter-none"
+        onClick={(ev) => {
+          ev.stopPropagation();
+          pressedInsideRef.current = false;
+        }}
       >
         <div
           className="flex h-12 shrink-0 items-center gap-2.5 border-b pl-4 pr-2.5"
           style={{ borderColor: "var(--divider)" }}
         >
           <MagnifyingGlass size={16} className="mx-0.5 shrink-0" style={{ color: "var(--ink-muted)" }} />
+          <span id="command-palette-keys" hidden>
+            {strings.keys}
+          </span>
           <input
             ref={inputRef}
             type="text"
             role="combobox"
-            aria-expanded={options.length > 0}
+            aria-expanded={!empty}
             aria-controls="command-palette-list"
-            aria-activedescendant={options.length > 0 ? `command-palette-option-${active}` : undefined}
+            aria-activedescendant={empty ? undefined : `command-palette-option-${active}`}
+            aria-describedby="command-palette-keys"
             aria-autocomplete="list"
             aria-label={copy.placeholder}
             placeholder={copy.placeholder}
@@ -963,13 +1086,14 @@ export function CommandPalette({
               setActiveIndex(0);
             }}
             onKeyDown={onKeyDown}
-            className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[15px] focus:outline-none focus-visible:outline-none"
+            // 16px on phones: iOS zooms the page into any smaller field.
+            className="min-w-0 flex-1 text-ellipsis border-0 bg-transparent p-0 text-[16px] placeholder:text-[var(--ink-muted)] focus:outline-none focus-visible:outline-none sm:text-[15px]"
             style={{ color: "var(--ink)", outline: "none" }}
           />
           <button
             type="button"
             onClick={close}
-            className="btn-ghost shrink-0"
+            className="btn-ghost shrink-0 [@media(hover:none)]:h-11 [@media(hover:none)]:w-11"
             style={{ padding: "4px 6px" }}
             aria-label={copy.close}
             aria-keyshortcuts="Escape"
@@ -978,8 +1102,9 @@ export function CommandPalette({
             <kbd
               aria-hidden="true"
               data-key="Esc"
-              className="kbd-key after:content-[attr(data-key)]"
+              className="kbd-key after:content-[attr(data-key)] [@media(hover:none)]:hidden"
             />
+            <X size={16} aria-hidden="true" className="hidden [@media(hover:none)]:block" />
           </button>
         </div>
 
@@ -988,14 +1113,21 @@ export function CommandPalette({
           id="command-palette-list"
           role="listbox"
           aria-label={copy.title}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1.5"
+          hidden={empty}
+          className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain py-1.5"
           style={{ scrollPaddingBlock: 8 }}
         >
           {groups.map((group) => (
-            <div key={group.id} role="group" aria-labelledby={`command-palette-group-${group.id}`}>
+            <div
+              key={group.id}
+              role="group"
+              aria-labelledby={`command-palette-group-${group.id}`}
+              className="border-t pb-1.5 pt-1.5 first:border-t-0 first:pt-0 last:pb-0"
+              style={{ borderColor: "var(--divider)" }}
+            >
               <div
                 id={`command-palette-group-${group.id}`}
-                className="mx-1 px-3 pb-1 pt-3 text-[11.5px] font-[550]"
+                className="mx-1 truncate px-3 pb-1 pt-1.5 text-[11.5px] font-[550]"
                 style={{ color: "var(--ink-muted)" }}
               >
                 {group.label}
@@ -1011,7 +1143,7 @@ export function CommandPalette({
                     aria-selected={selected}
                     data-key={option.key}
                     // The same amber axis and wash as the selected row in Explore.
-                    className={`mx-1.5 grid h-9 cursor-pointer grid-cols-[20px_1fr_auto] items-center gap-2.5 px-2.5 text-[13px] ${
+                    className={`palette-option mx-1.5 grid h-9 cursor-pointer grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-2.5 px-2.5 text-[13px] [@media(hover:none)]:h-11 ${
                       selected ? "row-selected" : ""
                     }`}
                     style={{ borderRadius: "var(--radius-sm)", color: "var(--ink)" }}
@@ -1021,9 +1153,9 @@ export function CommandPalette({
                     onClick={option.run}
                   >
                     <span className="flex items-center justify-center">{option.icon}</span>
-                    <span className="min-w-0 truncate">{option.label}</span>
+                    <span className="truncate">{option.label}</span>
                     <span
-                      className="inline-flex items-center gap-3 text-[12px]"
+                      className="inline-flex items-center gap-3 whitespace-nowrap text-[12px]"
                       style={{ color: "var(--ink-muted)" }}
                     >
                       {option.tail}
@@ -1034,24 +1166,61 @@ export function CommandPalette({
             </div>
           ))}
         </div>
-        <div role="status" className={options.length === 0 ? "px-4 pb-6 pt-4 text-center text-[13px]" : "sr-only"} style={{ color: "var(--ink-muted)" }}>
-          {options.length === 0 ? copy.empty : ""}
+        {empty && (
+          <div
+            data-testid="command-palette-empty"
+            className="flex min-h-0 flex-col items-center gap-1 overflow-y-auto px-6 py-8 text-center"
+          >
+            <MagnifyingGlass size={20} aria-hidden="true" style={{ color: "var(--ink-faint)" }} />
+            <p className="mt-2 text-[13px] font-[550]" style={{ color: "var(--ink)" }}>
+              {copy.empty}
+            </p>
+            <p className="text-[12px]" style={{ color: "var(--ink-muted)" }}>
+              {strings.emptyHint}
+            </p>
+            {searching && (
+              <button
+                type="button"
+                className="btn-secondary mt-3 h-8 [@media(hover:none)]:h-11"
+                style={{ fontSize: 12 }}
+                onClick={clearQuery}
+              >
+                {strings.clearQuery}
+              </button>
+            )}
+          </div>
+        )}
+        <div role="status" className="sr-only">
+          {empty ? copy.empty : announcement}
         </div>
 
         <div
-          className="flex h-8 shrink-0 items-center gap-4 border-t px-4 text-[11.5px]"
+          className={`flex h-9 shrink-0 items-center gap-4 border-t pl-4 pr-2 text-[11.5px] [@media(hover:none)]:h-11 ${
+            (searching && !empty) || results.used.length > 0 ? "" : "[@media(hover:none)]:hidden"
+          }`}
           style={{ borderColor: "var(--divider)", color: "var(--ink-muted)" }}
-          aria-hidden="true"
         >
-          <span className="inline-flex items-center gap-1.5">
-            <kbd className="kbd-key">↑</kbd>
-            <kbd className="kbd-key">↓</kbd>
-            {copy.move}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <kbd className="kbd-key">Enter</kbd>
-            {copy.run}
-          </span>
+          {/* Screen readers get the same as one sentence, with the input. */}
+          <div aria-hidden="true" className="flex shrink-0 items-center gap-4 [@media(hover:none)]:hidden">
+            <KeyHint keys={["↑", "↓"]} label={copy.move} />
+            <KeyHint keys={["Enter"]} label={copy.run} className="max-[374px]:hidden" />
+            <KeyHint keys={["PgUp", "PgDn"]} label={strings.section} className="max-sm:hidden" />
+          </div>
+          {searching && !empty && (
+            <span aria-hidden="true" className="tabular ml-auto shrink-0 pr-2">
+              {resultCount}
+            </span>
+          )}
+          {results.used.length > 0 && (
+            <button
+              type="button"
+              className="btn-ghost ml-auto h-7 min-w-0 [@media(hover:none)]:h-11"
+              style={{ padding: "0 8px", fontSize: 11.5 }}
+              onClick={clearUsed}
+            >
+              <span className="truncate leading-normal">{strings.clearUsed}</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

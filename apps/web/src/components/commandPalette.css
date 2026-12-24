@@ -1,0 +1,31 @@
+/* Command palette rows. The selection arrives at once and only its trace fades, so holding an
+ * arrow key never lags behind. "Reduce motion" in Settings is handled for every element in app.css. */
+@layer components {
+  .palette-option {
+    transition: background-color var(--dur-press) var(--ease-out);
+  }
+
+  .palette-option.row-selected {
+    transition-duration: 0s;
+  }
+
+  .palette-option.row-selected::before {
+    animation: palette-axis var(--dur-press) var(--ease-out);
+  }
+}
+
+@keyframes palette-axis {
+  from {
+    transform: scaleY(0.4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .palette-option {
+    transition: none;
+  }
+
+  .palette-option.row-selected::before {
+    animation: none;
+  }
+}
