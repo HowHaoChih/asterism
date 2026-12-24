@@ -563,7 +563,7 @@ function PeopleViewInner({
               </div>
             )}
             {subTab === "taste" && (
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2 max-sm:gap-1.5">
                 {onOpenRecap && (
                   <button
                     type="button"
@@ -571,8 +571,8 @@ function PeopleViewInner({
                     aria-haspopup="dialog"
                     title={RECAP_LABEL[locale]}
                     onClick={onOpenRecap}
-                    className="btn-secondary h-[30px] shrink-0"
-                    style={{ padding: "0 10px", fontSize: 12.5 }}
+                    className="btn-secondary h-[30px] shrink-0 max-sm:px-2! sm:px-2.5!"
+                    style={{ fontSize: 12.5 }}
                   >
                     <ClockCounterClockwise size={15} weight="regular" aria-hidden="true" />
                     <span className="max-lg:sr-only">{RECAP_LABEL[locale]}</span>
@@ -584,8 +584,8 @@ function PeopleViewInner({
                   aria-haspopup="dialog"
                   title={CURATOR_DIGEST_LABEL[locale]}
                   onClick={() => setDigestOpen(true)}
-                  className="btn-secondary h-[30px] shrink-0"
-                  style={{ padding: "0 10px", fontSize: 12.5 }}
+                  className="btn-secondary h-[30px] shrink-0 max-sm:px-2! sm:px-2.5!"
+                  style={{ fontSize: 12.5 }}
                 >
                   <Newspaper size={15} weight="regular" aria-hidden="true" />
                   <span className="max-lg:sr-only">{CURATOR_DIGEST_LABEL[locale]}</span>
@@ -596,11 +596,11 @@ function PeopleViewInner({
                   aria-haspopup="dialog"
                   title={TASTE_TWIN_LABEL[locale]}
                   onClick={() => setTasteTwinOpen(true)}
-                  className="btn-secondary h-[30px] shrink-0"
-                  style={{ padding: "0 10px", fontSize: 12.5 }}
+                  className="btn-secondary h-[30px] shrink-0 max-sm:px-2! sm:px-2.5!"
+                  style={{ fontSize: 12.5 }}
                 >
                   <Intersect size={15} weight="regular" aria-hidden="true" />
-                  <span className="max-lg:sr-only">{TASTE_TWIN_LABEL[locale]}</span>
+                  <span className="max-xl:sr-only">{TASTE_TWIN_LABEL[locale]}</span>
                 </button>
                 <button
                   type="button"
@@ -608,8 +608,8 @@ function PeopleViewInner({
                   aria-haspopup="dialog"
                   title={PASSPORT_LABEL[locale]}
                   onClick={() => setPassportOpen(true)}
-                  className="btn-secondary h-[30px] shrink-0"
-                  style={{ padding: "0 10px", fontSize: 12.5 }}
+                  className="btn-secondary h-[30px] shrink-0 max-sm:px-2! sm:px-2.5!"
+                  style={{ fontSize: 12.5 }}
                 >
                   <IdentificationCard size={15} weight="regular" aria-hidden="true" />
                   <span className="max-lg:sr-only">{PASSPORT_LABEL[locale]}</span>
