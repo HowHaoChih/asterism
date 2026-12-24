@@ -136,10 +136,11 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   state, and the running instance calls `unminimize()`, `show()`, and `set_focus()` on its main
   window. The lock is keyed by the app identifier, so `pnpm desktop:dev` also hands over to an
   installed Asterism that is already running; quit that one from the tray first.
-- **Native notifications.** `desktop_notify_signals` posts an OS notification for new signals
-  through the notification plugin (`src-tauri/src/notifications.rs`). The plugin is registered
-  Rust-side only, and the webview gets no notification permission of its own; the signal title
-  and source are sanitized before they are shown.
+- **Native notifications.** `desktop_notify_signals` posts an OS notification for new high
+  priority alerts of the Signal watchlist, at most one per scan and only after the switch in that
+  dialog is turned on. It goes through the notification plugin (`src-tauri/src/notifications.rs`),
+  which is registered Rust-side only; the webview gets no notification permission of its own. The
+  title and body are sanitized before they are shown.
 - **External links.** `desktop_open_external_url` opens `http`/`https` links in the default
   browser through `tauri-plugin-opener` used as a library only (see the security model above).
 

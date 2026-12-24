@@ -66,3 +66,4 @@ export * from "./starLibraryChangelog.ts";
 export * from "./forkDuplicateAuditor.ts";
 export * from "./collectionShowcaseHtml.ts";
 export * from "./repoVitalityScore.ts";
+export * from "./signalWatchlistEngine.ts";

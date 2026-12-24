@@ -46,6 +46,7 @@ import { useCuratorPreview } from "./hooks/useCuratorPreview";
 import { useStableCallback } from "./hooks/useStableCallback";
 import { useAppearance } from "./hooks/useAppearance";
 import { useReadingQueue } from "./hooks/useReadingQueue";
+import { useSignalWatchlist } from "./hooks/useSignalWatchlist";
 import { createTranslator, t, type MessageKey } from "./i18n";
 import { lazyView, preloadLazyViews } from "./lib/lazyView";
 import { ghostExit } from "./lib/motion";
@@ -107,6 +108,9 @@ const ArticleScoutHost = lazyView(() =>
 );
 const ReadingQueueHost = lazyView(() =>
   import("./components/ReadingQueueHost").then((m) => m.ReadingQueueHost),
+);
+const SignalWatchlistHost = lazyView(() =>
+  import("./components/SignalWatchlistHost").then((m) => m.SignalWatchlistHost),
 );
 const RetrospectiveHost = lazyView(() =>
   import("./components/RetrospectiveHost").then((m) => m.RetrospectiveHost),
@@ -577,7 +581,7 @@ function AppShell() {
   const [showCapture, setShowCapture] = useState(false);
   /** The open Collection Pack studio; without names it exports the whole library. */
   const [pack, setPack] = useState<{ fullNames?: string[] } | null>(null);
-  const [tool, setTool] = useState<"scout" | "queue" | "recap" | null>(null);
+  const [tool, setTool] = useState<"scout" | "queue" | "watchlist" | "recap" | null>(null);
   const readingQueue = useReadingQueue();
   /** A dialog that lives in a view, asked for in the palette before that view is there. */
   const [requested, setRequested] = useState<"zen" | "passport" | null>(null);
@@ -837,6 +841,24 @@ function AppShell() {
 
   const getCuratorPreview = useCuratorPreview(app.state, anchorDate);
 
+  const { releaseRadar } = app.state;
+  const watchlist = useSignalWatchlist({
+    ready: app.hydrated,
+    syncing: app.syncProgress.phase === "running",
+    locale,
+    source: useMemo(
+      () => ({
+        starEvents: analysis.tastemakerEvents,
+        myRepos: analysis.myRepos,
+        repos,
+        decisions,
+        releaseRadar,
+        now: anchorDate,
+      }),
+      [analysis, repos, decisions, releaseRadar, anchorDate],
+    ),
+  });
+
   const activeSubTab = activeTab === "explore" ? exploreSubTab : null;
   const consensusActive = activeSubTab === "consensus";
   const gemsActive = activeSubTab === "gems";
@@ -1087,6 +1109,7 @@ function AppShell() {
   const handleClosePack = useCallback(() => setPack(null), []);
   const handleOpenScout = useCallback(() => setTool("scout"), []);
   const handleOpenQueue = useCallback(() => setTool("queue"), []);
+  const handleOpenWatchlist = useCallback(() => setTool("watchlist"), []);
   const handleOpenRecap = useCallback(() => setTool("recap"), []);
   const handleCloseTool = useCallback(() => setTool(null), []);
   const handleCapture = ({ repos: picked, ...rest }: QuickCaptureSubmission) => {
@@ -1119,7 +1142,7 @@ function AppShell() {
     else if (id === "theme") handleToggleTheme();
     else if (id === "shortcuts") setShowShortcuts(true);
     else if (id === "pack") setPack({});
-    else if (id === "scout" || id === "queue" || id === "recap") setTool(id);
+    else if (id === "scout" || id === "queue" || id === "watchlist" || id === "recap") setTool(id);
     else if (id === "zen" || id === "passport") {
       setActiveTab(id === "zen" ? "explore" : "people");
       setRequested(id);
@@ -1368,6 +1391,8 @@ function AppShell() {
         onQuickCapture={handleOpenCapture}
         onOpenReadingQueue={handleOpenQueue}
         readingQueueCount={readingQueue.pending}
+        onOpenWatchlist={handleOpenWatchlist}
+        unreadAlertCount={watchlist.alerts.length}
         locale={locale}
         onSetUiLanguage={(lang) => app.setUiLanguage(lang)}
       />
@@ -1644,6 +1669,16 @@ function AppShell() {
                 onCapture={captureRepos}
                 onFollow={app.addTastemaker}
                 onNotify={app.showToast}
+                onClose={handleCloseTool}
+              />
+            ) : tool === "watchlist" ? (
+              <SignalWatchlistHost
+                locale={locale}
+                watchlist={watchlist}
+                onOpenRepo={(fullName) => {
+                  setTool(null);
+                  handleOpenRepo(fullName);
+                }}
                 onClose={handleCloseTool}
               />
             ) : tool === "recap" ? (

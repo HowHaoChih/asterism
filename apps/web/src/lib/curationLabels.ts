@@ -17,6 +17,14 @@ export const ARTICLE_SCOUT_LABEL: Record<SupportedLocale, string> = {
   ko: "아티클에서 찾기",
 };
 
+export const SIGNAL_WATCHLIST_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "訊號守望",
+  "zh-CN": "信号守望",
+  en: "Signal watchlist",
+  ja: "シグナルウォッチ",
+  ko: "시그널 워치리스트",
+};
+
 export const RECAP_LABEL: Record<SupportedLocale, string> = {
   "zh-TW": "探索回顧",
   "zh-CN": "探索回顾",

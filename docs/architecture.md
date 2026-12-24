@@ -29,6 +29,7 @@ packages/core (Zero-DOM, platform-agnostic TypeScript)
    ├── smartLists.ts        Dynamic smart-list rules, usage stages (inbox / want-to-try / using / reference), list counting
    ├── autoTagger.ts        Rule-based and LLM batch auto-tagging with per-tag evidence
    ├── releaseRadar.ts      Release version radar: semver parsing, impact classification, batched release scan
+   ├── signalWatchlistEngine.ts  Watch rules over new signals: prioritized, deduplicated, sanitized alerts in 5 locales
    ├── librarySearch.ts     Structured library query parser (lang:, #tag, list:, stars:, is:, has:, status:, @curator) + ranked full-text search
    │                        + optional local hybrid semantic search, similar starred repos
    ├── gistSync.ts          Private Gist sync payload build/merge/validate, secret scanning and redaction
@@ -141,7 +142,7 @@ When running locally via Vite dev (`pnpm dev`) or preview (`pnpm start` / `pnpm 
 | `desktop_bootstrap`, `desktop_ollama_models` | Bootstrap metadata (`available`, `runtime`, `version`, `detectedEnvVars`, `hasGithubToken`, `followConfig`, `followConfigPath`, `ollamaModels`, `dataDir`, `secretStore`) and direct Ollama model discovery | `lib.rs`, `follow_config.rs` |
 | `desktop_set_window_badge` | Unread signal count in the native window title | `badge.rs` |
 | `desktop_open_external_url` | Opens validated `http`/`https` links to public hosts in the system browser (`tauri-plugin-opener` used as a Rust library) | `opener.rs` |
-| `desktop_notify_signals` | Native desktop notification for new signals, with sanitized text | `notifications.rs` |
+| `desktop_notify_signals` | Native desktop notification for new high priority watchlist alerts, with sanitized text; off until turned on in the Signal watchlist | `notifications.rs` |
 | `desktop_set_window_theme` | Keeps the native title bar in step with the light/dark theme | `theme.rs` |
 | `desktop_set_tray_summary` | Unread count and optional status in the tray tooltip, cleaned and cut to 120 UTF-16 units | `tray.rs` |
 | `desktop_open_data_dir` | Opens the app's own data folder in the system file manager; takes no path | `diagnostics.rs` |

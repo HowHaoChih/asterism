@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import {
   ArrowsClockwise,
   Article,
+  Binoculars,
   BookOpen,
   BookmarkSimple,
   CardsThree,
@@ -31,7 +32,12 @@ import {
 import { useDialogFocus } from "../hooks/useDialogFocus";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { t } from "../i18n";
-import { ARTICLE_SCOUT_LABEL, READING_QUEUE_LABEL, RECAP_LABEL } from "../lib/curationLabels";
+import {
+  ARTICLE_SCOUT_LABEL,
+  READING_QUEUE_LABEL,
+  RECAP_LABEL,
+  SIGNAL_WATCHLIST_LABEL,
+} from "../lib/curationLabels";
 import { formatStars, languageColor } from "../lib/format";
 import { ghostExit } from "../lib/motion";
 import { highlightRanges, rankByAbbreviation } from "../lib/paletteFuzzy";
@@ -52,6 +58,7 @@ export type PaletteActionId =
   | "pack"
   | "scout"
   | "queue"
+  | "watchlist"
   | "recap";
 
 export interface PaletteAction {
@@ -413,6 +420,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     pack: "Collection Pack: export or import",
     scout: ARTICLE_SCOUT_LABEL.en,
     queue: READING_QUEUE_LABEL.en,
+    watchlist: SIGNAL_WATCHLIST_LABEL.en,
     recap: RECAP_LABEL.en,
   },
   "zh-TW": {
@@ -439,6 +447,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     pack: "合集分享包（Collection Pack）",
     scout: ARTICLE_SCOUT_LABEL["zh-TW"],
     queue: READING_QUEUE_LABEL["zh-TW"],
+    watchlist: SIGNAL_WATCHLIST_LABEL["zh-TW"],
     recap: RECAP_LABEL["zh-TW"],
   },
   "zh-CN": {
@@ -465,6 +474,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     pack: "合集分享包（Collection Pack）",
     scout: ARTICLE_SCOUT_LABEL["zh-CN"],
     queue: READING_QUEUE_LABEL["zh-CN"],
+    watchlist: SIGNAL_WATCHLIST_LABEL["zh-CN"],
     recap: RECAP_LABEL["zh-CN"],
   },
   ja: {
@@ -491,6 +501,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     pack: "コレクションパック（Collection Pack）",
     scout: ARTICLE_SCOUT_LABEL.ja,
     queue: READING_QUEUE_LABEL.ja,
+    watchlist: SIGNAL_WATCHLIST_LABEL.ja,
     recap: RECAP_LABEL.ja,
   },
   ko: {
@@ -517,6 +528,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     pack: "컬렉션 팩 (Collection Pack)",
     scout: ARTICLE_SCOUT_LABEL.ko,
     queue: READING_QUEUE_LABEL.ko,
+    watchlist: SIGNAL_WATCHLIST_LABEL.ko,
     recap: RECAP_LABEL.ko,
   },
 };
@@ -535,6 +547,7 @@ const ACTION_ICONS: Record<PaletteActionId, typeof Compass> = {
   pack: Package,
   scout: Article,
   queue: BookOpen,
+  watchlist: Binoculars,
   recap: ClockCounterClockwise,
 };
 
