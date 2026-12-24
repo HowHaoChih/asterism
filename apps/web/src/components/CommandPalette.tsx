@@ -38,6 +38,7 @@ import {
   NOTES_SEARCH_LABEL,
   READING_QUEUE_LABEL,
   RECAP_LABEL,
+  SHORTCUT_STUDIO_LABEL,
   SIGNAL_WATCHLIST_LABEL,
 } from "../lib/curationLabels";
 import { formatStars, languageColor } from "../lib/format";
@@ -62,7 +63,8 @@ export type PaletteActionId =
   | "queue"
   | "watchlist"
   | "notes"
-  | "recap";
+  | "recap"
+  | "shortcut-studio";
 
 export interface PaletteAction {
   id: PaletteActionId;
@@ -426,6 +428,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     watchlist: SIGNAL_WATCHLIST_LABEL.en,
     notes: NOTES_SEARCH_LABEL.en,
     recap: RECAP_LABEL.en,
+    "shortcut-studio": SHORTCUT_STUDIO_LABEL.en,
   },
   "zh-TW": {
     title: "命令面板",
@@ -454,6 +457,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     watchlist: SIGNAL_WATCHLIST_LABEL["zh-TW"],
     notes: NOTES_SEARCH_LABEL["zh-TW"],
     recap: RECAP_LABEL["zh-TW"],
+    "shortcut-studio": SHORTCUT_STUDIO_LABEL["zh-TW"],
   },
   "zh-CN": {
     title: "命令面板",
@@ -482,6 +486,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     watchlist: SIGNAL_WATCHLIST_LABEL["zh-CN"],
     notes: NOTES_SEARCH_LABEL["zh-CN"],
     recap: RECAP_LABEL["zh-CN"],
+    "shortcut-studio": SHORTCUT_STUDIO_LABEL["zh-CN"],
   },
   ja: {
     title: "コマンドパレット",
@@ -510,6 +515,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     watchlist: SIGNAL_WATCHLIST_LABEL.ja,
     notes: NOTES_SEARCH_LABEL.ja,
     recap: RECAP_LABEL.ja,
+    "shortcut-studio": SHORTCUT_STUDIO_LABEL.ja,
   },
   ko: {
     title: "명령 팔레트",
@@ -538,6 +544,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     watchlist: SIGNAL_WATCHLIST_LABEL.ko,
     notes: NOTES_SEARCH_LABEL.ko,
     recap: RECAP_LABEL.ko,
+    "shortcut-studio": SHORTCUT_STUDIO_LABEL.ko,
   },
 };
 
@@ -558,6 +565,7 @@ const ACTION_ICONS: Record<PaletteActionId, typeof Compass> = {
   watchlist: Binoculars,
   notes: Note,
   recap: ClockCounterClockwise,
+  "shortcut-studio": Keyboard,
 };
 
 const ACTION_IDS = Object.keys(ACTION_ICONS) as PaletteActionId[];
