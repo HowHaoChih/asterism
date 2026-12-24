@@ -9,6 +9,7 @@ import {
   Compass,
   Fingerprint,
   IdentificationCard,
+  Newspaper,
   ShareNetwork,
   UserPlus,
   Users,
@@ -86,6 +87,19 @@ const FOLLOW_PACK_LABEL: Record<SupportedLocale, string> = {
   en: "Follow Pack",
   ja: "フォローパック（Follow Pack）",
   ko: "팔로우 팩(Follow Pack)",
+};
+
+/** `React.lazy` too: the digest engine and its dialog load on the first opening. */
+const CuratorDigestHost = lazyView(() =>
+  import("./people/CuratorDigestHost").then((m) => m.CuratorDigestHost),
+);
+
+const CURATOR_DIGEST_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "策展電子報",
+  "zh-CN": "策展通讯",
+  en: "Curator digest",
+  ja: "ダイジェスト",
+  ko: "큐레이션 다이제스트",
 };
 
 type PeopleSubTab = "following" | "discover" | "taste";
@@ -385,6 +399,7 @@ function PeopleViewInner({
   );
   const [passportOpen, setPassportOpen] = useState(false);
   const [followPackOpen, setFollowPackOpen] = useState(false);
+  const [digestOpen, setDigestOpen] = useState(false);
   const excludedLogins = useMemo(
     () => [...Object.keys(excludedPeople), ...(excludedTastemakers ?? [])],
     [excludedPeople, excludedTastemakers],
@@ -528,9 +543,21 @@ function PeopleViewInner({
                     style={{ padding: "0 10px", fontSize: 12.5 }}
                   >
                     <ClockCounterClockwise size={15} weight="regular" aria-hidden="true" />
-                    <span className="max-sm:sr-only">{RECAP_LABEL[locale]}</span>
+                    <span className="max-lg:sr-only">{RECAP_LABEL[locale]}</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  data-testid="open-curator-digest"
+                  aria-haspopup="dialog"
+                  title={CURATOR_DIGEST_LABEL[locale]}
+                  onClick={() => setDigestOpen(true)}
+                  className="btn-secondary h-[30px] shrink-0"
+                  style={{ padding: "0 10px", fontSize: 12.5 }}
+                >
+                  <Newspaper size={15} weight="regular" aria-hidden="true" />
+                  <span className="max-lg:sr-only">{CURATOR_DIGEST_LABEL[locale]}</span>
+                </button>
                 <button
                   type="button"
                   data-testid="open-taste-passport"
@@ -541,7 +568,7 @@ function PeopleViewInner({
                   style={{ padding: "0 10px", fontSize: 12.5 }}
                 >
                   <IdentificationCard size={15} weight="regular" aria-hidden="true" />
-                  <span className="max-sm:sr-only">{PASSPORT_LABEL[locale]}</span>
+                  <span className="max-lg:sr-only">{PASSPORT_LABEL[locale]}</span>
                 </button>
               </div>
             )}
@@ -598,6 +625,19 @@ function PeopleViewInner({
               onFollow={(login, note) => onAddTastemaker(login, note, 1.0)}
               onDone={(text) => onNotify?.(text)}
               onClose={() => setFollowPackOpen(false)}
+            />
+          </Suspense>
+        </AppErrorBoundary>
+      )}
+
+      {digestOpen && (
+        <AppErrorBoundary locale={locale} onClose={() => setDigestOpen(false)}>
+          <Suspense fallback={null}>
+            <CuratorDigestHost
+              locale={locale}
+              isDemo={isDemo}
+              me={githubLogin}
+              onClose={() => setDigestOpen(false)}
             />
           </Suspense>
         </AppErrorBoundary>
