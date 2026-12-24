@@ -228,7 +228,7 @@ pnpm --filter @asterism/web exec vitest run tests/i18n.test.ts
 | 端對端測試 | `pnpm e2e`，改動介面或流程時 | `e2e`：Ubuntu 上的 Chromium |
 | Rust 的 check、clippy 與測試 | `pnpm desktop:check`，改動 `apps/desktop` 時 | `desktop`：Ubuntu、macOS 與 Windows |
 | 正式環境相依套件沒有已知漏洞 | `pnpm audit --prod`，改動相依套件時 | 不在 CI 中，於審查時確認 |
-| 主 bundle 沒有變大 | 與 `main` 比較 `pnpm build` 的輸出，改動網頁版時 | 不在 CI 中，於審查時確認 |
+| 主 bundle 沒有變大 | 與 `main` 比較 `pnpm build` 的輸出，改動網頁版時。入口 chunk 達到 150 kB 或其他任一 chunk 達到 450 kB 時建置會失敗；`pnpm check:bundle` 可單獨重跑這項檢查 | `verify` 檢查上限；較小的增長於審查時確認 |
 
 龐大或少用的程式碼請以動態 `import()` 載入，避免進入主 chunk。若主 chunk 非變大不可，請在 Pull Request 中說明原因。
 
