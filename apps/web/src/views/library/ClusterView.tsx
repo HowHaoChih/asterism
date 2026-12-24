@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Columns, Star } from "@phosphor-icons/react";
 import {
   clusterSimilarRepos,
@@ -54,8 +54,8 @@ function ClusterCard({
           <button
             type="button"
             onClick={onCompare}
-            className="btn-secondary"
-            style={{ height: 28, padding: "0 8px", fontSize: 12 }}
+            className="btn-secondary library-tool library-tool-sm"
+            style={{ paddingInline: 8, fontSize: 12 }}
           >
             <Columns size={13} weight="regular" />
             {tr("library.compare.action")}
@@ -113,8 +113,8 @@ function ClusterCard({
         <button
           type="button"
           onClick={() => setExpanded(true)}
-          className="btn-ghost m-1.5"
-          style={{ height: 28, fontSize: 12 }}
+          className="btn-ghost library-tool library-tool-sm m-1.5"
+          style={{ paddingInline: 10, fontSize: 12 }}
         >
           {tr("library.cluster.more", { count: hidden })}
         </button>
@@ -135,6 +135,8 @@ interface ClusterViewProps {
   /** Repositories matching the search; groups without one are hidden. Null shows every group. */
   matching: ReadonlySet<string> | null;
   onOpen: (fullName: string) => void;
+  /** Shown when the search leaves no group. */
+  clearSearch?: ReactNode;
 }
 
 /** Groups of repositories that solve a similar problem, for comparing and pruning. */
@@ -146,6 +148,7 @@ export function ClusterView({
   getTastemakers,
   matching,
   onOpen,
+  clearSearch,
 }: ClusterViewProps) {
   const [comparing, setComparing] = useState<{
     title: string;
@@ -178,6 +181,7 @@ export function ClusterView({
       <LibraryEmpty
         title={tr("library.saved.emptyQueryTitle")}
         body={tr("library.saved.emptyQueryBody")}
+        action={clearSearch}
       />
     );
   }

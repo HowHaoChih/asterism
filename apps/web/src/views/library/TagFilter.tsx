@@ -9,7 +9,7 @@ interface TagFilterProps {
 }
 
 const CHIP =
-  "btn-press inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-sm)] border-0 px-2.5 text-[12px] font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]";
+  "btn-press library-chip inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-sm)] border-0 px-2.5 text-[12px] font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]";
 
 function chipStyle(selected: boolean): CSSProperties {
   return {
@@ -18,10 +18,10 @@ function chipStyle(selected: boolean): CSSProperties {
   };
 }
 
-/** Single-row, horizontally scrolling tag filter with single-select/cancel chips. */
+/** Tag filter with single-select/cancel chips. The row around it scrolls. */
 export function TagFilter({ ariaLabel, allLabel, tags, active, onChange }: TagFilterProps) {
   return (
-    <div className="flex items-center gap-1 overflow-x-auto overflow-y-hidden" role="group" aria-label={ariaLabel}>
+    <div className="library-filters-group" role="group" aria-label={ariaLabel}>
       <button
         type="button"
         aria-pressed={active === null}

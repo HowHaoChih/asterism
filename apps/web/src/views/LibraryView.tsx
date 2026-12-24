@@ -127,6 +127,9 @@ const GROWTH_LABEL: Record<SupportedLocale, string> = {
   ko: "내 목록의 성장",
 };
 const GROWTH_PANEL_ID = "library-growth-panel";
+/** Their heights are in library.css, where touch screens get larger ones. */
+const TOOL_STYLE = { paddingInline: 10, fontSize: 12.5 } as const;
+const TAB_TOOL_STYLE = { paddingInline: 8, fontSize: 12.5, outlineOffset: -2 } as const;
 
 type LibrarySubTab = "saved" | "releases" | "clusters" | "skipped";
 
@@ -420,6 +423,7 @@ function LibraryViewInner({
 
   const openViewKits = useCallback(() => setPickingKits(true), []);
   const openTagStudio = useCallback(() => setOrganizingTags(true), []);
+  const openImport = useCallback(() => setImporting(true), []);
 
   /** Leaves a dialog for the rows one of its findings is about. */
   const showInLibrary = (nextQuery: string) => {
@@ -442,8 +446,8 @@ function LibraryViewInner({
           aria-expanded={showingGrowth}
           aria-controls={GROWTH_PANEL_ID}
           onClick={() => setShowingGrowth((shown) => !shown)}
-          className="btn-ghost shrink-0 [@media(hover:none)]:min-h-8"
-          style={{ height: 24, padding: "0 8px", fontSize: 12 }}
+          className="btn-ghost library-tool library-tool-xs shrink-0"
+          style={{ paddingInline: 8, fontSize: 12 }}
         >
           <ChartLineUp size={14} weight="regular" />
           <span className="hidden sm:inline">{GROWTH_LABEL[locale]}</span>
@@ -456,8 +460,8 @@ function LibraryViewInner({
           aria-label={CLEANUP_TITLE[locale]}
           aria-haspopup="dialog"
           onClick={() => setCleaning(true)}
-          className="btn-ghost shrink-0 [@media(hover:none)]:min-h-8"
-          style={{ height: 24, padding: "0 8px", fontSize: 12 }}
+          className="btn-ghost library-tool library-tool-xs shrink-0"
+          style={{ paddingInline: 8, fontSize: 12 }}
         >
           <Broom size={14} weight="regular" />
           <span className="hidden sm:inline">{CLEANUP_TITLE[locale]}</span>
@@ -476,8 +480,8 @@ function LibraryViewInner({
   });
 
   return (
-    <div ref={rootRef} className="min-h-full">
-      <header className="page-chrome">
+    <div ref={rootRef} className="library-view min-h-full">
+      <header className="page-chrome library-chrome">
         <div className="page-shell">
           <div className="page-header-row library-header-row">
             <h1 className="heading-page">{tr("library.title")}</h1>
@@ -510,8 +514,8 @@ function LibraryViewInner({
                   aria-label={QUICK_CAPTURE_LABEL[locale]}
                   title={QUICK_CAPTURE_LABEL[locale]}
                   onClick={onQuickCapture}
-                  className="btn-secondary shrink-0 md:!hidden"
-                  style={{ height: 32, padding: "0 10px", fontSize: 12.5 }}
+                  className="btn-secondary library-tool library-tool-lg shrink-0 md:!hidden"
+                  style={TOOL_STYLE}
                 >
                   <Plus size={14} weight="regular" aria-hidden="true" />
                 </button>
@@ -521,9 +525,10 @@ function LibraryViewInner({
                 disabled={!starManager}
                 title={tr(starManager ? "library.import.title" : "library.readOnly")}
                 aria-label={tr("library.import.action")}
-                onClick={() => setImporting(true)}
-                className="btn-secondary shrink-0"
-                style={{ height: 32, padding: "0 10px", fontSize: 12.5 }}
+                aria-haspopup="dialog"
+                onClick={openImport}
+                className="btn-secondary library-tool library-tool-lg shrink-0"
+                style={TOOL_STYLE}
               >
                 <UploadSimple size={14} weight="regular" />
                 <span className="hidden lg:inline">{tr("library.import.action")}</span>
@@ -561,7 +566,7 @@ function LibraryViewInner({
             />
             {/* In the tab row, where it takes no width from the search. Narrow screens scroll
                 the tabs underneath it. */}
-            <span className="sticky right-0 ml-auto flex shrink-0 items-center self-center bg-[var(--chrome-solid)]">
+            <span className="library-tab-tools">
               <button
                 type="button"
                 data-testid="library-match-stack"
@@ -569,8 +574,9 @@ function LibraryViewInner({
                 aria-label={MATCH_STACK_LABEL[locale]}
                 aria-haspopup="dialog"
                 onClick={() => setMatchingStack(true)}
-                className="btn-ghost"
-                style={{ height: 28, padding: "0 8px", fontSize: 12.5, outlineOffset: -2 }}
+                className="btn-ghost library-tool library-tool-sm"
+                // The scrolling tab row would cut off an outer focus ring.
+                style={TAB_TOOL_STYLE}
               >
                 <Stack size={14} weight="regular" />
                 <span className="hidden lg:inline">{MATCH_STACK_LABEL[locale]}</span>
@@ -583,9 +589,8 @@ function LibraryViewInner({
                 aria-label={CURATION_TITLE[locale]}
                 aria-haspopup="dialog"
                 onClick={() => setCurating(true)}
-                className="btn-ghost"
-                // The scrolling tab row would cut off an outer focus ring.
-                style={{ height: 28, padding: "0 8px", fontSize: 12.5, outlineOffset: -2 }}
+                className="btn-ghost library-tool library-tool-sm"
+                style={TAB_TOOL_STYLE}
               >
                 <ListChecks size={14} weight="regular" />
                 <span className="hidden lg:inline">{CURATION_TITLE[locale]}</span>
@@ -609,7 +614,7 @@ function LibraryViewInner({
           // Folded it takes no space: its button is in the legend above.
           <div id={GROWTH_PANEL_ID} hidden={!showingGrowth}>
             {showingGrowth && (
-              <Suspense fallback={null}>
+              <Suspense fallback={<div aria-hidden="true" className="card-surface library-panel-wait" />}>
                 <LibraryGrowthHost entries={entries} locale={locale} />
               </Suspense>
             )}
@@ -618,11 +623,12 @@ function LibraryViewInner({
         {subTab === "saved" && (
           // The rail starts below the spectrum bar: shorter by its height, its footer stays in view.
           <div
-            className={
+            data-stale={query !== queryInput}
+            className={`library-workspace ${
               entries.length >= MIN_SPECTRUM_REPOS
                 ? "lg:[&>div>:first-child]:max-h-[calc(100dvh-172px)]"
-                : undefined
-            }
+                : ""
+            }`}
           >
             <StarsPanel
               density={density}
@@ -658,6 +664,7 @@ function LibraryViewInner({
                 entries.length > 0 && starManager?.createSavedLibraryView ? openViewKits : undefined
               }
               onOrganizeTags={entries.length > 0 && starManager ? openTagStudio : undefined}
+              onImport={starManager ? openImport : undefined}
             />
           </div>
         )}
@@ -682,6 +689,20 @@ function LibraryViewInner({
             getTastemakers={() => slice.getConfig?.().tastemakers ?? []}
             matching={matching}
             onOpen={openRepo}
+            clearSearch={
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  // The button goes away with the search.
+                  searchRef.current?.focus();
+                }}
+                className="btn-secondary library-tool"
+                style={TOOL_STYLE}
+              >
+                {tr("library.search.clear")}
+              </button>
+            }
           />
         )}
         {subTab === "skipped" && (
@@ -704,8 +725,8 @@ function LibraryViewInner({
             <button
               type="button"
               onClick={skippedWindow.showMore}
-              className="btn-secondary"
-              style={{ height: 30, padding: "0 10px", fontSize: 12.5 }}
+              className="btn-secondary library-tool"
+              style={TOOL_STYLE}
             >
               {tr("library.showMore", {
                 count: Math.min(WINDOW_PAGE_SIZE, visibleSkipped.length - mountedSkipped.length),

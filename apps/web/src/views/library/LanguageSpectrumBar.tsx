@@ -173,7 +173,7 @@ export const LanguageSpectrumBar = memo(function LanguageSpectrumBar({
         <div
           role="group"
           aria-label={copy.label}
-          className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="library-scroll-x flex-1 gap-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {shares.map(({ language, count, share }, index) => (
             <button
@@ -188,7 +188,7 @@ export const LanguageSpectrumBar = memo(function LanguageSpectrumBar({
               onFocus={() => setHinted(index)}
               onBlur={() => setHinted(null)}
               onClick={() => toggle(language)}
-              className="flex h-6 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border-0 px-2 text-[12px] [@media(hover:none)]:h-8"
+              className="library-chip flex h-6 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border-0 px-2 text-[12px]"
               style={{
                 background: lit === index ? "var(--surface-active)" : "transparent",
                 color: active === index ? "var(--ink)" : "var(--ink-secondary)",

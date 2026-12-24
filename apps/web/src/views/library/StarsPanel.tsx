@@ -3,11 +3,23 @@ import {
   useDeferredValue,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
-import { CaretDown, PencilSimple, Robot, Tag, Trash, X } from "@phosphor-icons/react";
+import {
+  ArrowsDownUp,
+  CaretDown,
+  FolderSimpleMinus,
+  PencilSimple,
+  Robot,
+  SlidersHorizontal,
+  Tag,
+  Trash,
+  UploadSimple,
+  X,
+} from "@phosphor-icons/react";
 import {
   countSavedViews,
   isRepoUsageStatus,
@@ -25,10 +37,10 @@ import { isInteractiveTarget } from "../explore/helpers";
 import type { AutoTagAiResult, AutoTagResult } from "../../store/useStarManager";
 import { SelectField } from "../settings/controls";
 import { CollectionMenu, CollectionNameForm } from "./CollectionMenu";
+import { CLEAR_FILTERS_LABEL, ClearFiltersButton, FilterBar } from "./FilterBar";
 import { HealthSummary } from "./HealthSummary";
 import { LibraryEmpty } from "./LibraryEmpty";
 import { LibraryRepoCard } from "./LibraryRepoCard";
-import { QueryChips } from "./LibrarySearchBar";
 import {
   ALL_SCOPE,
   auditLibrary,
@@ -46,13 +58,15 @@ import { MENU_ITEM_CLASS, Popover } from "./Popover";
 import { findViewByQuery, NO_VIEWS, suggestViews } from "./savedViews";
 import { SmartListRail } from "./SmartListRail";
 import { LIBRARY_SORT_KEYS, type LibrarySortKey } from "./sortStats";
-import { TagFilter } from "./TagFilter";
+import { useBottomBarOffset } from "./useBottomBarOffset";
 import { useKeyboardList } from "./useKeyboardList";
 
 const PAGE_SIZE = 40;
 /** Keeps the memoized rows stable when the state has no lists. */
 const NO_COLLECTIONS: readonly StarCollection[] = [];
-const TOOL_BUTTON = { height: 30, padding: "0 10px", fontSize: 12.5 } as const;
+const TOOL_BUTTON = { paddingInline: 10, fontSize: 12.5 } as const;
+const SMALL_TOOL = { paddingInline: 8, fontSize: 12 } as const;
+const DEFAULT_SORT: LibrarySortKey = "recent";
 
 function describeAutoTag(tr: Translate, result: AutoTagResult): string {
   return result.taggedRepos > 0
@@ -114,6 +128,8 @@ interface StarsPanelProps {
   onOpenViewKits?: () => void;
   /** Opens the tag studio. */
   onOrganizeTags?: () => void;
+  /** Opens the import of stars; an empty library offers it. */
+  onImport?: () => void;
 }
 
 const ORGANIZE_TAGS_LABEL: Record<SupportedLocale, string> = {
@@ -157,7 +173,11 @@ export function StarsPanel({
   onUnstarFromGithub,
   onOpenViewKits,
   onOrganizeTags,
+  onImport,
 }: StarsPanelProps) {
+  const sectionRef = useRef<HTMLElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const selectionRef = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState("");
   const [collectionAction, setCollectionAction] = useState<"rename" | "delete" | null>(null);
@@ -292,6 +312,20 @@ export function StarsPanel({
       }
     },
   });
+  // A new result list starts at its first row, also when the toolbar was used far down the old one.
+  const shownKey = useRef(pageKey);
+  useLayoutEffect(() => {
+    if (shownKey.current === pageKey) return;
+    shownKey.current = pageKey;
+    const [section, bar] = [sectionRef.current, barRef.current];
+    if (!section || !bar) return;
+    // The bar leaves the top of the section only while it is pinned.
+    const pinned = bar.getBoundingClientRect().top - section.getBoundingClientRect().top > 1;
+    if (pinned) section.scrollIntoView({ block: "start", behavior: "instant" });
+  }, [pageKey]);
+
+  useBottomBarOffset(selectionRef, picked.length > 0);
+
   // New entries can push the current row past the mounted pages without any key press.
   useLayoutEffect(() => ensureIndex(index), [ensureIndex, index]);
 
@@ -351,6 +385,14 @@ export function StarsPanel({
     ],
   );
 
+  const filtered = query.trim() !== "" || tag !== null;
+  const clearFilters = () => {
+    // The button goes away with the filters. The focus stays here and opens no phone keyboard.
+    sectionRef.current?.focus({ preventScroll: true });
+    onQueryChange("");
+    onTagChange(null);
+  };
+
   const tagInstantly = (repoKeys?: string[]) => {
     if (starManager) setNotice(describeAutoTag(tr, starManager.autoTagReposInstant(repoKeys)));
   };
@@ -366,7 +408,7 @@ export function StarsPanel({
   };
 
   return (
-    <div className="grid gap-y-3 lg:grid-cols-[180px_minmax(0,1fr)] lg:gap-x-5 xl:grid-cols-[212px_minmax(0,1fr)] xl:gap-x-7">
+    <div className="grid gap-y-1.5 lg:grid-cols-[180px_minmax(0,1fr)] lg:gap-x-5 xl:grid-cols-[212px_minmax(0,1fr)] xl:gap-x-7">
       <SmartListRail
         footer={
           health.total > 0 && (
@@ -410,9 +452,15 @@ export function StarsPanel({
         syncingGithubLists={syncingGithubLists}
       />
 
-      <section className="min-w-0" aria-label={title}>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <div className="flex min-w-0 items-center gap-2">
+      <section
+        ref={sectionRef}
+        tabIndex={-1}
+        className="library-section min-w-0 lg:-mt-1.5"
+        data-filtered={filtered}
+        aria-label={title}
+      >
+        <div ref={barRef} className="library-bar" data-testid="library-bar">
+          <div className="library-bar-heading">
             {/* Sits in the checkbox column of the rows, so the title lines up with their names. */}
             <span className="mr-1 inline-flex w-9 shrink-0 pl-4">
               <input
@@ -433,6 +481,7 @@ export function StarsPanel({
             <h2 className="heading-section m-0 truncate">{title}</h2>
             <span
               data-testid="library-visible-count"
+              aria-live="polite"
               title={tr("library.count", { count: visible.length })}
               className="shrink-0 text-[12px] tabular text-[var(--ink-muted)]"
             >
@@ -448,8 +497,8 @@ export function StarsPanel({
                 aria-label={tr("library.savedViews.rename")}
                 title={tr("library.savedViews.rename")}
                 onClick={() => setRenamingView(activeView.id)}
-                className="btn-ghost shrink-0"
-                style={{ width: 26, height: 26, padding: 0 }}
+                className="btn-ghost library-tool library-tool-sm w-7 shrink-0"
+                style={{ padding: 0 }}
               >
                 <PencilSimple size={13} weight="regular" />
               </button>
@@ -467,8 +516,8 @@ export function StarsPanel({
                       aria-label={label}
                       title={readOnlyTitle ?? label}
                       onClick={() => setCollectionAction(action)}
-                      className="btn-ghost"
-                      style={{ width: 26, height: 26, padding: 0 }}
+                      className="btn-ghost library-tool library-tool-sm w-7"
+                      style={{ padding: 0 }}
                     >
                       <Icon size={13} weight="regular" />
                     </button>
@@ -478,10 +527,10 @@ export function StarsPanel({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="library-bar-tools">
             {tagging && starManager ? (
-              <span className="inline-flex items-center gap-2 text-[12.5px] tabular text-[var(--ink-secondary)]">
-                <span role="status">
+              <span className="library-bar-progress inline-flex min-w-0 items-center gap-2 text-[12.5px] tabular text-[var(--ink-secondary)]">
+                <span role="status" className="truncate">
                   {tr("library.autotag.running", {
                     completed: starManager.autoTagProgress.completed,
                     total: starManager.autoTagProgress.total,
@@ -491,7 +540,7 @@ export function StarsPanel({
                   type="button"
                   autoFocus
                   onClick={starManager.cancelAutoTag}
-                  className="btn-secondary"
+                  className="btn-secondary library-tool shrink-0"
                   style={TOOL_BUTTON}
                 >
                   {tr("library.cancel")}
@@ -504,15 +553,15 @@ export function StarsPanel({
                 trigger={
                   <>
                     <Tag size={14} weight="regular" />
-                    {tr("library.organize.menu")}
-                    <CaretDown size={10} weight="bold" />
+                    <span className="max-sm:hidden">{tr("library.organize.menu")}</span>
+                    <CaretDown size={10} weight="bold" className="max-sm:hidden" />
                   </>
                 }
                 triggerProps={{
-                  className: "btn-secondary",
+                  className: "btn-secondary library-tool",
                   style: TOOL_BUTTON,
                   disabled: readOnly || entries.length === 0,
-                  title: readOnlyTitle,
+                  title: readOnlyTitle ?? tr("library.organize.menu"),
                 }}
               >
                 {(close) => (
@@ -544,22 +593,34 @@ export function StarsPanel({
                 )}
               </Popover>
             )}
-            <SelectField
-              value={sort}
-              onChange={(event) => onSortChange(event.target.value as LibrarySortKey)}
-              data-testid="library-sort"
-              aria-label={tr("library.sort.label")}
-              wrapperClassName="shrink-0"
-              className="h-[30px] w-auto py-0 text-[12.5px]"
-            >
-              {LIBRARY_SORT_KEYS.map((key) => (
-                <option key={key} value={key}>
-                  {tr(`library.sort.${key}`)}
-                </option>
-              ))}
-            </SelectField>
+            <span aria-hidden="true" className="library-bar-rule" />
+            <span className="library-sort" data-active={sort !== DEFAULT_SORT}>
+              <ArrowsDownUp size={14} weight="regular" aria-hidden="true" />
+              <SelectField
+                value={sort}
+                onChange={(event) => onSortChange(event.target.value as LibrarySortKey)}
+                data-testid="library-sort"
+                aria-label={tr("library.sort.label")}
+                title={`${tr("library.sort.label")}: ${tr(`library.sort.${sort}`)}`}
+                wrapperClassName="shrink-0"
+                className="h-[30px] w-auto py-0 text-[12.5px]"
+              >
+                {LIBRARY_SORT_KEYS.map((key) => (
+                  <option key={key} value={key}>
+                    {tr(`library.sort.${key}`)}
+                  </option>
+                ))}
+              </SelectField>
+            </span>
             {density && onDensityChange && (
-              <ListDensityToggle iconOnly value={density} onChange={onDensityChange} locale={locale} />
+              <span className="library-density">
+                <ListDensityToggle
+                  iconOnly
+                  value={density}
+                  onChange={onDensityChange}
+                  locale={locale}
+                />
+              </span>
             )}
           </div>
         </div>
@@ -619,7 +680,7 @@ export function StarsPanel({
               type="button"
               autoFocus
               onClick={() => setCollectionAction(null)}
-              className="btn-ghost"
+              className="btn-ghost library-tool"
               style={TOOL_BUTTON}
             >
               {tr("library.cancel")}
@@ -630,7 +691,7 @@ export function StarsPanel({
                 starManager.deleteStarCollection(collection.id);
                 selectScope(ALL_SCOPE);
               }}
-              className="btn-secondary"
+              className="btn-secondary library-tool"
               style={{ ...TOOL_BUTTON, color: "var(--status-danger)" }}
             >
               {tr("library.collection.delete")}
@@ -661,8 +722,8 @@ export function StarsPanel({
                 type="button"
                 onClick={() => setNotice("")}
                 aria-label={tr("app.dismissNotification")}
-                className="btn-ghost"
-                style={{ width: 22, height: 22, padding: 0 }}
+                className="btn-ghost library-tool library-tool-xs w-6 shrink-0"
+                style={{ padding: 0 }}
               >
                 <X size={11} weight="bold" />
               </button>
@@ -670,21 +731,19 @@ export function StarsPanel({
           )}
         </div>
 
-        <QueryChips tr={tr} query={query} onChange={onQueryChange} />
-
-        {(tags.length > 0 || onOrganizeTags) && (
-          <div className="mb-3 flex items-center gap-2">
-            <div className="min-w-0 flex-1">
-              {tags.length > 0 && (
-                <TagFilter
-                  ariaLabel={tr("library.tags.filterAria")}
-                  allLabel={tr("library.tags.all")}
-                  tags={tags}
-                  active={tag}
-                  onChange={onTagChange}
-                />
-              )}
-            </div>
+        {entries.length > 0 && (
+          <FilterBar
+            tr={tr}
+            query={query}
+            onQueryChange={onQueryChange}
+            tagsLabel={tr("library.tags.filterAria")}
+            tags={tags}
+            tag={tag}
+            onTagChange={onTagChange}
+          >
+            {filtered && (
+              <ClearFiltersButton label={CLEAR_FILTERS_LABEL[locale]} onClear={clearFilters} />
+            )}
             {onOrganizeTags && (
               <button
                 type="button"
@@ -693,23 +752,52 @@ export function StarsPanel({
                 aria-label={ORGANIZE_TAGS_LABEL[locale]}
                 aria-haspopup="dialog"
                 onClick={onOrganizeTags}
-                className="btn-ghost shrink-0 [@media(hover:none)]:min-h-8"
-                style={{ height: 28, padding: "0 8px", fontSize: 12 }}
+                className="btn-ghost library-tool library-tool-sm shrink-0"
+                style={SMALL_TOOL}
               >
-                <Tag size={14} weight="regular" />
+                <SlidersHorizontal size={14} weight="regular" aria-hidden="true" />
                 <span className="hidden sm:inline">{ORGANIZE_TAGS_LABEL[locale]}</span>
               </button>
             )}
-          </div>
+          </FilterBar>
         )}
 
         {visible.length === 0 ? (
           entries.length === 0 ? (
-            <LibraryEmpty title={tr("library.saved.emptyTitle")} body={tr("library.saved.emptyBody")} />
-          ) : query.trim() || tag ? (
+            <LibraryEmpty
+              title={tr("library.saved.emptyTitle")}
+              body={tr("library.saved.emptyBody")}
+              action={
+                onImport && (
+                  <button
+                    type="button"
+                    data-testid="library-empty-import"
+                    aria-haspopup="dialog"
+                    onClick={onImport}
+                    className="btn-secondary library-tool"
+                    style={TOOL_BUTTON}
+                  >
+                    <UploadSimple size={14} weight="regular" aria-hidden="true" />
+                    {tr("library.import.title")}
+                  </button>
+                )
+              }
+            />
+          ) : filtered ? (
             <LibraryEmpty
               title={tr("library.saved.emptyQueryTitle")}
               body={tr("library.saved.emptyQueryBody")}
+              action={
+                <button
+                  type="button"
+                  data-testid="library-empty-clear"
+                  onClick={clearFilters}
+                  className="btn-secondary library-tool"
+                  style={TOOL_BUTTON}
+                >
+                  {CLEAR_FILTERS_LABEL[locale]}
+                </button>
+              }
             />
           ) : (
             <LibraryEmpty title={tr("library.list.emptyTitle")} body={tr("library.list.emptyBody")} />
@@ -735,7 +823,7 @@ export function StarsPanel({
                 <button
                   type="button"
                   onClick={showMore}
-                  className="btn-secondary"
+                  className="btn-secondary library-tool"
                   style={TOOL_BUTTON}
                 >
                   {tr("library.showMore", { count: Math.min(PAGE_SIZE, visible.length - mounted) })}
@@ -747,6 +835,7 @@ export function StarsPanel({
 
         {picked.length > 0 && (
           <div
+            ref={selectionRef}
             role="toolbar"
             aria-label={tr("library.select.count", { count: picked.length })}
             className="sticky bottom-4 z-10 mx-auto mt-4 flex w-fit max-w-full flex-wrap items-center gap-1 rounded-[var(--radius-md)] bg-[var(--surface-elevated)] px-3 py-1.5 shadow-[var(--shadow-toast)]"
@@ -771,11 +860,13 @@ export function StarsPanel({
                 type="button"
                 disabled={readOnly}
                 title={readOnlyTitle}
+                aria-label={tr("library.select.removeFromList")}
                 onClick={() => starManager?.bulkAssignStarCollection(collection.id, picked, "remove")}
-                className="btn-ghost"
-                style={{ height: 28, padding: "0 8px", fontSize: 12 }}
+                className="btn-ghost library-tool library-tool-sm"
+                style={SMALL_TOOL}
               >
-                {tr("library.select.removeFromList")}
+                <FolderSimpleMinus size={14} weight="regular" aria-hidden="true" />
+                <span className="max-sm:hidden">{tr("library.select.removeFromList")}</span>
               </button>
             )}
             <SelectField
@@ -803,21 +894,22 @@ export function StarsPanel({
             <button
               type="button"
               disabled={readOnly || tagging}
-              title={readOnlyTitle}
+              title={readOnlyTitle ?? tr("library.autotag.instant")}
+              aria-label={tr("library.autotag.instant")}
               onClick={() => tagInstantly(picked)}
-              className="btn-ghost"
-              style={{ height: 28, padding: "0 8px", fontSize: 12 }}
+              className="btn-ghost library-tool library-tool-sm"
+              style={SMALL_TOOL}
             >
-              <Tag size={13} weight="regular" />
-              {tr("library.autotag.instant")}
+              <Tag size={14} weight="regular" aria-hidden="true" />
+              <span className="max-sm:hidden">{tr("library.autotag.instant")}</span>
             </button>
             <button
               type="button"
               onClick={() => setSelected(new Set())}
               aria-label={tr("library.select.clear")}
               title={tr("library.select.clear")}
-              className="btn-ghost"
-              style={{ width: 28, height: 28, padding: 0 }}
+              className="btn-ghost library-tool library-tool-sm w-7"
+              style={{ padding: 0 }}
             >
               <X size={12} weight="bold" />
             </button>

@@ -66,7 +66,7 @@ export function CollectionNameForm({
           aria-invalid={error !== null}
           className="field-input h-7 min-w-0 flex-1 px-2 py-0 text-[12.5px]"
         />
-        <button type="submit" className="btn-secondary" style={{ height: 28, padding: "0 9px", fontSize: 12 }}>
+        <button type="submit" className="btn-secondary library-tool library-tool-sm" style={{ paddingInline: 9, fontSize: 12 }}>
           {submitLabel}
         </button>
       </div>
@@ -116,15 +116,18 @@ export function CollectionMenu({
       trigger={
         <>
           <FolderSimplePlus size={14} weight={memberOf?.size ? "fill" : "regular"} />
-          {!iconOnly && text}
+          {!iconOnly && <span className="max-sm:hidden">{text}</span>}
         </>
       }
       triggerProps={{
         disabled,
-        title: disabled ? tr("library.readOnly") : iconOnly ? text : undefined,
+        title: disabled ? tr("library.readOnly") : text,
         ...(iconOnly
           ? { className: "btn-ghost library-icon-button library-lists-button" }
-          : { style: { height: 28, padding: "0 8px", fontSize: 12 } }),
+          : {
+              className: "btn-ghost library-tool library-tool-sm",
+              style: { paddingInline: 8, fontSize: 12 },
+            }),
       }}
     >
       {(close) => (
