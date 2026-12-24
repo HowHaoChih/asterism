@@ -14,6 +14,7 @@ const COMMANDS: &[&str] = &[
     "compact_storage",
     "get_storage_health",
     "export_markdown_vault",
+    "open_export_folder",
     "export_diagnostics_report",
     "secret_get",
     "secret_set",

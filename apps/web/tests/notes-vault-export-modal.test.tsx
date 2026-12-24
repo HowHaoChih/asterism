@@ -517,6 +517,7 @@ describe("locales", () => {
       const copy = NOTES_VAULT_STRINGS[locale];
       expect(Object.keys(copy).sort()).toEqual(Object.keys(en).sort());
       for (const text of Object.values(copy)) expect(text.trim()).not.toBe("");
+      expect(copy.openFolderFailed).toContain("{folder}");
       expect(copy.savedToFolder).toMatch(/\{count\}.*\{folder\}|\{folder\}.*\{count\}/);
     }
   });
@@ -585,6 +586,88 @@ describe("saving to a local folder", () => {
   it("is off while there is nothing to save", () => {
     renderModal({ onBuildVault: () => makeResult([]), onSaveToFolder: vi.fn() });
     expect(save().disabled).toBe(true);
+  });
+});
+
+describe("opening the saved folder", () => {
+  const folderName = "Notes-20261224-103000Z";
+  const save = () => screen.getByTestId("notes-vault-save-folder");
+  const openButton = () => screen.queryByTestId("notes-vault-open-folder") as HTMLButtonElement | null;
+  const onSaveToFolder = async () => ({ folderName, fileCount: 4 });
+
+  it("offers the folder only after a successful save", async () => {
+    const onOpenFolder = vi.fn(async () => {});
+    renderModal({
+      onOpenFolder,
+      onSaveToFolder: vi
+        .fn<NonNullable<Props["onSaveToFolder"]>>()
+        .mockRejectedValueOnce(new Error("vault_io"))
+        .mockResolvedValueOnce({ folderName, fileCount: 4 }),
+    });
+    expect(openButton()).toBeNull();
+    await click(save());
+    expect(openButton()).toBeNull();
+    await click(save());
+    await click(openButton()!);
+    expect(onOpenFolder).toHaveBeenCalledExactlyOnceWith(folderName);
+    expect(statusText()).toContain(`exports/${folderName}`);
+  });
+
+  it("has no button when the host cannot open folders or gave no folder name", async () => {
+    renderModal({ onSaveToFolder });
+    await click(save());
+    expect(openButton()).toBeNull();
+    cleanup();
+    renderModal({
+      onSaveToFolder: async () => ({ folderName: "", fileCount: 4 }),
+      onOpenFolder: vi.fn(),
+    });
+    await click(save());
+    expect(openButton()).toBeNull();
+  });
+
+  it.each(NOTES_VAULT_LOCALES)("names the button and reports a failure in %s", async (locale) => {
+    const copy = NOTES_VAULT_STRINGS[locale];
+    const onOpenFolder = vi
+      .fn<NonNullable<Props["onOpenFolder"]>>()
+      .mockRejectedValueOnce(new Error("export_folder_missing"))
+      .mockResolvedValueOnce();
+    renderModal({ locale, onSaveToFolder, onOpenFolder });
+    await click(save());
+    const saved = statusText();
+    expect(button(copy.openFolder)).toBe(openButton());
+    await click(openButton()!);
+    expect(statusText()).toBe(copy.openFolderFailed.replace("{folder}", folderName));
+    await click(openButton()!);
+    expect(statusText()).toBe(saved);
+  });
+
+  it("does not open the folder twice while the first request is running", async () => {
+    let finish = () => {};
+    const onOpenFolder = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    renderModal({ onSaveToFolder, onOpenFolder });
+    await click(save());
+    await click(openButton()!);
+    await click(openButton()!);
+    expect(onOpenFolder).toHaveBeenCalledTimes(1);
+    expect(openButton()!.getAttribute("aria-busy")).toBe("true");
+    await act(async () => finish());
+    expect(openButton()!.getAttribute("aria-busy")).toBe("false");
+  });
+
+  it("ignores a late failure once a newer export has been saved", async () => {
+    let fail = (_: Error) => {};
+    const names = ["first", "second"];
+    renderModal({
+      onSaveToFolder: async () => ({ folderName: names.shift()!, fileCount: 1 }),
+      onOpenFolder: () => new Promise<void>((_, reject) => (fail = reject)),
+    });
+    await click(save());
+    await click(openButton()!);
+    await click(save());
+    await act(async () => fail(new Error("late")));
+    expect(statusText()).toContain("exports/second");
+    expect(statusText()).not.toContain(en.openFolderFailed.split("{")[0]!);
   });
 });
 

@@ -86,14 +86,18 @@ Two things this allowlist does not do:
   - `exports/` and every folder in it must be a real folder: symbolic links and junctions are refused. The data folder itself may be a link, because you or the system chose where it is.
   - Files go to a temporary folder that is renamed at the end and removed after a failure. The result holds only the new folder's name, the file count and the size, and errors contain no paths or content.
   - The files are not encrypted. They contain your private notes only if you ticked that option in the export dialog.
+- **Opening an export**: `open_export_folder` shows one exported vault in the system file manager. The webview passes the folder name that the export returned, never a path.
+  - The name may hold only ASCII letters, digits, `.`, `_` and `-`, up to 128 characters. Names that start or end with a dot, contain `..` or are Windows device names are refused.
+  - Only a real folder directly inside `exports/` is opened. Files, symbolic links and junctions are refused, and the final path is checked again.
+  - The path goes to Explorer, `open` or `xdg-open` as a single argument, without a shell. The command returns no path, and its errors contain no path or name.
 - **Diagnostics report**: `export_diagnostics_report` returns the app version, platform, storage health and the last 50 native errors as JSON for a public issue. It takes no arguments and sends nothing.
   - The errors live in memory only. They are never written to disk and are gone when the app closes.
   - Each message is cleaned before it is stored: URLs, account names in home folder paths, known credential formats and long opaque values are replaced, control and invisible characters are removed, and the text is cut to 240 characters.
   - Failed HTTP requests, links and notifications are recorded with a fixed text only, because their errors can name a host, a repository or a person. Read a report before you post it: pattern matching cannot recognize every possible secret.
-- The webview can call only the 27 native commands granted in `capabilities/main.json`, plus subscribe to tray menu events. It has no Tauri filesystem, shell or window APIs. The commands are:
+- The webview can call only the 28 native commands granted in `capabilities/main.json`, plus subscribe to tray menu events. It has no Tauri filesystem, shell or window APIs. The commands are:
   - HTTP and startup: `desktop_bootstrap`, `desktop_ollama_models`, `desktop_http_request`, `desktop_http_cancel`
   - Storage: `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache`, `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`, `compact_storage`, `get_storage_health`
-  - Notes vault: `export_markdown_vault`
+  - Notes vault: `export_markdown_vault`, `open_export_folder`
   - Secrets: `secret_get`, `secret_set`, `secret_clear`
   - Window and system: `desktop_set_window_badge`, `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_set_global_shortcut`, `desktop_notify_signals`, `desktop_open_external_url`, `desktop_open_data_dir`, `desktop_runtime_info`, `export_diagnostics_report`
 - `desktop_open_data_dir` takes no path and can open only the app's own data folder. `desktop_set_global_shortcut` registers nothing until a shortcut is chosen and refuses reserved combinations. `desktop_runtime_info` returns no environment variables, tokens or keys.

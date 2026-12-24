@@ -862,6 +862,40 @@ export async function exportMarkdownVault(
   }
 }
 
+/**
+ * `code` is one of the `export_folder_*` codes of `export_folder.rs`: outside the desktop shell
+ * `export_folder_unavailable`, and `export_folder_failed` for an error without a code.
+ */
+export type DesktopOpenFolderOutcome = { ok: true } | { ok: false; code: string; message: string };
+
+/**
+ * Shows one exported vault in the system file manager. `folderName` is the one that
+ * `exportMarkdownVault` returned; the native side refuses paths and links. It never rejects.
+ */
+export async function openExportFolder(
+  folderName: string,
+  source?: InvokeSource,
+): Promise<DesktopOpenFolderOutcome> {
+  if (!source && !isTauriRuntime()) {
+    return {
+      ok: false,
+      code: "export_folder_unavailable",
+      message: "Opening a folder needs the desktop app.",
+    };
+  }
+  try {
+    const invoke = await makeInvoker(source)();
+    await invoke("open_export_folder", { folderName });
+    return { ok: true };
+  } catch (err) {
+    const raw = errorMessage(err);
+    const [, code, message] = /^(export_folder_[a-z_]+): ([\s\S]*)$/.exec(raw) ?? [];
+    return code
+      ? { ok: false, code, message }
+      : { ok: false, code: "export_folder_failed", message: raw };
+  }
+}
+
 /** A native failure; mirrors `DiagnosticEvent` in `diagnostics.rs`. */
 export interface DesktopDiagnosticEvent {
   timestampUnixMs: number;

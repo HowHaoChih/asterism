@@ -17,7 +17,8 @@
 //! `list_state_backups`, `read_state_backup`, `create_state_backup` and `restore_state_backup`
 //! manage the rotating state snapshots ([`backup`]), and `compact_storage` frees disk space
 //! ([`compaction`]). `export_markdown_vault` writes a notes vault as Markdown files
-//! ([`vault_export`]). Only one instance runs at a time; a second launch shows the first one.
+//! ([`vault_export`]) and `open_export_folder` shows one of them in the file manager
+//! ([`export_folder`]). Only one instance runs at a time; a second launch shows the first one.
 
 // Release builds abort on panic, so one unchecked shortcut would take down the whole app.
 #![cfg_attr(
@@ -39,6 +40,7 @@ pub mod backup;
 pub mod badge;
 pub mod compaction;
 pub mod diagnostics;
+pub mod export_folder;
 pub mod follow_config;
 pub mod graphql_allowlist;
 pub mod http;
@@ -502,6 +504,7 @@ pub fn run() {
             compact_storage,
             diagnostics::get_storage_health,
             vault_export::export_markdown_vault,
+            export_folder::open_export_folder,
             diagnostics::export_diagnostics_report,
             secret_get,
             secret_set,
@@ -664,7 +667,7 @@ mod tests {
             capability["permissions"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
         let mut expected: Vec<String> =
             declared_commands().iter().map(|name| format!("allow-{}", name.replace('_', "-"))).collect();
-        assert_eq!(expected.len(), 27, "update the command lists in the documentation too");
+        assert_eq!(expected.len(), 28, "update the command lists in the documentation too");
         expected.extend(["core:event:allow-listen", "core:event:allow-unlisten"].map(String::from));
         granted.sort_unstable();
         expected.sort_unstable();
@@ -679,7 +682,7 @@ mod tests {
             ("README.md", include_str!("../../README.md")),
         ];
         for (file, text) in docs {
-            assert!(text.contains("27 native commands"), "{file}");
+            assert!(text.contains("28 native commands"), "{file}");
             for name in declared_commands() {
                 assert!(text.contains(&format!("`{name}")), "{file} does not mention {name}");
             }

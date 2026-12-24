@@ -32,6 +32,7 @@ import {
   listenDesktopTrayActions,
   notifyDesktopSignals,
   openDesktopDataDir,
+  openExportFolder,
   openExternalUrl,
   restoreDesktopStateBackup,
   setDesktopGlobalShortcut,
@@ -904,6 +905,40 @@ describe("notes vault export", () => {
       });
     },
   );
+});
+
+describe("opening an exported vault", () => {
+  const folderName = "Notes-20261224-103000Z";
+
+  it("calls nothing outside the Tauri runtime", async () => {
+    invokeMock.mockReset();
+    expect(await openExportFolder(folderName)).toMatchObject({
+      ok: false,
+      code: "export_folder_unavailable",
+    });
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("sends the folder name and nothing else", async () => {
+    const { fn, calls } = fakeInvoke({ open_export_folder: () => null });
+    expect(await openExportFolder(folderName, fn)).toEqual({ ok: true });
+    expect(calls).toEqual([{ cmd: "open_export_folder", args: { folderName } }]);
+  });
+
+  it.each([
+    [
+      "export_folder_missing: the export folder does not exist",
+      "export_folder_missing",
+      "the export folder does not exist",
+    ],
+    [new Error("ipc: closed"), "export_folder_failed", "ipc: closed"],
+    ["vault_io: something else", "export_folder_failed", "vault_io: something else"],
+  ])("splits the error %s into a code and a message", async (error, code, message) => {
+    const fail = (async () => {
+      throw error;
+    }) as TauriInvoke;
+    expect(await openExportFolder(folderName, fail)).toEqual({ ok: false, code, message });
+  });
 });
 
 describe("diagnostics report", () => {

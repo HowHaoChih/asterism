@@ -278,6 +278,18 @@ describe("notes vault", () => {
     const paths = args.files.map((file: { relativePath: string }) => file.relativePath);
     expect(paths).toEqual(expect.arrayContaining(["INDEX.md", "repos/acme--noted.md"]));
     expect(JSON.stringify(args)).not.toContain(PRIVATE_NOTE);
+
+    await act(async () => fireEvent.click(screen.getByTestId("notes-vault-open-folder")));
+    expect(invoke).toHaveBeenCalledWith("open_export_folder", {
+      folderName: "Asterism-vault-20261224-103000Z",
+    });
+    invoke.mockRejectedValueOnce("export_folder_missing: the export folder does not exist");
+    await act(async () => fireEvent.click(screen.getByTestId("notes-vault-open-folder")));
+    await waitFor(() =>
+      expect(screen.getByTestId("notes-vault-status").textContent).toBe(
+        strings.openFolderFailed.replace("{folder}", "Asterism-vault-20261224-103000Z"),
+      ),
+    );
   });
 
   it("writes an archive whose directory matches its entries", () => {
