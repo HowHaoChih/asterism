@@ -9,7 +9,7 @@
  */
 
 import { Suspense, lazy, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { BookmarkSimple, CaretDown, CaretUp, Check, Path, X } from "@phosphor-icons/react";
+import { BookmarkSimple, CaretDown, CaretUp, Check, Path, Timer, X } from "@phosphor-icons/react";
 import { useDialogFocus } from "../hooks/useDialogFocus";
 import { formatStars } from "../lib/format";
 import { StudyScheduleExportBar } from "./StudyScheduleExportBar";
@@ -23,6 +23,11 @@ import type { LearningPathSource } from "./LearningPathStudio";
 /** The path builder, its dialog and their copy load on the first opening. */
 const LearningPathStudio = lazy(() =>
   import("./LearningPathStudio").then((m) => ({ default: m.LearningPathStudio })),
+);
+
+/** The focus session planner loads on the first opening too. */
+const FocusSessionHost = lazy(() =>
+  import("./FocusSessionHost").then((m) => ({ default: m.FocusSessionHost })),
 );
 
 /* -------------------------------------------------------------------------- */
@@ -106,6 +111,7 @@ export interface ReadingQueueStrings {
   goalNotePlaceholder: string;
   clearCompleted: string;
   learningPath: string;
+  focusSession: string;
   addLabel: string;
   addPlaceholder: string;
   addButton: string;
@@ -133,6 +139,7 @@ export const READING_QUEUE_STRINGS: Record<ReadingQueueLocale, ReadingQueueStrin
     goalNotePlaceholder: "例如：看它的 SQLite FTS 實作",
     clearCompleted: "清除已完成",
     learningPath: "產生學習路徑",
+    focusSession: "時間盒排程",
     addLabel: "加入專案",
     addPlaceholder: "owner/repo 或 GitHub 網址",
     addButton: "加入",
@@ -162,6 +169,7 @@ export const READING_QUEUE_STRINGS: Record<ReadingQueueLocale, ReadingQueueStrin
     goalNotePlaceholder: "例如：看它的 SQLite FTS 实现",
     clearCompleted: "清除已完成",
     learningPath: "生成学习路径",
+    focusSession: "时间盒排程",
     addLabel: "加入项目",
     addPlaceholder: "owner/repo 或 GitHub 网址",
     addButton: "加入",
@@ -191,6 +199,7 @@ export const READING_QUEUE_STRINGS: Record<ReadingQueueLocale, ReadingQueueStrin
     goalNotePlaceholder: "e.g. read its SQLite FTS implementation",
     clearCompleted: "Clear completed",
     learningPath: "Build a learning path",
+    focusSession: "Focus session",
     addLabel: "Add a project",
     addPlaceholder: "owner/repo or GitHub URL",
     addButton: "Add",
@@ -220,6 +229,7 @@ export const READING_QUEUE_STRINGS: Record<ReadingQueueLocale, ReadingQueueStrin
     goalNotePlaceholder: "例：SQLite FTS の実装を読む",
     clearCompleted: "完了分を消去",
     learningPath: "学習パスを作成",
+    focusSession: "集中セッション",
     addLabel: "プロジェクトを追加",
     addPlaceholder: "owner/repo または GitHub の URL",
     addButton: "追加",
@@ -249,6 +259,7 @@ export const READING_QUEUE_STRINGS: Record<ReadingQueueLocale, ReadingQueueStrin
     goalNotePlaceholder: "예: SQLite FTS 구현 읽기",
     clearCompleted: "완료 항목 지우기",
     learningPath: "학습 경로 만들기",
+    focusSession: "집중 세션",
     addLabel: "프로젝트 추가",
     addPlaceholder: "owner/repo 또는 GitHub URL",
     addButton: "추가",
@@ -331,6 +342,7 @@ export function ReadingQueueDrawer({
   const [addError, setAddError] = useState<ReadingQueueAddError | null>(null);
 
   const [studioOpen, setStudioOpen] = useState(false);
+  const [focusOpen, setFocusOpen] = useState(false);
 
   const submitAdd = (event: FormEvent) => {
     event.preventDefault();
@@ -350,6 +362,7 @@ export function ReadingQueueDrawer({
     if (open) return;
     setFilter("all");
     setStudioOpen(false);
+    setFocusOpen(false);
   }, [open]);
 
   // Notes of projects that left the queue are dropped with them.
@@ -684,7 +697,7 @@ export function ReadingQueueDrawer({
 
         <div
           data-testid="reading-queue-footer"
-          className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-4 py-3 sm:px-5"
+          className="flex shrink-0 flex-wrap items-center gap-2 border-t px-4 py-3 sm:px-5"
           style={{ background: "var(--surface-elevated)", borderColor: "var(--divider)" }}
         >
           {learningPathRepos && onAddMany && (
@@ -693,10 +706,22 @@ export function ReadingQueueDrawer({
               onClick={() => setStudioOpen(true)}
               aria-haspopup="dialog"
               data-testid="reading-queue-learning-path"
-              className="btn-secondary mr-auto h-8 px-3 text-[12.5px] [@media(hover:none)]:h-10"
+              className="btn-secondary h-8 px-3 text-[12.5px] [@media(hover:none)]:h-10"
             >
               <Path size={14} aria-hidden="true" className="shrink-0" />
               {strings.learningPath}
+            </button>
+          )}
+          {items.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setFocusOpen(true)}
+              aria-haspopup="dialog"
+              data-testid="reading-queue-focus-session"
+              className="btn-secondary h-8 px-3 text-[12.5px] [@media(hover:none)]:h-10"
+            >
+              <Timer size={14} aria-hidden="true" className="shrink-0" />
+              {strings.focusSession}
             </button>
           )}
           <button
@@ -704,7 +729,7 @@ export function ReadingQueueDrawer({
             onClick={() => onClearCompleted?.()}
             disabled={done === 0}
             data-testid="reading-queue-clear-completed"
-            className="btn-secondary h-8 px-3 text-[12.5px]"
+            className="btn-secondary ml-auto h-8 px-3 text-[12.5px]"
           >
             {strings.clearCompleted}
           </button>
@@ -720,6 +745,16 @@ export function ReadingQueueDrawer({
             onSelectRepo={onSelectRepo}
             onAddMany={onAddMany}
             onClose={() => setStudioOpen(false)}
+          />
+        </Suspense>
+      )}
+      {focusOpen && (
+        <Suspense fallback={null}>
+          <FocusSessionHost
+            locale={resolveReadingQueueLocale(locale)}
+            items={items}
+            onOpenRepo={onSelectRepo}
+            onClose={() => setFocusOpen(false)}
           />
         </Suspense>
       )}
