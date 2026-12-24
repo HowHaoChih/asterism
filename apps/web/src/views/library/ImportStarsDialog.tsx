@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useRef, useState } from "react";
-import { BookmarkSimple, UploadSimple } from "@phosphor-icons/react";
+import { BookmarkSimple, ListStar, UploadSimple } from "@phosphor-icons/react";
 import {
   DEFAULT_STAR_IMPORT_MAX_BYTES,
   STAR_IMPORT_ERROR_CODES,
@@ -32,6 +32,14 @@ const BOOKMARKS_LABEL: Record<SupportedLocale, string> = {
   ko: "브라우저 북마크 가져오기 (.html)",
 };
 
+const AWESOME_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "從 Awesome List / Markdown 匯入",
+  "zh-CN": "从 Awesome List / Markdown 导入",
+  en: "Import from an Awesome List / Markdown",
+  ja: "Awesome List / Markdown からインポート",
+  ko: "Awesome List / Markdown에서 가져오기",
+};
+
 function errorText(tr: Translate, code: string): string {
   return tr(ERROR_KEYS[code] ?? "library.import.error.unknownFormat");
 }
@@ -51,6 +59,8 @@ interface ImportStarsDialogProps {
   starManager: StarManagerActions;
   /** Opens the dialog for browser bookmarks in place of this one. */
   onImportBookmarks?: () => void;
+  /** Opens the section-by-section Awesome List dialog in place of this one. */
+  onImportAwesomeList?: () => void;
   onClose: () => void;
 }
 
@@ -60,6 +70,7 @@ export function ImportStarsDialog({
   locale,
   starManager,
   onImportBookmarks,
+  onImportAwesomeList,
   onClose,
 }: ImportStarsDialogProps) {
   const [text, setText] = useState("");
@@ -184,6 +195,18 @@ export function ImportStarsDialog({
           >
             <BookmarkSimple size={14} weight="regular" aria-hidden="true" className="shrink-0" />
             <span className="truncate">{BOOKMARKS_LABEL[locale]}</span>
+          </button>
+        )}
+        {onImportAwesomeList && (
+          <button
+            type="button"
+            data-testid="library-import-awesome"
+            aria-haspopup="dialog"
+            onClick={onImportAwesomeList}
+            className="btn-secondary min-w-0"
+          >
+            <ListStar size={14} weight="regular" aria-hidden="true" className="shrink-0" />
+            <span className="truncate">{AWESOME_LABEL[locale]}</span>
           </button>
         )}
         {file && (

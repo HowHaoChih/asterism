@@ -196,7 +196,7 @@ export function ColdStartCard({
                         {tr("coldstart.packMembers", { count: pack.authors.length })}
                       </span>
                     </span>
-                    <span className="ml-auto inline-flex items-center gap-1">
+                    <span className="ml-auto inline-flex flex-wrap items-center justify-end gap-1">
                       <button
                         type="button"
                         className="btn-ghost h-7"
