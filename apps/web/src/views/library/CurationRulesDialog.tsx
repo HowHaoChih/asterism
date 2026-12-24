@@ -1,5 +1,5 @@
-import { useDeferredValue, useId, useMemo, useRef, useState, type FormEvent } from "react";
-import { CaretDown, PencilSimple, Plus, Trash } from "@phosphor-icons/react";
+import { Suspense, useDeferredValue, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { CaretDown, ListChecks, Package, PencilSimple, Plus, Trash } from "@phosphor-icons/react";
 import {
   BUILTIN_CURATION_RULE_TEMPLATES,
   evaluateCurationRulesForRepo,
@@ -12,11 +12,27 @@ import {
   type CurationRuleRepo,
   type SupportedLocale,
 } from "@asterism/core";
+import { TabList, tabPanelProps } from "../../components/TabList";
+import { lazyView } from "../../lib/lazyView";
 import type { CurationRun } from "../../store/curationBatch";
 import { cleanName } from "../../store/starCollections";
 import { Switch } from "../settings/controls";
 import { LibraryDialog } from "./LibraryDialog";
 import type { LibraryEntry, StarManagerActions, Translate } from "./model";
+
+const CurationRulePacks = lazyView(() =>
+  import("./CurationRulePacks").then((m) => m.CurationRulePacks),
+);
+
+type DialogTab = "rules" | "packs";
+
+const TAB_LABELS: Record<SupportedLocale, Record<DialogTab, string>> = {
+  en: { rules: "My rules", packs: "Rule packs & health check" },
+  "zh-TW": { rules: "我的規則", packs: "規則包市集與健康檢查" },
+  "zh-CN": { rules: "我的规则", packs: "规则包市集与健康检查" },
+  ja: { rules: "マイルール", packs: "ルールパックと健全性チェック" },
+  ko: { rules: "내 규칙", packs: "규칙 팩 및 상태 점검" },
+};
 
 // ---------------------------------------------------------------------------
 // Copy. Kept here, so the text loads with the dialog and not with every locale.
@@ -638,6 +654,10 @@ export function CurationRulesDialog({
   const [editing, setEditing] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [undone, setUndone] = useState(false);
+  const [tab, setTab] = useState<DialogTab>("rules");
+  /** The result of the last pack installation. */
+  const [notice, setNotice] = useState("");
+  const listRef = useRef<HTMLUListElement>(null);
   const statusRef = useRef<HTMLParagraphElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const samplesId = useId();
@@ -678,6 +698,7 @@ export function CurationRulesDialog({
   const apply = () => {
     if (!ready) return;
     setUndone(false);
+    setNotice("");
     onRunChange(starManager.applyCuration(plan.repos));
     // Apply is disabled once nothing is left to add, and would drop the focus.
     statusRef.current?.focus();
@@ -687,8 +708,20 @@ export function CurationRulesDialog({
     // The button disappears together with the run.
     statusRef.current?.focus();
     starManager.undoCuration(run);
+    setNotice("");
     setUndone(true);
     onRunChange(null);
+  };
+
+  const focusRule = (ruleId: string) => {
+    setTab("rules");
+    const index = rules.findIndex((rule) => rule.id === ruleId);
+    // The list is hidden until the tab has changed.
+    requestAnimationFrame(() => {
+      const row = listRef.current?.children[index];
+      row?.scrollIntoView?.({ block: "center" });
+      row?.querySelector<HTMLElement>("input")?.focus({ preventScroll: true });
+    });
   };
 
   const form = (rule?: CurationRule) => (
@@ -751,169 +784,207 @@ export function CurationRulesDialog({
             data-testid="curation-status"
             className="m-0 mr-auto min-w-0 flex-1 basis-[160px] text-[12.5px] leading-[1.5] tabular text-[var(--ink-secondary)] outline-none"
           >
-            {run
-              ? copy.applied(
-                  number(run.totals.tags),
-                  number(run.totals.placements),
-                  number(run.totals.repos),
-                )
-              : undone
-                ? copy.undone
-                : ""}
+            {notice ||
+              (run
+                ? copy.applied(
+                    number(run.totals.tags),
+                    number(run.totals.placements),
+                    number(run.totals.repos),
+                  )
+                : undone
+                  ? copy.undone
+                  : "")}
           </p>
-          {run && (
+          {tab === "rules" && run && (
             <button type="button" onClick={undo} className="btn-secondary">
               {copy.undo}
             </button>
           )}
-          <button type="button" disabled={!ready} onClick={apply} className="btn-primary">
-            {copy.apply}
-          </button>
+          {/* Only next to the preview of what it would change. */}
+          {tab === "rules" && (
+            <button type="button" disabled={!ready} onClick={apply} className="btn-primary">
+              {copy.apply}
+            </button>
+          )}
         </>
       }
     >
-      <p className="m-0 leading-relaxed text-[var(--ink-secondary)]">{copy.intro}</p>
-      <div
-        data-testid="curation-summary"
-        className="mt-3 rounded-[var(--radius-sm)] bg-[var(--surface-active)] px-3 py-2 leading-[1.5] tabular"
-      >
-        {entries.length === 0 ? (
-          <p className="m-0">{copy.empty}</p>
-        ) : (
-          <>
-            <p className="m-0 font-medium">
-              {copy.matched(number(preview.matchedRepos), number(preview.totalRepos))}
-            </p>
-            <p className="m-0 text-[12.5px] text-[var(--ink-secondary)]">
-              {plan.repos.length > 0
-                ? copy.pending(number(plan.tags), number(plan.placements), number(plan.repos.length))
-                : copy.nothing}
-            </p>
-          </>
-        )}
+      <div className="mb-4 overflow-x-auto border-0 border-b border-solid border-[var(--divider)]">
+        <TabList
+          ariaLabel={title}
+          activeId={tab}
+          onSelect={setTab}
+          panelIdPrefix="curation"
+          className="flex w-max gap-4"
+          items={[
+            { id: "rules", label: TAB_LABELS[locale].rules, icon: <ListChecks size={14} /> },
+            { id: "packs", label: TAB_LABELS[locale].packs, icon: <Package size={14} /> },
+          ]}
+        />
       </div>
-
-      <ul aria-label={copy.rules} className="m-0 mt-2 list-none p-0">
-        {rules.map((rule) => {
-          const name = ruleName(rule);
-          const custom = !TEMPLATES.has(rule.id);
-          const { matchCount = 0, sampleRepos = [] } = previews.get(rule.id) ?? {};
-          const open = expanded === rule.id && matchCount > 0;
-          return (
-            <li
-              key={rule.id}
-              data-testid={`curation-rule-${rule.id}`}
-              className="border-0 border-b border-solid border-[var(--divider)]"
-            >
-              {editing === rule.id ? (
-                form(rule)
-              ) : (
-                <div className="py-3">
-                  <div className="flex min-h-6 items-center gap-3">
-                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-0.5">
-                      <Switch
-                        checked={rule.enabled}
-                        onChange={(event) => {
-                          const enabled = event.target.checked;
-                          setRules(rules.map((r) => (r.id === rule.id ? { ...r, enabled } : r)));
-                        }}
-                      />
-                      <span className="min-w-0 break-words font-medium">{name}</span>
-                    </label>
-                    {custom && (
-                      <span className="flex shrink-0">
-                        <button
-                          type="button"
-                          aria-label={copy.edit(name)}
-                          title={copy.edit(name)}
-                          onClick={() => setEditing(rule.id)}
-                          className="btn-ghost h-7 w-7"
-                          style={{ padding: 0 }}
-                        >
-                          <PencilSimple size={14} weight="regular" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={copy.remove(name)}
-                          title={copy.remove(name)}
-                          onClick={() => {
-                            setRules(rules.filter((r) => r.id !== rule.id));
-                            addRef.current?.focus();
-                          }}
-                          className="btn-ghost h-7 w-7"
-                          style={{ padding: 0 }}
-                        >
-                          <Trash size={14} weight="regular" />
-                        </button>
-                      </span>
-                    )}
-                    {matchCount > 0 ? (
-                      <button
-                        type="button"
-                        aria-expanded={open}
-                        aria-controls={open ? samplesId : undefined}
-                        onClick={() => setExpanded(open ? null : rule.id)}
-                        className="btn-ghost shrink-0 tabular"
-                        style={{ height: 26, padding: "0 8px", fontSize: 12.5 }}
-                      >
-                        {copy.hits(number(matchCount))}
-                        <CaretDown size={10} weight="bold" className={open ? "rotate-180" : ""} />
-                      </button>
-                    ) : (
-                      <span className="shrink-0 px-2 text-[12.5px] tabular text-[var(--ink-muted)]">
-                        {rule.enabled ? copy.hits("0") : copy.off}
-                      </span>
-                    )}
-                  </div>
-                  <div className="pl-[42px]">
-                    <p className="m-0 break-words text-[12px] leading-[1.5] text-[var(--ink-muted)]">
-                      {describeConditions(rule.conditions, copy, number)}
-                    </p>
-                    {labels(rule)}
-                    {open && (
-                      <ul
-                        id={samplesId}
-                        aria-label={copy.samples(name)}
-                        className="m-0 mt-2 list-none p-0 font-mono-code text-[12px] leading-[1.7] text-[var(--ink-secondary)]"
-                      >
-                        {sampleRepos.map((repo) => (
-                          <li key={repo} className="break-all">
-                            {repo}
-                          </li>
-                        ))}
-                        {matchCount > sampleRepos.length && (
-                          <li className="text-[var(--ink-muted)]">
-                            {copy.more(number(matchCount - sampleRepos.length))}
-                          </li>
-                        )}
-                      </ul>
-                    )}
-                  </div>
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {editing === "new" ? (
-        form()
-      ) : (
-        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <button
-            ref={addRef}
-            type="button"
-            disabled={rules.length >= MAX_CURATION_RULES}
-            onClick={() => setEditing("new")}
-            className="btn-secondary"
-          >
-            <Plus size={13} weight="bold" />
-            {copy.add}
-          </button>
-          <span className="min-w-0 flex-1 basis-[200px] text-[12px] text-[var(--ink-muted)]">
-            {copy.saved}
-          </span>
+      {tab === "packs" && (
+        <div {...tabPanelProps("curation", "packs")}>
+          <Suspense fallback={null}>
+            <CurationRulePacks
+              locale={locale}
+              rules={rules}
+              ruleName={ruleName}
+              onInstall={(next, message) => {
+                if (next) setRules(next);
+                setNotice(message);
+                // The install button is disabled now and would drop the focus.
+                statusRef.current?.focus();
+              }}
+              onFocusRule={focusRule}
+            />
+          </Suspense>
         </div>
       )}
+      {/* Hidden, not unmounted, so that a half-written rule survives a look at the packs. */}
+      <div {...tabPanelProps("curation", "rules")} hidden={tab !== "rules"}>
+        <p className="m-0 leading-relaxed text-[var(--ink-secondary)]">{copy.intro}</p>
+        <div
+          data-testid="curation-summary"
+          className="mt-3 rounded-[var(--radius-sm)] bg-[var(--surface-active)] px-3 py-2 leading-[1.5] tabular"
+        >
+          {entries.length === 0 ? (
+            <p className="m-0">{copy.empty}</p>
+          ) : (
+            <>
+              <p className="m-0 font-medium">
+                {copy.matched(number(preview.matchedRepos), number(preview.totalRepos))}
+              </p>
+              <p className="m-0 text-[12.5px] text-[var(--ink-secondary)]">
+                {plan.repos.length > 0
+                  ? copy.pending(number(plan.tags), number(plan.placements), number(plan.repos.length))
+                  : copy.nothing}
+              </p>
+            </>
+          )}
+        </div>
+
+        <ul ref={listRef} aria-label={copy.rules} className="m-0 mt-2 list-none p-0">
+          {rules.map((rule) => {
+            const name = ruleName(rule);
+            const custom = !TEMPLATES.has(rule.id);
+            const { matchCount = 0, sampleRepos = [] } = previews.get(rule.id) ?? {};
+            const open = expanded === rule.id && matchCount > 0;
+            return (
+              <li
+                key={rule.id}
+                data-testid={`curation-rule-${rule.id}`}
+                className="border-0 border-b border-solid border-[var(--divider)]"
+              >
+                {editing === rule.id ? (
+                  form(rule)
+                ) : (
+                  <div className="py-3">
+                    <div className="flex min-h-6 items-center gap-3">
+                      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-0.5">
+                        <Switch
+                          checked={rule.enabled}
+                          onChange={(event) => {
+                            const enabled = event.target.checked;
+                            setRules(rules.map((r) => (r.id === rule.id ? { ...r, enabled } : r)));
+                          }}
+                        />
+                        <span className="min-w-0 break-words font-medium">{name}</span>
+                      </label>
+                      {custom && (
+                        <span className="flex shrink-0">
+                          <button
+                            type="button"
+                            aria-label={copy.edit(name)}
+                            title={copy.edit(name)}
+                            onClick={() => setEditing(rule.id)}
+                            className="btn-ghost h-7 w-7"
+                            style={{ padding: 0 }}
+                          >
+                            <PencilSimple size={14} weight="regular" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={copy.remove(name)}
+                            title={copy.remove(name)}
+                            onClick={() => {
+                              setRules(rules.filter((r) => r.id !== rule.id));
+                              addRef.current?.focus();
+                            }}
+                            className="btn-ghost h-7 w-7"
+                            style={{ padding: 0 }}
+                          >
+                            <Trash size={14} weight="regular" />
+                          </button>
+                        </span>
+                      )}
+                      {matchCount > 0 ? (
+                        <button
+                          type="button"
+                          aria-expanded={open}
+                          aria-controls={open ? samplesId : undefined}
+                          onClick={() => setExpanded(open ? null : rule.id)}
+                          className="btn-ghost shrink-0 tabular"
+                          style={{ height: 26, padding: "0 8px", fontSize: 12.5 }}
+                        >
+                          {copy.hits(number(matchCount))}
+                          <CaretDown size={10} weight="bold" className={open ? "rotate-180" : ""} />
+                        </button>
+                      ) : (
+                        <span className="shrink-0 px-2 text-[12.5px] tabular text-[var(--ink-muted)]">
+                          {rule.enabled ? copy.hits("0") : copy.off}
+                        </span>
+                      )}
+                    </div>
+                    <div className="pl-[42px]">
+                      <p className="m-0 break-words text-[12px] leading-[1.5] text-[var(--ink-muted)]">
+                        {describeConditions(rule.conditions, copy, number)}
+                      </p>
+                      {labels(rule)}
+                      {open && (
+                        <ul
+                          id={samplesId}
+                          aria-label={copy.samples(name)}
+                          className="m-0 mt-2 list-none p-0 font-mono-code text-[12px] leading-[1.7] text-[var(--ink-secondary)]"
+                        >
+                          {sampleRepos.map((repo) => (
+                            <li key={repo} className="break-all">
+                              {repo}
+                            </li>
+                          ))}
+                          {matchCount > sampleRepos.length && (
+                            <li className="text-[var(--ink-muted)]">
+                              {copy.more(number(matchCount - sampleRepos.length))}
+                            </li>
+                          )}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {editing === "new" ? (
+          form()
+        ) : (
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <button
+              ref={addRef}
+              type="button"
+              disabled={rules.length >= MAX_CURATION_RULES}
+              onClick={() => setEditing("new")}
+              className="btn-secondary"
+            >
+              <Plus size={13} weight="bold" />
+              {copy.add}
+            </button>
+            <span className="min-w-0 flex-1 basis-[200px] text-[12px] text-[var(--ink-muted)]">
+              {copy.saved}
+            </span>
+          </div>
+        )}
+      </div>
     </LibraryDialog>
   );
 }

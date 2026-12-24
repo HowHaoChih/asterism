@@ -363,7 +363,8 @@ describe("the rules dialog in the app", () => {
   async function openRules() {
     fireEvent.click(await screen.findByTestId("nav-library", {}, { timeout: 10_000 }));
     fireEvent.click(await screen.findByTestId("library-curation"));
-    await screen.findByTestId("library-curation-dialog");
+    // A lazy chunk: on a loaded machine the first import can outlast the default wait of one second.
+    await screen.findByTestId("library-curation-dialog", {}, { timeout: 10_000 });
   }
   async function addRule(name: string) {
     fireEvent.click(button("Add rule"));

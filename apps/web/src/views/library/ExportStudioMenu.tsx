@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarBlank,
   CaretDown,
   Copy,
   DownloadSimple,
   FileText,
+  Graph,
   IdentificationCard,
   ListStar,
   Notebook,
@@ -12,6 +13,7 @@ import {
 } from "@phosphor-icons/react";
 import { formatAwesomeMarkdown, type AppConfig, type SupportedLocale } from "@asterism/core";
 import { downloadTextFile } from "../../lib/download";
+import { lazyView } from "../../lib/lazyView";
 import {
   formatObsidianMarkdownBundle,
   formatWeeklySignalDigest,
@@ -28,6 +30,8 @@ import { AwesomeListDialog } from "./AwesomeListDialog";
 import type { LibraryEntry, Translate } from "./model";
 import { MENU_ITEM_CLASS, Popover } from "./Popover";
 
+const VaultExportHost = lazyView(() => import("./VaultExportHost").then((m) => m.VaultExportHost));
+
 /** All notes in one file. The comment before each note keeps its intended file name. */
 function joinObsidianFiles(files: readonly ObsidianFile[]): string {
   return files.map((file) => `<!-- file: ${file.filename} -->\n${file.content}`).join("\n");
@@ -39,6 +43,14 @@ const PACK_LABEL: Record<SupportedLocale, string> = {
   en: "Collection Pack: export or import…",
   ja: "コレクションパック（書き出し／読み込み）…",
   ko: "컬렉션 팩(내보내기/가져오기)…",
+};
+
+const VAULT_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "Obsidian / Logseq 知識庫（Vault）…",
+  "zh-CN": "Obsidian / Logseq 知识库（Vault）…",
+  en: "Obsidian / Logseq vault…",
+  ja: "Obsidian / Logseq 保管庫（Vault）…",
+  ko: "Obsidian / Logseq 보관함(Vault)…",
 };
 
 interface ExportStudioMenuProps {
@@ -74,6 +86,7 @@ export function ExportStudioMenu({
   const [includeSkipped, setIncludeSkipped] = useState(false);
   const [feedback, setFeedback] = useState<"copied" | "copyFailed" | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [buildingVault, setBuildingVault] = useState(false);
   const timerRef = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
 
@@ -249,6 +262,20 @@ export function ExportStudioMenu({
                 {tr(key)}
               </button>
             ))}
+            <button
+              type="button"
+              data-testid="library-notes-vault"
+              aria-haspopup="dialog"
+              disabled={entries.length === 0}
+              onClick={() => {
+                close();
+                setBuildingVault(true);
+              }}
+              className={MENU_ITEM_CLASS}
+            >
+              <Graph size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+              {VAULT_LABEL[locale]}
+            </button>
             {onOpenPack && (
               <button
                 type="button"
@@ -277,6 +304,17 @@ export function ExportStudioMenu({
           </>
         )}
       </Popover>
+      {buildingVault && (
+        <Suspense fallback={null}>
+          <VaultExportHost
+            tr={tr}
+            locale={locale}
+            entries={entries}
+            briefs={state.briefs}
+            onClose={() => setBuildingVault(false)}
+          />
+        </Suspense>
+      )}
       {generating && (
         <AwesomeListDialog
           tr={tr}

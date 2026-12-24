@@ -12,6 +12,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "re
 import { BookmarkSimple, CaretDown, CaretUp, Check, X } from "@phosphor-icons/react";
 import { useDialogFocus } from "../hooks/useDialogFocus";
 import { formatStars } from "../lib/format";
+import { StudyScheduleExportBar } from "./StudyScheduleExportBar";
 import type { ReadingQueueEntry, ReadingQueueStatus } from "../lib/readingQueue";
 
 /* -------------------------------------------------------------------------- */
@@ -646,6 +647,14 @@ export function ReadingQueueDrawer({
             </ul>
           )}
         </div>
+
+        {items.length > 0 && (
+          <StudyScheduleExportBar
+            items={items}
+            repoMetaByFullName={repoMetaByFullName}
+            locale={resolveReadingQueueLocale(locale)}
+          />
+        )}
 
         <div
           data-testid="reading-queue-footer"
