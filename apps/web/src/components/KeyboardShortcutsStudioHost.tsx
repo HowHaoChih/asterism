@@ -1,5 +1,5 @@
 import type { SupportedLocale } from "@asterism/core";
-import { isApplePlatform } from "./CommandPalette";
+import { isApplePlatform } from "../lib/platform";
 import { KeyboardShortcutsStudioModal } from "./KeyboardShortcutsStudioModal";
 
 export interface KeyboardShortcutsStudioHostProps {

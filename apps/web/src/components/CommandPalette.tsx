@@ -53,6 +53,7 @@ import { ghostExit } from "../lib/motion";
 import { highlightRanges, rankByAbbreviation } from "../lib/paletteFuzzy";
 import { clearPaletteHistory, readPaletteHistory, recordPaletteCommand } from "../lib/paletteHistory";
 import { PALETTE_STRINGS } from "../lib/paletteStrings";
+import { isApplePlatform, viewShortcutLabel } from "../lib/platform";
 import { localizeDemoNote } from "../store/demoLocale";
 import { UserAvatar } from "./UserAvatar";
 import "./commandPalette.css";
@@ -362,11 +363,6 @@ export function searchCommandPalette(
   return { recent: [], used: [], actions, studios: [], repos, tastemakers };
 }
 
-export function isApplePlatform(): boolean {
-  if (typeof navigator === "undefined") return false;
-  return /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
-}
-
 /** Cmd+K on Apple platforms, Ctrl+K elsewhere (so macOS keeps Ctrl+K "kill line"). */
 export function isPaletteShortcut(
   ev: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
@@ -374,10 +370,6 @@ export function isPaletteShortcut(
 ): boolean {
   if (ev.altKey || ev.shiftKey || ev.key.toLowerCase() !== "k") return false;
   return apple ? ev.metaKey && !ev.ctrlKey : ev.ctrlKey && !ev.metaKey;
-}
-
-export function paletteShortcutLabel(): string {
-  return isApplePlatform() ? "⌘K" : "Ctrl K";
 }
 
 const VIEW_ACTIONS = ["view:explore", "view:library", "view:people", "view:settings"] as const;
@@ -392,10 +384,9 @@ export function viewShortcutAction(
   return digit ? VIEW_ACTIONS[Number(digit) - 1] : null;
 }
 
-function viewShortcutLabel(id: PaletteActionId): string | null {
+function actionShortcutLabel(id: PaletteActionId): string | null {
   const position = (VIEW_ACTIONS as readonly string[]).indexOf(id) + 1;
-  if (position === 0) return null;
-  return isApplePlatform() ? `⌥${position}` : `Alt ${position}`;
+  return position === 0 ? null : viewShortcutLabel(position);
 }
 
 /** Leaves an inert fading copy of a dialog, so the real one can unmount at once. */
@@ -806,7 +797,7 @@ export function CommandPalette({
 
   const toActionOption = (action: PaletteAction): Option => {
     const Icon = ACTION_ICONS[action.id];
-    const shortcut = action.id === "shortcuts" ? "?" : viewShortcutLabel(action.id);
+    const shortcut = action.id === "shortcuts" ? "?" : actionShortcutLabel(action.id);
     return {
       key: action.id,
       run: () => {

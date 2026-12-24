@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import {
   ArrowsClockwise,
   Binoculars,
@@ -26,8 +26,9 @@ import {
 import { t, type MessageKey } from "../i18n";
 import { READING_QUEUE_LABEL, SIGNAL_WATCHLIST_LABEL } from "../lib/curationLabels";
 import { formatRelativeTime } from "../lib/format";
+import { isApplePlatform, paletteShortcutLabel, viewShortcutLabel } from "../lib/platform";
 import { AsterismLogo } from "./AsterismLogo";
-import { isApplePlatform, paletteShortcutLabel } from "./CommandPalette";
+import "./shell.css";
 
 const SEARCH_LABEL: Record<SupportedLocale, string> = {
   en: "Search",
@@ -52,6 +53,23 @@ const CANCEL_SYNC_LABEL: Record<SupportedLocale, string> = {
   "zh-CN": "取消同步",
   ja: "同期をキャンセル",
   ko: "동기화 취소",
+};
+
+/** Heading of the rail entries that open a panel instead of a view. */
+const FOLLOW_UP_LABEL: Record<SupportedLocale, string> = {
+  en: "Keep up",
+  "zh-TW": "持續關注",
+  "zh-CN": "持续关注",
+  ja: "継続チェック",
+  ko: "계속 살펴보기",
+};
+
+const SKIP_LABEL: Record<SupportedLocale, string> = {
+  en: "Skip to main content",
+  "zh-TW": "跳到主要內容",
+  "zh-CN": "跳到主要内容",
+  ja: "メインコンテンツへ移動",
+  ko: "본문으로 바로가기",
 };
 
 export type NavTab = "explore" | "library" | "people" | "settings";
@@ -97,9 +115,11 @@ const NAV_ITEMS: Array<{ id: NavTab; labelKey: MessageKey; icon: typeof Compass 
 
 /** `.btn-ghost` is unlayered, so its padding is reset inline (NO_PADDING) at each use. */
 const RAIL_ICON_BUTTON =
-  "btn-ghost h-7 w-7 shrink-0 [@media(hover:none)]:h-10 [@media(hover:none)]:w-10";
-/** Gives way below 390px, down to 32px, so the whole header fits a 320px screen. */
-const HEADER_ICON_BUTTON = "btn-ghost h-10 w-10 min-w-8";
+  "btn-ghost h-7 w-7 shrink-0 [@media(hover:none)]:h-11 [@media(hover:none)]:w-11";
+/** Four of these, the mark and the wordmark fit a 320px screen. */
+const TOPBAR_ICON_BUTTON = "btn-ghost h-11 w-11 shrink-0";
+const RAIL_ITEM =
+  "btn-press nav-item flex h-8 w-full cursor-pointer items-center gap-2.5 px-2.5 text-left text-[13px] [@media(hover:none)]:h-11";
 const NO_PADDING = { padding: 0 } as const;
 
 /** A nav counter; with `flashOnIncrease` it turns amber for a moment whenever it goes up. */
@@ -107,11 +127,14 @@ function NavCount({
   value,
   max = Infinity,
   flashOnIncrease,
+  signal = false,
 }: {
   value: number;
   /** Larger values show as "99+". */
   max?: number;
   flashOnIncrease: boolean;
+  /** Something new is waiting, so the number is drawn in the signal colour. */
+  signal?: boolean;
 }) {
   const [seen, setSeen] = useState({ value, flashes: 0 });
   if (seen.value !== value) {
@@ -124,7 +147,7 @@ function NavCount({
       // A new key restarts the flash when several repositories are saved in a row.
       key={seen.flashes}
       className={`tabular text-[11.5px] font-[450] ${seen.flashes > 0 ? "count-flash" : ""}`}
-      style={{ color: "var(--ink-muted)" }}
+      style={{ color: signal ? "var(--starlight-ink)" : "var(--ink-muted)" }}
     >
       {value > max ? `${max}+` : value}
     </span>
@@ -169,6 +192,68 @@ function OrbitRing({ completed, total }: { completed: number; total: number }) {
   );
 }
 
+/** First stop of the Tab key: goes past the navigation, into the page. */
+export function SkipLink({
+  locale,
+  target,
+}: {
+  locale: SupportedLocale;
+  target: RefObject<HTMLElement | null>;
+}) {
+  return (
+    <a
+      href="#main"
+      data-app-chrome
+      data-testid="skip-to-main"
+      className="skip-link"
+      onClick={(ev) => {
+        // The app has no URL state, so the fragment stays out of the address and the history.
+        ev.preventDefault();
+        target.current?.focus({ preventScroll: true });
+      }}
+    >
+      {SKIP_LABEL[locale]}
+    </a>
+  );
+}
+
+/** A rail entry that opens a panel over the current view. */
+function RailTool({
+  testId,
+  icon: Icon,
+  label,
+  onOpen,
+  ...count
+}: {
+  testId: string;
+  icon: typeof Compass;
+  label: string;
+  onOpen: () => void;
+  value: number;
+  max?: number;
+  signal?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      aria-haspopup="dialog"
+      onClick={onOpen}
+      className={`${RAIL_ITEM} row-interactive`}
+    >
+      <Icon
+        size={17}
+        weight="regular"
+        aria-hidden="true"
+        className="shrink-0"
+        style={{ color: "var(--ink-muted)" }}
+      />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <NavCount {...count} flashOnIncrease />
+    </button>
+  );
+}
+
 export function Sidebar({
   active,
   onSelect,
@@ -192,6 +277,7 @@ export function Sidebar({
   locale,
   onSetUiLanguage,
 }: SidebarProps) {
+  const followUpId = useId();
   const isSyncing = syncProgress.phase === "running";
   const hasSyncError = Boolean(syncError) && !isSyncing;
   const relativeSync = formatRelativeTime(lastSyncedAt, locale);
@@ -232,7 +318,7 @@ export function Sidebar({
       <aside
         data-app-chrome
         aria-label="Asterism"
-        className="hidden md:flex md:w-[232px] md:shrink-0 md:flex-col md:justify-between"
+        className="shell-rail hidden md:flex md:w-[232px] md:shrink-0 md:flex-col md:justify-between"
       >
         <div className="min-h-0 overflow-y-auto px-2.5 py-3">
           <div className="mb-2.5 flex h-11 items-center gap-2 pl-2 pr-1" style={{ color: "var(--ink)" }}>
@@ -267,7 +353,7 @@ export function Sidebar({
               data-testid="open-command-palette"
               onClick={onOpenSearch}
               aria-keyshortcuts={searchKeys}
-              className="btn-press search-well flex h-[34px] min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-sm)] pl-2.5 pr-1.5 text-[12.5px]"
+              className="btn-press search-well flex h-[34px] [@media(hover:none)]:h-11 min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-sm)] pl-2.5 pr-1.5 text-[12.5px]"
             >
               <span className="flex min-w-0 items-center gap-2.5">
                 <MagnifyingGlass size={14} weight="regular" className="mx-px shrink-0" />
@@ -285,7 +371,7 @@ export function Sidebar({
                 aria-haspopup="dialog"
                 aria-label={QUICK_CAPTURE_LABEL[locale]}
                 title={QUICK_CAPTURE_LABEL[locale]}
-                className="btn-ghost h-[34px] w-[34px] shrink-0"
+                className="btn-ghost h-[34px] w-[34px] shrink-0 [@media(hover:none)]:h-11 [@media(hover:none)]:w-11"
                 style={NO_PADDING}
               >
                 <Plus size={15} weight="regular" aria-hidden="true" />
@@ -294,7 +380,7 @@ export function Sidebar({
           </div>
 
           {/* Primary 4 Views */}
-          <nav className="space-y-0.5" aria-label={t(locale, "nav.mainAria")}>
+          <nav className="shell-nav space-y-0.5" aria-label={t(locale, "nav.mainAria")}>
             {NAV_ITEMS.map((item, position) => {
               const Icon = item.icon;
               const isActive = active === item.id;
@@ -315,13 +401,13 @@ export function Sidebar({
                   onClick={(ev) => onSelect(item.id, ev.detail > 0)}
                   aria-current={isActive ? "page" : undefined}
                   aria-keyshortcuts={`Alt+${position + 1}`}
-                  className={`btn-press nav-item flex h-8 w-full cursor-pointer items-center gap-2.5 px-2.5 text-left text-[13px] [@media(hover:none)]:h-10 ${
-                    isActive ? "" : "row-interactive"
-                  }`}
+                  title={`${t(locale, item.labelKey)} (${viewShortcutLabel(position + 1)})`}
+                  className={`${RAIL_ITEM} ${isActive ? "" : "row-interactive"}`}
                 >
                   <Icon
                     size={17}
                     weight={isActive ? "fill" : "regular"}
+                    aria-hidden="true"
                     className="shrink-0"
                     style={{ color: isActive ? "currentColor" : "var(--ink-muted)" }}
                   />
@@ -332,43 +418,32 @@ export function Sidebar({
             })}
           </nav>
 
-          {onOpenReadingQueue && (
-            <button
-              type="button"
-              data-testid="open-reading-queue"
-              aria-haspopup="dialog"
-              onClick={onOpenReadingQueue}
-              className="btn-press nav-item row-interactive mt-3 flex h-8 w-full cursor-pointer items-center gap-2.5 px-2.5 text-left text-[13px] [@media(hover:none)]:h-10"
-            >
-              <BookOpen
-                size={17}
-                weight="regular"
-                aria-hidden="true"
-                className="shrink-0"
-                style={{ color: "var(--ink-muted)" }}
-              />
-              <span className="min-w-0 flex-1 truncate">{READING_QUEUE_LABEL[locale]}</span>
-              <NavCount value={readingQueueCount} flashOnIncrease />
-            </button>
-          )}
-          {onOpenWatchlist && (
-            <button
-              type="button"
-              data-testid="open-signal-watchlist"
-              aria-haspopup="dialog"
-              onClick={onOpenWatchlist}
-              className="btn-press nav-item row-interactive mt-0.5 flex h-8 w-full cursor-pointer items-center gap-2.5 px-2.5 text-left text-[13px] [@media(hover:none)]:h-10"
-            >
-              <Binoculars
-                size={17}
-                weight="regular"
-                aria-hidden="true"
-                className="shrink-0"
-                style={{ color: "var(--ink-muted)" }}
-              />
-              <span className="min-w-0 flex-1 truncate">{SIGNAL_WATCHLIST_LABEL[locale]}</span>
-              <NavCount value={unreadAlertCount} max={99} flashOnIncrease />
-            </button>
+          {(onOpenReadingQueue || onOpenWatchlist) && (
+            <div role="group" aria-labelledby={followUpId} className="mt-5 space-y-0.5">
+              <p id={followUpId} className="rail-group-label">
+                {FOLLOW_UP_LABEL[locale]}
+              </p>
+              {onOpenReadingQueue && (
+                <RailTool
+                  testId="open-reading-queue"
+                  icon={BookOpen}
+                  label={READING_QUEUE_LABEL[locale]}
+                  onOpen={onOpenReadingQueue}
+                  value={readingQueueCount}
+                />
+              )}
+              {onOpenWatchlist && (
+                <RailTool
+                  testId="open-signal-watchlist"
+                  icon={Binoculars}
+                  label={SIGNAL_WATCHLIST_LABEL[locale]}
+                  onOpen={onOpenWatchlist}
+                  value={unreadAlertCount}
+                  max={99}
+                  signal
+                />
+              )}
+            </div>
           )}
         </div>
 
@@ -469,7 +544,7 @@ export function Sidebar({
                 aria-label={t(locale, "sidebar.uiLanguageAria")}
                 value={locale}
                 onChange={(e) => onSetUiLanguage(normalizeLocale(e.target.value, locale))}
-                className="h-7 w-full cursor-pointer appearance-none rounded-[var(--radius-sm)] border-0 bg-transparent pl-[30px] pr-6 text-[12px] font-medium hover:bg-[var(--surface-active)] [@media(hover:none)]:h-10"
+                className="h-7 w-full cursor-pointer appearance-none rounded-[var(--radius-sm)] border-0 bg-transparent pl-[30px] pr-6 text-[12px] font-medium hover:bg-[var(--surface-active)] [@media(hover:none)]:h-11"
                 style={{ color: "inherit" }}
               >
                 {LOCALE_OPTIONS.map((opt) => (
@@ -520,143 +595,128 @@ export function Sidebar({
         </div>
       </aside>
 
-      {/* Mobile Compact Translucent Header */}
-      <header
-        data-app-chrome
-        className="sticky-chrome flex md:hidden items-center justify-between gap-1 border-b py-1 pl-3.5 pr-1.5 sticky top-0 z-20"
-        style={{ borderColor: "var(--divider)" }}
-      >
-        <div className="flex items-center gap-2 shrink-0" style={{ color: "var(--ink)" }}>
-          <AsterismLogo size={20} title="Asterism" />
-          <span
-            aria-hidden="true"
-            className="hidden text-[14px] font-semibold tracking-[-0.015em] min-[480px]:inline"
-            style={{ color: "var(--ink)" }}
-          >
+      {/* Below 768px: a top bar with the tools and a tab bar with the views, one banner for both */}
+      <header data-app-chrome className="contents md:hidden">
+        <div className="shell-topbar" data-testid="shell-topbar">
+          <AsterismLogo size={20} />
+          <span className="mr-auto text-[14.5px] font-semibold leading-none tracking-[-0.022em]">
             Asterism
           </span>
-          <button
-            type="button"
-            data-testid="open-command-palette-mobile"
-            onClick={onOpenSearch}
-            className={`${HEADER_ICON_BUTTON} shrink-0`}
-            style={NO_PADDING}
-            aria-label={searchLabel}
-            aria-keyshortcuts={searchKeys}
-            title={`${searchLabel} (${paletteShortcutLabel()})`}
-          >
-            <MagnifyingGlass size={16} weight="regular" />
-          </button>
+          <div className="flex shrink-0 items-center">
+            <button
+              type="button"
+              data-testid="open-command-palette-mobile"
+              onClick={onOpenSearch}
+              className={TOPBAR_ICON_BUTTON}
+              style={NO_PADDING}
+              aria-label={searchLabel}
+              aria-keyshortcuts={searchKeys}
+              title={`${searchLabel} (${paletteShortcutLabel()})`}
+            >
+              <MagnifyingGlass size={18} weight="regular" />
+            </button>
+            {/* The native select lies, invisible, over its icon */}
+            <span
+              className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--ink-secondary)] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[var(--accent)]"
+              title={t(locale, "sidebar.uiLanguageAria")}
+            >
+              <Globe size={18} weight="regular" aria-hidden="true" />
+              <select
+                aria-label={t(locale, "sidebar.uiLanguageAria")}
+                value={locale}
+                onChange={(e) => onSetUiLanguage(normalizeLocale(e.target.value, locale))}
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              >
+                {LOCALE_OPTIONS.map((opt) => (
+                  <option
+                    key={opt.code}
+                    value={opt.code}
+                    style={{
+                      background: "var(--surface-elevated)",
+                      color: "var(--ink)",
+                    }}
+                  >
+                    {opt.nativeLabel}
+                  </option>
+                ))}
+              </select>
+            </span>
+            {/* Cancel takes the place of sync, so the bar keeps its four controls. */}
+            {isSyncing && onCancelSync ? (
+              <button
+                key="cancel-sync"
+                type="button"
+                data-testid="cancel-sync-mobile"
+                onClick={cancelFrom(mobileSyncRef)}
+                className={`${TOPBAR_ICON_BUTTON} relative`}
+                style={NO_PADDING}
+                aria-label={cancelLabel}
+                title={cancelLabel}
+              >
+                <CircleNotch
+                  size={22}
+                  weight="regular"
+                  aria-hidden="true"
+                  className="absolute motion-safe:animate-spin"
+                />
+                <X size={11} weight="bold" aria-hidden="true" />
+              </button>
+            ) : (
+              <button
+                key="sync"
+                ref={mobileSyncRef}
+                type="button"
+                disabled={isSyncing}
+                onClick={onSync}
+                className={TOPBAR_ICON_BUTTON}
+                style={hasSyncError ? { ...NO_PADDING, color: "var(--status-danger)" } : NO_PADDING}
+                aria-label={syncButtonLabel}
+                title={hasSyncError ? syncText : syncButtonLabel}
+              >
+                <ArrowsClockwise
+                  size={18}
+                  weight="regular"
+                  className={isSyncing ? "motion-safe:animate-spin" : ""}
+                />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className={TOPBAR_ICON_BUTTON}
+              style={NO_PADDING}
+              aria-label={t(locale, "sidebar.toggleThemeAria")}
+            >
+              {theme === "dark" ? (
+                <Sun size={18} weight="regular" />
+              ) : (
+                <Moon size={18} weight="regular" />
+              )}
+            </button>
+          </div>
         </div>
-        {/* Icons only on phones: with labels, the last actions sat past the right edge */}
-        <div className="flex min-w-0 items-center sm:gap-0.5">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = active === item.id;
+        <nav
+          data-testid="shell-tabbar"
+          className="shell-nav shell-tabbar"
+          aria-label={t(locale, "nav.mainAria")}
+        >
+          {NAV_ITEMS.map(({ id, labelKey, icon: Icon }) => {
+            const isActive = active === id;
             return (
               <button
-                key={item.id}
+                key={id}
                 type="button"
-                data-testid={`nav-${item.id}-mobile`}
-                onClick={(ev) => onSelect(item.id, ev.detail > 0)}
+                data-testid={`nav-${id}-mobile`}
+                onClick={(ev) => onSelect(id, ev.detail > 0)}
                 aria-current={isActive ? "page" : undefined}
-                title={t(locale, item.labelKey)}
-                className="btn-press relative inline-flex h-10 cursor-pointer items-center justify-center whitespace-nowrap px-2 text-[12px] font-medium max-sm:w-10 max-sm:min-w-8 max-sm:px-0 sm:shrink-0"
-                style={{
-                  borderRadius: "var(--radius-sm)",
-                  background: isActive ? "var(--surface-active)" : "transparent",
-                  color: isActive ? "var(--ink)" : "var(--ink-muted)",
-                }}
+                className="btn-press shell-tab"
               >
-                <Icon
-                  size={18}
-                  weight={isActive ? "fill" : "regular"}
-                  aria-hidden="true"
-                  className="sm:hidden"
-                />
-                <span className="max-sm:sr-only">{t(locale, item.labelKey)}</span>
+                <Icon size={20} weight={isActive ? "fill" : "regular"} aria-hidden="true" />
+                <span className="shell-tab-label">{t(locale, labelKey)}</span>
               </button>
             );
           })}
-          {/* On phones the native select lies, invisible, over its icon */}
-          <span
-            className="relative inline-flex h-10 items-center justify-center rounded-[var(--radius-sm)] text-[var(--ink-secondary)] max-sm:w-10 max-sm:min-w-8 max-sm:focus-within:outline-2 max-sm:focus-within:outline-[var(--accent)] sm:shrink-0"
-            title={t(locale, "sidebar.uiLanguageAria")}
-          >
-            <Globe size={16} weight="regular" aria-hidden="true" className="sm:hidden" />
-            <select
-              aria-label={t(locale, "sidebar.uiLanguageAria")}
-              value={locale}
-              onChange={(e) => onSetUiLanguage(normalizeLocale(e.target.value, locale))}
-              className="btn-ghost cursor-pointer px-1.5 py-1 text-[11.5px] max-sm:absolute max-sm:inset-0 max-sm:h-full max-sm:w-full max-sm:opacity-0"
-            >
-              {LOCALE_OPTIONS.map((opt) => (
-                <option
-                  key={opt.code}
-                  value={opt.code}
-                  style={{
-                    background: "var(--surface-elevated)",
-                    color: "var(--ink)",
-                  }}
-                >
-                  {opt.shortLabel}
-                </option>
-              ))}
-            </select>
-          </span>
-          {/* The header has no room for a ninth control, so cancel takes the place of sync. */}
-          {isSyncing && onCancelSync ? (
-            <button
-              key="cancel-sync"
-              type="button"
-              data-testid="cancel-sync-mobile"
-              onClick={cancelFrom(mobileSyncRef)}
-              className={`${HEADER_ICON_BUTTON} relative`}
-              style={NO_PADDING}
-              aria-label={cancelLabel}
-              title={cancelLabel}
-            >
-              <CircleNotch
-                size={22}
-                weight="regular"
-                aria-hidden="true"
-                className="absolute motion-safe:animate-spin"
-              />
-              <X size={11} weight="bold" aria-hidden="true" />
-            </button>
-          ) : (
-            <button
-              key="sync"
-              ref={mobileSyncRef}
-              type="button"
-              disabled={isSyncing}
-              onClick={onSync}
-              className={HEADER_ICON_BUTTON}
-              style={NO_PADDING}
-              aria-label={syncButtonLabel}
-              title={syncButtonLabel}
-            >
-              <ArrowsClockwise
-                size={16}
-                weight="regular"
-                className={isSyncing ? "motion-safe:animate-spin" : ""}
-              />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            className={HEADER_ICON_BUTTON}
-            style={NO_PADDING}
-            aria-label={t(locale, "sidebar.toggleThemeAria")}
-          >
-            {theme === "dark" ? (
-              <Sun size={16} weight="regular" />
-            ) : (
-              <Moon size={16} weight="regular" />
-            )}
-          </button>
-        </div>
+        </nav>
       </header>
     </>
   );
