@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 /** The section index, the groups and the folding sections of the drawer, offline. */
 const LOCAL_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
 const GROUPS = ["overview", "context", "health", "decision", "practice", "sources"];
-const TOGGLES = ["vitality", "posture", "scorecard", "revisit", "blueprint", "stack-manifest"];
+const TOGGLES = ["vitality", "posture", "scorecard", "revisit", "blueprint", "stack-manifest", "release-notes"];
 
 async function blockNetwork(page: Page) {
   await page.route("**/*", (route) => {
