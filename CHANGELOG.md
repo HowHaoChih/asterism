@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### Evaluate & Contribute
 
 - Vitality grade from A+ to F and a supply-chain check in the deep-reading drawer, each with the
-  reasons behind it.
+  reasons behind it. The supply-chain check also reads whether GitHub reports a security policy.
 - Decision scorecard with four weight presets and export as an architecture decision record (ADR), in
   the comparison dialog and in the drawer. Kept projects can get a date to review the decision.
 - Matching of `package.json`, `Cargo.toml`, `pyproject.toml` and `go.mod` with your library, and export
@@ -72,8 +72,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `Page Up` and `Page Down`.
 - The Library toolbar and filters stay on screen, and turning on a filter no longer moves the list.
 - Navigation, drawer, command palette and Library controls have touch targets of at least 44 px.
-- Sync also stores a repository's website, forks, open issues and fork parent. Existing libraries
-  receive these with the next syncs that use a GitHub token, up to 400 repositories at a time.
+- Sync also stores a repository's website, forks, open issues, fork parent and whether GitHub reports
+  a security policy. Existing libraries receive these with the next syncs that use a GitHub token,
+  up to 400 repositories at a time.
 
 ### Performance
 
@@ -110,8 +111,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The reading queue, review progress, reading log, watchlist and other device-only records stay on
   the device. Neither the JSON backup nor Gist sync includes them.
-- The supply-chain check cannot read security policies or advisories yet, so it always asks you to
-  check both. Scores are a starting point, not a security audit or legal advice.
+- The supply-chain check cannot read open security advisories, because GitHub shows their count only
+  to maintainers, so that check always warns. A missing security policy fails its check, and a policy
+  not yet answered by the sync only warns. Scores are a starting point, not a security audit or legal
+  advice.
 - Release intervals need a GitHub token. Without one, Release Radar only knows the latest release.
 
 ## [0.1.0] - 2026-12-24

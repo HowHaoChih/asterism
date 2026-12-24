@@ -193,7 +193,7 @@ The Star Manager turns the merged set of *all* GitHub Stars and the Asterism col
 
 | Module | Responsibility |
 | --- | --- |
-| `graphql.ts` | Batches avatar and repository metadata through the GitHub GraphQL API (`GRAPHQL_BATCH_SIZE = 40`, hydration capped at `DEFAULT_HYDRATE_MAX_REPOS = 400`), keeps a freshness patch per repository, and detects repos that broke out of their usual star band. |
+| `graphql.ts` | Batches avatar and repository metadata through the GitHub GraphQL API (`GRAPHQL_BATCH_SIZE = 40`, hydration capped at `DEFAULT_HYDRATE_MAX_REPOS = 400`), keeps a freshness patch per repository including `hasSecurityPolicy` (`isSecurityPolicyEnabled`), asks for the policy alone on repositories whose other fields came from REST, and detects repos that broke out of their usual star band. |
 | `embeddings.ts` | Computes local semantic vectors (sparse feature vectors with IDF weights, or dense vectors from an Ollama embedding endpoint), ranks similar repositories by cosine similarity, and clusters tools that belong together. No embedding leaves the machine. |
 | `smartLists.ts` | Declarative rules for dynamic lists (untagged, recently active, my toolbox, want to try, with notes, stale, archived) plus the per-repository usage stage (`inbox`, `want-to-try`, `using`, `reference`) and list counting. |
 | `autoTagger.ts` | Deterministic tag rules first (`topic`, `language`, `description`, `name`, `curated-list` evidence), optional LLM tagging in batches of `AUTO_TAG_LLM_BATCH_SIZE = 10`, tag canonicalization against the existing vocabulary, and cancellable progress. |
@@ -249,7 +249,7 @@ The engines below share one contract. They are pure TypeScript without DOM or I/
 
 Most of these engines only read data that is already stored. Four features send requests, all through the existing `GitHubClient` and only to `api.github.com`: Contribution Radar searches issues and repositories, Taste Twin can read the public stars of an account, the Star Lists import can read the reader's own lists, and the release notes section reads the latest releases of one project once it is opened. The sync budget reads `GET /rate_limit` once its section is opened. The token stays inside the store and never reaches a dialog.
 
-Two limits are deliberate. The supply-chain check has no data on security policies or advisories, so both always ask for a manual check and the verdict never reads "Ready to adopt". The scores are heuristics over public metadata and replace neither a security audit nor legal advice.
+Two limits are deliberate. The supply-chain check knows whether GitHub reports a security policy: a missing policy fails that check and an unknown one warns, while open security advisories stay unqueried because GitHub shows their count only to maintainers. The advisory check therefore always warns, and even "Ready to adopt" (no failed check and at most one warning) does not mean the project is free of vulnerabilities. The scores are heuristics over public metadata and replace neither a security audit nor legal advice.
 
 ## 5. Hybrid Deterministic + Agentic Design
 
