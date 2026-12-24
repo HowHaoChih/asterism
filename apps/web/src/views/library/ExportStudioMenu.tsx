@@ -5,6 +5,7 @@ import {
   Copy,
   DownloadSimple,
   FileText,
+  Globe,
   Graph,
   IdentificationCard,
   ListStar,
@@ -32,6 +33,10 @@ import { MENU_ITEM_CLASS, Popover } from "./Popover";
 
 const VaultExportHost = lazyView(() => import("./VaultExportHost").then((m) => m.VaultExportHost));
 
+const ShowcaseHtmlHost = lazyView(() =>
+  import("./ShowcaseHtmlHost").then((m) => m.ShowcaseHtmlHost),
+);
+
 /** All notes in one file. The comment before each note keeps its intended file name. */
 function joinObsidianFiles(files: readonly ObsidianFile[]): string {
   return files.map((file) => `<!-- file: ${file.filename} -->\n${file.content}`).join("\n");
@@ -51,6 +56,14 @@ const VAULT_LABEL: Record<SupportedLocale, string> = {
   en: "Obsidian / Logseq vault…",
   ja: "Obsidian / Logseq 保管庫（Vault）…",
   ko: "Obsidian / Logseq 보관함(Vault)…",
+};
+
+const SHOWCASE_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "靜態策展網頁（HTML Showcase）…",
+  "zh-CN": "静态策展网页（HTML Showcase）…",
+  en: "Static web page (HTML showcase)…",
+  ja: "静的ウェブページ（HTML ショーケース）…",
+  ko: "정적 웹 페이지(HTML 쇼케이스)…",
 };
 
 interface ExportStudioMenuProps {
@@ -87,6 +100,7 @@ export function ExportStudioMenu({
   const [feedback, setFeedback] = useState<"copied" | "copyFailed" | null>(null);
   const [generating, setGenerating] = useState(false);
   const [buildingVault, setBuildingVault] = useState(false);
+  const [showcasing, setShowcasing] = useState(false);
   const timerRef = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
 
@@ -276,6 +290,20 @@ export function ExportStudioMenu({
               <Graph size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
               {VAULT_LABEL[locale]}
             </button>
+            <button
+              type="button"
+              data-testid="library-showcase-html"
+              aria-haspopup="dialog"
+              disabled={entries.length === 0}
+              onClick={() => {
+                close();
+                setShowcasing(true);
+              }}
+              className={MENU_ITEM_CLASS}
+            >
+              <Globe size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+              {SHOWCASE_LABEL[locale]}
+            </button>
             {onOpenPack && (
               <button
                 type="button"
@@ -312,6 +340,17 @@ export function ExportStudioMenu({
             entries={entries}
             briefs={state.briefs}
             onClose={() => setBuildingVault(false)}
+          />
+        </Suspense>
+      )}
+      {showcasing && (
+        <Suspense fallback={null}>
+          <ShowcaseHtmlHost
+            locale={locale}
+            entries={entries}
+            repos={state.repos}
+            me={me}
+            onClose={() => setShowcasing(false)}
           />
         </Suspense>
       )}

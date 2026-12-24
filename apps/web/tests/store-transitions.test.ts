@@ -656,6 +656,18 @@ describe("import/export transitions", () => {
 });
 
 describe("demo-to-live cleanup, dedupe & sync diff", () => {
+  it("remembers the parent of a fork that the star list came back without", () => {
+    const sync = (state: AsterismState, patch: Partial<Repo>) =>
+      applySyncResult(state, {
+        newEvents: [],
+        updatedRepos: { "x/y": { ...repo("x/y"), ...patch } },
+        userOrgs: {},
+      });
+    const known = sync(demo(), { isFork: true, parentFullName: "up/y" });
+    expect(sync(known, { isFork: true }).repos["x/y"].parentFullName).toBe("up/y");
+    expect(sync(known, { isFork: false }).repos["x/y"].parentFullName).toBeUndefined();
+  });
+
   it("clears demo-origin data when staying in demo syncs into live mode", () => {
     const base = demo();
     expect(base.events.length).toBeGreaterThan(0);

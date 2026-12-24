@@ -616,7 +616,11 @@ export function applySyncResult(
   const mergedRepos: Record<string, Repo> = { ...base.repos };
   for (const [key, repo] of Object.entries(updatedRepos)) {
     const canonicalKey = canonicalRepoKeys.get(key.trim().toLowerCase()) ?? key;
-    mergedRepos[canonicalKey] = { ...repo, fullName: canonicalKey };
+    const next = { ...repo, fullName: canonicalKey };
+    // The list of stars tells that a repository is a fork, but never of which one.
+    const parent = base.repos[canonicalKey]?.parentFullName;
+    if (next.isFork && !next.parentFullName && parent) next.parentFullName = parent;
+    mergedRepos[canonicalKey] = next;
   }
   // Events must keep pointing at the same repo key the catalog uses, otherwise lookups
   // by repo name silently miss the metadata.

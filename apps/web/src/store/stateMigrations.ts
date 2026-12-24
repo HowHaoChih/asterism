@@ -404,6 +404,9 @@ function normalizeConfig(value: unknown): StarSyncConfig {
   };
 }
 
+const isCount = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
+
 function normalizeRepo(value: unknown, fallbackFullName: string): Repo | null {
   if (!isPlainRecord(value)) return null;
   const fullName =
@@ -422,6 +425,13 @@ function normalizeRepo(value: unknown, fallbackFullName: string): Repo | null {
     archived: asBoolean(value.archived, false),
     htmlUrl: asString(value.htmlUrl, `https://github.com/${fullName}`),
     ...(typeof value.license === "string" && value.license ? { license: value.license } : {}),
+    ...(typeof value.homepage === "string" ? { homepage: value.homepage } : {}),
+    ...(isCount(value.forks) ? { forks: value.forks } : {}),
+    ...(isCount(value.openIssues) ? { openIssues: value.openIssues } : {}),
+    ...(typeof value.isFork === "boolean" ? { isFork: value.isFork } : {}),
+    ...(typeof value.parentFullName === "string" && value.parentFullName
+      ? { parentFullName: value.parentFullName }
+      : {}),
   };
 }
 

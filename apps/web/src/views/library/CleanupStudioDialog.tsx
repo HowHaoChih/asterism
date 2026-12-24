@@ -35,6 +35,8 @@ const LibraryHealthTab = lazyView(() =>
   import("./LibraryHealthTab").then((m) => m.LibraryHealthTab),
 );
 
+const ForkAuditTab = lazyView(() => import("./ForkAuditTab").then((m) => m.ForkAuditTab));
+
 const ChangelogTab = lazyView(() => import("./ChangelogTab").then((m) => m.ChangelogTab));
 
 /** Not localized: the same tag whatever the language of the interface. */
@@ -54,7 +56,7 @@ const SCAN_SLICE_MS = 12;
 // ---------------------------------------------------------------------------
 
 type Category = "archived" | "stale" | "duplicate";
-type View = "suggestions" | "report" | "changelog";
+type View = "suggestions" | "report" | "duplicates" | "changelog";
 type RemovalKind = "library" | "github" | "both";
 
 interface Copy {
@@ -90,7 +92,12 @@ interface Copy {
 
 const COPY: Record<SupportedLocale, Copy> = {
   en: {
-    view: { suggestions: "Suggestions", report: "Health check", changelog: "Changes and license risks" },
+    view: {
+      suggestions: "Suggestions",
+      report: "Health check",
+      duplicates: "Forks and duplicates",
+      changelog: "Changes and license risks",
+    },
     overlap: "Overlapping",
     overlapScanning: "Looking for overlapping groups…",
     dismissed: "Dismissed the group",
@@ -136,7 +143,12 @@ const COPY: Record<SupportedLocale, Copy> = {
     needsToken: "Add a GitHub token that may change stars in Settings.",
   },
   "zh-TW": {
-    view: { suggestions: "清理建議", report: "健康體檢", changelog: "館藏異動與授權風險" },
+    view: {
+      suggestions: "清理建議",
+      report: "健康體檢",
+      duplicates: "重複與 Fork 稽核",
+      changelog: "館藏異動與授權風險",
+    },
     overlap: "同質重疊",
     overlapScanning: "正在尋找同質重疊的群組…",
     dismissed: "已忽略群組",
@@ -182,7 +194,12 @@ const COPY: Record<SupportedLocale, Copy> = {
     needsToken: "請先在設定中加入可變更星標的 GitHub 權杖。",
   },
   "zh-CN": {
-    view: { suggestions: "清理建议", report: "健康体检", changelog: "馆藏变动与许可证风险" },
+    view: {
+      suggestions: "清理建议",
+      report: "健康体检",
+      duplicates: "重复与 Fork 审计",
+      changelog: "馆藏变动与许可证风险",
+    },
     overlap: "同质重叠",
     overlapScanning: "正在查找同质重叠的分组…",
     dismissed: "已忽略分组",
@@ -228,7 +245,12 @@ const COPY: Record<SupportedLocale, Copy> = {
     needsToken: "请先在设置中添加可更改星标的 GitHub 令牌。",
   },
   ja: {
-    view: { suggestions: "整理候補", report: "健全度チェック", changelog: "変更とライセンスリスク" },
+    view: {
+      suggestions: "整理候補",
+      report: "健全度チェック",
+      duplicates: "重複とフォーク",
+      changelog: "変更とライセンスリスク",
+    },
     overlap: "重複グループ",
     overlapScanning: "重複グループを検索中…",
     dismissed: "グループを無視しました",
@@ -274,7 +296,12 @@ const COPY: Record<SupportedLocale, Copy> = {
     needsToken: "スターを変更できる GitHub トークンを設定で追加してください。",
   },
   ko: {
-    view: { suggestions: "정리 제안", report: "건강 진단", changelog: "변경 및 라이선스 위험" },
+    view: {
+      suggestions: "정리 제안",
+      report: "건강 진단",
+      duplicates: "중복 및 포크",
+      changelog: "변경 및 라이선스 위험",
+    },
     overlap: "중복 묶음",
     overlapScanning: "중복 묶음을 찾는 중…",
     dismissed: "묶음을 무시했습니다",
@@ -462,10 +489,62 @@ const CATEGORIES = [
   { id: "duplicate", icon: CopyIcon, color: "var(--signal-accent)" },
 ] as const satisfies ReadonlyArray<{ id: Category; icon: unknown; color: string }>;
 
-const VIEWS = ["suggestions", "report", "changelog"] as const satisfies readonly View[];
+const VIEWS = ["suggestions", "report", "duplicates", "changelog"] as const satisfies readonly View[];
 
 const ACTION = { height: 28, padding: "0 9px", fontSize: 12 } as const;
 const ACTION_CLASS = "[@media(hover:none)]:min-h-10";
+
+/** The last question before something is removed. */
+function RemovalConfirm({
+  tr,
+  copy,
+  question,
+  working,
+  onCancel,
+  onConfirm,
+}: {
+  tr: Translate;
+  copy: Copy;
+  question: string;
+  working: boolean;
+  onCancel: (button: HTMLElement) => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div
+      role="alertdialog"
+      aria-label={question}
+      className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] px-3 py-2 text-[12.5px] shadow-[inset_0_0_0_1px_var(--status-danger)]"
+    >
+      <span className="min-w-0 flex-1 basis-[200px] [overflow-wrap:anywhere]">{question}</span>
+      <span className="inline-flex shrink-0 items-center gap-2">
+        {/* Focused first, so a second Enter or Space never removes anything. */}
+        <button
+          type="button"
+          autoFocus
+          disabled={working}
+          onClick={(event) => onCancel(event.currentTarget)}
+          className={`btn-ghost ${ACTION_CLASS}`}
+          style={ACTION}
+        >
+          {tr("library.cancel")}
+        </button>
+        <button
+          type="button"
+          // Not `disabled`: that would drop the focus while GitHub answers.
+          aria-disabled={working}
+          onClick={() => {
+            if (!working) onConfirm();
+          }}
+          className={`btn-secondary ${ACTION_CLASS}`}
+          style={{ ...ACTION, color: "var(--status-danger)" }}
+        >
+          {working ? copy.removing : copy.confirmAction}
+        </button>
+      </span>
+    </div>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Dialog
@@ -516,6 +595,8 @@ export function CleanupStudioDialog({
   const [chosen, setChosen] = useState<Category | "overlap" | null>(null);
   const [shown, setShown] = useState(PAGE_SIZE);
   const [view, setView] = useState<View>("suggestions");
+  /** The repository the audit is asked to remove, and the button that asked. */
+  const [retiring, setRetiring] = useState<{ entry: LibraryEntry; from: Element | null } | null>(null);
   /** `suggestion id + repository` of the open confirmation. */
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
@@ -610,10 +691,14 @@ export function CleanupStudioDialog({
     const active = document.activeElement;
     const index = list.findIndex(({ id }) => id === suggestionId);
     const row = listRef.current?.children[index];
-    if (row?.contains(active) || !active || active === document.body) returnTo.current = Math.max(0, index);
+    const asked = active?.closest('[role="alertdialog"]');
+    if (row?.contains(active) || asked || !active || active === document.body) {
+      returnTo.current = Math.max(0, index);
+    }
     setHistory((items) => [...items, item]);
     setMessage({ text: copy.done[item.kind](item.repo) });
     setConfirming(null);
+    setRetiring(null);
   };
 
   const reference = (suggestion: Suggestion, repo: string) => {
@@ -633,11 +718,14 @@ export function CleanupStudioDialog({
     finish({ key: nextKey.current++, kind: "keep", repo, id }, id);
   };
 
-  const dismiss = (clusterId: string) => {
+  const dismissOverlap = (clusterId: string) => {
     const cluster = found?.find(({ id }) => id === clusterId);
-    if (!cluster) return;
-    const id = overlapId(cluster);
-    const repo = cluster.members.map(({ fullName }) => fullName).join(" + ");
+    if (cluster) {
+      dismiss(overlapId(cluster), cluster.members.map(({ fullName }) => fullName).join(" + "));
+    }
+  };
+
+  const dismiss = (id: string, repo: string) => {
     setKeep(id, true);
     setHistory((items) => [...items, { key: nextKey.current++, kind: "dismiss", repo, id }]);
     setMessage({ text: `${copy.dismissed}: ${repo}` });
@@ -652,7 +740,7 @@ export function CleanupStudioDialog({
       tastemakers: getTastemakers(),
     });
 
-  const remove = async (suggestion: Suggestion, entry: LibraryEntry) => {
+  const remove = async (suggestionId: string, entry: LibraryEntry) => {
     const { fullName, star } = entry;
     setBusy((names) => new Set(names).add(fullName));
     setMessage({ text: "" });
@@ -679,7 +767,7 @@ export function CleanupStudioDialog({
       return;
     }
     if (star.fromAsterismKeep) onRemove(fullName);
-    finish({ key: nextKey.current++, kind: "remove", repo: fullName }, suggestion.id);
+    finish({ key: nextKey.current++, kind: "remove", repo: fullName }, suggestionId);
   };
 
   const undo = () => {
@@ -801,44 +889,18 @@ export function CleanupStudioDialog({
           )}
         </div>
         {asking && (
-          <div
-            role="alertdialog"
-            aria-label={question}
-            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] px-3 py-2 text-[12.5px] shadow-[inset_0_0_0_1px_var(--status-danger)]"
-          >
-            <span className="min-w-0 flex-1 basis-[200px] [overflow-wrap:anywhere]">{question}</span>
-            <span className="inline-flex shrink-0 items-center gap-2">
-              {/* Focused first, so a second Enter or Space never removes anything. */}
-              <button
-                type="button"
-                autoFocus
-                disabled={working}
-                onClick={(event) => {
-                  const row = event.currentTarget.closest("[data-repo]");
-                  setConfirming(null);
-                  requestAnimationFrame(() =>
-                    row?.querySelector<HTMLElement>("[data-remove]")?.focus(),
-                  );
-                }}
-                className={`btn-ghost ${ACTION_CLASS}`}
-                style={ACTION}
-              >
-                {tr("library.cancel")}
-              </button>
-              <button
-                type="button"
-                // Not `disabled`: that would drop the focus while GitHub answers.
-                aria-disabled={working}
-                onClick={() => {
-                  if (!working) void remove(suggestion, entry);
-                }}
-                className={`btn-secondary ${ACTION_CLASS}`}
-                style={{ ...ACTION, color: "var(--status-danger)" }}
-              >
-                {working ? copy.removing : copy.confirmAction}
-              </button>
-            </span>
-          </div>
+          <RemovalConfirm
+            tr={tr}
+            copy={copy}
+            question={question}
+            working={working}
+            onCancel={(button) => {
+              const row = button.closest("[data-repo]");
+              setConfirming(null);
+              requestAnimationFrame(() => row?.querySelector<HTMLElement>("[data-remove]")?.focus());
+            }}
+            onConfirm={() => void remove(suggestion.id, entry)}
+          />
         )}
       </div>
     );
@@ -885,15 +947,56 @@ export function CleanupStudioDialog({
       <TabList
         ariaLabel={title}
         activeId={view}
-        onSelect={setView}
+        onSelect={(next) => {
+          setView(next);
+          setRetiring(null);
+        }}
         panelIdPrefix="cleanup"
-        className="mb-4 flex gap-4 border-0 border-b border-solid border-[var(--divider)]"
+        className="mb-4 flex flex-wrap gap-x-4 border-0 border-b border-solid border-[var(--divider)]"
         items={VIEWS.map((id) => ({ id, label: copy.view[id] }))}
       />
       <div {...tabPanelProps("cleanup", view)}>
         {view === "report" ? (
           <Suspense fallback={null}>
             <LibraryHealthTab entries={entries} locale={locale} onRunAction={runHealthAction} />
+          </Suspense>
+        ) : view === "duplicates" ? (
+          <Suspense fallback={null}>
+            <ForkAuditTab
+              entries={entries}
+              repos={repos}
+              locale={locale}
+              dismissed={kept}
+              onInspect={(fullName) => {
+                onClose();
+                onOpen(fullName);
+              }}
+              onRetire={
+                onUnstarFromGithub &&
+                ((fullName) => {
+                  const entry = entries.find((item) => item.fullName === fullName);
+                  if (entry) setRetiring({ entry, from: document.activeElement });
+                })
+              }
+              onDismiss={dismiss}
+            />
+            {retiring && (
+              <div className="sticky bottom-0 bg-[var(--surface-elevated)] pb-1 pt-1">
+                <RemovalConfirm
+                  // A new question focuses its harmless answer again.
+                  key={retiring.entry.fullName}
+                  tr={tr}
+                  copy={copy}
+                  question={copy.confirm[removalKind(retiring.entry)](retiring.entry.fullName)}
+                  working={busy.has(retiring.entry.fullName)}
+                  onCancel={() => {
+                    setRetiring(null);
+                    if (retiring.from instanceof HTMLElement) retiring.from.focus();
+                  }}
+                  onConfirm={() => void remove("", retiring.entry)}
+                />
+              </div>
+            )}
           </Suspense>
         ) : view === "changelog" ? (
           <Suspense fallback={null}>
@@ -1034,7 +1137,7 @@ export function CleanupStudioDialog({
                       onClose();
                       onOpen(fullName);
                     }}
-                    onDismissCluster={dismiss}
+                    onDismissCluster={dismissOverlap}
                   />
                 </Suspense>
               ) : (

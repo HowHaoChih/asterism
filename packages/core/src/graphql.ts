@@ -101,7 +101,9 @@ export interface UsersMetadataResult extends GraphqlBatchReport {
  * `license: undefined` is set explicitly to clear a license that no longer applies.
  */
 export type RepoFreshnessPatch = Pick<Repo, "stars" | "archived" | "description" | "language"> &
-  Partial<Pick<Repo, "pushedAt" | "topics">> & { license: string | undefined };
+  Partial<
+    Pick<Repo, "pushedAt" | "topics" | "homepage" | "forks" | "openIssues" | "isFork" | "parentFullName">
+  > & { license: string | undefined };
 
 /** An established repository whose stars surged since it was last stored. */
 export interface RepoBreakout {
@@ -418,6 +420,12 @@ export async function fetchReposFreshnessBatch(
   description
   licenseInfo { spdxId }
   primaryLanguage { name }
+  homepageUrl
+  forkCount
+  isFork
+  parent { nameWithOwner }
+  issues(states: OPEN) { totalCount }
+  pullRequests(states: OPEN) { totalCount }
   repositoryTopics(first: ${TOPICS_PER_REPO}) { totalCount nodes { topic { name } } }
 }`,
     accept: (input, node) => {
@@ -434,6 +442,18 @@ export async function fetchReposFreshnessBatch(
       };
       const pushedAt = asText(node.pushedAt);
       if (pushedAt) patch.pushedAt = pushedAt;
+      if (node.homepageUrl !== undefined) patch.homepage = asText(node.homepageUrl);
+      const forks = asCount(node.forkCount);
+      if (forks !== undefined) patch.forks = forks;
+      const issues = asCount(asRecord(node.issues)?.totalCount);
+      const pulls = asCount(asRecord(node.pullRequests)?.totalCount);
+      // REST only knows the sum of both.
+      if (issues !== undefined && pulls !== undefined) patch.openIssues = issues + pulls;
+      if (typeof node.isFork === "boolean") {
+        patch.isFork = node.isFork;
+        // Also clears the parent of a fork that was detached from it.
+        patch.parentFullName = asText(asRecord(node.parent)?.nameWithOwner) || undefined;
+      }
 
       const topicPage = asRecord(node.repositoryTopics);
       if (Array.isArray(topicPage?.nodes)) {
