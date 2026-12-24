@@ -149,7 +149,8 @@ test("sections that load late take the place that was kept for them", async ({ p
   await blockNetwork(page);
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
-  await page.route(/\/src\/components\/\w+Section\.tsx/, async (route) => {
+  // Source files on the dev server, chunks in the production build.
+  await page.route(/\/src\/components\/\w+Section\.tsx|\/assets\/\w+Section-[\w-]+\.js/, async (route) => {
     await held;
     await route.continue();
   });
