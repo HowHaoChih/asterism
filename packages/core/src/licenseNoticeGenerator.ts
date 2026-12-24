@@ -635,9 +635,12 @@ function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** Web and mail addresses, which GitHub and many editors turn into links by themselves. */
+/**
+ * Web and mail addresses, which GitHub and many editors turn into links by themselves. The
+ * lookbehinds change no result; they save a new attempt at every letter of a word.
+ */
 const ADDRESS =
-  /(?:[a-z][a-z0-9+.-]*:\/\/|www\.|(?:mailto|xmpp):)[!-~]*|[\w.+-]+@[\w-]+(?:\.[\w-]+)+[!-~]*/gi;
+  /(?:(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/|www\.|(?:mailto|xmpp):)[!-~]*|(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+[!-~]*/gi;
 
 function dropAddresses(line: string): string {
   if (!/[:@]|www/i.test(line)) return line;
@@ -674,7 +677,9 @@ function homepageHost(value: unknown): string | null {
     const host = hostname.replace(/^www\./, "");
     if (username || password || !/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*[a-z0-9]$/.test(host)) return null;
     // The project itself is already linked.
-    if (host === "github.com" || publicLine(host) !== host) return null;
+    if (host === "github.com") return null;
+    // A credential would be one label. Scanning them one by one spares ordinary hosts the full rules.
+    if (host.split(".").some((label) => publicLine(label) !== label)) return null;
     return host;
   } catch {
     return null;

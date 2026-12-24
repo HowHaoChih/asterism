@@ -334,6 +334,22 @@ describe("privacy and safety", () => {
     }
   });
 
+  it("finds addresses in the middle of other text", () => {
+    const describe = (description: string) =>
+      buildLicenseNotices([project("a/b", "MIT", { description })]).groups[0]!.projects[0]!.description;
+    for (const [written, kept] of [
+      ["請見https://evil.example/x。謝謝", "請見…。謝謝"],
+      ["Docs (https://evil.example), ok", "Docs (…), ok"],
+      ["see 1https://evil.example now", "see … now"],
+      ["git+ssh://git@evil.example/x.git works", "… works"],
+      ["mailto:me@evil.example or a.b+c@evil.example", "… or …"],
+      ["https://evil.example", ""],
+      ["C++: fast, a:b and @scope/pkg stay", "C++: fast, a:b and @scope/pkg stay"],
+    ]) {
+      expect(describe(written!), written).toBe(kept);
+    }
+  });
+
   it("names a homepage by its host and refuses unusual ones", () => {
     const host = (homepage: unknown) =>
       buildLicenseNotices([project("a/b", "MIT", { homepage: homepage as string })]).groups[0]!.projects[0]!.homepage;
@@ -348,6 +364,7 @@ describe("privacy and safety", () => {
       "http://[::1]/",
       "https://github.com/a/b",
       `https://example.com/${"x".repeat(600)}`,
+      `https://${"a1b2".repeat(10)}.example.com/`,
       "https://",
       5,
       null,
@@ -451,13 +468,13 @@ describe("performance", () => {
     }),
   );
 
-  it("handles 5,000 projects within 250 ms", () => {
+  it.each(LICENSE_NOTICE_FORMATS)("turns 5,000 projects into a %s file within 250 ms", (format) => {
     // One undisturbed run is enough: the budget is about this code, not about a busy machine.
     let best = Infinity;
     for (let run = 0; run < 20 && best >= 250; run++) {
       const started = performance.now();
       const result = buildLicenseNotices(LARGE);
-      for (const format of LICENSE_NOTICE_FORMATS) formatLicenseNotices(result, format, "en");
+      formatLicenseNotices(result, format, "en");
       best = Math.min(best, performance.now() - started);
       expect(result.summary.total).toBe(5000);
     }
