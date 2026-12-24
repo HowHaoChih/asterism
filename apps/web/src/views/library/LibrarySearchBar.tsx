@@ -91,6 +91,7 @@ export function LibrarySearchBar({
   return (
     <div
       ref={completions.fieldRef}
+      data-saving={Boolean(onSave)}
       className="library-search relative min-w-0 flex-1 sm:max-w-[400px]"
     >
       <MagnifyingGlass
@@ -145,7 +146,7 @@ export function LibrarySearchBar({
             trigger={<BookmarkSimple size={14} weight="regular" />}
             triggerProps={{
               title: tr("library.savedViews.save"),
-              style: { width: 24, height: 24, padding: 0 },
+              className: "btn-ghost library-search-button",
               "data-testid": "library-save-view",
             }}
           >
@@ -182,8 +183,8 @@ export function LibrarySearchBar({
               inputRef.current?.focus();
             }}
             aria-label={tr("library.search.clear")}
-            className="btn-ghost"
-            style={{ width: 24, height: 24, padding: 0 }}
+            title={tr("library.search.clear")}
+            className="btn-ghost library-search-button"
           >
             <X size={12} weight="bold" />
           </button>
@@ -196,7 +197,7 @@ export function LibrarySearchBar({
             trigger={<Question size={15} weight="regular" />}
             triggerProps={{
               title: tr("library.search.help"),
-              style: { width: 26, height: 24, padding: 0 },
+              className: "btn-ghost library-search-button",
             }}
           >
             {(close) =>
@@ -245,7 +246,7 @@ export function QueryChips({ tr, query, onChange }: SearchProps) {
     <div
       role="group"
       aria-label={tr("library.search.filters")}
-      className="mb-3 flex flex-wrap items-center gap-1.5"
+      className="library-filters-group"
     >
       {chips.map((chip, index) => (
         <button
@@ -254,7 +255,8 @@ export function QueryChips({ tr, query, onChange }: SearchProps) {
           onClick={() => onChange(chip.rest)}
           aria-label={tr("library.search.removeFilter", { filter: chip.label })}
           data-negated={chip.negated}
-          className={`btn-press inline-flex h-6 max-w-full cursor-pointer items-center gap-1.5 rounded-[var(--radius-xs)] border px-2 font-mono-code text-[12px] text-[var(--ink)] ${
+          title={chip.label}
+          className={`btn-press library-chip inline-flex h-6 max-w-[280px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--radius-xs)] border px-2 font-mono-code text-[12px] text-[var(--ink)] focus-visible:-outline-offset-2 ${
             chip.negated
               ? "border-dashed border-[var(--ink-muted)] bg-transparent"
               : "border-solid border-transparent bg-[var(--accent-soft)]"

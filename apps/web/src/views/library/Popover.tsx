@@ -10,6 +10,10 @@ import {
 
 /** Smallest gap between a panel and the screen edge, in px. */
 const SCREEN_MARGIN = 24;
+/** Distance of a panel from its trigger, in px. */
+const PANEL_GAP = 6;
+/** A panel is never cut shorter than this; in a very low window it is better to scroll the page. */
+const MIN_PANEL_HEIGHT = 160;
 /** Room a panel needs below its trigger; with less than this it opens upwards if that fits. */
 const PANEL_ROOM = 260;
 
@@ -36,6 +40,7 @@ export function Popover({
   const [open, setOpen] = useState(false);
   const [offset, setOffset] = useState(0);
   const [side, setSide] = useState(placement);
+  const [maxHeight, setMaxHeight] = useState<number>();
   const rootRef = useRef<HTMLSpanElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
@@ -61,14 +66,18 @@ export function Popover({
       const fits = trigger.left + width <= document.documentElement.clientWidth - 40;
       setOffset(fits ? 0 : Math.max(trigger.width - width, SCREEN_MARGIN - trigger.left));
       const below = document.documentElement.clientHeight - trigger.bottom;
-      setSide(below < PANEL_ROOM && trigger.top > PANEL_ROOM ? "top" : placement);
+      const nextSide = below < PANEL_ROOM && trigger.top > PANEL_ROOM ? "top" : placement;
+      setSide(nextSide);
+      // A long menu scrolls inside the panel instead of leaving the screen.
+      const room = (nextSide === "top" ? trigger.top : below) - 2 * PANEL_GAP;
+      setMaxHeight(Math.max(room, MIN_PANEL_HEIGHT));
     }
     setOpen(!open);
   };
 
   const position: CSSProperties = {
     left: offset,
-    ...(side === "top" ? { bottom: "calc(100% + 6px)" } : { top: "calc(100% + 6px)" }),
+    ...(side === "top" ? { bottom: `calc(100% + ${PANEL_GAP}px)` } : { top: `calc(100% + ${PANEL_GAP}px)` }),
   };
 
   return (
@@ -102,8 +111,14 @@ export function Popover({
           role="group"
           data-popover
           aria-label={label}
-          className="absolute z-30 rounded-[var(--radius-md)] bg-[var(--surface-elevated)] p-1.5 text-left shadow-[var(--shadow-dialog)]"
-          style={{ width, maxWidth: `calc(100vw - ${2 * SCREEN_MARGIN}px)`, ...position }}
+          data-side={side}
+          className="library-popover absolute z-30 rounded-[var(--radius-md)] bg-[var(--surface-elevated)] p-1.5 text-left shadow-[var(--shadow-dialog)]"
+          style={{
+            width,
+            maxWidth: `calc(100vw - ${2 * SCREEN_MARGIN}px)`,
+            maxHeight,
+            ...position,
+          }}
         >
           {children(close)}
         </div>
@@ -113,4 +128,4 @@ export function Popover({
 }
 
 export const MENU_ITEM_CLASS =
-  "row-interactive flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-[13px] text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-50";
+  "library-menu-item row-interactive flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-[13px] text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-50";

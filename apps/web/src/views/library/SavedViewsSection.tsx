@@ -141,7 +141,7 @@ export function SavedViewsSection({
           style={{ color: "var(--ink-muted)" }}
         >
           {tr("library.savedViews.suggestions")}
-          <CaretDown size={11} weight="bold" className={suggesting ? "rotate-180" : ""} />
+          <CaretDown size={11} weight="bold" className={`library-caret ${suggesting ? "rotate-180" : ""}`} />
         </button>
       )}
       {suggesting &&

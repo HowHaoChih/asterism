@@ -50,7 +50,7 @@ const FEED_LABEL: Record<SupportedLocale, string> = {
 };
 
 const BRIEF_ID = "release-cadence-brief";
-const TOOL_STYLE = { height: 30, padding: "0 10px", fontSize: 12.5 };
+const TOOL_STYLE = { paddingInline: 10, fontSize: 12.5 };
 
 const IMPACT_LABEL: Record<SupportedLocale, string> = {
   "zh-TW": "影響分析",
@@ -136,8 +136,8 @@ function ReleaseCard({
               type="button"
               aria-haspopup="dialog"
               onClick={onImpact}
-              className="btn-ghost"
-              style={{ height: 26, padding: "0 8px", fontSize: 12 }}
+              className="btn-ghost library-tool library-tool-sm"
+              style={{ paddingInline: 8, fontSize: 12 }}
               // Starts with the visible text (WCAG 2.5.3).
               aria-label={`${IMPACT_LABEL[locale]}: ${item.fullName} ${item.tagName}`}
             >
@@ -148,8 +148,8 @@ function ReleaseCard({
               href={item.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn-ghost no-underline"
-              style={{ height: 26, padding: "0 8px", fontSize: 12 }}
+              className="btn-ghost library-tool library-tool-sm no-underline"
+              style={{ paddingInline: 8, fontSize: 12 }}
               aria-label={tr("library.radar.open", { repo: item.fullName, tag: item.tagName })}
             >
               {tr("library.radar.notes")}
@@ -253,7 +253,7 @@ export function ReleaseRadarPanel({
                 setFilter(key);
                 setLimit(PAGE_SIZE);
               }}
-              className="btn-press inline-flex h-7 cursor-pointer items-center rounded-[var(--radius-sm)] border-0 px-2.5 text-[12.5px]"
+              className="btn-press library-chip inline-flex h-7 cursor-pointer items-center rounded-[var(--radius-sm)] border-0 px-2.5 text-[12.5px]"
               style={{
                 background: filter === key ? "var(--surface-active)" : "transparent",
                 color: filter === key ? "var(--ink)" : "var(--ink-muted)",
@@ -281,7 +281,7 @@ export function ReleaseRadarPanel({
               aria-expanded={briefOpen}
               aria-controls={briefOpen ? BRIEF_ID : undefined}
               onClick={() => setBriefOpen(!briefOpen)}
-              className="btn-secondary"
+              className="btn-secondary library-tool"
               style={TOOL_STYLE}
             >
               <CalendarCheck size={14} weight="regular" aria-hidden="true" />
@@ -295,7 +295,7 @@ export function ReleaseRadarPanel({
               aria-haspopup="dialog"
               title="JSON Feed 1.1 / RSS 2.0 / Atom 1.0"
               onClick={() => setFeedOpen(true)}
-              className="btn-secondary"
+              className="btn-secondary library-tool"
               style={TOOL_STYLE}
             >
               <Rss size={14} weight="regular" aria-hidden="true" />
@@ -308,8 +308,8 @@ export function ReleaseRadarPanel({
               disabled={!onScan || scanning}
               title={onScan ? undefined : tr("library.readOnly")}
               onClick={() => void onScan?.()}
-              className="btn-secondary"
-              style={{ height: 30, padding: "0 10px", fontSize: 12.5 }}
+              className="btn-secondary library-tool"
+              style={TOOL_STYLE}
             >
               <Broadcast size={14} weight="regular" />
               {tr(scanning ? "library.radar.scanning" : "library.radar.scan")}
@@ -393,8 +393,8 @@ export function ReleaseRadarPanel({
           <button
             type="button"
             onClick={() => setLimit(limit + PAGE_SIZE)}
-            className="btn-secondary"
-            style={{ height: 30, padding: "0 10px", fontSize: 12.5 }}
+            className="btn-secondary library-tool"
+            style={TOOL_STYLE}
           >
             {tr("library.showMore", { count: Math.min(PAGE_SIZE, shown.length - limit) })}
           </button>
