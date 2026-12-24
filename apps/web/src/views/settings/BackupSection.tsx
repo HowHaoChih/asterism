@@ -1,8 +1,10 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { Archive, ArrowDown, ClockCounterClockwise, Warning } from "@phosphor-icons/react";
+import { Archive, ArrowDown, Broom, ClockCounterClockwise, Copy, Warning } from "@phosphor-icons/react";
 import type { AsterismState, SupportedLocale } from "@asterism/core";
 import {
+  compactStorage,
   createDesktopStateBackup,
+  exportDesktopDiagnosticsReport,
   getDesktopStorageHealth,
   isTauriRuntime,
   listDesktopStateBackups,
@@ -40,6 +42,18 @@ interface SectionCopy {
   manage: string;
   actions: string;
   actionsDesc: string;
+  maintenance: string;
+  maintenanceDesc: string;
+  compact: string;
+  compacting: string;
+  compacted: (size: string, files: string) => string;
+  compactedNone: string;
+  compactFailed: string;
+  diagnostics: string;
+  diagnosing: string;
+  diagnosed: string;
+  diagnosticsFailed: string;
+  clipboardFailed: string;
   restored: string;
   webTitle: string;
   webDesc: string;
@@ -73,6 +87,18 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
     manage: "管理與還原備份",
     actions: "快照備份",
     actionsDesc: "每天自動保存一份，保留最近 5 份。",
+    maintenance: "維護與診斷",
+    maintenanceDesc: "清除超過 30 天沒用到的快取和中斷寫入留下的暫存檔，你的資料不受影響。",
+    compact: "壓縮快取與暫存",
+    compacting: "壓縮中…",
+    compacted: (size, files) => `已釋放 ${size}，清理了 ${files} 個檔案。`,
+    compactedNone: "沒有需要清理的檔案。",
+    compactFailed: "無法壓縮儲存空間，請再試一次。",
+    diagnostics: "複製去敏診斷報告",
+    diagnosing: "複製中…",
+    diagnosed: "已複製診斷報告。報告已移除憑證與路徑，公開貼出前仍建議快速檢視。",
+    diagnosticsFailed: "無法產生診斷報告，請再試一次。",
+    clipboardFailed: "無法寫入剪貼簿，請再按一次。",
     restored: "已還原快照，正在重新載入…",
     webTitle: "自動輪替快照是桌面版專屬功能",
     webDesc: "在瀏覽器中，請匯出 JSON 檔來備份，需要時再匯入。",
@@ -104,6 +130,18 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
     manage: "管理与还原备份",
     actions: "快照备份",
     actionsDesc: "每天自动保存一份，保留最近 5 份。",
+    maintenance: "维护与诊断",
+    maintenanceDesc: "清除超过 30 天没用到的缓存和中断写入留下的临时文件，你的数据不受影响。",
+    compact: "压缩缓存与临时文件",
+    compacting: "压缩中…",
+    compacted: (size, files) => `已释放 ${size}，清理了 ${files} 个文件。`,
+    compactedNone: "没有需要清理的文件。",
+    compactFailed: "无法压缩存储空间，请再试一次。",
+    diagnostics: "复制脱敏诊断报告",
+    diagnosing: "复制中…",
+    diagnosed: "已复制诊断报告。报告已移除凭据与路径，公开贴出前仍建议快速检查。",
+    diagnosticsFailed: "无法生成诊断报告，请再试一次。",
+    clipboardFailed: "无法写入剪贴板，请再按一次。",
     restored: "已还原快照，正在重新加载…",
     webTitle: "自动轮换快照是桌面版专属功能",
     webDesc: "在浏览器中，请导出 JSON 文件来备份，需要时再导入。",
@@ -135,6 +173,18 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
     manage: "Manage and restore",
     actions: "Snapshot backups",
     actionsDesc: "One is saved automatically each day. The last 5 are kept.",
+    maintenance: "Maintenance and diagnostics",
+    maintenanceDesc: "Removes cached responses unused for 30 days and temp files left by interrupted writes. Your data is not touched.",
+    compact: "Compact cache and temp files",
+    compacting: "Compacting…",
+    compacted: (size, files) => `Freed ${size}. Files removed: ${files}.`,
+    compactedNone: "Nothing to clean up.",
+    compactFailed: "Could not compact the storage. Try again.",
+    diagnostics: "Copy redacted diagnostics",
+    diagnosing: "Copying…",
+    diagnosed: "Diagnostics copied. Credentials and paths are removed, but give the report a quick look before you post it publicly.",
+    diagnosticsFailed: "Could not create the diagnostics report. Try again.",
+    clipboardFailed: "Could not write to the clipboard. Press the button again.",
     restored: "Snapshot restored. Reloading…",
     webTitle: "Automatic snapshots are a desktop app feature",
     webDesc: "In the browser, export a JSON file as your backup and import it when you need it.",
@@ -166,6 +216,18 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
     manage: "バックアップの管理と復元",
     actions: "スナップショットのバックアップ",
     actionsDesc: "1 日 1 回自動で保存し、直近 5 件を保持します。",
+    maintenance: "メンテナンスと診断",
+    maintenanceDesc: "30 日以上使われていないキャッシュと、中断された書き込みの一時ファイルを削除します。データには影響しません。",
+    compact: "キャッシュと一時ファイルを圧縮",
+    compacting: "圧縮中…",
+    compacted: (size, files) => `${size} を解放し、${files} 個のファイルを削除しました。`,
+    compactedNone: "削除が必要なファイルはありません。",
+    compactFailed: "ストレージを圧縮できませんでした。もう一度お試しください。",
+    diagnostics: "匿名化した診断レポートをコピー",
+    diagnosing: "コピー中…",
+    diagnosed: "診断レポートをコピーしました。認証情報とパスは削除済みですが、公開する前に内容を確認してください。",
+    diagnosticsFailed: "診断レポートを作成できませんでした。もう一度お試しください。",
+    clipboardFailed: "クリップボードに書き込めませんでした。もう一度ボタンを押してください。",
     restored: "スナップショットを復元しました。再読み込みしています…",
     webTitle: "自動スナップショットはデスクトップ版専用の機能です",
     webDesc: "ブラウザでは JSON ファイルを書き出してバックアップし、必要なときに読み込んでください。",
@@ -197,6 +259,18 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
     manage: "백업 관리 및 복원",
     actions: "스냅샷 백업",
     actionsDesc: "하루에 한 번 자동으로 저장하고 최근 5개를 보관합니다.",
+    maintenance: "유지 관리 및 진단",
+    maintenanceDesc: "30일 동안 사용하지 않은 캐시와 중단된 쓰기가 남긴 임시 파일을 삭제합니다. 데이터에는 영향이 없습니다.",
+    compact: "캐시 및 임시 파일 압축",
+    compacting: "압축 중…",
+    compacted: (size, files) => `${size}를 확보하고 파일 ${files}개를 삭제했습니다.`,
+    compactedNone: "정리할 파일이 없습니다.",
+    compactFailed: "저장 공간을 압축하지 못했습니다. 다시 시도하세요.",
+    diagnostics: "민감 정보를 제거한 진단 보고서 복사",
+    diagnosing: "복사 중…",
+    diagnosed: "진단 보고서를 복사했습니다. 자격 증명과 경로는 제거되었지만 공개하기 전에 한 번 확인하세요.",
+    diagnosticsFailed: "진단 보고서를 만들지 못했습니다. 다시 시도하세요.",
+    clipboardFailed: "클립보드에 쓰지 못했습니다. 버튼을 다시 누르세요.",
     restored: "스냅샷을 복원했습니다. 다시 불러오는 중…",
     webTitle: "자동 스냅샷은 데스크톱 앱 전용 기능입니다",
     webDesc: "브라우저에서는 JSON 파일로 내보내 백업하고 필요할 때 가져오세요.",
@@ -275,7 +349,25 @@ function WebBackups({ locale }: { locale: SupportedLocale }) {
   );
 }
 
+/** Cached responses unused for this long are removed. */
+const COMPACT_MAX_AGE_DAYS = 30;
+
 type Status = { kind: "ok" | "error"; text: string };
+
+function StatusLine({ status, testId }: { status: Status | null; testId: string }) {
+  return (
+    <div role="status" aria-live="polite" data-testid={testId}>
+      {status && (
+        <p
+          className="m-0 mt-1.5 text-[12px] leading-[1.5] sm:text-right"
+          style={{ color: status.kind === "error" ? "var(--status-danger)" : "var(--ink-secondary)" }}
+        >
+          {status.text}
+        </p>
+      )}
+    </div>
+  );
+}
 
 function DesktopBackups({ state, locale }: { state: AsterismState; locale: SupportedLocale }) {
   const copy = COPY[locale];
@@ -283,10 +375,13 @@ function DesktopBackups({ state, locale }: { state: AsterismState; locale: Suppo
   const [health, setHealth] = useState<DesktopStorageHealth | null | undefined>(undefined);
   const [snapshots, setSnapshots] = useState<DesktopStateBackup[]>([]);
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState<"create" | "open" | null>(null);
+  const [busy, setBusy] = useState<"create" | "open" | "compact" | "diagnose" | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
+  const [maintenance, setMaintenance] = useState<Status | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
   const mounted = useRef(true);
+  /** A report the clipboard refused. */
+  const pendingReport = useRef<string | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -372,6 +467,54 @@ function DesktopBackups({ state, locale }: { state: AsterismState; locale: Suppo
     setOpen(false);
     setStatus({ kind: "ok", text: copy.restored });
     reloadAfterRestore();
+  };
+
+  const handleCompact = async () => {
+    if (busy) return;
+    setBusy("compact");
+    setMaintenance(null);
+    const report = await compactStorage(COMPACT_MAX_AGE_DAYS);
+    // Also after a failure, which may have removed some files.
+    await readHealth();
+    setBusy(null);
+    if (!report) {
+      setMaintenance({ kind: "error", text: copy.compactFailed });
+      return;
+    }
+    const files = report.removedCacheFiles + report.removedTempFiles + report.prunedBackupFiles;
+    setMaintenance({
+      kind: "ok",
+      text:
+        files > 0
+          ? copy.compacted(formatBytes(report.freedBytes, locale), files.toLocaleString(locale))
+          : copy.compactedNone,
+    });
+  };
+
+  const handleDiagnostics = async () => {
+    if (busy) return;
+    setBusy("diagnose");
+    setMaintenance(null);
+    // WebKit may refuse a write that comes after a native call. The next click then writes the
+    // same report first, while the click still counts as the user's.
+    let text = pendingReport.current;
+    pendingReport.current = null;
+    if (text === null) {
+      const report = await exportDesktopDiagnosticsReport();
+      text = report && JSON.stringify(report, null, 2);
+    }
+    let next: Status = { kind: "error", text: copy.diagnosticsFailed };
+    if (text !== null) {
+      try {
+        await navigator.clipboard.writeText(text);
+        next = { kind: "ok", text: copy.diagnosed };
+      } catch {
+        pendingReport.current = text;
+        next = { kind: "error", text: copy.clipboardFailed };
+      }
+    }
+    setBusy(null);
+    setMaintenance(next);
   };
 
   const metrics: Array<[id: string, label: string, value: string, detail?: string]> = health
@@ -460,16 +603,35 @@ function DesktopBackups({ state, locale }: { state: AsterismState; locale: Suppo
               {copy.manage}
             </button>
           </div>
-          <div role="status" aria-live="polite" data-testid="backup-status">
-            {status && (
-              <p
-                className="m-0 mt-1.5 text-[12px] leading-[1.5] sm:text-right"
-                style={{ color: status.kind === "error" ? "var(--status-danger)" : "var(--ink-secondary)" }}
-              >
-                {status.text}
-              </p>
-            )}
+          <StatusLine status={status} testId="backup-status" />
+        </SettingsRow>
+
+        <SettingsRow label={copy.maintenance} desc={copy.maintenanceDesc} control="fit">
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              data-testid="storage-compact"
+              aria-disabled={busy !== null || undefined}
+              onClick={() => void handleCompact()}
+              className="btn-secondary"
+              style={{ height: 32 }}
+            >
+              <Broom size={14} weight="regular" aria-hidden />
+              {busy === "compact" ? copy.compacting : copy.compact}
+            </button>
+            <button
+              type="button"
+              data-testid="diagnostics-copy"
+              aria-disabled={busy !== null || undefined}
+              onClick={() => void handleDiagnostics()}
+              className="btn-secondary"
+              style={{ height: 32 }}
+            >
+              <Copy size={14} weight="regular" aria-hidden />
+              {busy === "diagnose" ? copy.diagnosing : copy.diagnostics}
+            </button>
           </div>
+          <StatusLine status={maintenance} testId="maintenance-status" />
         </SettingsRow>
       </SettingsGroup>
 

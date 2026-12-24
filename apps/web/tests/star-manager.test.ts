@@ -185,9 +185,9 @@ describe("release radar", () => {
     expect(next.items.map((i) => `${i.fullName}@${i.tagName}`)).toEqual(["A/a@v2.0.0", "b/skipped@v2.0.0"]);
     expect(next.lastCheckedAt).toBe(T3);
     expect(next.seen).toEqual({
-      "a/a": { lastSeenTag: "v2.0.0", previousTag: "v1.0.0", checkedAt: T3 },
-      "d/none": { lastSeenTag: null, previousTag: null, checkedAt: T3 },
-      "e/broken": { lastSeenTag: null, previousTag: null, checkedAt: T3 },
+      "a/a": { lastSeenTag: "v2.0.0", previousTag: "v1.0.0", checkedAt: T3, fullName: "A/a" },
+      "d/none": { lastSeenTag: null, previousTag: null, checkedAt: T3, fullName: "d/none" },
+      "e/broken": { lastSeenTag: null, previousTag: null, checkedAt: T3, fullName: "e/broken" },
     });
   });
 

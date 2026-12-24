@@ -356,6 +356,8 @@ export interface ReleaseRadarSeen {
   lastSeenTag: string | null;
   previousTag: string | null;
   checkedAt?: string;
+  /** The name as GitHub spells it; the key is in lower case. Missing in older data. */
+  fullName?: string;
 }
 
 export interface ReleaseRadarState {

@@ -19,6 +19,8 @@ export interface FeedExportRepo {
   fullName: string;
   /** Repository page. Items without a valid public http(s) URL are skipped. */
   url: string;
+  /** Atom entry title. Default: `fullName`. */
+  title?: string;
   description?: string;
   language?: string;
   topics?: readonly string[];
@@ -68,6 +70,11 @@ export interface ObsidianExportOptions extends FeedExportBaseOptions {
 export interface AtomExportOptions extends FeedExportBaseOptions {
   /** GitHub login of the reader; names the author and gives the feed its own id. */
   login?: string;
+  subtitle?: string;
+  /** Names the author when there is no `login`. Default: "Asterism". */
+  authorName?: string;
+  /** Tells feeds without a `login` apart, as the fragment of the feed id. Default: `stars`. */
+  feedKey?: string;
 }
 
 export type OpmlExportOptions = FeedExportBaseOptions;
@@ -401,13 +408,17 @@ export function exportStarsAtomXml(
   const login = isGithubLogin(options.login) ? options.login : null;
   const page = login ? `https://github.com/${login}?tab=stars` : PROJECT_URL;
 
+  const feedKey = /^[a-z][a-z0-9-]{0,38}$/.test(options.feedKey ?? "") ? options.feedKey : "stars";
+  const subtitle = safeLine(options.subtitle, MAX_DESCRIPTION_LENGTH);
+
   const lines = [
     XML_DECLARATION,
     '<feed xmlns="http://www.w3.org/2005/Atom">',
-    `  <id>${escapeXml(login ? page : `${PROJECT_URL}#stars`)}</id>`,
+    `  <id>${escapeXml(login ? page : `${PROJECT_URL}#${feedKey}`)}</id>`,
     `  <title type="text">${escapeXml(safeLine(options.title) || "GitHub Stars")}</title>`,
+    ...(subtitle ? [`  <subtitle type="text">${escapeXml(subtitle)}</subtitle>`] : []),
     `  <updated>${exportedAt.toISOString()}</updated>`,
-    `  <author><name>${escapeXml(login ?? "Asterism")}</name></author>`,
+    `  <author><name>${escapeXml(login ?? (safeLine(options.authorName) || "Asterism"))}</name></author>`,
     `  <link rel="alternate" type="text/html" href="${escapeXml(page)}"/>`,
     `  <generator uri="${PROJECT_URL}">Asterism</generator>`,
   ];
@@ -421,7 +432,7 @@ export function exportStarsAtomXml(
     lines.push(
       "  <entry>",
       `    <id>${escapeXml(entry.url)}</id>`,
-      `    <title type="text">${escapeXml(entry.fullName)}</title>`,
+      `    <title type="text">${escapeXml(safeLine(entry.repo.title) || entry.fullName)}</title>`,
       `    <updated>${(entry.savedAt ?? exportedAt).toISOString()}</updated>`,
     );
     if (entry.savedAt) lines.push(`    <published>${entry.savedAt.toISOString()}</published>`);
