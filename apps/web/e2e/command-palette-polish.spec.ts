@@ -197,11 +197,27 @@ test("a click on a heading keeps the keyboard working; a drag out of the field d
 test("moves nothing under reduced motion", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openApp(page);
+  // Looks at every frame: one look can miss a short animation. The app shortens some transitions
+  // to 0.01ms instead of removing them, so that their end events still fire; those do not move.
+  await page.evaluate(() => {
+    const moved = new Set<string>();
+    Object.assign(window, { __moved: moved });
+    const look = () => {
+      for (const { effect } of document.getAnimations()) {
+        if (!(effect instanceof KeyframeEffect) || Number(effect.getComputedTiming().duration) <= 1) continue;
+        moved.add(`${effect.target?.outerHTML.slice(0, 160)}${effect.pseudoElement ?? ""}`);
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
   await page.keyboard.press("Control+k");
   await expect(input(page)).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  const running = () => page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length);
-  expect(await running()).toBe(0);
+  // The first opening also completes a step of the checklist behind the palette.
+  await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-valuenow", "2");
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await page.evaluate(() => [...(window as unknown as { __moved: Set<string> }).__moved])).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(palette(page)).toHaveCount(0);
   // No fading copy either.
