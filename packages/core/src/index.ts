@@ -56,6 +56,7 @@ export * from "./licenseNoticeGenerator.ts";
 export * from "./curatorDiscoveryParser.ts";
 export * from "./coStarredDiscovery.ts";
 export * from "./backupArchiveDoctor.ts";
+export * from "./privacyFootprint.ts";
 export * from "./comparisonExport.ts";
 export * from "./decisionScorecard.ts";
 export * from "./learningPathBuilder.ts";
