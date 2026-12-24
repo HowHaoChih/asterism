@@ -23,6 +23,9 @@ async function openApp(page: Page) {
   await expect(page.getByTestId("repo-row").first()).toBeVisible();
 }
 
+/** Boxes at a fractional offset come back as 43.99994 instead of 44. */
+const TARGET = 43.99;
+
 const boxOf = async (page: Page, testId: string) => (await page.getByTestId(testId).boundingBox())!;
 
 const pageOverflow = (page: Page) =>
@@ -162,7 +165,7 @@ for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
         const boxes = await measure();
         expect(boxes).toHaveLength(8);
         for (const box of boxes) {
-          expect(box.size, `${width}px`).toBeGreaterThanOrEqual(44);
+          expect(box.size, `${width}px`).toBeGreaterThanOrEqual(TARGET);
           expect(box.left).toBeGreaterThanOrEqual(0);
           expect(box.right).toBeLessThanOrEqual(width);
         }
@@ -177,11 +180,13 @@ for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
       await page.setViewportSize({ width: 768, height: 1024 });
       const rail = page.locator("aside");
       await expect(rail).toBeVisible();
-      const small = await rail.locator("button, select").evaluateAll((els) =>
-        els
-          .map((el) => ({ name: el.textContent, box: el.getBoundingClientRect() }))
-          .filter(({ box }) => Math.min(box.width, box.height) < 44)
-          .map(({ name }) => name),
+      const small = await rail.locator("button, select").evaluateAll(
+        (els, target) =>
+          els
+            .map((el) => ({ name: el.textContent, box: el.getBoundingClientRect() }))
+            .filter(({ box }) => Math.min(box.width, box.height) < target)
+            .map(({ name }) => name),
+        TARGET,
       );
       expect(small).toEqual([]);
     });
