@@ -87,11 +87,11 @@ export default defineConfig({
               tags: ["$initial"],
               priority: 10,
             },
-            // The curator card, the Explore filters, the gems line and the radar button import
-            // nothing from the app entry, so they split off it without a cycle either.
+            // The curator card, the Explore filters, the gems and daily brief lines and the radar
+            // button import nothing from the app entry, so they split off it without a cycle either.
             {
               name: "explore-tools",
-              test: /[\\/]src[\\/](?:components[\\/]Curator(?:HoverCard|PreviewTrigger)|views[\\/]explore[\\/](?:Explore(?:FilterPresets|FilterBar|Thresholds)|CrossCommunityGemsStrip|ContributionRadarTrigger))\./,
+              test: /[\\/]src[\\/](?:components[\\/]Curator(?:HoverCard|PreviewTrigger)|views[\\/]explore[\\/](?:Explore(?:FilterPresets|FilterBar|Thresholds)|CrossCommunityGemsStrip|DailyBriefStrip|ContributionRadarTrigger))\./,
               priority: 5,
             },
           ],

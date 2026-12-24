@@ -38,6 +38,7 @@ import {
 } from "./explore/batchSelection";
 import { ContributionRadarTrigger } from "./explore/ContributionRadarTrigger";
 import { CrossCommunityGemsStrip } from "./explore/CrossCommunityGemsStrip";
+import { DailyBriefStrip } from "./explore/DailyBriefStrip";
 import { ExploreDemoBanner } from "./explore/ExploreDemoBanner";
 import { ExploreEmptyState } from "./explore/ExploreEmptyState";
 import { ExploreFilterBar } from "./explore/ExploreFilterBar";
@@ -934,6 +935,13 @@ export function ExploreView({
             locale={locale}
             demo={state.config.mode === "demo"}
             onOpenSettings={onGoSettings}
+          />
+          <DailyBriefStrip
+            locale={locale}
+            scope={isDemo ? "demo" : `live-${state.config.me.trim()}`}
+            // The demo snapshot does not age: its facts are as old as its last star.
+            recordedAt={isDemo ? anchorDate : undefined}
+            onOpenRepo={openKnownRepo}
           />
         </div>
       )}
