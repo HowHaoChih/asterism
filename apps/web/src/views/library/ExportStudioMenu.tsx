@@ -13,6 +13,7 @@ import {
   Notebook,
   Package,
   Rss,
+  Scales,
 } from "@phosphor-icons/react";
 import { formatAwesomeMarkdown, type AppConfig, type SupportedLocale } from "@asterism/core";
 import { downloadTextFile } from "../../lib/download";
@@ -45,6 +46,10 @@ const AwesomeReadmeHost = lazyView(() =>
 
 const SyndicationStudioHost = lazyView(() =>
   import("./SyndicationStudioHost").then((m) => m.SyndicationStudioHost),
+);
+
+const LicenseNoticeHost = lazyView(() =>
+  import("./LicenseNoticeHost").then((m) => m.LicenseNoticeHost),
 );
 
 /** All notes in one file. The comment before each note keeps its intended file name. */
@@ -92,6 +97,14 @@ const FEED_LABEL: Record<SupportedLocale, string> = {
   ko: "구독 피드 스튜디오…",
 };
 
+const NOTICES_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "第三方授權聲明…",
+  "zh-CN": "第三方许可声明…",
+  en: "Third-party notices…",
+  ja: "サードパーティーライセンス表記…",
+  ko: "서드파티 라이선스 고지…",
+};
+
 interface ExportStudioMenuProps {
   tr: Translate;
   locale: SupportedLocale;
@@ -129,6 +142,7 @@ export function ExportStudioMenu({
   const [showcasing, setShowcasing] = useState(false);
   const [writingReadme, setWritingReadme] = useState(false);
   const [publishingFeed, setPublishingFeed] = useState(false);
+  const [listingNotices, setListingNotices] = useState(false);
   const timerRef = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
 
@@ -335,6 +349,21 @@ export function ExportStudioMenu({
             </button>
             <button
               type="button"
+              data-testid="library-license-notices"
+              aria-haspopup="dialog"
+              disabled={entries.length === 0}
+              title="THIRD_PARTY_NOTICES"
+              onClick={() => {
+                close();
+                setListingNotices(true);
+              }}
+              className={MENU_ITEM_CLASS}
+            >
+              <Scales size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+              {NOTICES_LABEL[locale] ?? NOTICES_LABEL.en}
+            </button>
+            <button
+              type="button"
               data-testid="library-notes-vault"
               aria-haspopup="dialog"
               disabled={entries.length === 0}
@@ -428,6 +457,16 @@ export function ExportStudioMenu({
             entries={entries}
             me={me}
             onClose={() => setPublishingFeed(false)}
+          />
+        </Suspense>
+      )}
+      {listingNotices && (
+        <Suspense fallback={null}>
+          <LicenseNoticeHost
+            locale={locale}
+            entries={entries}
+            repos={state.repos}
+            onClose={() => setListingNotices(false)}
           />
         </Suspense>
       )}
