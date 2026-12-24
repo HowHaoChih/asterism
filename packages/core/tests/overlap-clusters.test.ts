@@ -698,9 +698,7 @@ describe("detectOverlapClusters: pairing on large libraries", () => {
 describe("detectOverlapClusters: performance", () => {
   it("handles a thousand starred projects in time", () => {
     const library = familyLibrary(20, 50);
-    const started = performance.now();
     const clusters = detectOverlapClusters(library, { referenceDate: new Date(NOW) });
-    const elapsed = performance.now() - started;
 
     expect(clusters.length).toBeGreaterThan(0);
     expect(clusters.length).toBeLessThanOrEqual(20);
@@ -710,7 +708,7 @@ describe("detectOverlapClusters: performance", () => {
       expect(Number.isFinite(cluster.averageSimilarity)).toBe(true);
       expect(cluster.recommendedPrimary).toBe(cluster.members[0]!.fullName);
     }
-    expect(elapsed).toBeLessThan(500);
+    expect(coldRunMs(library)).toBeLessThan(500);
   });
 
   // The limits leave headroom for shared CI runners. They catch a return to quadratic

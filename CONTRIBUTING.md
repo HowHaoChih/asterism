@@ -228,7 +228,7 @@ Every check below must pass before a pull request can be merged.
 | End-to-end tests | `pnpm e2e`, for UI or flow changes | `e2e` in Chromium on Ubuntu |
 | Rust check, clippy and tests | `pnpm desktop:check`, for changes under `apps/desktop` | `desktop` on Ubuntu, macOS and Windows |
 | No known vulnerabilities in production dependencies | `pnpm audit --prod`, for dependency changes | Not in CI; checked in review |
-| Main bundle does not grow | Compare the `pnpm build` output with `main`, for web changes | Not in CI; checked in review |
+| Main bundle does not grow | Compare the `pnpm build` output with `main`, for web changes. The build fails if the entry chunk reaches 150 kB or any other chunk 450 kB; `pnpm check:bundle` repeats that check | `verify` checks the limits; smaller growth is checked in review |
 
 Load heavy or rarely used code with a dynamic `import()` so it stays out of the main chunk. If the main chunk has to grow, explain why in the pull request.
 

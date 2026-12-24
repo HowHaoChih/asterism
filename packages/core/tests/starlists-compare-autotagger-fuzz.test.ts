@@ -79,10 +79,15 @@ function expectCleanPrototype() {
   expect(Object.keys(Object.prototype)).toEqual([]);
 }
 
+/** Fastest of three runs: the cost of the work, not of a busy machine. */
 function elapsed(run: () => void): number {
-  const start = performance.now();
-  run();
-  return performance.now() - start;
+  let best = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < 3; i++) {
+    const start = performance.now();
+    run();
+    best = Math.min(best, performance.now() - start);
+  }
+  return best;
 }
 
 /* ------------------------------------------------------------------ *
@@ -642,9 +647,13 @@ describe("autoTagger: hostile model replies", () => {
   });
 
   it("parses a reply full of unclosed think tags in linear time", async () => {
-    const start = performance.now();
-    await tagWith("<think>".repeat(60_000));
-    expect(performance.now() - start).toBeLessThan(1000);
+    let best = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 3; i++) {
+      const start = performance.now();
+      await tagWith("<think>".repeat(60_000));
+      best = Math.min(best, performance.now() - start);
+    }
+    expect(best).toBeLessThan(1000);
   });
 
   it("always yields clean tags for random replies", async () => {

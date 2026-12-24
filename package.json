@@ -21,7 +21,8 @@
   "scripts": {
     "dev": "pnpm --filter @asterism/web dev",
     "start": "pnpm --filter @asterism/web preview --host 127.0.0.1 --port 4173 --strictPort",
-    "build": "pnpm --filter @asterism/core build && pnpm --filter @asterism/web build",
+    "build": "pnpm --filter @asterism/core build && pnpm --filter @asterism/web build && pnpm check:bundle --require-dist",
+    "check:bundle": "node scripts/check-bundle-budgets.mjs",
     "test": "pnpm --filter @asterism/core test && pnpm --filter @asterism/web test",
     "e2e": "pnpm --filter @asterism/web e2e",
     "eval": "pnpm --filter @asterism/core eval",
