@@ -196,7 +196,8 @@ for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
       const targets = section.locator('[id$="-panel"] :is(button, a, label[for$="-file"], label:has(input))');
       const expectTappable = async () => {
         for (const target of await targets.all()) {
-          expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+          // The browser may report 43.9999 for a box of 44 px.
+          expect(Math.round((await target.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
         }
       };
       await expectTappable();
