@@ -92,3 +92,4 @@ export * from "./githubStarLists.ts";
 export * from "./decisionReviewScheduler.ts";
 export * from "./contributionBlueprint.ts";
 export * from "./dailyBrief.ts";
+export * from "./releaseNotesReader.ts";

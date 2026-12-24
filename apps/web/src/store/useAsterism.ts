@@ -160,6 +160,7 @@ import { collectSignalTimestamps } from "../lib/signalTimestamps";
 import { publishLibrarySource } from "./librarySource";
 import { createGithubSearch, publishGithubSearch } from "./githubSearch";
 import { publishPublicStarsReader } from "./publicStars";
+import { createReleaseNotesReader, publishReleaseNotesReader } from "./githubReleaseNotesReader";
 import { publishStarListsReader } from "./githubStarListsReader";
 import { isBlankRepo } from "./quickCapture";
 import { reposToHydrate } from "./starManager";
@@ -1393,6 +1394,14 @@ export function useAsterism() {
                 signal,
               })
           : null,
+      ),
+    [canReadPublicStars, githubToken],
+  );
+  // And the releases of one project, once its section in the drawer is opened.
+  useEffect(
+    () =>
+      publishReleaseNotesReader(
+        canReadPublicStars ? createReleaseNotesReader({ http, storage, token: githubToken }) : null,
       ),
     [canReadPublicStars, githubToken],
   );
