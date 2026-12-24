@@ -22,7 +22,16 @@ import {
   type KeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { Check, Copy, DownloadSimple, FileText, FolderOpen, Warning, X } from "@phosphor-icons/react";
+import {
+  ArrowSquareOut,
+  Check,
+  Copy,
+  DownloadSimple,
+  FileText,
+  FolderOpen,
+  Warning,
+  X,
+} from "@phosphor-icons/react";
 import { useDialogFocus } from "../hooks/useDialogFocus";
 import { downloadTextFile } from "../lib/download";
 
@@ -68,6 +77,8 @@ export interface NotesVaultExportModalProps {
     result: VaultBuildResultView,
     vaultTitle: string,
   ) => Promise<{ folderName: string; fileCount: number }>;
+  /** Shows a saved folder in the file manager. Desktop only, like `onSaveToFolder`. */
+  onOpenFolder?: (folderName: string) => Promise<void>;
   onClose: () => void;
 }
 
@@ -117,6 +128,9 @@ export interface NotesVaultStrings {
   /** Holds `{count}` and `{folder}`. */
   savedToFolder: string;
   saveToFolderFailed: string;
+  openFolder: string;
+  /** Holds `{folder}`. */
+  openFolderFailed: string;
 }
 
 export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = {
@@ -156,6 +170,8 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     savingToFolder: "正在儲存…",
     savedToFolder: "已將 {count} 個檔案存到本機資料目錄的 exports/{folder}",
     saveToFolderFailed: "無法存到本機資料夾。請再試一次，或改用下載。",
+    openFolder: "開啟資料夾",
+    openFolderFailed: "無法開啟資料夾。檔案仍在本機資料目錄的 exports/{folder}",
   },
   "zh-CN": {
     title: "知识库导出工作室",
@@ -193,6 +209,8 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     savingToFolder: "正在保存…",
     savedToFolder: "已将 {count} 个文件保存到本地数据目录的 exports/{folder}",
     saveToFolderFailed: "无法保存到本地文件夹。请重试，或改用下载。",
+    openFolder: "打开文件夹",
+    openFolderFailed: "无法打开文件夹。文件仍在本地数据目录的 exports/{folder}",
   },
   en: {
     title: "Notes vault studio",
@@ -230,6 +248,8 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     savingToFolder: "Saving…",
     savedToFolder: "Files saved: {count}. Location: exports/{folder} in the local data folder",
     saveToFolderFailed: "Could not save to the local folder. Try again, or download the vault instead.",
+    openFolder: "Open folder",
+    openFolderFailed: "Could not open the folder. The files are still in exports/{folder} in the local data folder",
   },
   ja: {
     title: "ノート保管庫スタジオ",
@@ -267,6 +287,8 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     savingToFolder: "保存しています…",
     savedToFolder: "{count} 件のファイルをローカルデータフォルダー内の exports/{folder} に保存しました",
     saveToFolderFailed: "ローカルフォルダーに保存できませんでした。もう一度試すか、ダウンロードをご利用ください。",
+    openFolder: "フォルダーを開く",
+    openFolderFailed: "フォルダーを開けませんでした。ファイルはローカルデータフォルダー内の exports/{folder} にあります",
   },
   ko: {
     title: "노트 보관함 스튜디오",
@@ -304,6 +326,8 @@ export const NOTES_VAULT_STRINGS: Record<NotesVaultLocale, NotesVaultStrings> = 
     savingToFolder: "저장하는 중…",
     savedToFolder: "로컬 데이터 폴더의 exports/{folder}에 파일 {count}개를 저장했습니다",
     saveToFolderFailed: "로컬 폴더에 저장하지 못했습니다. 다시 시도하거나 다운로드를 이용하세요.",
+    openFolder: "폴더 열기",
+    openFolderFailed: "폴더를 열지 못했습니다. 파일은 로컬 데이터 폴더의 exports/{folder}에 있습니다",
   },
 };
 
@@ -529,7 +553,7 @@ type Status = "copied" | "copyFailed" | "downloaded" | "downloadFailed";
 
 type FolderSave =
   | { state: "saving" | "failed" }
-  | { state: "saved"; fileCount: number; folderName: string };
+  | { state: "saved"; fileCount: number; folderName: string; open?: "opening" | "failed" };
 
 export function NotesVaultExportModal({ open, ...props }: NotesVaultExportModalProps) {
   // Mounting per opening restores the safe defaults (no notes, masking on) every time.
@@ -542,6 +566,7 @@ function NotesVaultDialog({
   onBuildVault,
   onDownloadAll,
   onSaveToFolder,
+  onOpenFolder,
   onClose,
 }: Omit<NotesVaultExportModalProps, "open">) {
   const activeLocale = resolveNotesVaultLocale(locale);
@@ -644,9 +669,26 @@ function NotesVaultDialog({
       setFolderSave({ state: "failed" });
     }
   };
+  const openFolder = async (saved: Extract<FolderSave, { state: "saved" }>) => {
+    if (!onOpenFolder || saved.open === "opening") return;
+    const opening: FolderSave = { ...saved, open: "opening" };
+    // A newer export may have replaced this one by the time the answer arrives.
+    const finish = (open?: "failed") =>
+      setFolderSave((current) => (current === opening ? { ...saved, open } : current));
+    setStatus(null);
+    setFolderSave(opening);
+    try {
+      await onOpenFolder(saved.folderName);
+      finish();
+    } catch {
+      finish("failed");
+    }
+  };
+  const folderError =
+    folderSave?.state === "failed" || (folderSave?.state === "saved" && folderSave.open === "failed");
   const folderText =
     folderSave?.state === "saved"
-      ? copy.savedToFolder
+      ? (folderSave.open === "failed" ? copy.openFolderFailed : copy.savedToFolder)
           .replace("{count}", String(folderSave.fileCount))
           .replace("{folder}", folderSave.folderName)
       : folderSave && (saving ? copy.savingToFolder : copy.saveToFolderFailed);
@@ -905,21 +947,35 @@ function NotesVaultDialog({
             )}
           </div>
           <div className="mt-1.5 min-h-[18px] text-[12px] leading-[1.5]">
-            <p
-              role="status"
-              data-testid="notes-vault-status"
-              className="m-0 [overflow-wrap:anywhere]"
-              style={{
-                color:
-                  status === "copyFailed" ||
-                  status === "downloadFailed" ||
-                  (!status && folderSave?.state === "failed")
-                    ? "var(--status-danger)"
-                    : "var(--ink-muted)",
-              }}
-            >
-              {status ? copy[status] : folderText}
-            </p>
+            <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+              <p
+                role="status"
+                data-testid="notes-vault-status"
+                className="m-0 min-w-0 [overflow-wrap:anywhere]"
+                style={{
+                  color:
+                    status === "copyFailed" ||
+                    status === "downloadFailed" ||
+                    (!status && folderError)
+                      ? "var(--status-danger)"
+                      : "var(--ink-muted)",
+                }}
+              >
+                {status ? copy[status] : folderText}
+              </p>
+              {onOpenFolder && folderSave?.state === "saved" && folderSave.folderName && (
+                <button
+                  type="button"
+                  onClick={() => void openFolder(folderSave)}
+                  aria-busy={folderSave.open === "opening"}
+                  data-testid="notes-vault-open-folder"
+                  className={`btn-secondary shrink-0 ${ACTION_CLASS}`}
+                >
+                  <ArrowSquareOut size={15} aria-hidden="true" />
+                  {copy.openFolder}
+                </button>
+              )}
+            </div>
             {!status && !folderText && !onDownloadAll && !isEmpty && (
               <p className="m-0" style={{ color: "var(--ink-faint)" }}>
                 {copy.mergedHint}

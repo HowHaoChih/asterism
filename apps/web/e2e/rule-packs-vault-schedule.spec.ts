@@ -92,7 +92,10 @@ for (const [width, height] of [
             __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
             __TAURI_INTERNALS__: {
               transformCallback: () => 0,
-              invoke: async (cmd: string) => answers[cmd] ?? null,
+              invoke: async (cmd: string) => {
+                if (cmd === "open_export_folder") throw "export_folder_missing: gone";
+                return answers[cmd] ?? null;
+              },
             },
           });
         });
@@ -104,6 +107,9 @@ for (const [width, height] of [
         await dialog.getByRole("checkbox", { name: "納入未寫筆記的星標" }).check();
         await dialog.getByRole("button", { name: "存到本機資料夾" }).click();
         await expect(dialog.getByTestId("notes-vault-status")).toContainText("-20261224-103000Z");
+        await expectFits(page, "notes-vault-dialog");
+        await dialog.getByRole("button", { name: "開啟資料夾" }).click();
+        await expect(dialog.getByTestId("notes-vault-status")).toContainText("無法開啟資料夾");
         await expectFits(page, "notes-vault-dialog");
       });
 

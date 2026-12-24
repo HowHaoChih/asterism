@@ -116,7 +116,7 @@ impl From<std::io::Error> for VaultExportError {
     }
 }
 
-fn is_reserved_name(segment: &str) -> bool {
+pub(crate) fn is_reserved_name(segment: &str) -> bool {
     let stem = segment.split('.').next().unwrap_or_default().trim_end().to_lowercase();
     if RESERVED_NAMES.contains(&stem.as_str()) {
         return true;

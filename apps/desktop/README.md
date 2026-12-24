@@ -47,11 +47,11 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   caller-supplied key (Settings, manual mode) always takes precedence, and nothing is injected
   alongside it.
 - **Least-privilege IPC.** `build.rs` declares an app manifest, so each custom command is opt-in.
-  `capabilities/main.json` grants only the 27 native commands to the `main` window
+  `capabilities/main.json` grants only the 28 native commands to the `main` window
   (`desktop_bootstrap`, `desktop_ollama_models`, `desktop_http_request`, `desktop_http_cancel`,
   `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache`,
   `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`, `compact_storage`,
-  `get_storage_health`, `export_markdown_vault`,
+  `get_storage_health`, `export_markdown_vault`, `open_export_folder`,
   `secret_get`, `secret_set`, `secret_clear`, `desktop_set_window_badge`, `desktop_open_external_url`,
   `desktop_notify_signals`, `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_open_data_dir`,
   `desktop_set_global_shortcut`, `desktop_runtime_info`, `export_diagnostics_report`), plus
@@ -74,6 +74,9 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
 - **Notes vault export.** The webview passes a title and relative paths, never a folder. Every path is
   checked before anything is written, and links inside the data dir are refused. See "Notes vault
   export" below.
+- **Export folder.** `open_export_folder` takes the name of one folder in `exports/`, never a path.
+  Files, links and unusual names are refused, and no shell is involved. See "Opening an export"
+  below.
 - **CSP.** `connect-src` is limited to `'self'` and IPC, so all network traffic goes through the
   native port. `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, and
   `frame-ancestors 'none'` are also set.
@@ -315,6 +318,32 @@ An error starts with one of these codes:
 | `vault_duplicate_path` | two paths are the same when case is ignored |
 | `vault_link_refused` | `exports/` or a folder in it is a symbolic link or junction |
 | `vault_io` | the system could not write the files |
+
+### Opening an export
+
+`open_export_folder(folder_name)` shows one exported vault in Explorer, Finder or the Linux file
+manager. It takes the `folderName` that `export_markdown_vault` returned and returns nothing.
+
+- **Name.** 1 to 128 ASCII letters, digits, `.`, `_` and `-`. Names that start or end with a dot,
+  contain `..`, or are Windows device names such as `CON` and `COM1` are refused.
+- **Folder.** `exports/` and the folder must both exist and be real folders, not files, symbolic
+  links or junctions. The final path must lie directly inside `exports/`.
+- **No shell.** The path is the only argument of `explorer.exe`, `open` or `xdg-open`.
+- The command succeeds once the file manager has been started. It does not wait for a window.
+- `openExportFolder` in `apps/web/src/adapters/tauri.ts` wraps the command. The notes vault dialog
+  shows an "Open folder" button after a successful export, in the desktop app only.
+
+An error starts with one of these codes and never contains a path or the name:
+
+| Code | Meaning |
+| --- | --- |
+| `export_folder_invalid_name` | the name is not a plain folder name |
+| `export_folder_missing` | the folder or `exports/` does not exist |
+| `export_folder_not_a_folder` | there is a file with that name |
+| `export_folder_link_refused` | the folder or `exports/` is a symbolic link or junction |
+| `export_folder_outside` | the final path is not directly inside `exports/` |
+| `export_folder_io` | the system could not read the folder |
+| `export_folder_launch_failed` | the file manager could not be started |
 
 ## Diagnostics report
 
