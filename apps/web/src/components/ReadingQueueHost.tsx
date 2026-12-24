@@ -31,6 +31,8 @@ export interface ReadingQueueHostProps {
   /** Repositories opened this session, offered in the add field. */
   recentRepoKeys: readonly string[];
   onOpenRepo: (fullName: string) => void;
+  /** Shows a notice of the focus timer in the app. */
+  onNotify?: (text: string) => void;
   onClose: () => void;
 }
 
@@ -42,6 +44,7 @@ export function ReadingQueueHost({
   repos,
   recentRepoKeys,
   onOpenRepo,
+  onNotify,
   onClose,
 }: ReadingQueueHostProps) {
   const known = useMemo(
@@ -108,6 +111,7 @@ export function ReadingQueueHost({
       learningPathRepos={library}
       onAddMany={handleAddMany}
       onClearCompleted={() => onUpdate(clearCompletedReadingQueue)}
+      onNotify={onNotify}
       onClose={onClose}
     />
   );

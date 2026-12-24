@@ -13,7 +13,7 @@
  *    become links, and text that looks like a credential is masked first.
  */
 
-import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, DownloadSimple, Play, Timer, X } from "@phosphor-icons/react";
 import { useDialogFocus } from "../hooks/useDialogFocus";
@@ -76,6 +76,8 @@ export interface FocusSessionPlannerModalProps {
   onCopyMarkdown?: (markdown: string) => void | Promise<void>;
   /** Optional download writer; the built-in download is used otherwise. */
   onDownloadMarkdown?: (markdown: string, filename: string) => void;
+  /** Optional focus timer, shown between the numbers of the plan and its agenda. */
+  timer?: ReactNode;
   /** Closes the modal. */
   onClose: () => void;
 }
@@ -553,6 +555,7 @@ function FocusSessionPlannerDialog({
   onFormatMarkdown,
   onCopyMarkdown,
   onDownloadMarkdown,
+  timer,
   onClose,
 }: Omit<FocusSessionPlannerModalProps, "open">) {
   const activeLocale = resolveFocusSessionLocale(locale);
@@ -790,6 +793,8 @@ function FocusSessionPlannerDialog({
               {report?.summaryText ?? copy.summaryFallback}
             </p>
           </div>
+
+          {timer}
 
           <div className="flex min-w-0 flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">

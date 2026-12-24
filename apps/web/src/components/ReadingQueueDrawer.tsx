@@ -8,10 +8,21 @@
  * ship in five languages without touching the shared dictionaries.
  */
 
-import { Suspense, lazy, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import {
+  Suspense,
+  lazy,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { BookmarkSimple, CaretDown, CaretUp, Check, Path, Timer, X } from "@phosphor-icons/react";
 import { useDialogFocus } from "../hooks/useDialogFocus";
 import { formatStars } from "../lib/format";
+import { getFocusTimerSession, subscribeFocusTimer } from "../store/focusTimer";
+import { FocusTimerClock } from "./FocusTimerClock";
 import { StudyScheduleExportBar } from "./StudyScheduleExportBar";
 import type {
   ReadingQueueBatchResult,
@@ -73,6 +84,8 @@ export interface ReadingQueueDrawerProps {
   onAddMany?: (fullNames: readonly string[]) => Omit<ReadingQueueBatchResult, "items">;
   /** Empties the queue of finished projects. */
   onClearCompleted?: () => void;
+  /** Shows a notice in the app, for the end of a focus block while the planner is closed. */
+  onNotify?: (text: string) => void;
   /** Closes the drawer. */
   onClose: () => void;
 }
@@ -331,6 +344,7 @@ export function ReadingQueueDrawer({
   learningPathRepos,
   onAddMany,
   onClearCompleted,
+  onNotify,
   onClose,
 }: ReadingQueueDrawerProps) {
   const strings = READING_QUEUE_STRINGS[resolveReadingQueueLocale(locale)];
@@ -343,6 +357,7 @@ export function ReadingQueueDrawer({
 
   const [studioOpen, setStudioOpen] = useState(false);
   const [focusOpen, setFocusOpen] = useState(false);
+  const hasTimer = useSyncExternalStore(subscribeFocusTimer, () => getFocusTimerSession() !== null);
 
   const submitAdd = (event: FormEvent) => {
     event.preventDefault();
@@ -712,7 +727,7 @@ export function ReadingQueueDrawer({
               {strings.learningPath}
             </button>
           )}
-          {items.length > 0 && (
+          {(items.length > 0 || hasTimer) && (
             <button
               type="button"
               onClick={() => setFocusOpen(true)}
@@ -722,6 +737,7 @@ export function ReadingQueueDrawer({
             >
               <Timer size={14} aria-hidden="true" className="shrink-0" />
               {strings.focusSession}
+              <FocusTimerClock />
             </button>
           )}
           <button
@@ -754,6 +770,7 @@ export function ReadingQueueDrawer({
             locale={resolveReadingQueueLocale(locale)}
             items={items}
             onOpenRepo={onSelectRepo}
+            onNotify={onNotify}
             onClose={() => setFocusOpen(false)}
           />
         </Suspense>

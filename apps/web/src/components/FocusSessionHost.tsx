@@ -16,6 +16,7 @@ import {
 import { repoKey } from "../store/starCollections";
 import { releaseReport } from "../views/library/releaseReport";
 import { FocusSessionPlannerModal } from "./FocusSessionPlannerModal";
+import { FocusTimerPanel } from "./FocusTimerPanel";
 
 /** A release older than this is no longer news. */
 const RECENT_RELEASE_DAYS = 30;
@@ -61,11 +62,19 @@ export interface FocusSessionHostProps {
   locale: SupportedLocale;
   items: readonly ReadingQueueEntry[];
   onOpenRepo?: (fullName: string) => void;
+  /** Shows a notice in the app; the timer uses it once the planner is closed. */
+  onNotify?: (text: string) => void;
   onClose: () => void;
 }
 
 /** Plans the reading queue into the minutes the reader has right now. */
-export function FocusSessionHost({ locale, items, onOpenRepo, onClose }: FocusSessionHostProps) {
+export function FocusSessionHost({
+  locale,
+  items,
+  onOpenRepo,
+  onNotify,
+  onClose,
+}: FocusSessionHostProps) {
   const [now] = useState(() => Date.now());
   const [budgetMinutes, setBudgetMinutes] = useState(FOCUS_SESSION_DEFAULT_BUDGET_MINUTES);
   const [mode, setMode] = useState<FocusSessionMode>("balanced");
@@ -77,6 +86,13 @@ export function FocusSessionHost({ locale, items, onOpenRepo, onClose }: FocusSe
     [candidates, locale, budgetMinutes, mode],
   );
 
+  const openRepo =
+    onOpenRepo &&
+    ((fullName: string) => {
+      onClose();
+      onOpenRepo(fullName);
+    });
+
   return (
     <FocusSessionPlannerModal
       open
@@ -86,14 +102,16 @@ export function FocusSessionHost({ locale, items, onOpenRepo, onClose }: FocusSe
       report={report}
       onBudgetChange={setBudgetMinutes}
       onModeChange={setMode}
-      onOpenRepo={
-        onOpenRepo &&
-        ((fullName) => {
-          onClose();
-          onOpenRepo(fullName);
-        })
-      }
+      onOpenRepo={openRepo}
       onFormatMarkdown={() => formatFocusSessionMarkdown(report)}
+      timer={
+        <FocusTimerPanel
+          locale={locale}
+          plan={{ plannedMinutes: report.plannedMinutes, agenda: report.picks }}
+          onOpenRepo={openRepo}
+          onNotify={onNotify}
+        />
+      }
       onClose={onClose}
     />
   );

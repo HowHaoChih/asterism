@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** The focus session planner inside the reading queue. */
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AsterismState, ReleaseRadarItem, Repo } from "@asterism/core";
 import { createDemoState } from "@asterism/core/demo";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,6 +36,7 @@ const { addReadingQueueItems, setReadingQueueStatus, upsertReadingQueueItem, wri
   await import("../src/lib/readingQueue");
 const { blankRepo } = await import("../src/store/quickCapture");
 const { focusCandidates } = await import("../src/components/FocusSessionHost");
+const { clearFocusTimer } = await import("../src/store/focusTimer");
 const { READING_QUEUE_LOCALES, READING_QUEUE_STRINGS, ReadingQueueDrawer } = await import(
   "../src/components/ReadingQueueDrawer"
 );
@@ -114,6 +115,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
+  clearFocusTimer();
   vi.restoreAllMocks();
 });
 
@@ -209,6 +212,59 @@ describe("focus session in the reading queue", () => {
     for (const locale of READING_QUEUE_LOCALES) {
       expect(READING_QUEUE_STRINGS[locale].focusSession).toBeTruthy();
     }
+  });
+});
+
+describe("focus timer in the planner", () => {
+  const MIN = 60_000;
+  const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+
+  it("runs on while a project is open, tells the reader, and is there again later", async () => {
+    const planner = await openPlanner();
+    pickBudget(planner, 60);
+    const minutes = Number(stat(planner, "planned"));
+    const names = agenda();
+    expect(planner.getByTestId("focus-timer-phase").textContent).toContain(`${minutes} min reading`);
+    vi.useFakeTimers();
+    fireEvent.click(planner.getByTestId("focus-timer-primary"));
+    expect(planner.getByTestId("focus-timer-current").textContent).toBe(names[0]);
+    // A new plan does not touch the session that runs.
+    const before = planner.getByTestId("focus-timer-clock").textContent;
+    pickBudget(planner, 15);
+    expect(planner.getByTestId("focus-timer-clock").textContent).toBe(before);
+
+    fireEvent.click(planner.getByTestId("focus-timer-current"));
+    expect(screen.queryByTestId("reading-queue-drawer")).toBeNull();
+    pass(45 * MIN);
+    pass(MIN);
+    expect(screen.getByTestId("toast-region").textContent).toContain(
+      "Focus block 1 of 2 is over. Short break, 5 min, ready to start.",
+    );
+    vi.useRealTimers();
+
+    // The notice waits for the reader and leaves when they come back to the queue.
+    fireEvent.click(screen.getByTestId("open-reading-queue"));
+    expect(screen.getByTestId("toast-region").textContent).toBe("");
+    const button = await screen.findByTestId("reading-queue-focus-session");
+    expect(button.textContent).toBe("Focus session5:00");
+    fireEvent.click(button);
+    expect((await screen.findByTestId("focus-timer")).dataset.phase).toBe("short_break");
+  });
+
+  it("keeps a way back to the timer when the queue is emptied", async () => {
+    const planner = await openPlanner();
+    fireEvent.click(planner.getByTestId("focus-timer-primary"));
+    fireEvent.keyDown(screen.getByTestId("focus-session-planner-modal"), { key: "Escape" });
+    for (const { fullName } of REPOS) {
+      fireEvent.click(screen.getByRole("button", { name: `Remove ${fullName} from the reading queue` }));
+    }
+    expect(screen.getByTestId("reading-queue-empty")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("reading-queue-focus-session"));
+    fireEvent.click(await screen.findByTestId("focus-timer-finish"));
+    expect(screen.getByTestId("focus-timer-summary")).toBeTruthy();
+    // Without a plan there is nothing to start again.
+    fireEvent.click(screen.getByTestId("focus-timer-primary"));
+    expect(screen.queryByTestId("focus-timer")).toBeNull();
   });
 });
 
