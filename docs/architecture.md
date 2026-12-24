@@ -233,6 +233,7 @@ The engines below share one contract. They are pure TypeScript without DOM or I/
 | --- | --- | --- |
 | Project evaluation | `repoVitalityScore.ts` (grade A+ to F), `supplyChainPosture.ts` (five fixed checks), `decisionScorecard.ts` (weighted comparison, ADR export), `decisionReviewScheduler.ts` (when to revisit a kept project) | Sections of the deep reading drawer; the scorecard is also a tab of the comparison dialog |
 | Dependencies | `stackManifestMatcher.ts` (`package.json`, `Cargo.toml`, `pyproject.toml`, `go.mod`; at most 512 KiB), `sbomGenerator.ts` (direct dependencies as CycloneDX 1.5 JSON, SPDX 2.3 tag-value or Markdown) | Drawer and Library |
+| Release notes | `releaseNotesReader.ts` (recent releases as a timeline; marks security, breaking, migration and deprecation notes by text rules) | Drawer |
 | Contributing | `contributionRadar.ts` (ranks open issues from GitHub search), `contributionBlueprint.ts` (first-contribution plan from stored metadata) | Explore; drawer |
 | Reading | `focusSessionPlanner.ts`, `focusTimer.ts`, `readingSessionLog.ts`, `spacedReview.ts` (1, 3, 7, 14, 30, 60 and 120 days), `learningPathBuilder.ts` | Reading queue; learning paths also in People |
 | Review | `weeklyReviewPlanner.ts` (capped plan per ISO week, follows the spaced review schedule), `sinceLastVisit.ts` (compares two library snapshots) | Command palette |
@@ -241,7 +242,7 @@ The engines below share one contract. They are pure TypeScript without DOM or I/
 | Export | `libraryDataExport.ts` (CSV, JSON), `awesomeReadmeGenerator.ts`, `licenseNoticeGenerator.ts`, `syndicationFeeds.ts` (RSS 2.0, JSON Feed 1.1), `notesVaultExport.ts`, `collectionShowcaseHtml.ts` | Library → Export |
 | Transparency | `privacyFootprint.ts`, `githubSyncBudget.ts`, `backupArchiveDoctor.ts` | Settings |
 
-Most of these engines only read data that is already stored. Three features send requests, all through the existing `GitHubClient` and only to `api.github.com`: Contribution Radar searches issues and repositories, Taste Twin can read the public stars of an account, and the Star Lists import can read the reader's own lists. The sync budget reads `GET /rate_limit` once its section is opened. The token stays inside the store and never reaches a dialog.
+Most of these engines only read data that is already stored. Four features send requests, all through the existing `GitHubClient` and only to `api.github.com`: Contribution Radar searches issues and repositories, Taste Twin can read the public stars of an account, the Star Lists import can read the reader's own lists, and the release notes section reads the latest releases of one project once it is opened. The sync budget reads `GET /rate_limit` once its section is opened. The token stays inside the store and never reaches a dialog.
 
 Two limits are deliberate. The supply-chain check has no data on security policies or advisories, so both always ask for a manual check and the verdict never reads "Ready to adopt". The scores are heuristics over public metadata and replace neither a security audit nor legal advice.
 

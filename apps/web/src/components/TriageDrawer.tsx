@@ -102,6 +102,10 @@ const StackManifestSection = lazyView(() =>
   import("./StackManifestSection").then((m) => m.StackManifestSection),
 );
 
+const ReleaseNotesSection = lazyView(() =>
+  import("./ReleaseNotesSection").then((m) => m.ReleaseNotesSection),
+);
+
 /** Repeats the dialog's title; the rest of its copy loads with the dialog. */
 const SHARE_CARD_LABELS: Record<SupportedLocale, string> = {
   "zh-TW": "視覺分享卡",
@@ -1483,7 +1487,14 @@ export function TriageDrawer({
                   onLoadReadme={onLoadReadme}
                 />
 
-                {/* 14. Everything a second look needs: closed by default */}
+                {/* 14. What changed lately; nothing is requested until it is opened */}
+                <AppErrorBoundary key={`releases:${repo.fullName}`} locale={locale}>
+                  <Suspense fallback={<DrawerSectionPlaceholder className="min-h-[86px] sm:min-h-[68px]" />}>
+                    <ReleaseNotesSection repo={repo} locale={locale} />
+                  </Suspense>
+                </AppErrorBoundary>
+
+                {/* 15. Everything a second look needs: closed by default */}
                 {hasDetails && (
                   <details key={repo.fullName} data-testid="drawer-details">
                     <summary className="drawer-section-line list-none select-none [&::-webkit-details-marker]:hidden">

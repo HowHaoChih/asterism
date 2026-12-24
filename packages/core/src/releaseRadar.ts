@@ -77,7 +77,7 @@ function stripComments(notes: string): string {
 const LINK_TARGET = String.raw`\([^()]*(?:\([^()]*\)[^()]*)*\)`;
 const IMAGE = new RegExp(String.raw`!\[[^\[\]]*\](?:${LINK_TARGET}|\[[^\[\]]*\])`, "g");
 
-// Sticky patterns for cleanNotes. Each one stops at the end of its line or at the next bracket of
+// Sticky patterns for cleanReleaseNotes. Each one stops at the end of its line or at the next bracket of
 // its own kind, so a construct that is never closed cannot make every later one scan the rest.
 const FENCE = /(?:`{3,}|~{3,})[^`\n]*(?=\n|$)/y;
 const RULE_OR_DEFINITION =
@@ -121,7 +121,7 @@ function findCodeSpans(text: string): Map<number, number> {
  * comments, HTML tags, images, link targets, block markers and :shortcodes: are removed. One pass
  * from left to right, in linear time.
  */
-function cleanNotes(notes: string): string {
+export function cleanReleaseNotes(notes: string): string {
   const text = notes.slice(0, MAX_NOTES_SCAN).replaceAll(GAP, "").replace(/\r\n?/g, "\n");
   const codeSpans = findCodeSpans(text);
   const out: string[] = [];
@@ -229,7 +229,7 @@ function cleanNotes(notes: string): string {
 }
 
 function makeExcerpt(notes: string): string {
-  const text = cleanNotes(notes);
+  const text = cleanReleaseNotes(notes);
   // Cut by code points so an emoji is never split in half.
   const chars = Array.from(text);
   if (chars.length <= RELEASE_EXCERPT_LENGTH) return text;
