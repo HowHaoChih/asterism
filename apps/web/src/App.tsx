@@ -119,6 +119,9 @@ const NotesJournalSearchHost = lazyView(() =>
 const KeyboardShortcutsStudioHost = lazyView(() =>
   import("./components/KeyboardShortcutsStudioHost").then((m) => m.KeyboardShortcutsStudioHost),
 );
+const CurationHabitStudioHost = lazyView(() =>
+  import("./components/CurationHabitStudioHost").then((m) => m.CurationHabitStudioHost),
+);
 const RetrospectiveHost = lazyView(() =>
   import("./components/RetrospectiveHost").then((m) => m.RetrospectiveHost),
 );
@@ -603,7 +606,7 @@ function AppShell() {
   /** The open Collection Pack studio; without names it exports the whole library. */
   const [pack, setPack] = useState<{ fullNames?: string[] } | null>(null);
   const [tool, setTool] = useState<
-    "scout" | "queue" | "watchlist" | "notes" | "recap" | "shortcut-studio" | null
+    "scout" | "queue" | "watchlist" | "notes" | "recap" | "shortcut-studio" | "habit-studio" | null
   >(null);
   const readingQueue = useReadingQueue();
   /** A dialog that lives in a view, asked for in the palette before that view is there. */
@@ -1172,7 +1175,7 @@ function AppShell() {
     else if (id === "shortcuts") setShowShortcuts(true);
     else if (id === "pack") setPack({});
     else if (id === "scout" || id === "queue" || id === "watchlist" || id === "recap") setTool(id);
-    else if (id === "notes" || id === "shortcut-studio") setTool(id);
+    else if (id === "notes" || id === "shortcut-studio" || id === "habit-studio") setTool(id);
     else if (id === "zen" || id === "passport") {
       setActiveTab(id === "zen" ? "explore" : "people");
       setRequested(id);
@@ -1724,6 +1727,13 @@ function AppShell() {
               />
             ) : tool === "shortcut-studio" ? (
               <KeyboardShortcutsStudioHost locale={locale} onClose={handleCloseTool} />
+            ) : tool === "habit-studio" ? (
+              <CurationHabitStudioHost
+                locale={locale}
+                queue={readingQueue.items}
+                mode={app.state.config.mode}
+                onClose={handleCloseTool}
+              />
             ) : tool === "recap" ? (
               <RetrospectiveHost locale={locale} state={app.state} onClose={handleCloseTool} />
             ) : (

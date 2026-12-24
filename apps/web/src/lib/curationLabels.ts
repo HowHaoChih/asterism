@@ -42,6 +42,15 @@ export const SHORTCUT_STUDIO_LABEL: Record<SupportedLocale, string> = {
   ko: "키보드 단축키 검색",
 };
 
+/** Weekly goals, streaks and six-week progress for the reader's own curation activity. */
+export const CURATION_HABIT_STUDIO_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "策展習慣工作室",
+  "zh-CN": "策展习惯工作室",
+  en: "Curation habit studio",
+  ja: "キュレーション習慣スタジオ",
+  ko: "큐레이션 습관 스튜디오",
+};
+
 export const RECAP_LABEL: Record<SupportedLocale, string> = {
   "zh-TW": "探索回顧",
   "zh-CN": "探索回顾",
