@@ -353,8 +353,19 @@ function fold(original: string): FoldedText {
  * A cheap test that every pattern above implies: a long enough run, or the punctuation the
  * labelled secrets and paths need. It spares most tags, statuses and keys the full list.
  */
-const MAY_MATCH_RE =
-  /[:=@\\]|~\/|\/(?:Users|home|root|Volumes)\/|-----BEGIN|bearer|basic|[A-Za-z0-9_.+/=-]{15}/i;
+const TELLTALE_RE = /[:=@\\]|~\/|\/(?:Users|home|root|Volumes)\/|-----BEGIN|bearer|basic/i;
+/** The lookbehind changes no result; it saves a new attempt at every letter of a word. */
+const LONG_RUN_RE = /(?<![A-Za-z0-9_.+/=-])[A-Za-z0-9_.+/=-]{15}/;
+const mayMatch = (text: string): boolean => TELLTALE_RE.test(text) || LONG_RUN_RE.test(text);
+
+/**
+ * False only for text that no redaction rule can change, neither here nor in `awesomeExport.ts`.
+ * Hidden and styled characters count as a maybe, because the rules look through them.
+ */
+export function mayContainSecret(text: string): boolean {
+  return mayMatch(text) || NEEDS_FOLDING_RE.test(text);
+}
+
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 type Redaction = readonly [patterns: readonly RegExp[], placeholder: string];
@@ -366,10 +377,12 @@ function redact(
 ): { text: string; redactions: number } {
   if (ISO_DATE_RE.test(original)) return { text: original, redactions: 0 };
   const { text, starts } = fold(original);
-  if (!MAY_MATCH_RE.test(text)) return { text: original, redactions: 0 };
+  if (!mayMatch(text)) return { text: original, redactions: 0 };
   const spans: Array<{ from: number; to: number; placeholder: string }> = [];
   for (const [patterns, placeholder] of redactions) {
     for (const pattern of patterns) {
+      // Most patterns do not match, and `matchAll` copies the pattern before it finds that out.
+      if (text.search(pattern) < 0) continue;
       for (const match of text.matchAll(pattern)) {
         if (match[0]) spans.push({ from: match.index, to: match.index + match[0].length, placeholder });
       }
