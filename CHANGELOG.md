@@ -5,6 +5,113 @@ All notable changes to Asterism are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+#### Evaluate & Contribute
+
+- Vitality grade from A+ to F and a supply-chain check in the deep-reading drawer, each with the
+  reasons behind it.
+- Decision scorecard with four weight presets and export as an architecture decision record (ADR), in
+  the comparison dialog and in the drawer. Kept projects can get a date to review the decision.
+- Matching of `package.json`, `Cargo.toml`, `pyproject.toml` and `go.mod` with your library, and export
+  of the direct dependencies as a CycloneDX 1.5 or SPDX 2.3 bill of materials.
+- Release notes reader in the drawer and an impact report in Release Radar. Both point out security
+  fixes, breaking changes, deprecations and migration notes.
+- Contribution Radar, which finds beginner-friendly open issues, and a Contribution Blueprint with the
+  steps to a first pull request.
+
+#### Read & Review
+
+- Reading queue with goals and stages, learning paths in four stages, and a study plan as an `.ics`
+  calendar.
+- Focus sessions planned for the time you have, with a timer, breaks and a reading log.
+- Spaced review of queued projects after 1, 3, 7, 14, 30, 60 and 120 days.
+- Daily brief in Explore with up to three actions for today.
+- Weekly review wizard, a recap of what changed since your last visit, weekly curation goals, and an
+  observatory recap of your keep and skip decisions.
+
+#### Explore & People
+
+- Signal watchlist with your own rules and, in the desktop app, optional notifications.
+- Cross-community gems, saved filter presets, curator preview cards and a getting-started checklist.
+- Taste Twin, which compares your library with the public stars of one other person.
+- Topic trends, topic galaxy, curator signal quality and star milestones in the taste profile.
+- Follow Packs to share the people you follow, and a scout that finds repositories and curators in a
+  pasted article.
+
+#### Library
+
+- Search completion, new filters such as `topic:` and `license:`, and a search across your notes.
+- Cleanup Studio tabs for a health check, forks and duplicates, and changes since a saved baseline.
+- Tag studio, library growth chart, saved view templates, and twelve rule packs with a rule check.
+- Weekly upgrade brief in Release Radar with real release intervals.
+- Import of browser bookmarks, sectioned Awesome Lists and GitHub Star Lists, with a preview first.
+  Folder, section and list names can become tags. Star Lists can also become or fill collections.
+- New exports: Awesome List README, static web page, RSS 2.0, JSON Feed 1.1, CSV, JSON, Obsidian or
+  Logseq vault, third-party license notices, comparison tables, and weekly or monthly digests.
+
+#### Interface, Settings & Desktop
+
+- Accent color, reading size and reduced motion in Settings.
+- Searchable list of all keyboard shortcuts.
+- Panels for the local data footprint and the GitHub sync budget.
+- Backup Doctor, which checks and repairs a JSON backup before you import it.
+- Desktop: rotating local snapshots with a preview before restoring, storage health and cleanup, a
+  redacted diagnostics report, and notes vaults saved straight to a folder.
+
+### Changed
+
+- Phones have a tab bar for the four views, and the first `Tab` offers a link past the navigation.
+- The deep-reading drawer has a section index, and its evaluation sections fold in one common way. The
+  README preview moved to **Sources** at the end. A curator's name opens a preview card, which holds
+  the GitHub link.
+- The command palette lists frequently used commands first, groups the rest, and jumps between groups
+  with `Page Up` and `Page Down`.
+- The Library toolbar and filters stay on screen, and turning on a filter no longer moves the list.
+- Navigation, drawer, command palette and Library controls have touch targets of at least 44 px.
+- Sync also stores a repository's website, forks, open issues and fork parent. Existing libraries
+  receive these with the next syncs that use a GitHub token, up to 400 repositories at a time.
+
+### Performance
+
+- Finding overlapping tools among 5,000 stars is more than ten times faster in synthetic tests, and
+  the result no longer depends on the order of the library.
+- Reports and exports of large libraries do less repeated work, with the same output.
+- Code that only one view needs loads with that view instead of at startup.
+
+### Fixed
+
+- A change that GitHub rejects for good, for example because a repository is gone, no longer holds up
+  the offline queue.
+- A light system theme no longer shows a dark frame first.
+- The command palette keeps the focus in its field after a click on a group heading, and stays open
+  when a text selection ends outside of it.
+- The notice about an unavailable shortcut no longer disappears when the list refreshes.
+- Deep triage no longer starts another round of tools when its time is up.
+
+### Security
+
+- New features send requests only to `api.github.com` and add no kind of GitHub write.
+- New exports mask text that looks like a credential, and leave personal notes out unless you include
+  them.
+
+### Documentation
+
+- READMEs in five languages cover the new tools, and the contribution guide and templates are more
+  detailed.
+- The architecture guide maps the new engines and device-only records, and the design system describes
+  the new interface patterns.
+
+### Known Limitations
+
+- The reading queue, review progress, reading log and watchlist stay on the device. Neither the JSON
+  backup nor Gist sync includes them.
+- The supply-chain check cannot read security policies or advisories yet, so it always asks you to
+  check both. Scores are a starting point, not a security audit or legal advice.
+- Release intervals need a GitHub token. Without one, Release Radar only knows the latest release.
+
 ## [0.1.0] - 2026-12-24
 
 First public release, for the web and the desktop (Tauri v2).
