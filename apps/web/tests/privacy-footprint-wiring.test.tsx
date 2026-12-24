@@ -240,6 +240,7 @@ describe("measuring", () => {
     ["asterism:explore-filter-presets", "settings"],
     ["asterism:list-density", "settings"],
     ["asterism:onboarding-checklist", "settings"],
+    ["asterism:palette-history", "settings"],
     ["asterism_theme", "settings"],
     ["asterism_ui_language", "settings"],
   ] as const)("counts %s once, as %s, even when it is broken", (key, category) => {
