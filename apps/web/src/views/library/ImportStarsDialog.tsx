@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useRef, useState } from "react";
-import { BookmarkSimple, ListStar, UploadSimple } from "@phosphor-icons/react";
+import { BookmarkSimple, ListChecks, ListStar, UploadSimple } from "@phosphor-icons/react";
 import {
   DEFAULT_STAR_IMPORT_MAX_BYTES,
   STAR_IMPORT_ERROR_CODES,
@@ -40,6 +40,14 @@ const AWESOME_LABEL: Record<SupportedLocale, string> = {
   ko: "Awesome List / Markdown에서 가져오기",
 };
 
+const STAR_LISTS_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "匯入 GitHub Star Lists",
+  "zh-CN": "导入 GitHub Star Lists",
+  en: "Import GitHub Star Lists",
+  ja: "GitHub Star Lists をインポート",
+  ko: "GitHub Star Lists 가져오기",
+};
+
 function errorText(tr: Translate, code: string): string {
   return tr(ERROR_KEYS[code] ?? "library.import.error.unknownFormat");
 }
@@ -61,6 +69,8 @@ interface ImportStarsDialogProps {
   onImportBookmarks?: () => void;
   /** Opens the section-by-section Awesome List dialog in place of this one. */
   onImportAwesomeList?: () => void;
+  /** Opens the dialog for named GitHub Star Lists in place of this one. */
+  onImportStarLists?: () => void;
   onClose: () => void;
 }
 
@@ -71,6 +81,7 @@ export function ImportStarsDialog({
   starManager,
   onImportBookmarks,
   onImportAwesomeList,
+  onImportStarLists,
   onClose,
 }: ImportStarsDialogProps) {
   const [text, setText] = useState("");
@@ -207,6 +218,18 @@ export function ImportStarsDialog({
           >
             <ListStar size={14} weight="regular" aria-hidden="true" className="shrink-0" />
             <span className="truncate">{AWESOME_LABEL[locale]}</span>
+          </button>
+        )}
+        {onImportStarLists && (
+          <button
+            type="button"
+            data-testid="library-import-star-lists"
+            aria-haspopup="dialog"
+            onClick={onImportStarLists}
+            className="btn-secondary min-w-0"
+          >
+            <ListChecks size={14} weight="regular" aria-hidden="true" className="shrink-0" />
+            <span className="truncate">{STAR_LISTS_LABEL[locale]}</span>
           </button>
         )}
         {file && (

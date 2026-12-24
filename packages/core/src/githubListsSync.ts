@@ -7,7 +7,7 @@
  *   `nodes: [UserList]`, `totalCount` and `pageInfo`.
  * - `UserList { id name slug description isPrivate createdAt updatedAt lastAddedAt user items }`;
  *   `items` is a `UserListItemsConnection` over the union `UserListItems`, whose only possible
- *   type is `Repository`, so members are read as `... on Repository { id nameWithOwner }`.
+ *   type is `Repository`, so members are read as `... on Repository { id nameWithOwner isArchived }`.
  * - `createUserList(input: CreateUserListInput!)` with `{ name: String!, description: String,
  *   isPrivate: Boolean = false }`; payload `{ list, viewer }`.
  * - `updateUserList(input: UpdateUserListInput!)` with `{ listId: ID!, name, description,
@@ -59,6 +59,8 @@ export interface GithubStarList {
   repoFullNames: string[];
   /** GraphQL node id per entry of `repoFullNames`. */
   repoNodeIds?: Record<string, string>;
+  /** Members that are archived; left out when there are none. */
+  archivedRepoFullNames?: string[];
 }
 
 export type GithubListsErrorCode =
@@ -297,7 +299,7 @@ function isFailure(value: Answer | Failure): value is Failure {
 /* ------------------------------------ fetch ------------------------------------ */
 
 const ITEM_PAGE = `totalCount
-      nodes { ... on Repository { id nameWithOwner } }
+      nodes { ... on Repository { id nameWithOwner isArchived } }
       pageInfo { hasNextPage endCursor }`;
 
 const LISTS_QUERY = `query($after: String) {
@@ -353,6 +355,7 @@ function addMembers(list: GithubStarList, seen: Set<string>, nodes: unknown[]): 
     if (seen.has(repoKey(fullName))) continue;
     seen.add(repoKey(fullName));
     list.repoFullNames.push(fullName);
+    if (node?.isArchived === true) (list.archivedRepoFullNames ??= []).push(fullName);
     const id = asText(node?.id);
     if (id) (list.repoNodeIds ??= {})[fullName] = id;
     // Without it, a write for the same repo under its new name would drop this membership.

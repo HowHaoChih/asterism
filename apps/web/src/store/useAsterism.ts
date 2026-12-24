@@ -5,6 +5,7 @@ import {
   computeGems,
   computeTasteFingerprint,
   daysAgoIso,
+  fetchGithubStarLists,
   fetchTrendingDiscovery,
   getLocaleOption,
   GitHubApiError,
@@ -158,6 +159,7 @@ import {
 import { collectSignalTimestamps } from "../lib/signalTimestamps";
 import { publishLibrarySource } from "./librarySource";
 import { publishPublicStarsReader } from "./publicStars";
+import { publishStarListsReader } from "./githubStarListsReader";
 import { isBlankRepo } from "./quickCapture";
 import { reposToHydrate } from "./starManager";
 import { setSyncBudgetSource } from "./syncBudgetSource";
@@ -1373,6 +1375,22 @@ export function useAsterism() {
                 truncated: stars.length >= PUBLIC_STARS_MAX_PAGES * 100,
               };
             }
+          : null,
+      ),
+    [canReadPublicStars, githubToken],
+  );
+  // The same connection reads the reader's own Star Lists, for the import in the library.
+  useEffect(
+    () =>
+      publishStarListsReader(
+        canReadPublicStars
+          ? (signal) =>
+              fetchGithubStarLists(http, {
+                token: githubToken.trim() || undefined,
+                // Without a token of its own, the bridge adds the one it holds.
+                authenticated: true,
+                signal,
+              })
           : null,
       ),
     [canReadPublicStars, githubToken],
