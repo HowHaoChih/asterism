@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
 ### Added
 
 #### Evaluate & Contribute
@@ -50,9 +52,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Smart Collections that follow your rules — topics, languages, license group, stars, activity, notes,
   tags or lists — and refill themselves from the Library whenever your stars change. Preview the
   matches and keep smart collections beside saved views.
-- Quick Capture Studio for pasted text, articles and Markdown: it finds GitHub repositories, shows
-  what is already in the Library or reading queue, and lets you add the ones you choose with shared
-  tags and a note.
+- One Quick Capture for lists of links, SSH remotes, posts, articles and Markdown: it finds GitHub
+  repositories, shows what is already in the Library or reading queue, and lets you add the ones you
+  choose to the Library, Explore or the reading queue with tags and a note. It replaces the earlier
+  dialog that took links only.
 - Search completion, new filters such as `topic:` and `license:`, and a search across your notes.
 - Cleanup Studio tabs for a health check, forks and duplicates, and changes since a saved baseline.
 - Tag studio, library growth chart, saved view templates, and twelve rule packs with a rule check.
@@ -68,13 +71,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Preferences Pack: export interface preferences — language, theme, accent, reading size, motion, list
   density, weekly goals and getting-started state — as a small JSON file, preview what changes, and
-  import it on another device. The pack never carries credentials, notes, stars, collections or people.
+  import it on another device. The imported theme, density and other preferences take effect at once,
+  without a reload. The pack never carries credentials, notes, stars, collections or people.
 - Accent color, reading size and reduced motion in Settings.
 - Searchable list of all keyboard shortcuts.
 - Panels for the local data footprint and the GitHub sync budget, loaded only when opened.
 - Backup Doctor, which checks and repairs a JSON backup before you import it.
 - Desktop: rotating local snapshots with a preview before restoring, storage health and cleanup, a
   redacted diagnostics report, and notes vaults saved straight to a folder.
+- Desktop: Quick Capture opens from the system tray menu or with `Ctrl`/`Cmd` + `Alt` + `Shift` +
+  `A`, registered at startup where the system allows it. A native command opens the backups folder.
+- Desktop packaging: the release workflow builds installers for Windows, macOS and Linux with
+  SHA-256 checksums. A manual run is a dry run that only uploads artifacts; a `v*` tag also creates a
+  draft GitHub Release.
+
+#### Sync
+
+- Gist sync dialog in Settings: create a private Gist or link one by ID or URL, preview the
+  differences, then merge, overwrite the Gist or apply it after you confirm. A three-way merge joins
+  notes that both devices changed, and replacing notes that the other side has never held needs an
+  explicit confirmation.
+- The sync file also carries the reading queue, smart collections and interface preferences. Gists
+  made by earlier versions keep working.
 
 ### Changed
 
@@ -87,6 +105,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The People view has a pinned section index for the taste profile, and its header tools share one row.
   Discover shows a fixed-height scan status so a scan no longer pushes the list, and empty states and
   taste cards share one layout across screen sizes.
+- The command palette, the Library's Organize menu and the People export menu gather related tools
+  that had separate buttons or entries.
 - The command palette lists frequently used commands first, groups the rest, and jumps between groups
   with `Page Up` and `Page Down`.
 - The Library toolbar and filters stay on screen, and turning on a filter no longer moves the list.
@@ -127,6 +147,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - New features send requests only to `api.github.com` and add no kind of GitHub write.
+- Gist sync requests go only to `https://api.github.com/gists`, and the address can no longer be
+  configured. New Gists are private, and a public Gist is neither read into the app nor updated.
+  Keys, tokens and local paths are redacted or dropped before upload.
+- Desktop: state snapshots that contain credential fields are rejected.
 - New exports mask text that looks like a credential, and leave personal notes out unless you include
   them.
 - Preferences Pack accepts only a closed list of keys and values, previews every change before import,
@@ -135,14 +159,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Documentation
 
 - READMEs in five languages cover the new tools, and the contribution guide and templates are more
-  detailed.
+  detailed. The READMEs were also tightened and reworded.
+- New source-level tests check the five-language tables in the web app and core for missing
+  translations, placeholder drift and terminology.
 - The architecture guide maps the new engines and device-only records, and the design system describes
   the new interface patterns.
 
 ### Known Limitations
 
-- The reading queue, review progress, reading log, watchlist and other device-only records stay on
-  the device. Neither the JSON backup nor Gist sync includes them.
+- Review progress, the reading log, the watchlist and other device-only records stay on the device.
+  The JSON backup also leaves out the reading queue, smart collections and interface preferences,
+  which only the Gist sync dialog carries to other devices.
 - The supply-chain check cannot read open security advisories, because GitHub shows their count only
   to maintainers, so that check always warns. A missing security policy fails its check, and a policy
   not yet answered by the sync only warns. Scores are a starting point, not a security audit or legal
@@ -210,3 +237,7 @@ First public release, for the web and the desktop (Tauri v2).
 - Windows installers are not code-signed, and the desktop app does not update itself.
 - The static web version is subject to browser CORS rules and stores manually entered keys
   unencrypted in the browser.
+
+[Unreleased]: https://github.com/HowHaoChih/asterism/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/HowHaoChih/asterism/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/HowHaoChih/asterism/releases/tag/v0.1.0

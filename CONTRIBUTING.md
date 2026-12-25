@@ -254,7 +254,7 @@ Asterism has followed [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 | Release | Used for |
 | --- | --- |
-| Patch, `0.1.x` | Fixes and small refinements |
+| Patch, `0.2.x` | Fixes and small refinements |
 | Minor, `0.x.0` | New features |
 | Major, `x.0.0` | Major changes, decided by the project maintainer |
 

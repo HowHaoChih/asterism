@@ -2,11 +2,11 @@
 
 ## Supported Versions
 
-Security fixes are applied to the latest `v0.1.x` release and the `main` branch.
+Security fixes are applied to the latest `v0.2.x` release and the `main` branch.
 
 | Version | Supported |
 | --- | --- |
-| `0.1.x` / `main` | Yes |
+| `0.2.x` / `main` | Yes |
 | Older pre-release commits | No |
 
 ## Security Architecture & Trust Boundaries
