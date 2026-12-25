@@ -11,7 +11,6 @@ import {
   Intersect,
   Newspaper,
   Path,
-  ShareNetwork,
   UserPlus,
   Users,
 } from "@phosphor-icons/react";
@@ -84,6 +83,15 @@ const FOLLOW_PACK_LABEL: Record<SupportedLocale, string> = {
   en: "Follow Pack",
   ja: "フォローパック（Follow Pack）",
   ko: "팔로우 팩(Follow Pack)",
+};
+
+/** Under the Follow Pack in the export menu. */
+const FOLLOW_PACK_HINT: Record<SupportedLocale, string> = {
+  "zh-TW": "挑人並附上說明分享，或匯入名單",
+  "zh-CN": "挑人并附上说明分享，或导入名单",
+  en: "Share a picked list with a note, or import one",
+  ja: "選んだ人に説明を添えて共有、または読み込み",
+  ko: "고른 사람에 설명을 붙여 공유하거나 목록을 가져옵니다",
 };
 
 /** `React.lazy` too: the digest engine and its dialog load on the first opening. */
@@ -523,16 +531,13 @@ function PeopleViewInner({
             <h1 className="heading-page">{tr("people.title")}</h1>
             <div className="people-tools">
               {subTab === "following" && (
-                <>
-                  <ExportMenu tr={tr} tastemakers={tastemakers} />
-                  <HeaderTool
-                    id="open-follow-pack"
-                    label={FOLLOW_PACK_LABEL[locale]}
-                    icon={<ShareNetwork size={15} weight="regular" aria-hidden="true" />}
-                    wide
-                    onClick={() => setFollowPackOpen(true)}
-                  />
-                </>
+                <ExportMenu
+                  tr={tr}
+                  tastemakers={tastemakers}
+                  followPackLabel={FOLLOW_PACK_LABEL[locale]}
+                  followPackHint={FOLLOW_PACK_HINT[locale]}
+                  onOpenFollowPack={() => setFollowPackOpen(true)}
+                />
               )}
               {subTab !== "taste" && onOpenScout && (
                 <HeaderTool

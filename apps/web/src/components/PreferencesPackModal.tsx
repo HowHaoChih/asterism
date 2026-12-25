@@ -7,7 +7,6 @@
 import { useEffect, useId, useRef, useState, type ClipboardEvent } from "react";
 import { createPortal } from "react-dom";
 import {
-  ArrowClockwise,
   ArrowRight,
   Check,
   Copy,
@@ -75,8 +74,6 @@ export interface PreferencesPackStrings {
   doneTitle: (count: number) => string;
   failedTitle: string;
   failed: (names: string) => string;
-  reloadHint: (names: string) => string;
-  reload: string;
   done: string;
   list: (names: readonly string[]) => string;
 }
@@ -114,8 +111,6 @@ export const PREFERENCES_PACK_STRINGS: Record<SupportedLocale, PreferencesPackSt
     doneTitle: (count) => `已套用 ${count} 項偏好設定`,
     failedTitle: "無法儲存偏好設定",
     failed: (names) => `瀏覽器沒有存下：${names}。請確認儲存空間與隱私模式後再試一次。`,
-    reloadHint: (names) => `重新載入後才會看到：${names}。`,
-    reload: "立即重新載入",
     done: "完成",
     list: (names) => names.join("、"),
   },
@@ -151,8 +146,6 @@ export const PREFERENCES_PACK_STRINGS: Record<SupportedLocale, PreferencesPackSt
     doneTitle: (count) => `已应用 ${count} 项偏好设置`,
     failedTitle: "无法保存偏好设置",
     failed: (names) => `浏览器没有存下：${names}。请确认存储空间与隐私模式后再试一次。`,
-    reloadHint: (names) => `重新加载后才会看到：${names}。`,
-    reload: "立即重新加载",
     done: "完成",
     list: (names) => names.join("、"),
   },
@@ -190,8 +183,6 @@ export const PREFERENCES_PACK_STRINGS: Record<SupportedLocale, PreferencesPackSt
     failedTitle: "Preferences could not be saved",
     failed: (names) =>
       `The browser did not keep: ${names}. Check the storage space and private mode, then try again.`,
-    reloadHint: (names) => `Shows after a reload: ${names}.`,
-    reload: "Reload now",
     done: "Done",
     list: (names) => names.join(", "),
   },
@@ -229,8 +220,6 @@ export const PREFERENCES_PACK_STRINGS: Record<SupportedLocale, PreferencesPackSt
     failedTitle: "設定を保存できませんでした",
     failed: (names) =>
       `ブラウザに保存されなかった設定：${names}。空き容量とプライベートモードを確認して、もう一度お試しください。`,
-    reloadHint: (names) => `再読み込み後に反映される設定：${names}。`,
-    reload: "今すぐ再読み込み",
     done: "完了",
     list: (names) => names.join("、"),
   },
@@ -268,8 +257,6 @@ export const PREFERENCES_PACK_STRINGS: Record<SupportedLocale, PreferencesPackSt
     failedTitle: "환경설정을 저장하지 못했습니다",
     failed: (names) =>
       `브라우저에 저장되지 않은 항목: ${names}. 저장 공간과 비공개 모드를 확인한 뒤 다시 시도하세요.`,
-    reloadHint: (names) => `다시 불러온 뒤 반영되는 항목: ${names}.`,
-    reload: "지금 다시 불러오기",
     done: "완료",
     list: (names) => names.join(", "),
   },
@@ -280,8 +267,6 @@ export interface PreferencesPackResult {
   saved: PreferenceKey[];
   /** Preferences the storage refused; some of them hold until the app is closed. */
   failed: PreferenceKey[];
-  /** Saved preferences that show only after a reload. */
-  afterReload: PreferenceKey[];
 }
 
 export interface PreferencesPackModalProps {
@@ -293,7 +278,6 @@ export interface PreferencesPackModalProps {
   /** Today as `YYYY-MM-DD`, for the file and its name. */
   day?: string;
   onApply: (changes: PreferenceSnapshot) => PreferencesPackResult;
-  onReload: () => void;
   onClose: () => void;
 }
 
@@ -318,7 +302,6 @@ function PreferencesPackPanel({
   current,
   day,
   onApply,
-  onReload,
   onClose,
 }: Omit<PreferencesPackModalProps, "open">) {
   const lang = normalizeLocale(locale, "en");
@@ -379,7 +362,6 @@ function PreferencesPackPanel({
               id={id}
               current={current}
               onApply={onApply}
-              onReload={onReload}
               onClose={onClose}
             />
           )}
@@ -505,9 +487,8 @@ function ImportPane({
   id,
   current,
   onApply,
-  onReload,
   onClose,
-}: PaneProps & Pick<PreferencesPackModalProps, "onApply" | "onReload" | "onClose"> & { id: string }) {
+}: PaneProps & Pick<PreferencesPackModalProps, "onApply" | "onClose"> & { id: string }) {
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<PreferencesPackError | "unreadable" | null>(null);
   const [reading, setReading] = useState<Reading | null>(null);
@@ -561,7 +542,7 @@ function ImportPane({
   const names = (keys: readonly PreferenceKey[]) => t.list(keys.map((key) => preferenceLabel(key, lang)));
 
   if (result) {
-    const { saved, failed, afterReload } = result;
+    const { saved, failed } = result;
     return (
       <>
         <div className={`${BODY} flex flex-col gap-2`} data-testid="preferences-pack-done">
@@ -581,24 +562,8 @@ function ImportPane({
               {t.failed(names(failed))}
             </p>
           )}
-          {afterReload.length > 0 && (
-            <p data-testid="preferences-pack-reload-hint" className={HINT}>
-              {t.reloadHint(names(afterReload))}
-            </p>
-          )}
         </div>
         <div className={`${FOOTER} flex flex-col gap-2 sm:flex-row sm:justify-end`}>
-          {afterReload.length > 0 && (
-            <button
-              type="button"
-              data-testid="preferences-pack-reload"
-              onClick={onReload}
-              className={`btn-secondary ${BUTTON}`}
-            >
-              <ArrowClockwise size={15} aria-hidden="true" />
-              {t.reload}
-            </button>
-          )}
           <button
             type="button"
             data-testid="preferences-pack-finish"

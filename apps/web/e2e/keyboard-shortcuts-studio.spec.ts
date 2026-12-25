@@ -48,7 +48,7 @@ for (const [width, height] of [
     test.describe(`${width}px ${colorScheme}`, () => {
       test.use({ viewport: { width, height }, colorScheme });
 
-      test("finds a shortcut from the palette and from the ? sheet", async ({ page }) => {
+      test("is reached from the palette and from the ? sheet", async ({ page }) => {
         const trigger = page.getByTestId(
           width < 768 ? "open-command-palette-mobile" : "open-command-palette",
         );
@@ -57,6 +57,8 @@ for (const [width, height] of [
         await page.getByTestId("command-palette").getByRole("combobox").fill("搜尋鍵盤快捷鍵");
         await page.keyboard.press("Enter");
 
+        const sheet = page.getByRole("dialog", { name: "鍵盤快捷鍵", exact: true });
+        await sheet.getByRole("button", { name: "搜尋鍵盤快捷鍵" }).click();
         const studio = page.getByTestId("keyboard-shortcuts-studio-modal");
         const field = studio.getByRole("searchbox");
         await expect(field).toBeFocused();
@@ -77,7 +79,6 @@ for (const [width, height] of [
         await expect(trigger).toBeFocused();
 
         await page.keyboard.press("?");
-        const sheet = page.getByRole("dialog", { name: "鍵盤快捷鍵", exact: true });
         await expectFits(page);
         await sheet.getByRole("button", { name: "搜尋鍵盤快捷鍵" }).click();
         await expect(sheet).toBeHidden();

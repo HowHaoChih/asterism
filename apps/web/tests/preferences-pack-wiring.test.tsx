@@ -21,7 +21,7 @@ import {
   type SupportedLocale,
 } from "@asterism/core";
 import { createDemoState } from "@asterism/core/demo";
-import { LIST_DENSITY_ORDER, readListDensity } from "../src/components/ListDensityToggle";
+import { LIST_DENSITY_ORDER, readListDensity, writeListDensity } from "../src/components/ListDensityToggle";
 import {
   PREFERENCES_PACK_STRINGS,
   PreferencesPackModal,
@@ -112,10 +112,11 @@ describe("the theme helper", () => {
   });
 
   it("uses the key that the app shell and the first paint read", () => {
-    for (const file of ["../src/App.tsx", "../index.html"]) {
-      const source = readFileSync(resolve(import.meta.dirname, file), "utf8");
-      expect(source).toContain(`localStorage.getItem("${THEME_STORAGE_KEY}")`);
-    }
+    const source = (file: string) => readFileSync(resolve(import.meta.dirname, file), "utf8");
+    expect(source("../index.html")).toContain(`localStorage.getItem("${THEME_STORAGE_KEY}")`);
+    // The shell has no second reader of its own.
+    expect(source("../src/App.tsx")).toContain("readThemePreference()");
+    expect(source("../src/App.tsx")).not.toContain(THEME_STORAGE_KEY);
   });
 
   it("does not throw when the storage does", () => {
@@ -142,8 +143,10 @@ describe("access to the preferences", () => {
     expect(options("general.language")).toEqual([...SUPPORTED_LOCALES].sort());
   });
 
+  const stored = () => ({ theme: readThemePreference(), density: readListDensity() });
+
   it("reads a fresh browser as its defaults, without the unused checklist", () => {
-    expect(readPreferences("en", DEFAULT_APPEARANCE_PREFERENCES)).toEqual({
+    expect(readPreferences("en", DEFAULT_APPEARANCE_PREFERENCES, stored())).toEqual({
       "general.language": "en",
       "appearance.theme": "system",
       "appearance.accent": "ink",
@@ -160,16 +163,18 @@ describe("access to the preferences", () => {
   const handlers = {
     onSetUiLanguage: (lang: SupportedLocale) => writeStoredUiLanguage(lang),
     onAppearanceChange: (next: AppearancePreferences) => writeAppearancePreferences(next),
+    display: {
+      theme: "system" as const,
+      onThemeChange: writeThemePreference,
+      density: "comfortable" as const,
+      onDensityChange: writeListDensity,
+    },
   };
 
   it("writes every preference through its own helper and reads it back", () => {
     completeOnboardingStep("connect_github");
     const result = applyPreferences(OTHER, DEFAULT_APPEARANCE_PREFERENCES, handlers);
-    expect(result).toEqual({
-      saved: PREFERENCE_KEYS,
-      failed: [],
-      afterReload: ["appearance.theme", "lists.density"],
-    });
+    expect(result).toEqual({ saved: PREFERENCE_KEYS, failed: [] });
     expect(readStoredUiLanguage()).toBe("ja");
     expect(readThemePreference()).toBe("dark");
     expect(readAppearancePreferences()).toEqual({ accent: "rose", fontScale: "comfortable", motion: "reduce" });
@@ -181,7 +186,7 @@ describe("access to the preferences", () => {
       dismissed: true,
       completedSteps: { connect_github: true },
     });
-    expect(readPreferences("ja", readAppearancePreferences())).toEqual(OTHER);
+    expect(readPreferences("ja", readAppearancePreferences(), stored())).toEqual(OTHER);
   });
 
   it("leaves everything alone that is not in the plan", () => {
@@ -190,15 +195,23 @@ describe("access to the preferences", () => {
     const before = entries();
     const onSetUiLanguage = vi.fn();
     const onAppearanceChange = vi.fn();
+    const onThemeChange = vi.fn();
+    const onDensityChange = vi.fn();
     const result = applyPreferences(
       { "goals.notesWritten": 1, "asterism_secret_github_token": "x", "appearance.accent": "#fff" } as never,
       DEFAULT_APPEARANCE_PREFERENCES,
-      { onSetUiLanguage, onAppearanceChange },
+      {
+        onSetUiLanguage,
+        onAppearanceChange,
+        display: { theme: "system", onThemeChange, density: "comfortable", onDensityChange },
+      },
     );
-    expect(result).toEqual({ saved: ["goals.notesWritten"], failed: [], afterReload: [] });
+    expect(result).toEqual({ saved: ["goals.notesWritten"], failed: [] });
     expect(readCurationHabitTargets()).toEqual({ newStars: 11, notesWritten: 1, queueReviews: 13 });
     expect(onSetUiLanguage).not.toHaveBeenCalled();
     expect(onAppearanceChange).not.toHaveBeenCalled();
+    expect(onThemeChange).not.toHaveBeenCalled();
+    expect(onDensityChange).not.toHaveBeenCalled();
     const after = entries();
     delete before["asterism:curation-habit-goals"];
     delete after["asterism:curation-habit-goals"];
@@ -217,7 +230,6 @@ describe("access to the preferences", () => {
     expect(result).toEqual({
       saved: ["checklist.collapsed"],
       failed: PREFERENCE_KEYS.filter((key) => key !== "checklist.collapsed"),
-      afterReload: [],
     });
   });
 });
@@ -252,9 +264,8 @@ describe("the dialog", () => {
   const CURRENT: PreferenceSnapshot = { ...OTHER, "general.language": "en", "appearance.accent": "ink" };
 
   function open(props: Partial<PreferencesPackModalProps> = {}) {
-    const onApply = vi.fn(() => ({ saved: PREFERENCE_KEYS.slice(0, 2), failed: [], afterReload: [] }));
+    const onApply = vi.fn(() => ({ saved: PREFERENCE_KEYS.slice(0, 2), failed: [] }));
     const onClose = vi.fn();
-    const onReload = vi.fn();
     render(
       <PreferencesPackModal
         open
@@ -262,12 +273,11 @@ describe("the dialog", () => {
         current={CURRENT}
         day={DAY}
         onApply={onApply}
-        onReload={onReload}
         onClose={onClose}
         {...props}
       />,
     );
-    return { onApply, onClose, onReload };
+    return { onApply, onClose };
   }
   const toImport = () => fireEvent.click(screen.getAllByRole("tab")[1]);
   const field = () => screen.getByTestId<HTMLTextAreaElement>("preferences-pack-text");
@@ -339,7 +349,6 @@ describe("the dialog", () => {
     fireEvent.click(apply);
     expect(onApply).toHaveBeenCalledExactlyOnceWith({ "general.language": "ja", "appearance.accent": "rose" });
     expect(document.activeElement?.textContent).toBe("2 preferences applied");
-    expect(screen.queryByTestId("preferences-pack-reload")).toBeNull();
     fireEvent.click(screen.getByTestId("preferences-pack-finish"));
     expect(onClose).toHaveBeenCalledOnce();
   });
@@ -444,25 +453,16 @@ describe("the dialog", () => {
     expect(keysIn("preferences-pack-changed")).toHaveLength(2);
   });
 
-  it("names what was not kept and what needs a reload", () => {
-    const { onReload } = open({
-      onApply: () => ({
-        saved: ["appearance.theme"],
-        failed: ["goals.newStars"],
-        afterReload: ["appearance.theme"],
-      }),
-    });
+  it("names what was not kept", () => {
+    open({ onApply: () => ({ saved: ["appearance.theme"], failed: ["goals.newStars"] }) });
     toImport();
     typeAndRead(packText(OTHER));
     fireEvent.click(screen.getByTestId("preferences-pack-apply"));
     expect(screen.getByTestId("preferences-pack-failed").textContent).toContain("Weekly goal: new stars");
-    expect(screen.getByTestId("preferences-pack-reload-hint").textContent).toContain("Theme");
-    fireEvent.click(screen.getByTestId("preferences-pack-reload"));
-    expect(onReload).toHaveBeenCalledOnce();
   });
 
   it("does not claim success when nothing was kept", () => {
-    open({ onApply: () => ({ saved: [], failed: ["appearance.accent"], afterReload: [] }) });
+    open({ onApply: () => ({ saved: [], failed: ["appearance.accent"] }) });
     toImport();
     typeAndRead(packText(OTHER));
     fireEvent.click(screen.getByTestId("preferences-pack-apply"));
@@ -470,7 +470,7 @@ describe("the dialog", () => {
   });
 
   it.each(SUPPORTED_LOCALES)("is complete and accessible at every step in %s", (locale) => {
-    open({ locale, onApply: () => ({ saved: PREFERENCE_KEYS, failed: PREFERENCE_KEYS, afterReload: PREFERENCE_KEYS }) });
+    open({ locale, onApply: () => ({ saved: PREFERENCE_KEYS, failed: PREFERENCE_KEYS }) });
     const strings = PREFERENCES_PACK_STRINGS[locale];
     const dialog = screen.getByRole("dialog", { name: strings.title });
     const steps = [
@@ -495,10 +495,12 @@ describe("the dialog", () => {
 });
 
 describe("in Settings", () => {
-  /** The two handlers of the app, on their real storage. */
+  /** The handlers of the app, on their real storage. */
   function Page({ first }: { first: SupportedLocale }) {
     const [locale, setLocale] = useState(first);
     const [appearance, setAppearance] = useState(readAppearancePreferences);
+    const [theme, setTheme] = useState(readThemePreference);
+    const [density, setDensity] = useState(readListDensity);
     const [state] = useState(createDemoState);
     return (
       <SettingsView
@@ -509,6 +511,18 @@ describe("in Settings", () => {
         onAppearanceChange={(next) => {
           setAppearance(next);
           writeAppearancePreferences(next);
+        }}
+        display={{
+          theme,
+          onThemeChange: (next) => {
+            setTheme(next);
+            writeThemePreference(next);
+          },
+          density,
+          onDensityChange: (next) => {
+            setDensity(next);
+            writeListDensity(next);
+          },
         }}
         githubToken={TOKEN}
         llmApiKey="sk-secret-key"
@@ -577,11 +591,11 @@ describe("in Settings", () => {
     const strings = PREFERENCES_PACK_STRINGS.ja;
     const dialog = screen.getByRole("dialog", { name: strings.title });
     expect(within(dialog).getByText(strings.doneTitle(PREFERENCE_KEYS.length))).toBeTruthy();
-    expect(screen.getByTestId("preferences-pack-reload-hint").textContent).toContain("テーマ");
+    expect(dialog.textContent).not.toMatch(/再読み込み/);
     fireEvent.click(screen.getByTestId("preferences-pack-finish"));
     const copy = PREFERENCES_PACK_SECTION_COPY.ja;
     expect(screen.getByTestId("preferences-pack-applied").textContent).toBe(
-      `${copy.applied(PREFERENCE_KEYS.length)} ${copy.reload}`,
+      copy.applied(PREFERENCE_KEYS.length),
     );
   });
 

@@ -13,7 +13,7 @@
   grid-template-columns: repeat(3, auto);
   align-items: center;
   column-gap: 2px;
-  padding-block: 4px;
+  padding-block: 8px 4px;
 }
 
 .explore-tools-checklist {

@@ -138,6 +138,7 @@ afterEach(() => {
 describe("fork audit in the Cleanup Studio", () => {
   const openAudit = (tab = "Forks and duplicates", locale?: SupportedLocale) => {
     const view = render(<Harness locale={locale} />);
+    click("library-organize");
     click("library-cleanup");
     fireEvent.click(screen.getByRole("tab", { name: tab }));
     return view;

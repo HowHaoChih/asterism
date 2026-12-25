@@ -13,17 +13,17 @@ import type { QuickCaptureInput } from "../store/quickCapture";
 import { buildUnifiedStarLibrary, repoKey } from "../store/starCollections";
 import {
   QuickCaptureModal,
-  type QuickCaptureStudioDestination,
-  type QuickCaptureStudioItem,
+  type QuickCaptureDestination,
+  type QuickCaptureItem,
 } from "./QuickCaptureModal";
-import { QUICK_CAPTURE_STUDIO_STRINGS } from "./quickCaptureStudioStrings";
+import { QUICK_CAPTURE_STRINGS } from "./quickCaptureStrings";
 
 export interface QuickCaptureHostProps {
   locale: SupportedLocale;
   state: AsterismState;
   queue: readonly ReadingQueueEntry[];
   onUpdateQueue: UpdateReadingQueue;
-  /** Saves to the library and reports the result. */
+  /** Saves to the library or to Explore and reports the result. */
   onCapture: (input: QuickCaptureInput) => void;
   onNotify: (message: string) => void;
   onClose: () => void;
@@ -35,7 +35,7 @@ const keysOf = (items: readonly ReadingQueueEntry[]) =>
 /** Adds projects with their goals on top of the queue. Whatever is in it already stays as it is. */
 export function addCapturedToQueue(
   queue: readonly ReadingQueueEntry[],
-  items: readonly Pick<QuickCaptureStudioItem, "fullName" | "note">[],
+  items: readonly Pick<QuickCaptureItem, "fullName" | "note">[],
   now?: string,
 ): { items: ReadingQueueEntry[]; added: string[]; leftOut: number } {
   const before = keysOf(queue);
@@ -53,7 +53,7 @@ export function addCapturedToQueue(
   return { items: next, added: added.map(({ fullName }) => fullName), leftOut: result.leftOut };
 }
 
-/** Connects the Quick Capture studio to the library and the reading queue. */
+/** Connects Quick Capture to the library, Explore and the reading queue. */
 export function QuickCaptureHost({
   locale,
   state,
@@ -63,7 +63,7 @@ export function QuickCaptureHost({
   onNotify,
   onClose,
 }: QuickCaptureHostProps) {
-  const { repos, events, decisions, config } = state;
+  const { repos, events, decisions, config, exploreCaptures } = state;
   const libraryKeys = useMemo(
     () =>
       new Set(
@@ -72,6 +72,11 @@ export function QuickCaptureHost({
         ),
       ),
     [repos, events, decisions, config.me],
+  );
+  // A decision takes a project out of Explore.
+  const exploreKeys = useMemo(
+    () => new Set((exploreCaptures ?? []).filter((name) => !decisions[name]).map(repoKey)),
+    [exploreCaptures, decisions],
   );
   const skippedKeys = useMemo(
     () =>
@@ -87,8 +92,8 @@ export function QuickCaptureHost({
   // Finished projects make room for new ones.
   const unfinished = queue.filter(({ status }) => status !== "done").length;
 
-  const addToQueue = (items: QuickCaptureStudioItem[]) => {
-    const copy = QUICK_CAPTURE_STUDIO_STRINGS[locale];
+  const addToQueue = (items: QuickCaptureItem[]) => {
+    const copy = QUICK_CAPTURE_STRINGS[locale];
     const format = (value: number) => new Intl.NumberFormat(locale).format(value);
     let added: string[] = [];
     let leftOut = 0;
@@ -108,12 +113,12 @@ export function QuickCaptureHost({
     );
   };
 
-  const handleAdd = (destination: QuickCaptureStudioDestination, items: QuickCaptureStudioItem[]) => {
+  const handleAdd = (destination: QuickCaptureDestination, items: QuickCaptureItem[]) => {
     if (destination === "queue") addToQueue(items);
     else {
       onCapture({
         fullNames: items.map(({ fullName }) => fullName),
-        destination: "library",
+        destination,
         tags: [],
         note: "",
         details: new Map(items.map(({ fullName, note, tags }) => [repoKey(fullName), { note, tags }])),
@@ -126,6 +131,7 @@ export function QuickCaptureHost({
     <QuickCaptureModal
       locale={locale}
       libraryKeys={libraryKeys}
+      exploreKeys={exploreKeys}
       skippedKeys={skippedKeys}
       queueKeys={queueKeys}
       queueRoom={Math.max(0, MAX_READING_QUEUE_ITEMS - unfinished)}

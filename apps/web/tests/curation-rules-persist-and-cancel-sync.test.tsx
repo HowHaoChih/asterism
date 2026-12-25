@@ -372,7 +372,8 @@ describe("the rules dialog in the app", () => {
 
   async function openRules() {
     fireEvent.click(await screen.findByTestId("nav-library"));
-    fireEvent.click(await screen.findByTestId("library-curation"));
+    fireEvent.click(await screen.findByTestId("library-organize"));
+    fireEvent.click(screen.getByTestId("library-curation"));
     // A lazy chunk: on a loaded machine the first import can outlast the default wait of one second.
     await screen.findByTestId("library-curation-dialog", {}, { timeout: 10_000 });
   }
@@ -396,7 +397,7 @@ describe("the rules dialog in the app", () => {
     fireEvent.click(checkbox(RUST));
     fireEvent.click(button("Close"));
     fireEvent.click(screen.getByTestId("nav-people"));
-    expect(screen.queryByTestId("library-curation")).toBeNull();
+    expect(screen.queryByTestId("library-organize")).toBeNull();
     await openRules();
     expect(checkbox("custom-1").checked).toBe(true);
     expect(checkbox(RUST).checked).toBe(false);

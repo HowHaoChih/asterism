@@ -126,6 +126,7 @@ async function openLibrary() {
 describe("rule packs in the auto rules dialog", () => {
   async function openPacks() {
     await openLibrary();
+    fireEvent.click(screen.getByTestId("library-organize"));
     fireEvent.click(screen.getByTestId("library-curation"));
     await screen.findByTestId("library-curation-dialog");
     fireEvent.click(screen.getByRole("tab", { name: /Rule packs/ }));

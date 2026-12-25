@@ -220,6 +220,7 @@ describe("follow packs", () => {
   }
 
   const open = async () => {
+    fireEvent.click(screen.getByTestId("people-export"));
     fireEvent.click(screen.getByTestId("open-follow-pack"));
     return screen.findByTestId("follow-pack-dialog");
   };
@@ -297,7 +298,9 @@ describe("follow packs", () => {
 
   it.each(SUPPORTED_LOCALES)("names the button and the dialog in %s", async (locale) => {
     render(<Harness locale={locale} />);
+    fireEvent.click(screen.getByTestId("people-export"));
     expect(screen.getByTestId("open-follow-pack").textContent).toMatch(/Follow Pack/);
+    fireEvent.click(screen.getByTestId("people-export"));
     expect((await open()).getAttribute("aria-label")).toBeTruthy();
   });
 });

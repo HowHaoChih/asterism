@@ -1,8 +1,5 @@
 /**
- * Quick Capture — safe GitHub repository input parser.
- *
- * Zero external dependencies, pure functions only, so it can be unit tested and
- * reused by the `Cmd+K` palette and the header `+` entry point later on.
+ * Safe parser for one typed GitHub repository, used by the reading queue.
  *
  * Security posture: strict allow-list.
  *   - Only `http` / `https` URLs on `github.com` (or `www.github.com`) are accepted.
@@ -18,27 +15,6 @@ export interface ParsedGitHubRepo {
   normalizedUrl: string;
   sourceInput: string;
 }
-
-export type RepoParseRejectionReason =
-  | "empty"
-  | "invalid_host"
-  | "invalid_format"
-  | "unsafe_scheme"
-  | "duplicate"
-  | "limit_exceeded";
-
-export interface RepoParseRejection {
-  input: string;
-  reason: RepoParseRejectionReason;
-}
-
-export interface RepoParseBatchResult {
-  valid: ParsedGitHubRepo[];
-  rejected: RepoParseRejection[];
-}
-
-/** Maximum number of repositories accepted from a single paste. */
-export const QUICK_CAPTURE_MAX_ITEMS = 10;
 
 /** GitHub login rule: alphanumeric, single hyphens allowed, max 39 chars. */
 const OWNER_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
@@ -100,18 +76,6 @@ const RESERVED_OWNER_PATHS = new Set([
 const MARKDOWN_LINK_PATTERN = /^\[[^\]]*\]\(\s*([^)\s]+)\s*\)$/;
 const SSH_SCP_PATTERN = /^git@github\.com:(.+)$/i;
 
-interface ParseSuccess {
-  ok: true;
-  repo: ParsedGitHubRepo;
-}
-
-interface ParseFailure {
-  ok: false;
-  reason: RepoParseRejectionReason;
-}
-
-type ParseOutcome = ParseSuccess | ParseFailure;
-
 function decodeSegment(segment: string): string | null {
   try {
     return decodeURIComponent(segment);
@@ -148,63 +112,60 @@ function buildRepo(
   owner: string,
   repo: string,
   sourceInput: string,
-): ParseOutcome {
+): ParsedGitHubRepo | null {
   const cleanOwner = owner.trim();
   const cleanRepo = stripGitSuffix(repo.trim());
   if (!isValidOwner(cleanOwner) || !isValidRepo(cleanRepo)) {
-    return { ok: false, reason: "invalid_format" };
+    return null;
   }
   return {
-    ok: true,
-    repo: {
-      fullName: `${cleanOwner}/${cleanRepo}`,
-      owner: cleanOwner,
-      repo: cleanRepo,
-      normalizedUrl: `https://github.com/${cleanOwner}/${cleanRepo}`,
-      sourceInput,
-    },
+    fullName: `${cleanOwner}/${cleanRepo}`,
+    owner: cleanOwner,
+    repo: cleanRepo,
+    normalizedUrl: `https://github.com/${cleanOwner}/${cleanRepo}`,
+    sourceInput,
   };
 }
 
 function parsePathSegments(
   segments: string[],
   sourceInput: string,
-): ParseOutcome {
-  if (segments.length < 2) return { ok: false, reason: "invalid_format" };
+): ParsedGitHubRepo | null {
+  if (segments.length < 2) return null;
   const owner = decodeSegment(segments[0]);
   const repo = decodeSegment(segments[1]);
-  if (owner === null || repo === null) return { ok: false, reason: "invalid_format" };
+  if (owner === null || repo === null) return null;
   return buildRepo(owner, repo, sourceInput);
 }
 
-function parseAbsoluteUrl(input: string, sourceInput: string): ParseOutcome {
+function parseAbsoluteUrl(input: string, sourceInput: string): ParsedGitHubRepo | null {
   let url: URL;
   try {
     url = new URL(input);
   } catch {
-    return { ok: false, reason: "invalid_format" };
+    return null;
   }
 
   const protocol = url.protocol.toLowerCase();
   if (protocol !== "http:" && protocol !== "https:") {
-    return { ok: false, reason: "unsafe_scheme" };
+    return null;
   }
 
   const host = url.hostname.toLowerCase();
   if (!ALLOWED_HOSTS.has(host)) {
-    return { ok: false, reason: "invalid_host" };
+    return null;
   }
 
   // Reject embedded credentials and non-default ports: strict allow-list.
   if (url.username || url.password || url.port) {
-    return { ok: false, reason: "invalid_host" };
+    return null;
   }
 
   const segments = url.pathname.split("/").filter((segment) => segment.length > 0);
   return parsePathSegments(segments, sourceInput);
 }
 
-function parseSshRemote(path: string, sourceInput: string): ParseOutcome {
+function parseSshRemote(path: string, sourceInput: string): ParsedGitHubRepo | null {
   const segments = path
     .split("/")
     .map((segment) => segment.trim())
@@ -212,19 +173,19 @@ function parseSshRemote(path: string, sourceInput: string): ParseOutcome {
   return parsePathSegments(segments, sourceInput);
 }
 
-function parseBarePath(input: string, sourceInput: string): ParseOutcome {
+function parseBarePath(input: string, sourceInput: string): ParsedGitHubRepo | null {
   const segments = input.split("/").filter((segment) => segment.length > 0);
-  if (segments.length !== 2) return { ok: false, reason: "invalid_format" };
+  if (segments.length !== 2) return null;
   const owner = decodeSegment(segments[0]);
   const repo = decodeSegment(segments[1]);
-  if (owner === null || repo === null) return { ok: false, reason: "invalid_format" };
+  if (owner === null || repo === null) return null;
   return buildRepo(owner, repo, sourceInput);
 }
 
-function parseSingleInput(raw: string, sourceInput?: string): ParseOutcome {
+function parseSingleInput(raw: string, sourceInput?: string): ParsedGitHubRepo | null {
   const input = raw.trim();
   const source = (sourceInput ?? raw).trim();
-  if (!input) return { ok: false, reason: "empty" };
+  if (!input) return null;
 
   // Markdown link: [label](https://github.com/owner/repo)
   const markdown = MARKDOWN_LINK_PATTERN.exec(input);
@@ -244,7 +205,7 @@ function parseSingleInput(raw: string, sourceInput?: string): ParseOutcome {
 
   // Scheme-relative URLs (`//github.com/owner/repo`) are not an accepted shape.
   if (input.startsWith("//")) {
-    return { ok: false, reason: "invalid_host" };
+    return null;
   }
 
   // Any other explicit scheme (`javascript:`, `data:`, `file:`, `ssh:`, ...).
@@ -254,7 +215,7 @@ function parseSingleInput(raw: string, sourceInput?: string): ParseOutcome {
     if (scheme === "http" || scheme === "https") {
       return parseAbsoluteUrl(input, source);
     }
-    return { ok: false, reason: "unsafe_scheme" };
+    return null;
   }
 
   return parseBarePath(input, source);
@@ -265,62 +226,5 @@ function parseSingleInput(raw: string, sourceInput?: string): ParseOutcome {
  * Returns `null` when the input cannot be understood (empty, unsafe or malformed).
  */
 export function parseGitHubRepoInput(raw: string): ParsedGitHubRepo | null {
-  if (typeof raw !== "string") return null;
-  const outcome = parseSingleInput(raw);
-  return outcome.ok ? outcome.repo : null;
-}
-
-/**
- * Parse a multi-line paste of GitHub repositories.
- *
- * Blank lines are ignored. Duplicates (case-insensitive) and everything past
- * `maxItems` are reported back as rejections instead of being silently dropped.
- */
-export function parseGitHubRepoBatch(
-  rawText: string,
-  maxItems: number = QUICK_CAPTURE_MAX_ITEMS,
-): RepoParseBatchResult {
-  const valid: ParsedGitHubRepo[] = [];
-  const rejected: RepoParseRejection[] = [];
-
-  const limit =
-    Number.isFinite(maxItems) && maxItems > 0
-      ? Math.floor(maxItems)
-      : QUICK_CAPTURE_MAX_ITEMS;
-
-  const text = typeof rawText === "string" ? rawText : "";
-  const lines = text.split(/\r?\n/);
-
-  if (lines.every((line) => line.trim().length === 0)) {
-    return { valid, rejected: [{ input: "", reason: "empty" }] };
-  }
-
-  const seen = new Set<string>();
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-
-    if (valid.length >= limit) {
-      rejected.push({ input: trimmed, reason: "limit_exceeded" });
-      continue;
-    }
-
-    const outcome = parseSingleInput(trimmed);
-    if (!outcome.ok) {
-      rejected.push({ input: trimmed, reason: outcome.reason });
-      continue;
-    }
-
-    const key = outcome.repo.fullName.toLowerCase();
-    if (seen.has(key)) {
-      rejected.push({ input: trimmed, reason: "duplicate" });
-      continue;
-    }
-
-    seen.add(key);
-    valid.push(outcome.repo);
-  }
-
-  return { valid, rejected };
+  return typeof raw === "string" ? parseSingleInput(raw) : null;
 }

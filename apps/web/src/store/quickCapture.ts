@@ -69,7 +69,8 @@ export function applyQuickCapture(
     [...Object.keys(state.repos), ...Object.keys(state.decisions)].map((name) => [repoKey(name), name]),
   );
   const known = new Map(input.known?.map((repo) => [repoKey(repo.fullName), repo]));
-  const queue = [...(state.exploreCaptures ?? [])];
+  // One that was decided meanwhile is no longer waiting, so it can be asked for again.
+  const queue = (state.exploreCaptures ?? []).filter((name) => !state.decisions[name]);
   const queued = new Set(queue.map(repoKey));
   const added: string[] = [];
   const existing: string[] = [];

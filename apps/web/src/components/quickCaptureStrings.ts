@@ -1,8 +1,7 @@
 import type { QuickCaptureSkipReason, SupportedLocale } from "@asterism/core";
 
-/** Copy of the Quick Capture studio. It loads with the studio, not with the app. */
-export interface QuickCaptureStudioStrings {
-  title: string;
+/** Copy of the Quick Capture dialog. It loads with the dialog, not with the app. */
+export interface QuickCaptureStrings {
   subtitle: string;
   close: string;
   input: string;
@@ -14,10 +13,13 @@ export interface QuickCaptureStudioStrings {
   destination: string;
   library: string;
   libraryHint: string;
+  explore: string;
+  exploreHint: string;
   queue: string;
   queueHint: string;
   sharedTags: string;
   sharedTagsHint: string;
+  sharedNote: string;
   tagsPlaceholder: string;
   results: string;
   found: (count: string) => string;
@@ -28,6 +30,7 @@ export interface QuickCaptureStudioStrings {
   select: (name: string) => string;
   openRepo: (name: string) => string;
   inLibrary: string;
+  inExplore: string;
   inQueue: string;
   skippedBefore: string;
   notForQueue: string;
@@ -35,7 +38,6 @@ export interface QuickCaptureStudioStrings {
   issue: (number: number) => string;
   pull: (number: number) => string;
   discussion: (number: number) => string;
-  edit: string;
   editOf: (name: string) => string;
   note: string;
   noteOf: (name: string) => string;
@@ -61,6 +63,7 @@ export interface QuickCaptureStudioStrings {
   shortcut: string;
   cancel: string;
   addToLibrary: (count: string) => string;
+  addToExplore: (count: string) => string;
   addToQueue: (count: string) => string;
   failed: string;
   queued: (count: string) => string;
@@ -68,11 +71,10 @@ export interface QuickCaptureStudioStrings {
   queueNotSaved: string;
 }
 
-export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureStudioStrings> = {
+export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings> = {
   "zh-TW": {
-    title: "快速收錄工作室",
     subtitle: "貼上任何文字，找出裡面的 GitHub 專案，挑選後再加入。",
-    close: "關閉快速收錄工作室",
+    close: "關閉快速收錄",
     input: "文字或連結",
     inputPlaceholder: "- [專案](https://github.com/owner/repo) - 為什麼有用 #標籤\nowner/repo\ngit@github.com:owner/repo.git",
     inputHint: "清單、文章、聊天紀錄都可以；Issue 與 PR 連結會對應到所屬專案。文字只在這台裝置上解析。",
@@ -82,10 +84,13 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     destination: "加入到",
     library: "我的清單",
     libraryHint: "附上筆記與標籤，不會在 GitHub 上加星",
+    explore: "探索",
+    exploreHint: "排進「趨勢前沿」，稍後再決定",
     queue: "研讀清單",
     queueHint: "筆記會成為研讀目標",
     sharedTags: "為全部加上標籤（選填）",
     sharedTagsHint: "以逗號分隔，會加在每個選取的專案上。",
+    sharedNote: "為全部加上私人筆記（選填）",
     tagsPlaceholder: "ai, cli",
     results: "找到的專案",
     found: (count) => `找到 ${count} 個專案`,
@@ -96,6 +101,7 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     select: (name) => `選取 ${name}`,
     openRepo: (name) => `在 GitHub 開啟 ${name}`,
     inLibrary: "已在清單",
+    inExplore: "已在探索等待",
     inQueue: "已在研讀清單",
     skippedBefore: "先前略過",
     notForQueue: "無法加入研讀清單",
@@ -103,7 +109,6 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     issue: (number) => `Issue #${number}`,
     pull: (number) => `PR #${number}`,
     discussion: (number) => `討論 #${number}`,
-    edit: "筆記",
     editOf: (name) => `編輯 ${name} 的筆記`,
     note: "私人筆記",
     noteOf: (name) => `${name} 的私人筆記`,
@@ -128,12 +133,13 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     truncated: (count) => `文字太長，只讀取了前 ${count} 個字元。`,
     leftOut: (count, max) => `一次最多 ${max} 個專案，還有 ${count} 個沒有列出，請分次貼上。`,
     masked: "看起來像密碼或權杖的內容已遮蔽，不會存進筆記。",
-    skippedHint: "先前略過的專案不會預先選取；加入清單會取消原本的略過。",
+    skippedHint: "先前略過的專案不會預先選取；加入會取消原本的略過。",
     queueFull: "研讀清單已滿。請先完成或移除一個專案。",
     queueRoom: (room, left) => `研讀清單還有 ${room} 個空位，選取的最後 ${left} 個不會加入。`,
     shortcut: "Ctrl/⌘ + Enter 加入",
     cancel: "取消",
     addToLibrary: (count) => `加入清單（${count}）`,
+    addToExplore: (count) => `加入探索（${count}）`,
     addToQueue: (count) => `加入研讀清單（${count}）`,
     failed: "無法加入，請再試一次。",
     queued: (count) => `已將 ${count} 個專案加入研讀清單`,
@@ -141,9 +147,8 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     queueNotSaved: "已加入研讀清單，但瀏覽器無法儲存，重新載入後會消失",
   },
   "zh-CN": {
-    title: "快速收录工作室",
     subtitle: "粘贴任意文字，找出其中的 GitHub 项目，挑选后再加入。",
-    close: "关闭快速收录工作室",
+    close: "关闭快速收录",
     input: "文字或链接",
     inputPlaceholder: "- [项目](https://github.com/owner/repo) - 为什么有用 #标签\nowner/repo\ngit@github.com:owner/repo.git",
     inputHint: "清单、文章、聊天记录都可以；Issue 与 PR 链接会对应到所属项目。文字只在这台设备上解析。",
@@ -153,10 +158,13 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     destination: "加入到",
     library: "我的清单",
     libraryHint: "附上笔记与标签，不会在 GitHub 上加星",
+    explore: "探索",
+    exploreHint: "排进“趋势前沿”，稍后再决定",
     queue: "研读清单",
     queueHint: "笔记会成为研读目标",
     sharedTags: "为全部加上标签（选填）",
     sharedTagsHint: "以逗号分隔，会加在每个选中的项目上。",
+    sharedNote: "为全部加上私人笔记（选填）",
     tagsPlaceholder: "ai, cli",
     results: "找到的项目",
     found: (count) => `找到 ${count} 个项目`,
@@ -167,6 +175,7 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     select: (name) => `选择 ${name}`,
     openRepo: (name) => `在 GitHub 打开 ${name}`,
     inLibrary: "已在清单",
+    inExplore: "已在探索等待",
     inQueue: "已在研读清单",
     skippedBefore: "之前略过",
     notForQueue: "无法加入研读清单",
@@ -174,7 +183,6 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     issue: (number) => `Issue #${number}`,
     pull: (number) => `PR #${number}`,
     discussion: (number) => `讨论 #${number}`,
-    edit: "笔记",
     editOf: (name) => `编辑 ${name} 的笔记`,
     note: "私人笔记",
     noteOf: (name) => `${name} 的私人笔记`,
@@ -199,12 +207,13 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     truncated: (count) => `文字太长，只读取了前 ${count} 个字符。`,
     leftOut: (count, max) => `一次最多 ${max} 个项目，还有 ${count} 个没有列出，请分次粘贴。`,
     masked: "看起来像密码或令牌的内容已遮蔽，不会存进笔记。",
-    skippedHint: "之前略过的项目不会预先选中；加入清单会取消原来的略过。",
+    skippedHint: "之前略过的项目不会预先选中；加入会取消原来的略过。",
     queueFull: "研读清单已满。请先完成或移除一个项目。",
     queueRoom: (room, left) => `研读清单还有 ${room} 个空位，选中的最后 ${left} 个不会加入。`,
     shortcut: "Ctrl/⌘ + Enter 加入",
     cancel: "取消",
     addToLibrary: (count) => `加入清单（${count}）`,
+    addToExplore: (count) => `加入探索（${count}）`,
     addToQueue: (count) => `加入研读清单（${count}）`,
     failed: "无法加入，请再试一次。",
     queued: (count) => `已将 ${count} 个项目加入研读清单`,
@@ -212,9 +221,8 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     queueNotSaved: "已加入研读清单，但浏览器无法保存，重新加载后会消失",
   },
   en: {
-    title: "Quick capture studio",
     subtitle: "Paste any text, see the GitHub repositories in it, and add the ones you want.",
-    close: "Close quick capture studio",
+    close: "Close quick capture",
     input: "Text or links",
     inputPlaceholder: "- [Project](https://github.com/owner/repo) - why it is useful #tag\nowner/repo\ngit@github.com:owner/repo.git",
     inputHint:
@@ -225,10 +233,13 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     destination: "Add to",
     library: "Library",
     libraryHint: "With notes and tags. Nothing is starred on GitHub",
+    explore: "Explore",
+    exploreHint: "Queue under Trending and decide later",
     queue: "Reading queue",
     queueHint: "Notes become reading goals",
     sharedTags: "Tags for all (optional)",
     sharedTagsHint: "Comma separated. Added to every selected repository.",
+    sharedNote: "Private note for all (optional)",
     tagsPlaceholder: "ai, cli",
     results: "Repositories found",
     found: (count) => (count === "1" ? "1 repository found" : `${count} repositories found`),
@@ -239,6 +250,7 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     select: (name) => `Select ${name}`,
     openRepo: (name) => `Open ${name} on GitHub`,
     inLibrary: "In library",
+    inExplore: "Waiting in Explore",
     inQueue: "In reading queue",
     skippedBefore: "Skipped before",
     notForQueue: "Cannot be queued",
@@ -246,7 +258,6 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     issue: (number) => `Issue #${number}`,
     pull: (number) => `PR #${number}`,
     discussion: (number) => `Discussion #${number}`,
-    edit: "Note",
     editOf: (name) => `Edit the note of ${name}`,
     note: "Private note",
     noteOf: (name) => `Private note for ${name}`,
@@ -271,12 +282,13 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     truncated: (count) => `The text is too long. Only the first ${count} characters were read.`,
     leftOut: (count, max) => `One paste lists up to ${max} repositories. ${count} more are not shown; paste them separately.`,
     masked: "Text that looks like a password or token is masked and never saved in a note.",
-    skippedHint: "Repositories you skipped before start unselected. Adding one to the library takes the skip back.",
+    skippedHint: "Repositories you skipped before start unselected. Adding one takes the skip back.",
     queueFull: "The reading queue is full. Finish or remove a project first.",
     queueRoom: (room, left) => `The reading queue has room for ${room}. The last ${left} selected will not be added.`,
     shortcut: "Ctrl/⌘ + Enter to add",
     cancel: "Cancel",
     addToLibrary: (count) => `Add to library (${count})`,
+    addToExplore: (count) => `Add to Explore (${count})`,
     addToQueue: (count) => `Add to queue (${count})`,
     failed: "That did not work. Please try again.",
     queued: (count) => `Added to your reading queue: ${count}`,
@@ -284,9 +296,8 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     queueNotSaved: "Added to your reading queue, but the browser could not save it. It is gone after a reload",
   },
   ja: {
-    title: "クイック追加スタジオ",
     subtitle: "テキストを貼り付けると、中の GitHub リポジトリを見つけます。選んで追加できます。",
-    close: "クイック追加スタジオを閉じる",
+    close: "クイック追加を閉じる",
     input: "テキストまたはリンク",
     inputPlaceholder: "- [プロジェクト](https://github.com/owner/repo) - 役立つ理由 #タグ\nowner/repo\ngit@github.com:owner/repo.git",
     inputHint:
@@ -297,10 +308,13 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     destination: "追加先",
     library: "マイリスト",
     libraryHint: "メモとタグ付きで保存。GitHub ではスターしません",
+    explore: "探索",
+    exploreHint: "「トレンド」に入れて、あとで決める",
     queue: "読書キュー",
     queueHint: "メモは読書の目的になります",
     sharedTags: "すべてに付けるタグ（任意）",
     sharedTagsHint: "カンマ区切り。選択した各リポジトリに付きます。",
+    sharedNote: "すべてに付ける非公開メモ（任意）",
     tagsPlaceholder: "ai, cli",
     results: "見つかったリポジトリ",
     found: (count) => `${count} 件のリポジトリを検出`,
@@ -311,6 +325,7 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     select: (name) => `${name} を選択`,
     openRepo: (name) => `${name} を GitHub で開く`,
     inLibrary: "リストに追加済み",
+    inExplore: "探索で待機中",
     inQueue: "読書キューに追加済み",
     skippedBefore: "以前スキップ",
     notForQueue: "キューに追加不可",
@@ -318,7 +333,6 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     issue: (number) => `Issue #${number}`,
     pull: (number) => `PR #${number}`,
     discussion: (number) => `ディスカッション #${number}`,
-    edit: "メモ",
     editOf: (name) => `${name} のメモを編集`,
     note: "非公開メモ",
     noteOf: (name) => `${name} の非公開メモ`,
@@ -343,12 +357,13 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     truncated: (count) => `テキストが長すぎるため、先頭の ${count} 文字だけを読み取りました。`,
     leftOut: (count, max) => `一度に表示できるのは ${max} 件までです。残り ${count} 件は分けて貼り付けてください。`,
     masked: "パスワードやトークンらしい文字列は伏せてあり、メモには保存されません。",
-    skippedHint: "以前スキップしたものは未選択で始まります。リストに追加するとスキップは取り消されます。",
+    skippedHint: "以前スキップしたものは未選択で始まります。追加するとスキップは取り消されます。",
     queueFull: "読書キューがいっぱいです。先にプロジェクトを完了するか削除してください。",
     queueRoom: (room, left) => `読書キューの空きは ${room} 件です。選択した最後の ${left} 件は追加されません。`,
     shortcut: "Ctrl/⌘ + Enter で追加",
     cancel: "キャンセル",
     addToLibrary: (count) => `リストに追加（${count}）`,
+    addToExplore: (count) => `探索に追加（${count}）`,
     addToQueue: (count) => `キューに追加（${count}）`,
     failed: "追加できませんでした。もう一度お試しください。",
     queued: (count) => `${count} 件を読書キューに追加しました`,
@@ -356,9 +371,8 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     queueNotSaved: "読書キューに追加しましたが、ブラウザに保存できませんでした。再読み込みすると消えます",
   },
   ko: {
-    title: "빠른 추가 스튜디오",
     subtitle: "텍스트를 붙여넣으면 그 안의 GitHub 저장소를 찾아 줍니다. 원하는 것만 골라 추가하세요.",
-    close: "빠른 추가 스튜디오 닫기",
+    close: "빠른 추가 닫기",
     input: "텍스트 또는 링크",
     inputPlaceholder: "- [프로젝트](https://github.com/owner/repo) - 유용한 이유 #태그\nowner/repo\ngit@github.com:owner/repo.git",
     inputHint:
@@ -369,10 +383,13 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     destination: "추가할 곳",
     library: "내 목록",
     libraryHint: "메모와 태그를 함께 저장하며 GitHub에서 스타하지 않습니다",
+    explore: "탐색",
+    exploreHint: "‘트렌딩’에 넣고 나중에 결정",
     queue: "독서 큐",
     queueHint: "메모가 읽기 목표가 됩니다",
     sharedTags: "모두에 붙일 태그 (선택)",
     sharedTagsHint: "쉼표로 구분합니다. 선택한 모든 저장소에 붙습니다.",
+    sharedNote: "모두에 붙일 비공개 메모 (선택)",
     tagsPlaceholder: "ai, cli",
     results: "찾은 저장소",
     found: (count) => `저장소 ${count}개를 찾았습니다`,
@@ -383,6 +400,7 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     select: (name) => `${name} 선택`,
     openRepo: (name) => `GitHub에서 ${name} 열기`,
     inLibrary: "목록에 있음",
+    inExplore: "탐색에서 대기 중",
     inQueue: "독서 큐에 있음",
     skippedBefore: "이전에 건너뜀",
     notForQueue: "큐에 추가할 수 없음",
@@ -390,7 +408,6 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     issue: (number) => `이슈 #${number}`,
     pull: (number) => `PR #${number}`,
     discussion: (number) => `토론 #${number}`,
-    edit: "메모",
     editOf: (name) => `${name} 메모 편집`,
     note: "비공개 메모",
     noteOf: (name) => `${name}의 비공개 메모`,
@@ -415,12 +432,13 @@ export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureS
     truncated: (count) => `텍스트가 너무 길어 앞의 ${count}자만 읽었습니다.`,
     leftOut: (count, max) => `한 번에 최대 ${max}개까지 표시합니다. 나머지 ${count}개는 따로 붙여넣으세요.`,
     masked: "비밀번호나 토큰처럼 보이는 내용은 가렸으며 메모에 저장되지 않습니다.",
-    skippedHint: "이전에 건너뛴 저장소는 선택되지 않은 상태로 시작합니다. 목록에 추가하면 건너뛰기가 취소됩니다.",
+    skippedHint: "이전에 건너뛴 저장소는 선택되지 않은 상태로 시작합니다. 추가하면 건너뛰기가 취소됩니다.",
     queueFull: "독서 큐가 가득 찼습니다. 먼저 프로젝트를 완료하거나 삭제하세요.",
     queueRoom: (room, left) => `독서 큐에 ${room}개 자리가 있습니다. 선택한 마지막 ${left}개는 추가되지 않습니다.`,
     shortcut: "Ctrl/⌘ + Enter로 추가",
     cancel: "취소",
     addToLibrary: (count) => `목록에 추가 (${count})`,
+    addToExplore: (count) => `탐색에 추가 (${count})`,
     addToQueue: (count) => `큐에 추가 (${count})`,
     failed: "추가하지 못했습니다. 다시 시도하세요.",
     queued: (count) => `저장소 ${count}개를 독서 큐에 추가했습니다`,

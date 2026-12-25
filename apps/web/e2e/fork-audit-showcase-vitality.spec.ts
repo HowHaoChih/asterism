@@ -136,6 +136,7 @@ for (const width of [1440, 390]) {
       await page.getByTestId(width < 640 ? "nav-library-mobile" : "nav-library").click();
 
       // The audit: every kind, skipping, and the question before a removal.
+      await page.getByTestId("library-organize").click();
       await page.getByTestId("library-cleanup").click();
       const studio = page.getByTestId("library-cleanup-dialog");
       await studio.getByRole("tab", { name: "重複與 Fork 稽核" }).click();

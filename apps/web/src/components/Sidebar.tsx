@@ -24,7 +24,7 @@ import {
   type SyncProgress,
 } from "@asterism/core";
 import { t, type MessageKey } from "../i18n";
-import { READING_QUEUE_LABEL, SIGNAL_WATCHLIST_LABEL } from "../lib/curationLabels";
+import { QUICK_CAPTURE_LABEL, READING_QUEUE_LABEL, SIGNAL_WATCHLIST_LABEL } from "../lib/curationLabels";
 import { formatRelativeTime } from "../lib/format";
 import { isApplePlatform, paletteShortcutLabel, viewShortcutLabel } from "../lib/platform";
 import { AsterismLogo } from "./AsterismLogo";
@@ -36,15 +36,6 @@ const SEARCH_LABEL: Record<SupportedLocale, string> = {
   "zh-CN": "搜索",
   ja: "検索",
   ko: "검색",
-};
-
-/** Also the label of the same button in the Library header. */
-export const QUICK_CAPTURE_LABEL: Record<SupportedLocale, string> = {
-  en: "Quick capture",
-  "zh-TW": "快速收錄",
-  "zh-CN": "快速收录",
-  ja: "クイック追加",
-  ko: "빠른 추가",
 };
 
 const CANCEL_SYNC_LABEL: Record<SupportedLocale, string> = {

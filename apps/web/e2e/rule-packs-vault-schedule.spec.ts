@@ -49,6 +49,7 @@ for (const [width, height] of [
       test("rule packs: install one, then find its rules in the list", async ({ page }) => {
         await openApp(page);
         await page.getByTestId(nav("library")).click();
+        await page.getByTestId("library-organize").click();
         await page.getByTestId("library-curation").click();
         const dialog = page.getByTestId("library-curation-dialog");
         await dialog.getByRole("tab", { name: "規則包市集與健康檢查" }).click();

@@ -156,7 +156,15 @@ function Harness({
   );
 }
 
-const opener = () => screen.getByTestId<HTMLButtonElement>("library-curation");
+const opener = () => screen.getByTestId<HTMLButtonElement>("library-organize");
+/** Through the Organize menu, which the dialog gives the focus back to. */
+function openFromMenu() {
+  fireEvent.click(opener());
+  const item = screen.getByTestId("library-curation");
+  const label = item.textContent;
+  fireEvent.click(item);
+  return label;
+}
 const dialog = () => screen.getByTestId("library-curation-dialog");
 const button = (name: string | RegExp) =>
   within(dialog()).getByRole<HTMLButtonElement>("button", { name });
@@ -175,11 +183,10 @@ async function open(
   props: { locale?: SupportedLocale } = {},
 ) {
   const view = render(<Harness initial={initial} {...props} />);
-  opener().focus();
-  fireEvent.click(opener());
+  const label = openFromMenu();
   // A lazy chunk: on a loaded machine the first import can outlast the default wait of one second.
   await screen.findByTestId("library-curation-dialog", undefined, { timeout: 10_000 });
-  return view;
+  return { ...view, label };
 }
 
 function fill(values: Record<string, string>) {
@@ -308,7 +315,7 @@ describe("preview", () => {
   it("covers the whole library even when a search hides most of it", async () => {
     render(<Harness initial={libraryState()} />);
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "plain" } });
-    fireEvent.click(opener());
+    openFromMenu();
     await screen.findByTestId("library-curation-dialog");
     expect(summary()).toContain("of 7 repositories");
   });
@@ -381,7 +388,7 @@ describe("custom rules", () => {
     await addRule({ "Rule name": "Mine", Keywords: "plain", "Add tags": "a" });
     toggle(RUST);
     fireEvent.click(button("Close"));
-    fireEvent.click(opener());
+    openFromMenu();
     await screen.findByTestId("library-curation-dialog");
     rule("custom-1");
     expect(within(rule(RUST)).getByRole<HTMLInputElement>("checkbox").checked).toBe(false);
@@ -465,7 +472,7 @@ describe("undo", () => {
     await open(initial);
     await apply();
     fireEvent.click(button("Close"));
-    fireEvent.click(opener());
+    openFromMenu();
     await screen.findByTestId("library-curation-dialog");
     await act(async () => fireEvent.click(button("Undo")));
     expect(current.decisions).toEqual(initial.decisions);
@@ -487,7 +494,7 @@ describe("undo", () => {
     fireEvent.click(screen.getByTestId(`library-list-${list.id}`));
     await act(async () => manager.bulkAssignStarCollection(list.id, ["acme/plain"], "add"));
     await act(async () => editNote("acme/agent", "", ["ai-agents", "own"]));
-    fireEvent.click(opener());
+    openFromMenu();
     await screen.findByTestId("library-curation-dialog");
     await act(async () => fireEvent.click(button("Undo")));
     expect(tagsOf("acme/agent")).toEqual(["own"]);
@@ -519,11 +526,11 @@ describe("undo", () => {
 
 describe("languages", () => {
   it.each(SUPPORTED_LOCALES)("renders in %s with the rule names of that language", async (locale) => {
-    await open(libraryState(), { locale });
+    const { label } = await open(libraryState(), { locale });
     for (const { id, names } of BUILTIN_CURATION_RULE_TEMPLATES) {
       within(rule(id)).getByRole("checkbox", { name: names[locale] });
     }
-    expect(dialog().getAttribute("aria-label")).toBe(opener().getAttribute("aria-label"));
+    expect(dialog().getAttribute("aria-label")).toBe(label);
     expect(dialog().textContent).not.toMatch(/undefined|\{\w+\}/);
     if (locale !== "en") expect(dialog().textContent).not.toContain("Will add");
   });

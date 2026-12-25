@@ -116,6 +116,7 @@ async function openExport(page: Page): Promise<Locator> {
 }
 
 async function openRules(page: Page): Promise<Locator> {
+  await page.getByTestId("library-organize").click();
   await page.getByTestId("library-curation").click();
   const dialog = page.getByTestId("library-curation-dialog");
   await expect(dialog).toBeVisible();
@@ -652,10 +653,14 @@ test.describe("Library: auto rules", () => {
     await expect(page.locator(LIBRARY_ROW)).toHaveCount(languages.length);
   });
 
-  test("Escape closes the dialog and returns the focus to its button", async ({ page }) => {
+  test("Escape closes the dialog and returns the focus to the menu button", async ({ page }) => {
     await openLibrary(page);
-    const trigger = page.getByTestId("library-curation");
+    const trigger = page.getByTestId("library-organize");
     await trigger.focus();
+    await page.keyboard.press("Enter");
+    // Three items for the tags come first.
+    for (let i = 0; i < 4; i += 1) await page.keyboard.press("Tab");
+    await expect(page.getByTestId("library-curation")).toBeFocused();
     await page.keyboard.press("Enter");
     const dialog = page.getByTestId("library-curation-dialog");
     await expect(dialog).toBeFocused();
@@ -672,7 +677,7 @@ test.describe("Library toolbar at 1024x768", () => {
 
       test("header and tabs stay on one line each", async ({ page }) => {
         await openLibrary(page, LAPTOP);
-        await expect(page.getByTestId("library-curation")).toBeInViewport({ ratio: 1 });
+        await expect(page.getByTestId("library-match-stack")).toBeInViewport({ ratio: 1 });
         const rows = await page.locator("header.page-chrome").evaluate((header) =>
           [".page-header-row", ".page-tabs-row"].map((selector) => {
             const row = header.querySelector<HTMLElement>(selector)!;

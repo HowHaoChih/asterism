@@ -136,6 +136,7 @@ function Harness({
 const PREFIX = "tag-taxonomy-studio";
 const open = (props: Parameters<typeof Harness>[0] = {}) => {
   render(<Harness {...props} />);
+  fireEvent.click(screen.getByTestId("library-organize"));
   fireEvent.click(screen.getByTestId("library-organize-tags"));
   return screen.getByTestId(`${PREFIX}-dialog`);
 };
@@ -154,7 +155,8 @@ describe("opening the tag studio", () => {
   it("shows the live health of the whole library, whatever the search shows", () => {
     render(<Harness />);
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "four" } });
-    fireEvent.click(screen.getByTestId("library-organize-tags"));
+    fireEvent.click(screen.getByTestId("library-organize"));
+  fireEvent.click(screen.getByTestId("library-organize-tags"));
     expect(screen.getByTestId(`${PREFIX}-total-repos`).textContent).toBe("5");
     // ui, react, reactjs, React, react.js, lonely
     expect(screen.getByTestId(`${PREFIX}-current-tags`).textContent).toBe("6");
@@ -178,13 +180,20 @@ describe("opening the tag studio", () => {
     for (const row of Object.values(untagged.decisions)) row.tags = [];
     untagged.decisionAnnotations = {};
     render(<Harness initial={untagged} />);
-    expect(screen.getByTestId("library-organize-tags")).toBeTruthy();
+    const menu = () => screen.getByTestId<HTMLButtonElement>("library-organize");
+    const item = (id: string) => screen.getByTestId<HTMLButtonElement>(id);
+    fireEvent.click(menu());
+    expect(item("library-organize-tags").disabled).toBe(false);
     cleanup();
     render(<Harness readOnly />);
-    expect(screen.queryByTestId("library-organize-tags")).toBeNull();
+    expect(menu().disabled).toBe(true);
     cleanup();
     render(<Harness initial={{ ...libraryState(), decisions: {}, events: [] }} />);
-    expect(screen.queryByTestId("library-organize-tags")).toBeNull();
+    fireEvent.click(menu());
+    expect(item("library-organize-tags").disabled).toBe(true);
+    expect(item("library-autotag-instant").disabled).toBe(true);
+    // Rules can be prepared for a library that is still empty.
+    expect(item("library-curation").disabled).toBe(false);
   });
 });
 

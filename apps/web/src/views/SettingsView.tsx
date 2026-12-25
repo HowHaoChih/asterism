@@ -39,6 +39,7 @@ export function SettingsView({
   theme,
   appearance,
   onAppearanceChange,
+  display,
   githubToken,
   llmApiKey,
   llmEnabled,
@@ -227,10 +228,11 @@ export function SettingsView({
                 hasGithubToken={Boolean(githubToken.trim()) || localBridge.hasGithubToken}
                 llmEnabled={llmEnabled}
               />
-              {appearance && onAppearanceChange && (
+              {appearance && onAppearanceChange && display && (
                 <PreferencesPackSection
                   locale={locale}
                   appearance={appearance}
+                  display={display}
                   onSetUiLanguage={onSetUiLanguage}
                   onAppearanceChange={onAppearanceChange}
                 />

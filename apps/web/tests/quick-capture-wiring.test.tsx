@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-/** The Quick Capture studio in the real App: from the palette to what is saved. */
+/** Quick Capture in the real App: from its entries to what is saved. */
 import { readFileSync } from "node:fs";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SUPPORTED_LOCALES, type AsterismState } from "@asterism/core";
 import { createDemoState } from "@asterism/core/demo";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,13 @@ const store = vi.hoisted(() => ({
   state: null as unknown,
   saved: [] as unknown[],
   requests: [] as string[],
+  /** What the desktop hotkey and the tray call. */
+  desktopOpen: (() => {}) as () => void,
+}));
+vi.mock("../src/hooks/useDesktopQuickCapture", () => ({
+  useDesktopQuickCapture: (onOpen: () => void) => {
+    store.desktopOpen = onOpen;
+  },
 }));
 vi.mock("../src/adapters", () => ({
   createRuntimeAdapters: () => ({
@@ -41,9 +48,9 @@ vi.mock("../src/adapters", () => ({
 
 const { App } = await import("../src/App");
 const { preloadLazyViews } = await import("../src/lib/lazyView");
-const { QUICK_CAPTURE_STUDIO_LABEL } = await import("../src/lib/curationLabels");
+const { QUICK_CAPTURE_LABEL } = await import("../src/lib/curationLabels");
 const { paletteActions, searchCommandPalette } = await import("../src/components/CommandPalette");
-const { QUICK_CAPTURE_STUDIO_STRINGS } = await import("../src/components/quickCaptureStudioStrings");
+const { QUICK_CAPTURE_STRINGS } = await import("../src/components/quickCaptureStrings");
 const { QuickCaptureModal, readQuickCaptureTags } = await import("../src/components/QuickCaptureModal");
 const { addCapturedToQueue } = await import("../src/components/QuickCaptureHost");
 const { applyQuickCapture } = await import("../src/store/quickCapture");
@@ -51,7 +58,7 @@ const { MAX_READING_QUEUE_ITEMS, readReadingQueue, setReadingQueueStatus, upsert
   await import("../src/lib/readingQueue");
 await preloadLazyViews();
 
-const ID = "quick-capture-studio";
+const ID = "quick-capture";
 const NOW = "2026-12-20T10:00:00.000Z";
 const queueOf = (...names: string[]) =>
   names.reduceRight((queue, fullName) => upsertReadingQueueItem(queue, { fullName }), readReadingQueue(null));
@@ -97,7 +104,7 @@ const toast = () => screen.getByTestId("toast-region").textContent;
 const toQueue = () => fireEvent.click(screen.getByRole("radio", { name: "Reading queue" }));
 const trigger = () => screen.getByTestId("open-command-palette");
 
-async function openStudio(query = "capture studio") {
+async function openCapture(query = "quick capture") {
   render(<App />);
   await screen.findAllByTestId("repo-row", {}, { timeout: 10_000 });
   trigger().focus();
@@ -105,37 +112,64 @@ async function openStudio(query = "capture studio") {
   const palette = await screen.findByTestId("command-palette");
   const field = within(palette).getByRole("combobox");
   fireEvent.change(field, { target: { value: query } });
-  expect(within(palette).getAllByRole("option")[0]!.dataset.key).toBe("capture-studio");
+  expect(within(palette).getAllByRole("option")[0]!.dataset.key).toBe("capture");
   fireEvent.keyDown(field, { key: "Enter" });
   return screen.findByTestId(ID);
 }
 
-describe("the palette command", () => {
-  it.each(SUPPORTED_LOCALES)("has a name in %s and stays searchable in English", (locale) => {
-    const action = paletteActions(locale).find(({ id }) => id === "capture-studio")!;
-    expect(action.label).toBe(QUICK_CAPTURE_STUDIO_LABEL[locale]);
-    expect(action.keywords).toContain(QUICK_CAPTURE_STUDIO_LABEL.en);
+describe("the entries", () => {
+  it.each(SUPPORTED_LOCALES)("are one palette command in %s, found by what can be pasted", (locale) => {
+    const actions = paletteActions(locale);
+    const found = actions.filter(({ id }) => id.startsWith("capture"));
+    expect(found).toMatchObject([{ id: "capture", label: QUICK_CAPTURE_LABEL[locale] }]);
+    const data = { repos: {}, events: [], decisions: {}, tastemakers: [], me: "" };
+    for (const query of [QUICK_CAPTURE_LABEL[locale], "github url", "markdown links", "paste"]) {
+      expect(searchCommandPalette(query, { ...data, actions }).actions[0]?.id, query).toBe("capture");
+    }
   });
 
-  it("leaves the plain quick capture first for its own name", () => {
-    const found = searchCommandPalette("quick capture", {
-      actions: paletteActions("en"),
-      repos: {},
-      events: [],
-      decisions: {},
-      tastemakers: [],
-      me: "",
-    }).actions.map(({ id }) => id);
-    expect(found.slice(0, 2)).toEqual(["capture", "capture-studio"]);
+  it("open the same dialog from the rail and the Library, and give the focus back", async () => {
+    render(<App />);
+    await screen.findAllByTestId("repo-row", {}, { timeout: 10_000 });
+    fireEvent.click(screen.getByTestId("nav-library"));
+    for (const id of ["open-quick-capture", "library-quick-capture"]) {
+      const entry = await screen.findByTestId(id);
+      entry.focus();
+      fireEvent.click(entry);
+      await screen.findByTestId(ID);
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      fireEvent.keyDown(input(), { key: "Escape" });
+      expect(document.activeElement).toBe(entry);
+    }
+  });
+
+  it("opens from the desktop hotkey in place of the palette or the shortcuts sheet", async () => {
+    render(<App />);
+    await screen.findAllByTestId("repo-row", {}, { timeout: 10_000 });
+    const layers = [
+      () => fireEvent.click(trigger()),
+      () => fireEvent.keyDown(window, { key: "?" }),
+    ];
+    for (const openLayer of layers) {
+      openLayer();
+      await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(1));
+      expect(screen.queryByTestId(ID)).toBeNull();
+      act(() => store.desktopOpen());
+      await screen.findByTestId(ID);
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      expect(document.activeElement).toBe(input());
+      fireEvent.keyDown(input(), { key: "Escape" });
+      expect(screen.queryAllByRole("dialog")).toHaveLength(0);
+    }
   });
 });
 
-describe("the studio in the app", () => {
+describe("the dialog in the app", () => {
   it("opens with the focus in the field, and Escape returns to the opener", async () => {
-    const dialog = await openStudio();
+    const dialog = await openCapture();
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(document.activeElement).toBe(input());
-    expect(status()).toBe(QUICK_CAPTURE_STUDIO_STRINGS.en.empty);
+    expect(status()).toBe(QUICK_CAPTURE_STRINGS.en.empty);
     expect(addButton().disabled).toBe(true);
     fireEvent.keyDown(input(), { key: "Escape", isComposing: true });
     expect(screen.queryByTestId(ID)).not.toBeNull();
@@ -145,7 +179,7 @@ describe("the studio in the app", () => {
   });
 
   it("previews a mixed text and marks what needs a decision", async () => {
-    await openStudio();
+    await openCapture();
     type(
       [
         "- [Rocket](https://github.com/acme/rocket) - Fast planner #db",
@@ -179,7 +213,7 @@ describe("the studio in the app", () => {
   });
 
   it("saves notes and tags per repository to the library, and requests nothing", async () => {
-    await openStudio();
+    await openCapture();
     type("- acme/rocket - Fast planner #db\n- acme/boat\n- acme/plane\n- acme/kept - other");
     await waitFor(() => expect(Object.keys(rows())).toHaveLength(4));
     fireEvent.click(screen.getByRole("checkbox", { name: "Select acme/plane" }));
@@ -204,8 +238,62 @@ describe("the studio in the app", () => {
     expect(store.requests.filter((url) => url.includes("acme"))).toEqual([]);
   });
 
+  it("reads a plain list of links in every form, and adds it with one note and tag for all", async () => {
+    await openCapture();
+    type(
+      [
+        "https://github.com/acme/one",
+        "acme/two",
+        "git@github.com:acme/three.git",
+        "[Four](https://github.com/acme/four)",
+        "www.github.com/acme/five/tree/main",
+        "ACME/One",
+      ].join("\n"),
+    );
+    const names = ["acme/one", "acme/two", "acme/three", "acme/four", "acme/five"];
+    await waitFor(() => expect(rows()).toEqual(Object.fromEntries(names.map((name) => [name, "picked"]))));
+    fireEvent.change(screen.getByTestId(`${ID}-shared-note`), { target: { value: " from the meetup " } });
+    const tags = screen.getByTestId(`${ID}-shared-tags`);
+    fireEvent.change(tags, { target: { value: "talk" } });
+    // As in the text field of any form; the note keeps Enter for a new line.
+    fireEvent.keyDown(screen.getByTestId(`${ID}-shared-note`), { key: "Enter" });
+    expect(screen.queryByTestId(ID)).not.toBeNull();
+    fireEvent.keyDown(tags, { key: "Enter" });
+    expect(screen.queryByTestId(ID)).toBeNull();
+    await waitFor(() => expect(lastSaved()?.decisions["acme/five"]).toBeDefined());
+    for (const name of names) {
+      expect(lastSaved()!.decisions[name]).toMatchObject({ note: "from the meetup", tags: ["talk"] });
+    }
+  });
+
+  it("queues in Explore, and knows what waits there already", async () => {
+    store.state = { ...demo(), exploreCaptures: ["acme/waiting"] };
+    await openCapture();
+    type("acme/rocket - look closer\nacme/waiting\nacme/kept\nacme/skipped");
+    fireEvent.click(screen.getByRole("radio", { name: "Explore" }));
+    await waitFor(() =>
+      expect(rows()).toEqual({
+        "acme/rocket": "picked",
+        "acme/waiting": "there",
+        "acme/kept": "there",
+        "acme/skipped": "open",
+      }),
+    );
+    expect(row("acme/waiting").textContent).toContain("Waiting in Explore");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select acme/skipped" }));
+    expect(addButton().textContent).toBe("Add to Explore (2)");
+    fireEvent.click(addButton());
+    await waitFor(() =>
+      expect(lastSaved()?.exploreCaptures).toEqual(
+        expect.arrayContaining(["acme/rocket", "acme/skipped", "acme/waiting"]),
+      ),
+    );
+    expect(lastSaved()?.decisions["acme/skipped"]).toBeUndefined();
+    expect(lastSaved()?.decisionAnnotations?.["acme/rocket"]?.note).toBe("look closer");
+  });
+
   it("takes a skip back only when asked to", async () => {
-    await openStudio();
+    await openCapture();
     type("acme/skipped\nacme/rocket");
     await waitFor(() => expect(rows()).toEqual({ "acme/skipped": "open", "acme/rocket": "picked" }));
     fireEvent.click(screen.getByRole("button", { name: "Select all" }));
@@ -220,7 +308,7 @@ describe("the studio in the app", () => {
 
   it("adds to the reading queue with goals, and leaves the library alone", async () => {
     writeReadingQueue(queueOf("acme/queued"));
-    await openStudio();
+    await openCapture();
     type("acme/rocket - read its scheduler #db\nacme/queued - new goal\nacme/kept\nacme/.github\nacme/skipped");
     toQueue();
     await waitFor(() =>
@@ -248,7 +336,7 @@ describe("the studio in the app", () => {
 
   it("says how much room the queue has, and adds no more than that", async () => {
     writeReadingQueue(queueOf(...Array.from({ length: MAX_READING_QUEUE_ITEMS - 2 }, (_, i) => `old/r${i}`)));
-    await openStudio();
+    await openCapture();
     type("acme/a\nacme/b\nacme/c");
     toQueue();
     await waitFor(() => expect(addButton().textContent).toBe("Add to queue (2)"));
@@ -262,7 +350,7 @@ describe("the studio in the app", () => {
   });
 
   it("does not claim a save that the browser refused", async () => {
-    await openStudio();
+    await openCapture();
     type("acme/rocket");
     toQueue();
     await waitFor(() => expect(addButton().disabled).toBe(false));
@@ -278,7 +366,7 @@ describe("the studio in the app", () => {
   });
 
   it("explains a text without repositories and clears back into the field", async () => {
-    await openStudio();
+    await openCapture();
     type("just and/or some words");
     await waitFor(() => expect(status()).toBe("There is no GitHub repository in this text."));
     expect(addButton().disabled).toBe(true);
@@ -290,7 +378,7 @@ describe("the studio in the app", () => {
   });
 
   it("pastes from the clipboard behind the text, or says why it cannot", async () => {
-    await openStudio();
+    await openCapture();
     const readText = vi.fn().mockResolvedValueOnce("acme/rocket").mockResolvedValueOnce("acme/boat");
     vi.stubGlobal("navigator", new Proxy(navigator, {
       get: (target, key) => (key === "clipboard" ? { readText } : Reflect.get(target, key)),
@@ -308,8 +396,8 @@ describe("the studio in the app", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("keeps the text on a stray click, and closes an empty studio", async () => {
-    await openStudio();
+  it("keeps the text on a stray click, and closes an empty dialog", async () => {
+    await openCapture();
     const backdrop = screen.getByTestId(`${ID}-backdrop`);
     const press = () => {
       fireEvent.mouseDown(backdrop);
@@ -328,6 +416,7 @@ describe("the dialog on its own", () => {
   const props = {
     locale: "en",
     libraryKeys: new Set<string>(),
+    exploreKeys: new Set<string>(),
     skippedKeys: new Set<string>(),
     queueKeys: new Set<string>(),
     queueRoom: 25,
@@ -380,7 +469,7 @@ describe("the dialog on its own", () => {
 
   it("falls back to English for an unknown language", () => {
     render(<QuickCaptureModal {...props} locale="fr" />);
-    expect(screen.getByRole("dialog", { name: "Quick capture studio" }).getAttribute("lang")).toBe("en");
+    expect(screen.getByRole("dialog", { name: "Quick capture" }).getAttribute("lang")).toBe("en");
   });
 
   it.each(SUPPORTED_LOCALES)("has every text in %s", (locale) => {
@@ -390,11 +479,11 @@ describe("the dialog on its own", () => {
         : typeof value === "function"
           ? [(value as (...args: unknown[]) => string)("7", "9")]
           : Object.values(value as object).flatMap(flat);
-    const texts = flat(QUICK_CAPTURE_STUDIO_STRINGS[locale]);
-    expect(texts).toHaveLength(flat(QUICK_CAPTURE_STUDIO_STRINGS.en).length);
+    const texts = flat(QUICK_CAPTURE_STRINGS[locale]);
+    expect(texts).toHaveLength(flat(QUICK_CAPTURE_STRINGS.en).length);
     for (const text of texts) expect(text.trim()).not.toBe("");
     render(<QuickCaptureModal {...props} locale={locale} />);
-    expect(screen.getByRole("dialog", { name: QUICK_CAPTURE_STUDIO_STRINGS[locale].title })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: QUICK_CAPTURE_LABEL[locale] })).toBeTruthy();
   });
 
   it("reads tag fields", () => {

@@ -79,7 +79,7 @@ describe("groups", () => {
   it("lists every command once, under a labelled group", () => {
     open();
     expect(groups()).toEqual({
-      Actions: ["sync", "capture", "theme", "shortcuts", "shortcut-studio", "capture-studio"],
+      Actions: ["sync", "capture", "theme", "shortcuts"],
       "Go to": ["view:explore", "view:library", "view:people", "view:settings"],
       "Read and review": ["zen", "queue", "notes", "recap", "habit-studio", "since-last-visit", "weekly-review"],
       "Discover and share": ["passport", "pack", "scout", "watchlist"],

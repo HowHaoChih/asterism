@@ -86,7 +86,7 @@ for (const locale of LOCALES) {
           ...TOOLS,
         ]);
         // The same numbers in every language: a second row of buttons would add to them.
-        expect(tools!.height, where).toBeCloseTo(width >= 1024 ? 40 : 76, 0);
+        expect(tools!.height, where).toBeCloseTo(width >= 1024 ? 44 : 80, 0);
         expect(card!.width, `${where}: the checklist stays readable`).toBeGreaterThanOrEqual(220);
         for (const [index, button] of buttons.entries()) {
           expect(button.top, `${where}: ${button.id}`).toBeCloseTo(buttons[0]!.top, 0);

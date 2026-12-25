@@ -9,8 +9,10 @@ import {
 import { flushSync } from "react-dom";
 import {
   ArrowsDownUp,
+  Broom,
   CaretDown,
   FolderSimpleMinus,
+  ListChecks,
   PencilSimple,
   Robot,
   SlidersHorizontal,
@@ -18,6 +20,7 @@ import {
   Trash,
   UploadSimple,
   X,
+  type Icon as PhosphorIcon,
 } from "@phosphor-icons/react";
 import {
   countSavedViews,
@@ -55,6 +58,13 @@ import {
   type StarManagerActions,
   type Translate,
 } from "./model";
+import {
+  CARE_GROUP_LABEL,
+  CLEANUP_TITLE,
+  CURATION_TITLE,
+  ORGANIZE_TAGS_LABEL,
+  TAGS_GROUP_LABEL,
+} from "./organizeLabels";
 import { MENU_ITEM_CLASS, Popover } from "./Popover";
 import { findViewByQuery, NO_VIEWS, suggestViews } from "./savedViews";
 import { RowGap } from "./RowGap";
@@ -131,21 +141,15 @@ interface StarsPanelProps {
   onUnstarFromGithub?: (fullName: string) => void;
   /** Opens the templates for saved views. */
   onOpenViewKits?: () => void;
-  /** Opens the tag studio. */
-  onOrganizeTags?: () => void;
+  /** Open the studios of the Organize menu: tags, automatic rules and cleanup. */
+  onOrganizeTags: () => void;
+  onOpenRules: () => void;
+  onOpenCleanup: () => void;
   /** Opens the import of stars; an empty library offers it. */
   onImport?: () => void;
   /** Collections filled by rules. */
   smart?: SmartCollectionPanel;
 }
-
-const ORGANIZE_TAGS_LABEL: Record<SupportedLocale, string> = {
-  en: "Organize tags",
-  "zh-TW": "整理標籤",
-  "zh-CN": "整理标签",
-  ja: "タグを整理",
-  ko: "태그 정리",
-};
 
 /** The star workspace: lists on the left, the filtered repositories on the right. */
 export function StarsPanel({
@@ -180,6 +184,8 @@ export function StarsPanel({
   onUnstarFromGithub,
   onOpenViewKits,
   onOrganizeTags,
+  onOpenRules,
+  onOpenCleanup,
   onImport,
   smart,
 }: StarsPanelProps) {
@@ -583,37 +589,72 @@ export function StarsPanel({
                 triggerProps={{
                   className: "btn-secondary library-tool",
                   style: TOOL_BUTTON,
-                  disabled: readOnly || entries.length === 0,
+                  disabled: readOnly,
                   title: readOnlyTitle ?? tr("library.organize.menu"),
+                  "data-testid": "library-organize",
                 }}
               >
-                {(close) => (
-                  <>
+                {(close) => {
+                  const item = (
+                    id: string,
+                    Icon: PhosphorIcon,
+                    label: string,
+                    run: () => void,
+                    extra: { title?: string; disabled?: boolean; dialog?: boolean } = {},
+                  ) => (
                     <button
                       type="button"
-                      title={tr("library.autotag.instantTitle")}
+                      data-testid={id}
+                      title={extra.title}
+                      disabled={extra.disabled}
+                      aria-haspopup={extra.dialog ? "dialog" : undefined}
                       onClick={() => {
+                        // The menu button gets the focus first; a dialog returns it there.
                         close();
-                        tagInstantly();
+                        run();
                       }}
                       className={MENU_ITEM_CLASS}
                     >
-                      <Tag size={14} weight="regular" />
-                      {tr("library.autotag.instant")}
+                      <Icon size={14} weight="regular" className="shrink-0 text-[var(--ink-muted)]" />
+                      {label}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        close();
-                        void tagWithAi();
-                      }}
-                      className={MENU_ITEM_CLASS}
-                    >
-                      <Robot size={14} weight="regular" />
-                      {tr("library.autotag.ai")}
-                    </button>
-                  </>
-                )}
+                  );
+                  const empty = entries.length === 0;
+                  return (
+                    <>
+                      <div role="group" aria-label={TAGS_GROUP_LABEL[locale]} className="library-menu-group">
+                        <p aria-hidden="true" className="library-menu-heading">
+                          {TAGS_GROUP_LABEL[locale]}
+                        </p>
+                        {item("library-autotag-instant", Tag, tr("library.autotag.instant"), tagInstantly, {
+                          title: tr("library.autotag.instantTitle"),
+                          disabled: empty,
+                        })}
+                        {item("library-autotag-ai", Robot, tr("library.autotag.ai"), () => void tagWithAi(), {
+                          disabled: empty,
+                        })}
+                        {item(
+                          "library-organize-tags",
+                          SlidersHorizontal,
+                          ORGANIZE_TAGS_LABEL[locale],
+                          onOrganizeTags,
+                          { disabled: empty, dialog: true },
+                        )}
+                      </div>
+                      <div role="group" aria-label={CARE_GROUP_LABEL[locale]} className="library-menu-group">
+                        <p aria-hidden="true" className="library-menu-heading">
+                          {CARE_GROUP_LABEL[locale]}
+                        </p>
+                        {item("library-curation", ListChecks, CURATION_TITLE[locale], onOpenRules, {
+                          dialog: true,
+                        })}
+                        {item("library-cleanup", Broom, CLEANUP_TITLE[locale], onOpenCleanup, {
+                          dialog: true,
+                        })}
+                      </div>
+                    </>
+                  );
+                }}
               </Popover>
             )}
             <span aria-hidden="true" className="library-bar-rule" />
@@ -776,21 +817,6 @@ export function StarsPanel({
           >
             {filtered && (
               <ClearFiltersButton label={CLEAR_FILTERS_LABEL[locale]} onClear={clearFilters} />
-            )}
-            {onOrganizeTags && (
-              <button
-                type="button"
-                data-testid="library-organize-tags"
-                title={ORGANIZE_TAGS_LABEL[locale]}
-                aria-label={ORGANIZE_TAGS_LABEL[locale]}
-                aria-haspopup="dialog"
-                onClick={onOrganizeTags}
-                className="btn-ghost library-tool library-tool-sm shrink-0"
-                style={SMALL_TOOL}
-              >
-                <SlidersHorizontal size={14} weight="regular" aria-hidden="true" />
-                <span className="hidden sm:inline">{ORGANIZE_TAGS_LABEL[locale]}</span>
-              </button>
             )}
           </FilterBar>
         )}

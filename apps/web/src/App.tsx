@@ -37,7 +37,6 @@ import {
   writeListDensity,
   type ListDensity,
 } from "./components/ListDensityToggle";
-import type { QuickCaptureSubmission } from "./components/QuickCaptureDialog";
 import { SafetyConfirmDialog } from "./components/SafetyConfirmDialog";
 import { AppShellSkeleton, PageSkeleton } from "./components/ShellSkeleton";
 import { Sidebar, SkipLink, type NavTab } from "./components/Sidebar";
@@ -54,6 +53,11 @@ import { lazyView, preloadLazyViews } from "./lib/lazyView";
 import { ghostExit } from "./lib/motion";
 import { completeOnboardingStep, type OnboardingStepId } from "./lib/onboarding";
 import { isApplePlatform } from "./lib/platform";
+import {
+  readThemePreference,
+  writeThemePreference,
+  type ThemePreference,
+} from "./lib/themePreference";
 import { resolveTopicFilter, type TopicFilter } from "./lib/topicFilter";
 import type { QuickCaptureInput } from "./store/quickCapture";
 import { buildUnifiedStarLibrary, repoKey } from "./store/starCollections";
@@ -96,10 +100,6 @@ const PeopleView = lazyView(() => import("./views/PeopleView").then((m) => m.Peo
 const SettingsView = lazyView(() => import("./views/SettingsView").then((m) => m.SettingsView));
 const TriageDrawer = lazyView(() =>
   import("./components/TriageDrawer").then((m) => m.TriageDrawer),
-);
-
-const QuickCaptureDialog = lazyView(() =>
-  import("./components/QuickCaptureDialog").then((m) => m.QuickCaptureDialog),
 );
 
 const CollectionPackHost = lazyView(() =>
@@ -291,16 +291,6 @@ const EMPTY_AFFINITIES: Affinity[] = [];
 
 
 type Theme = "dark" | "light";
-
-function readStoredTheme(): Theme | null {
-  try {
-    const saved = localStorage.getItem("asterism_theme");
-    if (saved === "light" || saved === "dark") return saved;
-  } catch {
-    // ignore
-  }
-  return null;
-}
 
 function systemTheme(): Theme {
   try {
@@ -529,10 +519,15 @@ function AppShell() {
     }),
     [exploreSettingsInput, app.state.config.gems.maxStars],
   );
-  const [theme, setTheme] = useState<Theme>(() => readStoredTheme() ?? systemTheme());
-  const [appearance, changeAppearance] = useAppearance(theme);
   // Until the user picks a theme explicitly we follow the OS preference (and keep following it).
-  const [themeExplicit, setThemeExplicit] = useState(() => readStoredTheme() !== null);
+  const [themePreference, setThemePreference] = useState<ThemePreference>(() => readThemePreference());
+  const [osTheme, setOsTheme] = useState<Theme>(systemTheme);
+  const theme: Theme = themePreference === "system" ? osTheme : themePreference;
+  const changeTheme = useCallback((next: ThemePreference) => {
+    setThemePreference(next);
+    writeThemePreference(next);
+  }, []);
+  const [appearance, changeAppearance] = useAppearance(theme);
   const [drawerState, setDrawerState] = useState<{
     repoFullName: string;
     starredBy: Array<{ login: string; starredAt: string }>;
@@ -548,17 +543,16 @@ function AppShell() {
   useEffect(() => {
     if (showPalette) completeOnboardingStep("try_command_search");
   }, [showPalette]);
-  const [showCapture, setShowCapture] = useState(false);
   /** The open Collection Pack studio; without names it exports the whole library. */
   const [pack, setPack] = useState<{ fullNames?: string[] } | null>(null);
   const [tool, setTool] = useState<
+    | "capture"
     | "scout"
     | "queue"
     | "watchlist"
     | "notes"
     | "recap"
     | "shortcut-studio"
-    | "capture-studio"
     | "habit-studio"
     | "weekly-review"
     | "since-last-visit"
@@ -619,29 +613,24 @@ function AppShell() {
 
   // The native title bar. The window starts dark and its theme decides what the media query
   // below reports, so an unset preference must go out as "system", never as the resolved value.
-  const windowTheme = themeExplicit ? theme : "system";
   useEffect(() => {
-    void setDesktopWindowTheme(windowTheme);
-  }, [windowTheme]);
+    void setDesktopWindowTheme(themePreference);
+  }, [themePreference]);
 
   useEffect(() => {
-    if (themeExplicit || typeof window.matchMedia !== "function") return;
+    if (themePreference !== "system" || typeof window.matchMedia !== "function") return;
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = (ev: MediaQueryListEvent) => setTheme(ev.matches ? "dark" : "light");
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, [themeExplicit]);
+    const sync = () => setOsTheme(mq.matches ? "dark" : "light");
+    // The system can have changed while a chosen theme was in use.
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, [themePreference]);
 
-  const handleToggleTheme = useCallback(() => {
-    const next: Theme = theme === "dark" ? "light" : "dark";
-    setTheme(next);
-    setThemeExplicit(true);
-    try {
-      localStorage.setItem("asterism_theme", next);
-    } catch {
-      // ignore
-    }
-  }, [theme]);
+  const handleToggleTheme = useCallback(
+    () => changeTheme(theme === "dark" ? "light" : "dark"),
+    [theme, changeTheme],
+  );
 
   // Global '?' shortcut (Escape is owned by each dialog through useDialogFocus)
   useEffect(() => {
@@ -1117,8 +1106,7 @@ function AppShell() {
     setTool("shortcut-studio");
   }, []);
   const handleClosePalette = useCallback(() => setShowPalette(false), []);
-  const handleOpenCapture = useCallback(() => setShowCapture(true), []);
-  const handleCloseCapture = useCallback(() => setShowCapture(false), []);
+  const handleOpenCapture = useCallback(() => setTool("capture"), []);
   const handleOpenPack = useCallback((fullNames: string[]) => setPack({ fullNames }), []);
   const handleClosePack = useCallback(() => setPack(null), []);
   const handleOpenScout = useCallback(() => setTool("scout"), []);
@@ -1126,13 +1114,9 @@ function AppShell() {
   const handleOpenWatchlist = useCallback(() => setTool("watchlist"), []);
   const handleOpenRecap = useCallback(() => setTool("recap"), []);
   const handleCloseTool = useCallback(() => setTool(null), []);
-  const handleCapture = ({ repos: picked, ...rest }: QuickCaptureSubmission) => {
-    captureRepos({ fullNames: picked.map((repo) => repo.fullName), ...rest });
-  };
   const captureRepos = (input: QuickCaptureInput) => {
     const { destination } = input;
     const { added } = app.quickCapture(input);
-    setShowCapture(false);
     setPack(null);
     app.showToast(
       CAPTURE_TOAST[added.length > 0 ? destination : "existing"][locale]
@@ -1152,13 +1136,12 @@ function AppShell() {
 
   const handlePaletteAction = (id: PaletteActionId) => {
     if (id === "sync") void app.syncStars();
-    else if (id === "capture") setShowCapture(true);
     else if (id === "theme") handleToggleTheme();
     else if (id === "shortcuts") setShowShortcuts(true);
     else if (id === "pack") setPack({});
     else if (id === "scout" || id === "queue" || id === "watchlist" || id === "recap") setTool(id);
-    else if (id === "notes" || id === "shortcut-studio" || id === "habit-studio") setTool(id);
-    else if (id === "weekly-review" || id === "since-last-visit" || id === "capture-studio") setTool(id);
+    else if (id === "capture" || id === "notes" || id === "habit-studio") setTool(id);
+    else if (id === "weekly-review" || id === "since-last-visit") setTool(id);
     else if (id === "zen" || id === "passport") {
       setActiveTab(id === "zen" ? "explore" : "people");
       setRequested(id);
@@ -1183,7 +1166,6 @@ function AppShell() {
     setDrawerState(null);
     setShowShortcuts(false);
     setShowPalette(false);
-    setShowCapture(false);
     setPack(null);
     setTool(null);
     setActiveTab(action.view);
@@ -1202,7 +1184,12 @@ function AppShell() {
       unlisten?.();
     };
   }, [handleTrayAction]);
-  useDesktopQuickCapture(handleOpenCapture);
+  useDesktopQuickCapture(() => {
+    // The hotkey and the tray work while the palette or the ? sheet is open.
+    setShowPalette(false);
+    setShowShortcuts(false);
+    handleOpenCapture();
+  });
 
   // Stable wrappers: the memoized views must not be invalidated by a new callback
   // identity on every App render.
@@ -1345,18 +1332,6 @@ function AppShell() {
 
   const githubConnected = Boolean(
     app.githubToken.trim() || (app.localBridge.available && app.localBridge.hasGithubToken),
-  );
-  /** Library names, so the dialog marks what is there already; only built while it is open. */
-  const capturedNames = useMemo(
-    () =>
-      showCapture
-        ? new Set(
-            buildUnifiedStarLibrary({ repos, events, decisions, config: { me: app.state.config.me } }).map(
-              (item) => item.fullName,
-            ),
-          )
-        : undefined,
-    [showCapture, repos, events, decisions, app.state.config.me],
   );
 
   const drawerRepo = drawerState ? app.state.repos[drawerState.repoFullName] ?? null : null;
@@ -1542,6 +1517,12 @@ function AppShell() {
                   theme={theme}
                   appearance={appearance}
                   onAppearanceChange={changeAppearance}
+                  display={{
+                    theme: themePreference,
+                    onThemeChange: changeTheme,
+                    density,
+                    onDensityChange: handleDensityChange,
+                  }}
                   githubToken={app.githubToken}
                   llmApiKey={app.llmApiKey}
                   llmEnabled={app.llmEnabled}
@@ -1651,20 +1632,6 @@ function AppShell() {
         />
       )}
 
-      {showCapture && (
-        <AppErrorBoundary locale={locale} onClose={handleCloseCapture}>
-          <Suspense fallback={null}>
-            <QuickCaptureDialog
-              open
-              locale={locale}
-              existingFullNames={capturedNames}
-              onClose={handleCloseCapture}
-              onSubmit={handleCapture}
-            />
-          </Suspense>
-        </AppErrorBoundary>
-      )}
-
       {pack && (
         <AppErrorBoundary locale={locale} onClose={handleClosePack}>
           <Suspense fallback={null}>
@@ -1713,7 +1680,7 @@ function AppShell() {
               />
             ) : tool === "shortcut-studio" ? (
               <KeyboardShortcutsStudioHost locale={locale} onClose={handleCloseTool} />
-            ) : tool === "capture-studio" ? (
+            ) : tool === "capture" ? (
               <QuickCaptureHost
                 locale={locale}
                 state={app.state}

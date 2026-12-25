@@ -33,10 +33,10 @@ async function capture(page: Page, name: string, note: string, tags: string) {
   await runCommand(page, "quick capture");
   const dialog = page.getByRole("dialog");
   await dialog.locator("textarea").first().fill(name);
-  await dialog.locator("#quick-capture-note").fill(note);
-  await dialog.locator("#quick-capture-tags").fill(tags);
+  await dialog.getByTestId("quick-capture-shared-note").fill(note);
+  await dialog.getByTestId("quick-capture-shared-tags").fill(tags);
   // By keyboard: the toast of an earlier capture may cover the button.
-  await dialog.locator("#quick-capture-tags").press("Enter");
+  await dialog.getByTestId("quick-capture-shared-tags").press("Enter");
   await expect(dialog).toBeHidden();
 }
 

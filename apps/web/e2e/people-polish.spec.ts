@@ -338,7 +338,7 @@ for (const [width, height] of [
       await openPeople(page);
       await page.locator("#people-tab-following").focus();
       const seen: string[] = [];
-      for (let i = 0; i < 4; i += 1) {
+      for (let i = 0; i < 3; i += 1) {
         await page.keyboard.press("Shift+Tab");
         const focused = await page.evaluate(() => ({
           id: (document.activeElement as HTMLElement | null)?.dataset.testid ?? "",
@@ -348,7 +348,7 @@ for (const [width, height] of [
         seen.push(focused.id);
         expect(focused, focused.id).toMatchObject({ outline: "solid", outlineWidth: "2px" });
       }
-      expect(seen).toEqual(["people-add", "open-article-scout", "open-follow-pack", "people-export"]);
+      expect(seen).toEqual(["people-add", "open-article-scout", "people-export"]);
 
       await openTab(page, "taste");
       await page.locator("#people-tab-taste").focus();

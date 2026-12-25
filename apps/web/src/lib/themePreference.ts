@@ -1,6 +1,6 @@
 /**
- * The theme choice as the app shell keeps it. The shell reads it once at start (as does the script in
- * index.html, before the first paint), so a change from here shows after a reload.
+ * The stored theme choice. The app shell reads it at start, as does the script in index.html before
+ * the first paint; a change has to go through the shell to show at once.
  */
 export type ThemePreference = "system" | "dark" | "light";
 

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** The shortcut studio: its palette command, the way in from the `?` sheet, and the keys it lists. */
+/** The shortcut studio: the way in from the `?` sheet and its palette command, and the keys it lists. */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SUPPORTED_LOCALES, type SupportedLocale } from "@asterism/core";
 import { createDemoState } from "@asterism/core/demo";
@@ -65,8 +65,8 @@ async function openApp() {
   await screen.findAllByTestId("repo-row", {}, { timeout: 10_000 });
 }
 
-/** Opens the palette from its button and runs the first match. */
-async function runCommand(query: string) {
+/** Opens the sheet from the palette, then the studio from the sheet. */
+async function openStudio(query = "search keyboard shortcuts") {
   const trigger = screen.getByTestId("open-command-palette");
   trigger.focus();
   fireEvent.click(trigger);
@@ -75,35 +75,27 @@ async function runCommand(query: string) {
   fireEvent.change(input, { target: { value: query } });
   const first = within(palette).getAllByRole("option")[0]!.dataset.key;
   fireEvent.keyDown(input, { key: "Enter" });
-  return { trigger, first };
+  expect(first).toBe("shortcuts");
+  fireEvent.click(await screen.findByTestId("open-shortcut-studio"));
+  await screen.findByTestId(`${ID}-modal`);
+  return trigger;
 }
 
 describe("the palette command", () => {
-  it.each(SUPPORTED_LOCALES)("has a name in %s and stays searchable in English", (locale) => {
-    expect(paletteActions(locale).find(({ id }) => id === "shortcut-studio")).toMatchObject({
-      label: SHORTCUT_STUDIO_LABEL[locale],
-      keywords: SHORTCUT_STUDIO_LABEL.en,
-    });
-    expect(SHORTCUT_STUDIO_LABEL[locale]).toBeTruthy();
-  });
-
-  it.each(SUPPORTED_LOCALES)("leaves the ? sheet first for its usual words in %s", (locale) => {
+  it.each(SUPPORTED_LOCALES)("is one entry in %s, found by the words of the sheet and the studio", (locale) => {
+    const actions = paletteActions(locale);
+    expect(actions.filter(({ id }) => id.includes("shortcut")).map(({ id }) => id)).toEqual(["shortcuts"]);
     const data = { repos: {}, events: [], decisions: {}, tastemakers: [], me: "" };
-    const found = (query: string) =>
-      searchCommandPalette(query, { ...data, actions: paletteActions(locale) }).actions.map(
-        ({ id }) => id,
-      );
-    expect(found("shortcuts").slice(0, 2)).toEqual(["shortcuts", "shortcut-studio"]);
-    expect(found(SHORTCUT_STUDIO_LABEL[locale])[0]).toBe("shortcut-studio");
+    for (const query of ["shortcuts", SHORTCUT_STUDIO_LABEL.en, SHORTCUT_STUDIO_LABEL[locale]]) {
+      expect(searchCommandPalette(query, { ...data, actions }).actions[0]?.id, query).toBe("shortcuts");
+    }
   });
 });
 
 describe("the studio in the app", () => {
-  it("opens from the palette, focuses the search, and Escape returns to the opener", async () => {
+  it("opens by way of the palette, focuses the search, and Escape returns to the opener", async () => {
     await openApp();
-    const { trigger, first } = await runCommand("search keyboard shortcuts");
-    expect(first).toBe("shortcut-studio");
-    expect(await screen.findByTestId(`${ID}-modal`)).toBeTruthy();
+    const trigger = await openStudio();
     expect(screen.queryByTestId("command-palette")).toBeNull();
     expect(document.activeElement).toBe(field());
     press("Escape");
@@ -131,7 +123,7 @@ describe("the studio in the app", () => {
 
   it("keeps ? and the palette shortcut for the app", async () => {
     await openApp();
-    await runCommand("search keyboard shortcuts");
+    await openStudio();
     // In the search field it is a character to look for.
     press("?");
     expect(studio()).toBeTruthy();
@@ -149,7 +141,7 @@ describe("the studio in the app", () => {
 
   it("keeps the focus in the search when the pressed button goes away", async () => {
     await openApp();
-    await runCommand("search keyboard shortcuts");
+    await openStudio();
     fireEvent.change(field(), { target: { value: "no such key" } });
     fireEvent.click(screen.getByTestId(`${ID}-reset-filters`));
     expect(document.activeElement).toBe(field());
@@ -161,7 +153,7 @@ describe("the studio in the app", () => {
   it("speaks the language of the app", async () => {
     store.state = withLocale("ja");
     await openApp();
-    await runCommand(SHORTCUT_STUDIO_LABEL.ja);
+    await openStudio(SHORTCUT_STUDIO_LABEL.ja);
     expect(screen.getByTestId(`${ID}-title`).textContent).toBe("キーボードショートカットスタジオ");
   });
 

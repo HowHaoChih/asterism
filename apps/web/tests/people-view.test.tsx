@@ -327,18 +327,25 @@ describe("Curator list export", () => {
     const items = screen.getAllByRole("menuitem");
     expect(document.activeElement).toBe(items[0]);
     fireEvent.keyDown(items[0], { key: "ArrowUp" });
-    expect(document.activeElement).toBe(items[2]);
-    fireEvent.keyDown(items[2], { key: "s" });
-    fireEvent.keyDown(items[2], { key: "Escape" });
+    expect(document.activeElement).toBe(items[3]);
+    fireEvent.keyDown(items[3], { key: "s" });
+    fireEvent.keyDown(items[3], { key: "Escape" });
     window.removeEventListener("keydown", onWindowKey);
     expect(screen.queryByRole("menu")).toBeNull();
     expect(document.activeElement).toBe(screen.getByTestId("people-export"));
     expect(onWindowKey).not.toHaveBeenCalled();
   });
 
-  it("is disabled with nobody to export and absent on the other tabs", () => {
+  it("still imports with nobody to export, and is absent on the other tabs", () => {
     renderPeople(liveState({ tastemakers: [] }));
-    expect(screen.getByTestId<HTMLButtonElement>("people-export").disabled).toBe(true);
+    openMenu();
+    const items = screen.getAllByRole<HTMLButtonElement>("menuitem");
+    expect(items.map((item) => item.disabled)).toEqual([true, true, true, false]);
+    // The arrow keys and the first focus skip what cannot be used.
+    expect(document.activeElement).toBe(screen.getByTestId("open-follow-pack"));
+    fireEvent.keyDown(items[3]!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(items[3]);
+    fireEvent.keyDown(items[3]!, { key: "Escape" });
     openTab(/Taste/);
     expect(screen.queryByTestId("people-export")).toBeNull();
   });

@@ -13,7 +13,7 @@ apps/web (React 19 + Vite 8 + Tailwind CSS 4)
    ├── src/adapters/tauri.ts    TauriHttpPort / TauriStoragePort / TauriSecretPort + desktop bootstrap
    ├── src/i18n/                Lazy locale loader, 5-locale dictionaries, core error-code translation
    ├── src/build/               phosphorWeights and fontScale Vite plugins
-   ├── src/components/         Sidebar, TriageDrawer, MarkdownReader, CommandPalette (Cmd/Ctrl+K), QuickCaptureDialog,
+   ├── src/components/         Sidebar, TriageDrawer, MarkdownReader, CommandPalette (Cmd/Ctrl+K), QuickCaptureModal,
    │                           ShareCardDialog, TastePassportDialog, WeeklyDigestModal, SafetyConfirmDialog,
    │                           plus the lazy-loaded studios and drawer sections (§4.4)
    ├── src/store/              useAsterism + star manager modules (useStarManager, starManager,
@@ -223,7 +223,7 @@ The web layer keeps the state and network side in `apps/web/src/store`: `useStar
 
 - **README reader** (`components/MarkdownReader.tsx`): parses Markdown into React elements and never injects HTML. Only `http` and `https` links become anchors; other schemes stay plain text. The source is cut at 40,000 characters.
 - **Release notes reader** (`releaseNotesReader.ts`, `components/ReleaseNotesSection.tsx`, `store/githubReleaseNotesReader.ts`): opening the section reads the 20 latest releases of the project through `GitHubClient`, if live mode has a GitHub connection. Otherwise, or after a failure, the reader can paste a changelog or JSON, or open a file of at most 2 MiB. Notes become plain lines with only code and bold; HTML, images and link targets are dropped and credentials masked. Security, breaking, migration and deprecation notes are found by text rules in English, Chinese, Japanese and Korean, which can miss a note or mark one too many.
-- **Quick Capture** (`components/QuickCaptureDialog.tsx`, `lib/repoUrlParser.ts`): accepts up to 10 entries as `owner/repo`, GitHub URLs, SSH remotes or Markdown links, and rejects other hosts.
+- **Quick Capture** (`quickCapture.ts`, `components/QuickCaptureModal.tsx`): finds the repositories in any pasted text, from a list of links to a Markdown article, and previews them. The ticked ones go to the library, to Explore or to the reading queue. Only the exact host `github.com` counts, names that may be no repository start unticked, and nothing is requested.
 - **Share cards** (`components/shareCardSvg.ts`): builds a 1200×630 SVG as a string in one of three themes. Text is redacted, wrapped and escaped before it is drawn, and PNG export renders at 2×.
 - **Taste Passport and curation momentum** (`components/TastePassportDialog.tsx`, `components/CurationMomentumCard.tsx`): a shareable profile card with an option to hide the account name, and a heatmap of the last 84 days. Both are drawn locally as SVG.
 

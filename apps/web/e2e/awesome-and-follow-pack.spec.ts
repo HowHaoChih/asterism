@@ -67,14 +67,14 @@ for (const locale of ["zh-TW", "zh-CN", "en-US", "ja-JP", "ko-KR"]) {
       await openApp(page, "light");
       await page.getByTestId("nav-people").click();
       const row = page.locator("header.page-chrome .page-header-row");
-      await expect(row.getByTestId("open-follow-pack")).toBeVisible();
+      await expect(row.getByTestId("people-export")).toBeVisible();
       for (const width of [1440, 1024, 768, 390]) {
         await page.setViewportSize({ width, height: 844 });
         const gaps = await row.evaluate((el) => {
           const boxes = [...el.querySelectorAll("h1, button")].map((b) => b.getBoundingClientRect());
           return boxes.slice(1).map((box, i) => box.left - boxes[i].right);
         });
-        expect(gaps.length).toBeGreaterThanOrEqual(4);
+        expect(gaps.length).toBeGreaterThanOrEqual(3);
         expect(Math.min(...gaps), `${width}px`).toBeGreaterThanOrEqual(4);
         await expectFits(page);
         const spill = await page
@@ -119,6 +119,9 @@ for (const [width, height] of [
       test("follow pack: export, then import new people", async ({ page }) => {
         await openApp(page, theme);
         await page.getByTestId(nav("people")).click();
+        await expectFits(page);
+        await page.getByTestId("people-export").click();
+        await expect(page.getByRole("menu")).toBeInViewport({ ratio: 1 });
         await expectFits(page);
         await page.getByTestId("open-follow-pack").click();
         const dialog = page.getByTestId("follow-pack-dialog");

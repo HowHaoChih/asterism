@@ -304,6 +304,7 @@ describe("view templates", () => {
 describe("library changelog", () => {
   const openChangelog = (props: Parameters<typeof Harness>[0] = {}) => {
     const result = show(props);
+    click("library-organize");
     click("library-cleanup");
     fireEvent.click(
       within(screen.getByTestId("library-cleanup-dialog")).getAllByRole("tab").at(-1)!,
@@ -437,6 +438,7 @@ describe("in every language", () => {
       screen.getByTestId("library-match-stack").getAttribute("aria-label")!,
       screen.getByTestId("library-view-kits").textContent!,
     ];
+    click("library-organize");
     click("library-cleanup");
     const tab = within(screen.getByTestId("library-cleanup-dialog")).getAllByRole("tab").at(-1)!;
     labels.push(tab.textContent!);
