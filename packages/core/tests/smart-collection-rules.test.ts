@@ -17,6 +17,7 @@ import {
   type SmartCollectionRecord,
   type SmartCollectionRules,
 } from "../src/smartCollectionRules.ts";
+import { expectWithin } from "./timing.ts";
 
 const NOW = Date.parse("2026-12-25T00:00:00Z");
 const DAY_MS = 86_400_000;
@@ -281,14 +282,9 @@ describe("evaluateSmartCollection", () => {
         lists: ["Work"],
       }),
     );
-    const times = Array.from({ length: 3 }, () => {
-      const start = performance.now();
-      const result = evaluateSmartCollection(FULL, records, { now: NOW });
-      expect(result.totalCount).toBe(5000);
-      expect(result.matchCount).toBeGreaterThan(0);
-      return performance.now() - start;
-    });
-    expect(Math.min(...times)).toBeLessThan(250);
+    const { result } = expectWithin(250, () => evaluateSmartCollection(FULL, records, { now: NOW }));
+    expect(result.totalCount).toBe(5000);
+    expect(result.matchCount).toBeGreaterThan(0);
   });
 });
 

@@ -5,6 +5,7 @@ import {
   type OverlapCandidateRepo,
   type OverlapCluster,
 } from "../src/overlapClusters.ts";
+import { expectWithin } from "./timing.ts";
 
 const NOW = Date.parse("2026-06-01T00:00:00.000Z");
 const DAY = 86_400_000;
@@ -600,19 +601,11 @@ function shuffled<T>(items: readonly T[], seed: number): T[] {
   return out;
 }
 
-/**
- * Fastest of a few cold runs. Features are cached per repository object, so each run
- * gets fresh ones; the minimum keeps a busy machine from failing the test.
- */
-function coldRunMs(library: readonly OverlapCandidateRepo[], runs = 5): number {
-  let best = Number.POSITIVE_INFINITY;
-  for (let run = 0; run < runs; run++) {
-    const fresh = library.map((entry) => ({ ...entry }));
-    const started = performance.now();
-    detectOverlapClusters(fresh, { referenceDate: new Date(NOW) });
-    best = Math.min(best, performance.now() - started);
-  }
-  return best;
+/** Features are cached per repository object, so each run gets fresh ones. */
+function expectColdRunWithin(limitMs: number, library: readonly OverlapCandidateRepo[]): void {
+  expectWithin(limitMs, (fresh) => detectOverlapClusters(fresh, { referenceDate: new Date(NOW) }), {
+    setup: () => library.map((entry) => ({ ...entry })),
+  });
 }
 
 /** Room for several 5,000-star runs in one test on a slow shared CI runner. */
@@ -708,13 +701,13 @@ describe("detectOverlapClusters: performance", () => {
       expect(Number.isFinite(cluster.averageSimilarity)).toBe(true);
       expect(cluster.recommendedPrimary).toBe(cluster.members[0]!.fullName);
     }
-    expect(coldRunMs(library)).toBeLessThan(500);
+    expectColdRunWithin(500, library);
   });
 
   // The limits leave headroom for shared CI runners. They catch a return to quadratic
   // pairing, not small slowdowns.
   it("scans 1,000 cold stars within 300 ms", () => {
-    expect(coldRunMs(familyLibrary(20, 50), 8)).toBeLessThan(300);
+    expectColdRunWithin(300, familyLibrary(20, 50));
   });
 
   it.each([
@@ -722,6 +715,6 @@ describe("detectOverlapClusters: performance", () => {
     ["a few huge families", () => familyLibrary(4, 1250)],
     ["a long-tailed vocabulary", () => longTailLibrary(5000)],
   ])("scans 5,000 cold stars within 1,500 ms: %s", (_name, build) => {
-    expect(coldRunMs(build())).toBeLessThan(1500);
+    expectColdRunWithin(1500, build());
   }, LARGE_LIBRARY_TIMEOUT_MS);
 });

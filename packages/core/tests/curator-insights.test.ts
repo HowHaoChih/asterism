@@ -8,6 +8,7 @@ import {
   type CuratorScorecard,
 } from "../src/curatorInsights.ts";
 import type { Decision, DecisionKind, Repo, StarEvent } from "../src/types.ts";
+import { expectWithin } from "./timing.ts";
 
 const DAY_MS = 86_400_000;
 const NOW = new Date("2026-12-20T12:00:00Z");
@@ -746,20 +747,9 @@ describe("scale", () => {
       { repos, decisions },
     );
 
-    const timings: number[] = [];
-    let summary = buildCuratorPortfolioSummary(input([], []));
-    for (let run = 0; run < 6; run++) {
-      const start = performance.now();
-      summary = buildCuratorPortfolioSummary(data);
-      timings.push(performance.now() - start);
-    }
-    console.log(
-      `curator portfolio 5k repos / 50 curators / 15k events: cold ${timings[0]!.toFixed(1)} ms, ` +
-        `warm best ${Math.min(...timings.slice(1)).toFixed(1)} ms`,
-    );
-
     // Far above the measured time: this catches a quadratic regression, not a slow CI runner.
-    expect(timings[0]!).toBeLessThan(2_000);
+    const { result: summary, ms } = expectWithin(2_000, () => buildCuratorPortfolioSummary(data));
+    console.log(`curator portfolio 5k repos / 50 curators / 15k events: ${ms.toFixed(1)} ms`);
     expect(summary.coverage.repoCount).toBe(REPOS);
     expect(summary.curatorCount).toBe(CURATORS);
     expectFinite(summary);

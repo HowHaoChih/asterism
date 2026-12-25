@@ -10,6 +10,7 @@ import {
 import { redactForPublic } from "../src/awesomeExport.ts";
 import { mayContainSecret, SECRET_PLACEHOLDER } from "../src/gistSync.ts";
 import * as core from "../src/index.ts";
+import { expectWithin } from "./timing.ts";
 
 /** Put together at run time, so that no credential-shaped text is in the repository. */
 const fake = (...parts: string[]) => parts.join("");
@@ -679,11 +680,11 @@ describe("adversarial input", () => {
   });
 
   it("stays fast on hostile text", () => {
-    const started = performance.now();
-    for (const unit of ["a", "a.", "sk-", "www.", "://", "a@", "@a.", "eyJ", "`", "_", "-----BEGIN PRIVATE KEY-----"]) {
-      one({ description: unit.repeat(20_000 / unit.length) });
-    }
-    expect(performance.now() - started).toBeLessThan(3000);
+    expectWithin(3000, () => {
+      for (const unit of ["a", "a.", "sk-", "www.", "://", "a@", "@a.", "eyJ", "`", "_", "-----BEGIN PRIVATE KEY-----"]) {
+        one({ description: unit.repeat(20_000 / unit.length) });
+      }
+    });
   });
 });
 
@@ -709,14 +710,7 @@ describe("performance", () => {
   it.each(["topic", "language", "list", "flat"] as const)(
     "builds 5,000 repositories by %s in under 250 ms",
     (groupBy) => {
-      // One undisturbed run is enough: the budget is about this code, not about a busy machine.
-      let best = Infinity;
-      for (let run = 0; run < 20 && best >= 250; run++) {
-        const started = performance.now();
-        expect(generateAwesomeReadme(LARGE, { groupBy }).repoCount).toBe(5000);
-        best = Math.min(best, performance.now() - started);
-      }
-      expect(best).toBeLessThan(250);
+      expect(expectWithin(250, () => generateAwesomeReadme(LARGE, { groupBy })).result.repoCount).toBe(5000);
     },
   );
 });

@@ -7,6 +7,7 @@ import {
   type CuratorTrustSignalsOptions,
   type ObservatorySignalNetworkReport,
 } from "../src/curatorTrustSignals.ts";
+import { expectWithin } from "./timing.ts";
 
 const NOW = new Date("2026-06-01T00:00:00.000Z");
 const NOW_MS = NOW.getTime();
@@ -758,17 +759,10 @@ describe("analyzeCuratorTrustSignals: determinism and scale", () => {
     }
     expect(events).toHaveLength(5000);
 
-    // One warm-up call, so the measurement covers the engine and not the
-    // one-off cost of the first call into freshly compiled code.
-    analyze(events.slice(0, 500));
-
-    const start = performance.now();
-    const report = analyze(events);
-    const elapsed = performance.now() - start;
+    const { result: report } = expectWithin(1000, () => analyze(events));
 
     expect(report.curatorCount).toBe(100);
     expect(report.uniqueRepoCount).toBe(250);
     expect(report.echoChamberPairs.length).toBeGreaterThan(0);
-    expect(elapsed).toBeLessThan(1000);
   });
 });

@@ -9,6 +9,7 @@ import {
   upsertSearchChip,
   type SearchAutocompleteVocabulary,
 } from "../src/searchQueryDsl.ts";
+import { expectWithin } from "./timing.ts";
 
 const VOCABULARY: SearchAutocompleteVocabulary = {
   languages: ["Rust", "TypeScript", "Jupyter Notebook"],
@@ -529,20 +530,14 @@ describe("suggestQueryCompletions — localisation", () => {
 describe("searchQueryDsl — hostile input", () => {
   it("parses a 10k character hostile input in linear time", () => {
     const hostile = "lang:rust ".repeat(409) + "x".repeat(3000);
-    const started = Date.now();
-    const parsed = parseSearchQueryToChips(hostile);
-    const elapsed = Date.now() - started;
+    const { result: parsed } = expectWithin(1000, () => parseSearchQueryToChips(hostile));
     expect(parsed.chips).toHaveLength(1);
-    expect(elapsed).toBeLessThan(1000);
   });
 
   it("parses a 10k character quoted value without hanging", () => {
     const hostile = 'tag:"' + "a".repeat(10000);
-    const started = Date.now();
-    const parsed = parseSearchQueryToChips(hostile);
-    const elapsed = Date.now() - started;
+    const { result: parsed } = expectWithin(1000, () => parseSearchQueryToChips(hostile));
     expect(parsed.chips).toHaveLength(1);
-    expect(elapsed).toBeLessThan(1000);
   });
 
   it("suggests safely on a 10k character input", () => {

@@ -13,6 +13,7 @@ import {
   scanReleaseRadar,
   type ReleaseRadarRepo,
 } from "../src/releaseRadar.ts";
+import { expectWithin } from "./timing.ts";
 
 const NOW = Date.parse("2026-06-30T00:00:00Z");
 const now = () => NOW;
@@ -179,9 +180,7 @@ describe("release notes excerpt", () => {
     "`", "` ``", "*", "**", "** ", "_", ":", ":a", ":a:", ":a::", "\n", " ", "\n ", "\r\n\r\n", "- ",
     "-\n", "- - ", "> ", "# ", "[a]: ", "~~~", "```\n", "\\", "\0", "** \0", "no ", "breaking ",
   ])("stays fast on a megabyte of %j", (piece) => {
-    const started = performance.now();
-    const result = excerpt(piece.repeat(Math.ceil(1_000_000 / piece.length)));
-    expect(performance.now() - started).toBeLessThan(500);
+    const { result } = expectWithin(500, () => excerpt(piece.repeat(Math.ceil(1_000_000 / piece.length))));
     expect(Array.from(result).length).toBeLessThanOrEqual(240);
   });
 });

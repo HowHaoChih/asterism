@@ -8,6 +8,7 @@ import {
   type FocusSessionOptions,
   type FocusSessionPlanReport,
 } from "../src/focusSessionPlanner.ts";
+import { expectWithin } from "./timing.ts";
 
 const LOCALES = ["zh-TW", "zh-CN", "en", "ja", "ko"] as const;
 
@@ -618,12 +619,11 @@ describe("performance", () => {
       });
     }
 
-    const started = performance.now();
-    const report = planFocusSession(many, { locale: "en", budgetMinutes: 120, mode: "balanced" });
-    const elapsed = performance.now() - started;
+    const { result: report, ms } = expectWithin(250, () =>
+      planFocusSession(many, { locale: "en", budgetMinutes: 120, mode: "balanced" }),
+    );
 
-    console.log("focus session planner: 2000 candidates planned in " + elapsed.toFixed(2) + " ms");
-    expect(elapsed).toBeLessThan(250);
+    console.log("focus session planner: 2000 candidates planned in " + ms.toFixed(2) + " ms");
     expect(report.totalCandidates).toBe(2000);
     expect(report.plannedMinutes).toBeLessThanOrEqual(report.budgetMinutes);
     expect(report.picks.length).toBeGreaterThan(0);

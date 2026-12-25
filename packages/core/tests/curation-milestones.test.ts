@@ -10,6 +10,7 @@ import {
   parseMilestoneDateKey,
   type MilestoneRepoInput,
 } from "../src/curationMilestones.ts";
+import { expectWithin } from "./timing.ts";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -572,13 +573,10 @@ describe("computeCurationMilestones: report shape and scale", () => {
       language: index % 2 === 0 ? "TypeScript" : "Rust",
     }));
 
-    const started = performance.now();
-    const report = computeCurationMilestones(repos, { referenceDate: REFERENCE });
-    const elapsed = performance.now() - started;
+    const { result: report } = expectWithin(1000, () => computeCurationMilestones(repos, { referenceDate: REFERENCE }));
 
     expect(report.totalStarred).toBe(count);
     expect(report.onThisDay.length).toBeLessThanOrEqual(5);
     expect(report.earlyScoutGems.length).toBeLessThanOrEqual(5);
-    expect(elapsed).toBeLessThan(1000);
   });
 });

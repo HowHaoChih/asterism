@@ -33,6 +33,7 @@ import {
 } from "../src/savedViews.ts";
 import type { StarCollection } from "../src/smartLists.ts";
 import type { Repo } from "../src/types.ts";
+import { expectWithin, expectWithinAsync } from "./timing.ts";
 
 const NOW = Date.parse("2026-12-22T00:00:00.000Z");
 const DAY = 86_400_000;
@@ -77,17 +78,6 @@ function repo(fullName: string, over: Record<string, unknown> = {}): Repo {
 function expectCleanPrototype() {
   expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   expect(Object.keys(Object.prototype)).toEqual([]);
-}
-
-/** Fastest of three runs: the cost of the work, not of a busy machine. */
-function elapsed(run: () => void): number {
-  let best = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < 3; i++) {
-    const start = performance.now();
-    run();
-    best = Math.min(best, performance.now() - start);
-  }
-  return best;
 }
 
 /* ------------------------------------------------------------------ *
@@ -647,13 +637,7 @@ describe("autoTagger: hostile model replies", () => {
   });
 
   it("parses a reply full of unclosed think tags in linear time", async () => {
-    let best = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < 3; i++) {
-      const start = performance.now();
-      await tagWith("<think>".repeat(60_000));
-      best = Math.min(best, performance.now() - start);
-    }
-    expect(best).toBeLessThan(1000);
+    await expectWithinAsync(1000, () => tagWith("<think>".repeat(60_000)));
   });
 
   it("always yields clean tags for random replies", async () => {
@@ -728,10 +712,9 @@ describe("autoTagger: cost", () => {
     ["Han text", "大模型".repeat(60_000)],
     ["mixed separators", "a-_ /.".repeat(30_000)],
   ])("handles 200 KB of %s", (_label, text) => {
-    const ms = elapsed(() => {
+    expectWithin(1000, () => {
       autoTagRepoHeuristic(repo("o/a", { description: text, topics: [text], language: text }), { existingVocabulary: [text] });
     });
-    expect(ms).toBeLessThan(1000);
   });
 
   it("tags 5,000 adversarial repositories in under 2 s", () => {
@@ -744,13 +727,9 @@ describe("autoTagger: cost", () => {
       }),
     );
     const existingVocabulary = Array.from({ length: 500 }, (_, i) => `custom tag ${i}`).concat("constructor", "Rust");
-    let tagged = 0;
-    const ms = elapsed(() => {
-      tagged = autoTagReposBatchHeuristic(repos, { existingVocabulary }).newlyTaggedCount;
-    });
+    const { result, ms } = expectWithin(2000, () => autoTagReposBatchHeuristic(repos, { existingVocabulary }));
     console.info(`[auto-tagger fuzz] 5,000 adversarial repos: ${ms.toFixed(1)} ms`);
-    expect(tagged).toBe(5000);
-    expect(ms).toBeLessThan(2000);
+    expect(result.newlyTaggedCount).toBe(5000);
   });
 });
 
@@ -798,8 +777,7 @@ describe("savedViews: hostile storage", () => {
 
   it("caps a flood of 100,000 views and duplicates", () => {
     const flood = Array.from({ length: 100_000 }, (_, i) => view({ id: `v${i % 70}`, name: `n${i % 60}` }));
-    let result: unknown[] = [];
-    expect(elapsed(() => (result = normalizeSavedViews(flood)))).toBeLessThan(2000);
+    const { result } = expectWithin(2000, () => normalizeSavedViews(flood));
     expect(result).toHaveLength(MAX_SAVED_VIEWS);
   });
 
@@ -860,7 +838,7 @@ describe("savedViews: hostile storage", () => {
 
   it.each([" ", '"', "a", "-", "ghp_", "sk-", "a:"])("normalizes a megabyte of %j quickly", (unit) => {
     const text = unit.repeat(Math.ceil(1_000_000 / unit.length));
-    expect(elapsed(() => normalizeSavedViews([view({ name: text, query: text, icon: text })]))).toBeLessThan(2000);
+    expectWithin(2000, () => normalizeSavedViews([view({ name: text, query: text, icon: text })]));
   });
 });
 

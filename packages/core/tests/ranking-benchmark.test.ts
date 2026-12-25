@@ -7,6 +7,7 @@ import {
 } from "../src/eval/rankingBenchmark.ts";
 import { buildCorpusIdf, computeTasteDiff } from "../src/signals.ts";
 import type { Repo, StarEvent, Tastemaker } from "../src/types.ts";
+import { expectFastest, timeOnce } from "./timing.ts";
 
 const NOW = new Date("2026-12-18T00:00:00Z");
 const daysAgo = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
@@ -243,24 +244,21 @@ describe("scale regression guard", () => {
     return { repos, events };
   }
 
-  function bestMs(size: number): number {
-    const { repos, events } = scaled(size);
-    let best = Infinity;
-    for (let run = 0; run < 5; run++) {
-      const start = performance.now();
-      buildCorpusIdf(repos);
-      computeTasteDiff(events, "me", TASTEMAKERS, { repos, now: NOW });
-      best = Math.min(best, performance.now() - start);
-    }
-    return best;
-  }
+  const rank = ({ repos, events }: ReturnType<typeof scaled>) => {
+    buildCorpusIdf(repos);
+    computeTasteDiff(events, "me", TASTEMAKERS, { repos, now: NOW });
+  };
 
   it("handles 1,500 repos without quadratic growth", { timeout: 30_000 }, () => {
-    const small = bestMs(375);
-    const large = bestMs(1500);
+    const inputs = { small: scaled(375), large: scaled(1500) };
+    const { small, large } = expectFastest(
+      () => ({ small: timeOnce(() => rank(inputs.small)), large: timeOnce(() => rank(inputs.large)) }),
+      ({ small, large }) => {
+        expect(large).toBeLessThan(2000);
+        // 4x input: linear is ~4x, quadratic ~16x. The 20ms floor absorbs timer noise.
+        expect(large).toBeLessThan(Math.max(small, 20) * 10);
+      },
+    );
     console.info(`[ranking-benchmark] 375 repos ${small.toFixed(1)}ms, 1500 repos ${large.toFixed(1)}ms`);
-    expect(large).toBeLessThan(2000);
-    // 4x input: linear is ~4x, quadratic ~16x. The 20ms floor absorbs timer noise.
-    expect(large).toBeLessThan(Math.max(small, 20) * 10);
   });
 });

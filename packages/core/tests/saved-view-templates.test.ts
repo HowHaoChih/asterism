@@ -8,6 +8,7 @@ import {
   type SavedViewRepoInput,
 } from "../src/savedViewTemplates.ts";
 import { parseLibraryQuery, searchLibraryItems } from "../src/librarySearch.ts";
+import { expectWithin } from "./timing.ts";
 
 const NOW = new Date("2026-06-01T00:00:00.000Z");
 /** 31 天前：活躍。 */
@@ -794,21 +795,11 @@ describe("savedViewTemplates — 5,000 筆館藏效能基準", () => {
       pushedAt: index % 11 === 0 ? OLD : RECENT,
     }));
 
-    const run = () => recommendSavedViewKits(repos, { now: NOW });
-    // The fastest run, so that a busy machine does not fail the build.
-    const elapsed = Math.min(
-      ...[1, 2, 3].map(() => {
-        const started = performance.now();
-        run();
-        return performance.now() - started;
-      }),
-    );
-    const report = run();
+    const { result: report, ms } = expectWithin(250, () => recommendSavedViewKits(repos, { now: NOW }));
 
     expect(report.previews.length).toBe(10);
     expect(report.totalRepos).toBe(5000);
-    console.log(`[saved-view-templates] 5,000 repos x 10 kits: ${elapsed.toFixed(2)} ms`);
-    expect(elapsed).toBeLessThan(250);
+    console.log(`[saved-view-templates] 5,000 repos x 10 kits: ${ms.toFixed(2)} ms`);
   });
 });
 

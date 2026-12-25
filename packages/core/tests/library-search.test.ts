@@ -5,6 +5,7 @@ import {
   type LibrarySearchItem,
   type LibrarySearchOptions,
 } from "../src/librarySearch.ts";
+import { expectWithin } from "./timing.ts";
 
 const NOW = new Date("2026-06-01T00:00:00Z");
 
@@ -320,22 +321,18 @@ describe("performance", () => {
     const query = 'needle "developer tooling" 開發者 -missing lang:go -is:archived stars:>10';
 
     // The first query also indexes the text; later keystrokes reuse the index.
-    const coldStart = performance.now();
-    searchLibraryItems(items, query);
-    const cold = performance.now() - coldStart;
-    const timings = Array.from({ length: 9 }, () => {
-      const start = performance.now();
-      const results = searchLibraryItems(items, query);
-      const elapsed = performance.now() - start;
-      expect(results).toHaveLength(499);
-      return elapsed;
-    }).sort((a, b) => a - b);
-
-    console.info(`library search over 1,000 items: first ${cold.toFixed(1)}ms, median ${timings[4]!.toFixed(1)}ms`);
-    // The fastest run, so that a busy machine does not fail the build.
-    expect(timings[0]).toBeLessThan(150);
     // Loose bound: indexing about 2MB of text happens once, and CI machines vary.
-    expect(cold).toBeLessThan(2000);
+    const { result: indexed, ms: first } = expectWithin(
+      2000,
+      (fresh) => {
+        searchLibraryItems(fresh, query);
+        return fresh;
+      },
+      { setup: () => items.map((item) => ({ ...item })) },
+    );
+    const { result, ms: later } = expectWithin(150, () => searchLibraryItems(indexed, query));
+    expect(result).toHaveLength(499);
+    console.info(`library search over 1,000 items: first ${first.toFixed(1)}ms, later ${later.toFixed(1)}ms`);
   });
 });
 

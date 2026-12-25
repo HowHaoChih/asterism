@@ -11,6 +11,7 @@ import {
   slugifyAwesomeTag,
   type AwesomeListImportPreview,
 } from "../src/awesomeListImporter.ts";
+import { expectWithin } from "./timing.ts";
 
 const lines = (...rows: string[]): string => rows.join("\n");
 
@@ -768,12 +769,9 @@ describe("performance", () => {
     const markdown = parts.join("");
     expect(markdown.length).toBeGreaterThan(300 * 1024);
 
-    const started = performance.now();
-    const preview = parseAwesomeListMarkdown(markdown);
-    const elapsed = performance.now() - started;
+    const { result: preview, ms } = expectWithin(250, () => parseAwesomeListMarkdown(markdown));
 
-    console.log(`awesome-list-importer: ${markdown.length} chars, ${preview.totalLinksScanned} links, ${elapsed.toFixed(1)} ms`);
-    expect(elapsed).toBeLessThan(250);
+    console.log(`awesome-list-importer: ${markdown.length} chars, ${preview.totalLinksScanned} links, ${ms.toFixed(1)} ms`);
     expect(preview.entries.length).toBeGreaterThan(0);
   });
 });

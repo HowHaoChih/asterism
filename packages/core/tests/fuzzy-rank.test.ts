@@ -16,6 +16,7 @@ import {
   type FuzzyRankItem,
   type HighlightRange,
 } from "../src/fuzzyRank.ts";
+import { expectWithin } from "./timing.ts";
 
 const CANDIDATES = [
   "deepseek-ai/deepseek-harness",
@@ -409,10 +410,7 @@ describe("fuzzyRank", () => {
 describe("fuzzyRank: hostile input", () => {
   it("survives a 10,000 character query", () => {
     const query = "a".repeat(10_000);
-    const start = performance.now();
-    const ranked = rankOf(["aaaa", "deepseek-ai/deepseek-harness"], query);
-    const elapsed = performance.now() - start;
-    expect(elapsed).toBeLessThan(250);
+    const { result: ranked } = expectWithin(250, () => rankOf(["aaaa", "deepseek-ai/deepseek-harness"], query));
     expect(Array.isArray(ranked)).toBe(true);
   });
 
@@ -429,9 +427,7 @@ describe("fuzzyRank: hostile input", () => {
   it("does not blow up on a long repeated pattern", () => {
     const query = "(a+)+$";
     const candidate = `${"a".repeat(2_000)}!`;
-    const start = performance.now();
-    const result = fuzzyMatch(query, candidate);
-    expect(performance.now() - start).toBeLessThan(250);
+    const { result } = expectWithin(250, () => fuzzyMatch(query, candidate));
     expect(result === null || result.score > 0).toBe(true);
   });
 
@@ -452,21 +448,15 @@ describe("fuzzyRank: 5,000 candidates", () => {
   const items = Array.from({ length: 5_000 }, (_, i) => `owner${i % 900}/repo-${i}-toolkit`);
 
   it("answers in well under a quarter of a second", () => {
-    const start = performance.now();
-    const ranked = fuzzyRank(items, "rtk", { getPrimary: (item) => item });
-    const elapsed = performance.now() - start;
-    console.info(`fuzzyRank over 5,000 candidates: ${elapsed.toFixed(2)} ms`);
-    expect(elapsed).toBeLessThan(250);
+    const { result: ranked, ms } = expectWithin(250, () => fuzzyRank(items, "rtk", { getPrimary: (item) => item }));
+    console.info(`fuzzyRank over 5,000 candidates: ${ms.toFixed(2)} ms`);
     expect(ranked.length).toBeGreaterThan(0);
     expect(ranked.length).toBeLessThanOrEqual(50);
   });
 
   it("answers a single-character query just as fast", () => {
-    const start = performance.now();
-    const ranked = fuzzyRank(items, "r", { getPrimary: (item) => item });
-    const elapsed = performance.now() - start;
-    console.info(`fuzzyRank over 5,000 candidates (one character): ${elapsed.toFixed(2)} ms`);
-    expect(elapsed).toBeLessThan(250);
+    const { result: ranked, ms } = expectWithin(250, () => fuzzyRank(items, "r", { getPrimary: (item) => item }));
+    console.info(`fuzzyRank over 5,000 candidates (one character): ${ms.toFixed(2)} ms`);
     expect(ranked.length).toBe(50);
   });
 

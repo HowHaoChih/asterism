@@ -16,6 +16,7 @@ import {
 } from "../src/dailyBrief.ts";
 import { SUPPORTED_LOCALES } from "../src/i18n.ts";
 import type { SpacedReviewItemInput } from "../src/spacedReview.ts";
+import { expectWithin } from "./timing.ts";
 
 /** A Friday. */
 const NOW = "2026-12-25T12:00:00Z";
@@ -551,16 +552,8 @@ it("plans 5,000 projects within 250 ms", () => {
     queue: Array.from({ length: 5000 }, (_, i) => queued(`owner-${i % 700}/repo-${i}`, { addedAt: daysAgo(i % 300) })),
     reviews: Array.from({ length: 5000 }, (_, i) => review(`owner-${i % 700}/repo-${i}`, daysAgo((i % 60) - 30).slice(0, 10))),
   };
-  brief(snapshot);
-  const elapsed = Math.min(
-    ...Array.from({ length: 3 }, () => {
-      const started = performance.now();
-      formatDailyBriefMarkdown(brief(snapshot), "en");
-      return performance.now() - started;
-    }),
-  );
+  expectWithin(250, () => formatDailyBriefMarkdown(brief(snapshot), "en"));
   expect(brief(snapshot)).toMatchObject({ projectCount: 5000, status: "plan" });
-  expect(elapsed).toBeLessThan(250);
 });
 
 it("is exported from the package without replacing anything", () => {

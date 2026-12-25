@@ -12,6 +12,7 @@ import {
   type IncomingSignalEvent,
   type SignalWatchRule,
 } from "../src/signalWatchlistEngine.ts";
+import { expectWithin } from "./timing.ts";
 
 /* ------------------------------------------------------------------ *
  * Fixtures
@@ -974,16 +975,10 @@ describe("evaluateSignalWatches under load", () => {
       priority: index % 3 === 0 ? "high" : "medium",
     }));
 
-    // Fastest of five runs: the cost of the work, not of a busy machine.
-    let report!: ReturnType<typeof evaluateSignalWatches>;
-    let elapsed = Number.POSITIVE_INFINITY;
-    for (let run = 0; run < 5; run++) {
-      const started = performance.now();
-      report = evaluateSignalWatches(rules, events, { locale: "zh-TW" });
-      elapsed = Math.min(elapsed, performance.now() - started);
-    }
+    const { result: report } = expectWithin(LOAD_LIMIT_MS, () =>
+      evaluateSignalWatches(rules, events, { locale: "zh-TW" }),
+    );
 
-    expect(elapsed).toBeLessThan(LOAD_LIMIT_MS);
     expect(report.scannedEventCount).toBe(5_000);
     expect(report.activeWatchCount).toBe(50);
     expect(report.alerts.length).toBeGreaterThan(0);
@@ -1000,15 +995,8 @@ describe("evaluateSignalWatches under load", () => {
       enabled: true,
     }));
 
-    let report!: ReturnType<typeof evaluateSignalWatches>;
-    let elapsed = Number.POSITIVE_INFINITY;
-    for (let run = 0; run < 5; run++) {
-      const started = performance.now();
-      report = evaluateSignalWatches(rules, events);
-      elapsed = Math.min(elapsed, performance.now() - started);
-    }
+    const { result: report } = expectWithin(LOAD_LIMIT_MS, () => evaluateSignalWatches(rules, events));
 
-    expect(elapsed).toBeLessThan(LOAD_LIMIT_MS);
     expect(report.alerts).toHaveLength(50);
   });
 });

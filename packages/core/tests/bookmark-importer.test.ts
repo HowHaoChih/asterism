@@ -7,6 +7,7 @@ import {
   parseBrowserBookmarksHtml,
   type BookmarkImportSuccess,
 } from "../src/bookmarkImporter.ts";
+import { expectWithin } from "./timing.ts";
 
 const CHROME_HTML = [
   "<!DOCTYPE NETSCAPE-Bookmark-file-1>",
@@ -618,14 +619,7 @@ describe("parseBrowserBookmarksHtml: failures and limits", () => {
     const html = "<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p>" + links.join("") + "</DL><p>";
     expect(html.length).toBeGreaterThan(200_000);
 
-    // Fastest of five runs: the cost of the work, not of a busy machine.
-    let best = Number.POSITIVE_INFINITY;
-    for (let run = 0; run < 5; run++) {
-      const started = performance.now();
-      const result = success(parseBrowserBookmarksHtml(html));
-      best = Math.min(best, performance.now() - started);
-      expect(result.repos).toHaveLength(1_000);
-    }
-    expect(best).toBeLessThan(100);
+    const { result } = expectWithin(100, () => success(parseBrowserBookmarksHtml(html)));
+    expect(result.repos).toHaveLength(1_000);
   });
 });

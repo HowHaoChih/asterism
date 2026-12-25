@@ -16,6 +16,7 @@ import {
   type LastVisitSnapshotInput,
   type SinceLastVisitOptions,
 } from "../src/sinceLastVisit.ts";
+import { expectWithin } from "./timing.ts";
 
 const NOW = "2026-12-24T12:00:00.000Z";
 const daysAgo = (days: number) => new Date(Date.parse(NOW) - days * 86_400_000).toISOString();
@@ -472,16 +473,8 @@ it("compares 5,000 projects within 250 ms", () => {
       }),
     );
   const [before, after] = [library(0), library(1)];
-  // The best of a few runs, so that a busy machine does not decide.
-  const elapsed = Math.min(
-    ...Array.from({ length: 5 }, () => {
-      const started = performance.now();
-      formatSinceLastVisitMarkdown(compare(createLastVisitSnapshot(before, VISIT), after));
-      return performance.now() - started;
-    }),
-  );
+  expectWithin(250, () => formatSinceLastVisitMarkdown(compare(createLastVisitSnapshot(before, VISIT), after)));
   expect(compare(before, after)).toMatchObject({ previousCount: 5000, currentCount: 5000 });
-  expect(elapsed).toBeLessThan(250);
 });
 
 it("is exported from the package without replacing anything", () => {

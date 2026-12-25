@@ -19,6 +19,7 @@ import {
   type NoteJournalEntryInput,
   type NoteSearchHit,
 } from "../src/notesJournalSearch.ts";
+import { expectWithin } from "./timing.ts";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -788,17 +789,16 @@ describe("searchPersonalNotesJournal at scale", () => {
 
   it("searches 5,000 notes and reads their tasks in time", () => {
     const entries = buildFixture(5_000);
-    const started = performance.now();
-    const report = searchPersonalNotesJournal(entries, { query: "offline writes" });
-    const elapsed = performance.now() - started;
+    const { result: report, ms } = expectWithin(250, () =>
+      searchPersonalNotesJournal(entries, { query: "offline writes" }),
+    );
     console.info(
-      `notes journal search over 5,000 notes: ${elapsed.toFixed(1)} ms, ` +
+      `notes journal search over 5,000 notes: ${ms.toFixed(1)} ms, ` +
         `${report.totalHits} hits, ${report.totalOpenTodos} open todos`,
     );
     expect(report.totalNotesIndexed).toBe(5_000);
     expect(report.totalHits).toBe(5_000);
     expect(report.totalOpenTodos).toBe(5_000);
-    expect(elapsed).toBeLessThan(250);
   });
 
 

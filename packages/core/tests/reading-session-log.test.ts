@@ -17,6 +17,7 @@ import {
   type ReadingSessionInput,
   type ReadingSessionOptions,
 } from "../src/readingSessionLog.ts";
+import { expectWithin } from "./timing.ts";
 
 /** A Thursday. */
 const NOW = "2026-12-24T12:00:00Z";
@@ -315,15 +316,7 @@ describe("the numbers", () => {
         repos: [`acme/repo-${i % 40}`, `acme/repo-${i % 13}`],
       }),
     );
-    // The best of a few runs, so that a busy machine does not fail the test.
-    let fastest = Infinity;
-    let result = report(sessions);
-    for (let run = 0; run < 4; run += 1) {
-      const begin = performance.now();
-      result = report(sessions);
-      fastest = Math.min(fastest, performance.now() - begin);
-    }
-    expect(fastest).toBeLessThan(250);
+    const { result } = expectWithin(250, () => report(sessions));
     expect(result).toMatchObject({ sessionCount: 4_000, breakCount: 1_000, skipped: 0 });
     expect(report(shuffled(sessions))).toEqual(result);
   });

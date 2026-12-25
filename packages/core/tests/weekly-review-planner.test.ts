@@ -19,6 +19,7 @@ import {
   type WeeklyReviewReleaseInput,
   type WeeklyReviewSectionId,
 } from "../src/weeklyReviewPlanner.ts";
+import { expectWithin } from "./timing.ts";
 
 /** A Thursday; its week runs from 2026-12-21 to 2026-12-27. */
 const NOW = "2026-12-24T12:00:00Z";
@@ -512,16 +513,7 @@ it("plans 5,000 stars within 250 ms", () => {
     }),
   );
   const queue = Array.from({ length: 25 }, (_, i) => queued(`owner-${i}/repo-${i}`));
-  // The best of a few runs, so that a busy machine does not decide.
-  const elapsed = Math.min(
-    ...Array.from({ length: 5 }, () => {
-      const started = performance.now();
-      plan(projects, queue);
-      return performance.now() - started;
-    }),
-  );
-  expect(plan(projects, queue).projectCount).toBe(5000);
-  expect(elapsed).toBeLessThan(250);
+  expect(expectWithin(250, () => plan(projects, queue)).result.projectCount).toBe(5000);
 });
 
 it("is exported from the package without replacing anything", () => {

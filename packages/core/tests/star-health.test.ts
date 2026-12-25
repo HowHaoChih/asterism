@@ -6,6 +6,7 @@ import {
   type StarHealthInputItem,
 } from "../src/starHealth.ts";
 import type { Repo } from "../src/types.ts";
+import { expectWithin } from "./timing.ts";
 
 const NOW = Date.parse("2026-06-01T00:00:00Z");
 
@@ -554,13 +555,6 @@ describe("auditStarLibraryHealth", () => {
         }),
       );
     }
-    expect(auditStarLibraryHealth(items, { now: NOW }).total).toBe(2000);
-    // Fastest of 5, so that a GC pause or a busy CI runner does not fail the budget.
-    const samples = Array.from({ length: 5 }, () => {
-      const started = performance.now();
-      auditStarLibraryHealth(items, { now: NOW });
-      return performance.now() - started;
-    });
-    expect(Math.min(...samples)).toBeLessThan(250);
+    expect(expectWithin(250, () => auditStarLibraryHealth(items, { now: NOW })).result.total).toBe(2000);
   });
 });

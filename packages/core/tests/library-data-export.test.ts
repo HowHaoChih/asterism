@@ -20,6 +20,7 @@ import {
   type LibraryDataOptions,
   type LibraryDataRecord,
 } from "../src/index.ts";
+import { expectWithin } from "./timing.ts";
 
 const LOCALES = ["zh-TW", "zh-CN", "en", "ja", "ko"] as const;
 
@@ -487,39 +488,35 @@ describe("performance", () => {
     note: `Remember to compare this one with number ${i + 1}\nand write down the result`,
   }));
 
-  /** One undisturbed run is enough: the budget is about this code, not about a busy machine. */
-  const expectWithin = (budget: number, format: LibraryDataFormat, includeNotes: boolean) => {
-    let best = Infinity;
-    for (let run = 0; run < 20 && best >= budget; run++) {
-      const started = performance.now();
+  const expectExportWithin = (limitMs: number, format: LibraryDataFormat, includeNotes: boolean) => {
+    const { result: data } = expectWithin(limitMs, () => {
       const data = buildLibraryDataExport(LARGE, { includeNotes });
       formatLibraryDataExport(data, format);
-      best = Math.min(best, performance.now() - started);
-      expect(data.summary).toMatchObject({ repositories: 5000, notes: includeNotes ? 5000 : 0, invalid: 0 });
-    }
-    expect(best).toBeLessThan(budget);
+      return data;
+    });
+    expect(data.summary).toMatchObject({ repositories: 5000, notes: includeNotes ? 5000 : 0, invalid: 0 });
   };
 
   it.each(LIBRARY_DATA_FORMATS)("turns 5,000 repositories into %s within 250 ms", (format) =>
-    expectWithin(250, format, false),
+    expectExportWithin(250, format, false),
   );
 
   it.each(LIBRARY_DATA_FORMATS)("needs a little longer for %s when each of them has a note", (format) =>
-    expectWithin(500, format, true),
+    expectExportWithin(500, format, true),
   );
 
   it("stays fast on hostile text", () => {
-    const started = performance.now();
-    for (const unit of ["a", "a.", "://", "=", '"', "\n", " \n", "\t", " ", "eyJ-", "-----BEGIN PRIVATE KEY-----"]) {
-      const text = unit.repeat(20_000 / unit.length);
-      both(
-        build(
-          { description: text, language: text, license: text, topics: [text], note: text, pushedAt: text, fullName: text },
-          { includeNotes: true },
-        ),
-      );
-      both(build({ description: text, language: text, topics: [text], note: text, keptAt: text }, { includeNotes: true }));
-    }
-    expect(performance.now() - started).toBeLessThan(3000);
+    expectWithin(3000, () => {
+      for (const unit of ["a", "a.", "://", "=", '"', "\n", " \n", "\t", " ", "eyJ-", "-----BEGIN PRIVATE KEY-----"]) {
+        const text = unit.repeat(20_000 / unit.length);
+        both(
+          build(
+            { description: text, language: text, license: text, topics: [text], note: text, pushedAt: text, fullName: text },
+            { includeNotes: true },
+          ),
+        );
+        both(build({ description: text, language: text, topics: [text], note: text, keptAt: text }, { includeNotes: true }));
+      }
+    });
   });
 });

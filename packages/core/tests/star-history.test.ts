@@ -10,6 +10,7 @@ import {
   type StarHistoryMap,
   type StarHistoryPoint,
 } from "../src/starHistory.ts";
+import { expectWithin } from "./timing.ts";
 
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-06-30T12:00:00.000Z");
@@ -45,17 +46,6 @@ function bulkHistory(repos: number, points: number): StarHistoryMap {
     out[`owner${i}/repo${i}`] = daily(Array.from({ length: points }, (_, j) => 1000 + i + j * 3));
   }
   return out;
-}
-
-/** Fastest of several runs, so a GC pause or a busy machine does not decide the result. */
-function fastest(fn: () => unknown): number {
-  let best = Infinity;
-  for (let i = 0; i < 12; i++) {
-    const start = performance.now();
-    fn();
-    best = Math.min(best, performance.now() - start);
-  }
-  return best;
 }
 
 describe("normalizeStarHistory", () => {
@@ -408,23 +398,22 @@ describe("scale", () => {
     const repos = repoMap(
       ...Object.keys(history).map((key, i): [string, number] => [key, 5000 + i]),
     );
-    expect(fastest(() => recordStarSnapshots(history, repos, { now: NOW + DAY }))).toBeLessThan(150);
+    expectWithin(150, () => recordStarSnapshots(history, repos, { now: NOW + DAY }));
   });
 
   it("normalizes 1000 repos x 30 days in under 150 ms", () => {
     const history = bulkHistory(1000, 30);
-    expect(fastest(() => normalizeStarHistory(history))).toBeLessThan(150);
+    expectWithin(150, () => normalizeStarHistory(history));
   });
 
   it("computes trajectory and geometry for 100 visible repos in under 150 ms", () => {
     const series = Object.values(bulkHistory(100, 30));
-    const run = () => {
+    expectWithin(150, () => {
       for (const points of series) {
         computeStarTrajectory(points, { now: NOW });
         buildSparklineGeometry(points);
       }
-    };
-    expect(fastest(run)).toBeLessThan(150);
+    });
   });
 
   it("stays below 30 bytes per stored point", () => {

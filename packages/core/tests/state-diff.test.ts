@@ -11,6 +11,7 @@ import {
   computeStateSnapshotDiff,
   type StateSnapshotComparable,
 } from "../src/stateDiff.ts";
+import { expectWithin } from "./timing.ts";
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -688,37 +689,20 @@ describe("computeStateSnapshotDiff: scale", () => {
     return Array.from({ length: count }, (_, i) => `owner${i % 700}/repo${i}`);
   }
 
-  /** The middle of three runs: one slow run must not fail the comparison. */
-  function medianRun(
-    current: StateSnapshotComparable,
-    incoming: StateSnapshotComparable,
-  ): number {
-    const runs: number[] = [];
-    for (let i = 0; i < 3; i++) {
-      const started = performance.now();
-      computeStateSnapshotDiff(current, incoming);
-      runs.push(performance.now() - started);
-    }
-    runs.sort((a, b) => a - b);
-    return runs[1]!;
-  }
-
   it("compares 5,000 stars quickly", () => {
     const names = build(REPO_COUNT);
     const current = { repos: Object.fromEntries(names.map((n) => [n, { fullName: n }])) };
     const incoming = { repos: Object.fromEntries(names.slice(0, REPO_COUNT - 25).map((n) => [n, { fullName: n }])) };
-    const report = computeStateSnapshotDiff(current, incoming);
+    const { result: report } = expectWithin(40, () => computeStateSnapshotDiff(current, incoming));
     expect(report.stars.removed).toHaveLength(25);
     expect(report.risk).toBe("destructive");
-    expect(medianRun(current, incoming)).toBeLessThan(40);
   });
 
   it("compares 5,000 stars given as a list quickly", () => {
     const names = build(REPO_COUNT);
     const current = { repos: names };
     const incoming = { repos: names.slice(0, REPO_COUNT - 25) };
-    const report = computeStateSnapshotDiff(current, incoming);
+    const { result: report } = expectWithin(40, () => computeStateSnapshotDiff(current, incoming));
     expect(report.stars.removed).toHaveLength(25);
-    expect(medianRun(current, incoming)).toBeLessThan(40);
   });
 });

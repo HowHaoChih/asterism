@@ -27,6 +27,7 @@ import {
   type VitalityGrade,
   type VitalityLocale,
 } from "../src/repoVitalityScore.ts";
+import { expectWithin } from "./timing.ts";
 
 const DAY = 86_400_000;
 const NOW = new Date("2026-12-24T00:00:00.000Z");
@@ -741,13 +742,10 @@ describe("evaluateLibraryVitality: scale", () => {
         topics: ["cli", "tooling"],
       }),
     );
-    const started = performance.now();
-    const report = evaluateLibraryVitality(repos, { now: NOW_ISO });
-    const elapsed = performance.now() - started;
+    const { result: report, ms } = expectWithin(250, () => evaluateLibraryVitality(repos, { now: NOW_ISO }));
     // eslint-disable-next-line no-console
-    console.log(`5,000-repository vitality batch took ${elapsed.toFixed(2)} ms`);
+    console.log(`5,000-repository vitality batch took ${ms.toFixed(2)} ms`);
     expect(report.totalRepos).toBe(5000);
-    expect(elapsed).toBeLessThan(250);
   });
 });
 

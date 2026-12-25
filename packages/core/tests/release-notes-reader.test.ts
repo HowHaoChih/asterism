@@ -19,6 +19,7 @@ import {
   toReleaseNoteRecord,
   type ReleaseNoteRecord,
 } from "../src/index.ts";
+import { expectWithin } from "./timing.ts";
 
 const REPO = "acme/one";
 const NOW = "2026-12-25T00:00:00Z";
@@ -348,19 +349,17 @@ describe("notes as text", () => {
     ["spaces", `- ${" ".repeat(200_000)}x`],
     ["hyphens", "- no ".repeat(50_000)],
   ])("reads %s quickly", (_, body) => {
-    const started = performance.now();
-    read(body);
-    parseReleaseNotesImport(body);
-    expect(performance.now() - started).toBeLessThan(2000);
+    expectWithin(2000, () => {
+      read(body);
+      parseReleaseNotesImport(body);
+    });
   });
 
   it("handles thousands of releases and reads only the listed notes", () => {
     const records = Array.from({ length: 20_000 }, (_, i) =>
       record(`v${i % 50}.${i}.0`, { body: "- Fix CVE-2026-1000\n".repeat(20), publishedAt: `2026-0${(i % 9) + 1}-10` }),
     );
-    const started = performance.now();
-    const timeline = build(records);
-    expect(performance.now() - started).toBeLessThan(5000);
+    const { result: timeline } = expectWithin(5000, () => build(records));
     expect(timeline.releases).toHaveLength(30);
     expect(timeline.skipped.older).toBe(19_970);
   });

@@ -8,6 +8,7 @@ import {
   type AwesomeExportItem,
   type AwesomeExportOptions,
 } from "../src/awesomeExport.ts";
+import { expectWithin } from "./timing.ts";
 
 function item(fullName: string, overrides: Partial<AwesomeExportItem> = {}): AwesomeExportItem {
   return { fullName, url: `https://github.com/${fullName}`, ...overrides };
@@ -444,17 +445,15 @@ describe("performance", () => {
         stars: i,
       }),
     );
-    const start = performance.now();
-    const result = formatAwesomeMarkdown(items, { groupBy: "topic", includeNotes: true });
+    const { result } = expectWithin(3000, () => formatAwesomeMarkdown(items, { groupBy: "topic", includeNotes: true }));
     expect(result.repoCount).toBe(5000);
-    expect(performance.now() - start).toBeLessThan(3000);
   });
 
   it("stays fast on hostile text", () => {
-    const start = performance.now();
-    for (const unit of ["a", "sk-", "token", "://", "eyJ", "-----BEGIN PRIVATE KEY-----", "_"]) {
-      withNote(unit.repeat(20_000 / unit.length));
-    }
-    expect(performance.now() - start).toBeLessThan(3000);
+    expectWithin(3000, () => {
+      for (const unit of ["a", "sk-", "token", "://", "eyJ", "-----BEGIN PRIVATE KEY-----", "_"]) {
+        withNote(unit.repeat(20_000 / unit.length));
+      }
+    });
   });
 });

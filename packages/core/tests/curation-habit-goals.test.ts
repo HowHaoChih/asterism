@@ -15,6 +15,7 @@ import {
   type CurationHabitActivity,
   type CurationHabitGoalTargets,
 } from "../src/curationHabitGoals.ts";
+import { expectWithin } from "./timing.ts";
 
 /** Wednesday noon UTC: the current week is Monday 2026-12-14 to Sunday 2026-12-20. */
 const NOW = new Date("2026-12-16T12:00:00Z");
@@ -612,12 +613,9 @@ describe("computeCurationHabitGoals - scale", () => {
       updatedAt: new Date(NOW.getTime() - (index % 60) * DAY).toISOString(),
     }));
 
-    const started = performance.now();
-    const report = computeCurationHabitGoals(
-      { stars, notes, queue },
-      { referenceDate: NOW, locale: "en" },
+    const { result: report } = expectWithin(250, () =>
+      computeCurationHabitGoals({ stars, notes, queue }, { referenceDate: NOW, locale: "en" }),
     );
-    const elapsed = performance.now() - started;
 
     expect(report.activityCount).toBe(5000);
     // Indices 0..2 of every 60-day cycle fall in the current Monday..Wednesday window.
@@ -626,6 +624,5 @@ describe("computeCurationHabitGoals - scale", () => {
     for (const metric of CURATION_HABIT_METRICS) {
       expect(Number.isInteger(report.current[metric])).toBe(true);
     }
-    expect(elapsed).toBeLessThan(250);
   });
 });
