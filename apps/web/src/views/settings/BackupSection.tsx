@@ -405,7 +405,9 @@ function WebBackups(props: BackupSectionProps) {
   const goToData = () => {
     const target = document.getElementById(sectionAnchorId("data"));
     target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    // The row itself: other tools stand above it in that section.
+    const row = document.getElementById("settings-data-backup") ?? target;
+    row?.scrollIntoView({ block: "center", behavior: prefersReducedMotion() ? "auto" : "smooth" });
   };
   return (
     <SettingsGroup title={copy.title}>

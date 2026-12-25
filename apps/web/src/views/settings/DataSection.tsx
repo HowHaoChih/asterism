@@ -90,6 +90,7 @@ export function DataSection({
         <div
           {...SETTING}
           className="grid min-h-[52px] gap-x-6 gap-y-2 px-4 py-2.5 sm:grid-cols-[minmax(max-content,1fr)_minmax(0,auto)] sm:items-center"
+          id="settings-data-backup"
           data-testid="settings-data-backup"
         >
           <span
