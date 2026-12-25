@@ -455,7 +455,7 @@ test.describe("data safety journeys", () => {
     const settingsButton = page.getByRole("button", { name: "前往設定（帳號／Token）" });
     await expect(settingsButton).toBeVisible();
     await settingsButton.click();
-    await expect(page.getByRole("heading", { name: "設定" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "設定" })).toBeVisible();
 
     expect(tracker.blockedExternal).toEqual([]);
     expect(tracker.pageErrors).toEqual([]);
