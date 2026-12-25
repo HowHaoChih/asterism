@@ -107,6 +107,22 @@ describe("expectWithin", () => {
     expect(os.getPriority()).toBe(before);
   });
 
+  it("does not lower a priority that is already higher", () => {
+    vi.spyOn(os, "getPriority").mockReturnValue(-20);
+    const setPriority = vi.spyOn(os, "setPriority").mockReturnValue();
+    try {
+      let runs = 0;
+      expectWithin(20, () => {
+        const until = performance.now() + (runs++ === 0 ? 30 : 0);
+        while (performance.now() < until);
+      });
+      expect(runs).toBeGreaterThan(1);
+      expect(setPriority).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it("passes on an error of the work", () => {
     const run = () => {
       throw new Error("broken");

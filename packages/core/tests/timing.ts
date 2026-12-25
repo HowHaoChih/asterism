@@ -38,7 +38,11 @@ const REAL_CLOCK: TimingClock = {
   prioritize: () => {
     try {
       const before = os.getPriority();
-      os.setPriority(os.constants.priority.PRIORITY_ABOVE_NORMAL);
+      const raised = os.constants.priority.PRIORITY_ABOVE_NORMAL;
+      // A lower number is a higher priority. A process that has more already must not lose it: the
+      // system may not give it back.
+      if (before <= raised) return () => {};
+      os.setPriority(raised);
       return () => os.setPriority(before);
     } catch {
       // Linux and macOS only let an administrator raise it. The runs are then repeated as they are.
