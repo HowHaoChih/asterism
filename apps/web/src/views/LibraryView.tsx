@@ -40,16 +40,18 @@ import {
   ALL_SCOPE,
   collectTagCounts,
   entriesInScope,
-  filterLibrary,
+  searchEntries,
   toLibraryEntries,
   toSkippedEntries,
+  withTag,
+  type LibraryEntry,
   type LibraryScope,
   type LibrarySlice,
   type LibraryStarSource,
   type StarManagerActions,
-  type Translate,
 } from "./library/model";
 import { ReleaseRadarPanel, type ScanReport } from "./library/ReleaseRadarPanel";
+import { reuseEntries } from "./library/reuseEntries";
 import { canSaveQuery, NO_VIEWS } from "./library/savedViews";
 import { SkippedPanel } from "./library/SkippedPanel";
 import {
@@ -250,32 +252,31 @@ function LibraryViewInner({
   const [curationRun, setCurationRun] = useState<CurationRun | null>(null);
   const [scanReport, setScanReport] = useState<ScanReport>(null);
 
-  const entries = useMemo(
-    () =>
-      toLibraryEntries(
-        buildUnifiedStarLibrary({
-          decisions,
-          events,
-          repos,
-          decisionAnnotations,
-          starCollections,
-          repoUsageStatus,
-          config: { me },
-        }),
-        { summaries: activeSummaries, briefs: activeBriefs, repos },
-      ),
-    [
-      activeBriefs,
-      activeSummaries,
-      decisionAnnotations,
+  const lastEntries = useRef<readonly LibraryEntry[]>([]);
+  const entries = useMemo(() => {
+    const items = buildUnifiedStarLibrary({
       decisions,
       events,
-      me,
-      repoUsageStatus,
       repos,
+      decisionAnnotations,
       starCollections,
-    ],
-  );
+      repoUsageStatus,
+      config: { me },
+    });
+    const sources = { summaries: activeSummaries, briefs: activeBriefs, repos };
+    lastEntries.current = reuseEntries(lastEntries.current, toLibraryEntries(items, sources));
+    return lastEntries.current;
+  }, [
+    activeBriefs,
+    activeSummaries,
+    decisionAnnotations,
+    decisions,
+    events,
+    me,
+    repoUsageStatus,
+    repos,
+    starCollections,
+  ]);
   const skipped = useMemo(
     () =>
       toSkippedEntries(
@@ -316,19 +317,19 @@ function LibraryViewInner({
     const matches = scope.kind === "rules" ? smartMatches.get(scope.id) : undefined;
     return matches ? entries.filter((entry) => matches.has(entry)) : entries;
   }, [entries, scope, smartMatches]);
-  const tags = useMemo(
-    () => collectTagCounts(entriesInScope(candidates, scope).map((entry) => entry.tags)),
-    [candidates, scope],
-  );
+  // One step per memo: typing only repeats the search, not the list and the tag before it.
+  const inScope = useMemo(() => entriesInScope(candidates, scope), [candidates, scope]);
+  const tags = useMemo(() => collectTagCounts(inScope.map((entry) => entry.tags)), [inScope]);
   const tag = tags.some((item) => item.tag === tagChoice) ? tagChoice : null;
   const skippedTags = useMemo(() => collectTagCounts(skipped.map((entry) => entry.tags)), [skipped]);
   const skippedTag = skippedTags.some((item) => item.tag === skippedTagChoice)
     ? skippedTagChoice
     : null;
 
+  const tagged = useMemo(() => withTag(inScope, tag), [inScope, tag]);
   const visible = useMemo(
-    () => filterLibrary(candidates, { scope, query, tag, sort }, repos),
-    [candidates, query, repos, scope, sort, tag],
+    () => searchEntries(tagged, { query, sort }, repos),
+    [query, repos, sort, tagged],
   );
   const visibleSkipped = useMemo(
     () =>
@@ -373,14 +374,6 @@ function LibraryViewInner({
     () => visibleSkipped.slice(0, skippedWindow.mounted),
     [skippedWindow.mounted, visibleSkipped],
   );
-  /** The panel counts the rows it gets; its text is about every match. */
-  const skippedTr: Translate = (key, params) =>
-    tr(
-      key,
-      key === "library.skipped.visibleCount"
-        ? { ...params, visible: visibleSkipped.length }
-        : params,
-    );
 
   const exportState = useMemo(
     () => ({ decisions, repos, events, summaries, briefs }),
@@ -748,10 +741,11 @@ function LibraryViewInner({
         )}
         {subTab === "skipped" && (
           <SkippedPanel
-            tr={skippedTr}
+            tr={tr}
             locale={locale}
             repos={repos}
             total={skipped.length}
+            matching={visibleSkipped.length}
             visible={mountedSkipped}
             query={query}
             onQueryChange={setQuery}

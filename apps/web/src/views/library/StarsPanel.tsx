@@ -1,5 +1,4 @@
 import {
-  cloneElement,
   useDeferredValue,
   useLayoutEffect,
   useMemo,
@@ -34,6 +33,7 @@ import { repoKey } from "../../store/starCollections";
 import type { StarSyncStatus } from "../../store/githubStarSync";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useProgressiveWindow } from "../../lib/useProgressiveWindow";
+import { useRowWindow } from "../../lib/useRowWindow";
 import { isInteractiveTarget } from "../explore/helpers";
 import type { AutoTagAiResult, AutoTagResult } from "../../store/useStarManager";
 import { SelectField } from "../settings/controls";
@@ -41,7 +41,7 @@ import { CollectionMenu, CollectionNameForm } from "./CollectionMenu";
 import { CLEAR_FILTERS_LABEL, ClearFiltersButton, FilterBar } from "./FilterBar";
 import { HealthSummary } from "./HealthSummary";
 import { LibraryEmpty } from "./LibraryEmpty";
-import { LibraryRepoCard } from "./LibraryRepoCard";
+import { LibraryRow } from "./LibraryRow";
 import {
   ALL_SCOPE,
   auditLibrary,
@@ -57,6 +57,7 @@ import {
 } from "./model";
 import { MENU_ITEM_CLASS, Popover } from "./Popover";
 import { findViewByQuery, NO_VIEWS, suggestViews } from "./savedViews";
+import { RowGap } from "./RowGap";
 import { SMART_COLLECTION_LABELS, type SmartCollectionPanel } from "./smartCollections";
 import { SmartListRail } from "./SmartListRail";
 import { LIBRARY_SORT_KEYS, type LibrarySortKey } from "./sortStats";
@@ -69,6 +70,8 @@ const NO_COLLECTIONS: readonly StarCollection[] = [];
 const TOOL_BUTTON = { paddingInline: 10, fontSize: 12.5 } as const;
 const SMALL_TOOL = { paddingInline: 8, fontSize: 12 } as const;
 const DEFAULT_SORT: LibrarySortKey = "recent";
+/** An open menu, a note being written and the unstar question. Their rows stay in the page. */
+const OPEN_ROW = "[data-popover], .library-row-extra > *";
 
 function describeAutoTag(tr: Translate, result: AutoTagResult): string {
   return result.taggedRepos > 0
@@ -199,7 +202,14 @@ export function StarsPanel({
 
   const collections = slice.starCollections ?? NO_COLLECTIONS;
   const counts = useMemo(() => countRailLists(entries.map((entry) => entry.star)), [entries]);
-  const health = useMemo(() => auditLibrary(entries, slice.repos), [entries, slice.repos]);
+  // These read the whole library several times. They may lag behind an edit of a large one, so
+  // that the edit itself shows at once.
+  const settledEntries = useDeferredValue(entries);
+  const settledRepos = useDeferredValue(slice.repos);
+  const health = useMemo(
+    () => auditLibrary(settledEntries, settledRepos),
+    [settledEntries, settledRepos],
+  );
   const healthByRepo = useMemo(
     () => new Map(health.reports.map((report) => [repoKey(report.repo), report])),
     [health],
@@ -213,13 +223,14 @@ export function StarsPanel({
   }, [entries]);
 
   const savedViews = slice.savedViews ?? NO_VIEWS;
-  const viewCounts = useMemo(() => countSavedViews(savedViews, entries), [entries, savedViews]);
-  // Suggestions try many searches; they may lag behind an edit of a large library.
-  const suggestEntries = useDeferredValue(entries);
+  const viewCounts = useMemo(
+    () => countSavedViews(savedViews, settledEntries),
+    [savedViews, settledEntries],
+  );
   const canCreateViews = Boolean(starManager?.createSavedLibraryView);
   const suggestions = useMemo(
-    () => (canCreateViews ? suggestViews(tr, suggestEntries, savedViews) : []),
-    [canCreateViews, savedViews, suggestEntries, tr],
+    () => (canCreateViews ? suggestViews(tr, settledEntries, savedViews) : []),
+    [canCreateViews, savedViews, settledEntries, tr],
   );
   /** A view covers the whole library, so it is only open while nothing else narrows the list. */
   const activeView =
@@ -357,71 +368,17 @@ export function StarsPanel({
   // New entries can push the current row past the mounted pages without any key press.
   useLayoutEffect(() => ensureIndex(index), [ensureIndex, index]);
 
-  // Memoized without the current row, so J / K re-render two rows and not the whole page.
-  const cards = useMemo(
-    () =>
-      visible.slice(0, mounted).map((entry) => {
-        const { fullName } = entry;
-        return (
-          <LibraryRepoCard
-            key={repoKey(fullName)}
-            tr={tr}
-            locale={locale}
-            entry={entry}
-            health={healthByRepo.get(repoKey(fullName))}
-            repo={slice.repos[fullName]}
-            collections={collections}
-            starManager={starManager}
-            syncStatus={starSyncStatus?.[fullName]}
-            selected={selected.has(fullName)}
-            onActivate={() => select(fullName)}
-            onToggleSelected={() => toggleSelected(fullName)}
-            onOpen={() => onOpen(fullName)}
-            onRetryStarSync={onRetryStarSync && (() => onRetryStarSync(fullName))}
-            onKeep={onKeepStarredRepo && (() => onKeepStarredRepo(fullName))}
-            onUpdateNote={(note, nextTags) => onUpdateNote(fullName, note, nextTags)}
-            onRemove={() => onRemove(fullName)}
-            onRemoveFromList={
-              collection &&
-              starManager &&
-              (() => starManager.bulkAssignStarCollection(collection.id, [fullName], "remove"))
-            }
-            onUnstarFromGithub={onUnstarFromGithub && (() => onUnstarFromGithub(fullName))}
-            smart={
-              smart && {
-                title: smartLabels.title,
-                collections: smart.collections.filter(({ id }) => smart.matches.get(id)?.has(entry)),
-                onOpen: openSmartCollection,
-              }
-            }
-          />
-        );
-      }),
-    [
-      collection,
-      collections,
-      healthByRepo,
-      locale,
-      mounted,
-      onKeepStarredRepo,
-      onOpen,
-      onRemove,
-      onRetryStarSync,
-      onUnstarFromGithub,
-      onUpdateNote,
-      select,
-      selected,
-      openSmartCollection,
-      slice.repos,
-      smart,
-      smartLabels,
-      starManager,
-      starSyncStatus,
-      toggleSelected,
-      tr,
-      visible,
-    ],
-  );
+  const smartIdsOf = (entry: LibraryEntry) =>
+    (smart?.collections ?? [])
+      .flatMap(({ id }) => (smart?.matches.get(id)?.has(entry) ? [id] : []))
+      .join("\n");
+  const segments = useRowWindow({
+    keys,
+    total: mounted,
+    listRef,
+    current: index,
+    openSelector: OPEN_ROW,
+  });
 
   const filtered = query.trim() !== "" || tag !== null;
   const clearFilters = () => {
@@ -894,7 +851,47 @@ export function StarsPanel({
                 aria-label={title}
                 className="m-0 list-none p-0"
               >
-                {cards.map((card, i) => (i === index ? cloneElement(card, { current: true }) : card))}
+                {segments.flatMap((segment) =>
+                  segment.kind === "gap" ? (
+                    <RowGap key={`gap-${segment.start}`} height={segment.height} />
+                  ) : (
+                    visible.slice(segment.start, segment.end).map((entry, offset) => {
+                      const { fullName } = entry;
+                      const key = repoKey(fullName);
+                      const i = segment.start + offset;
+                      return (
+                        <LibraryRow
+                          key={key}
+                          tr={tr}
+                          locale={locale}
+                          entry={entry}
+                          health={healthByRepo.get(key)}
+                          repo={slice.repos[fullName]}
+                          collections={collections}
+                          collection={collection}
+                          starManager={starManager}
+                          syncStatus={starSyncStatus?.[fullName]}
+                          selected={selected.has(fullName)}
+                          current={i === index}
+                          position={i + 1}
+                          listSize={visible.length}
+                          smartCollections={smart?.collections}
+                          smartIds={smartIdsOf(entry)}
+                          smartTitle={smartLabels.title}
+                          onActivate={select}
+                          onToggleSelected={toggleSelected}
+                          onOpen={onOpen}
+                          onRetryStarSync={onRetryStarSync}
+                          onKeep={onKeepStarredRepo}
+                          onUpdateNote={onUpdateNote}
+                          onRemove={onRemove}
+                          onUnstarFromGithub={onUnstarFromGithub}
+                          onOpenSmart={openSmartCollection}
+                        />
+                      );
+                    })
+                  ),
+                )}
               </ul>
             </div>
             {visible.length > mounted && (
