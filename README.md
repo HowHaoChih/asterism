@@ -1,256 +1,183 @@
 # Asterism
 
-**A local-first GitHub tastemaker signal observatory, AI curation reader and Star Manager, for the web and the desktop (Tauri v2).**
+**Stop letting GitHub Stars turn into a graveyard. Follow developers whose taste you trust, see what they converge on, and manage your library locally on web and desktop (Tauri v2).**
 
 [![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-f59e0b)](CHANGELOG.md) [![MIT License](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
 
 **English** · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
-![Asterism Explore view with repositories starred by the developers you follow](docs/screenshots/hero-explore-dark.png)
+![Asterism Explore view showing repositories starred by followed curators](docs/screenshots/hero-explore-dark.png)
 
-Follow the developers whose taste you trust. Asterism watches what they star, shows where their picks converge, helps you read each repository in depth, and files what you keep in a library that stays in sync with your GitHub Stars.
+GitHub Trending is loud, and most starred repos are never opened again. Asterism gives you a calmer loop: pick the developers whose judgment you admire, watch where their stars overlap, read the promising ones properly, and keep what matters in a library that syncs back to GitHub.
 
-There is no Asterism account, hosted backend or telemetry. Your data stays on your device, and AI is optional.
+No Asterism account. No hosted backend. No telemetry. Your data stays on your device, and AI is completely optional.
 
-## Features
+> `v0.1.0` is the latest tagged release. The highlights below also cover features already on `main` ahead of `v0.2.0` — see the [Changelog](CHANGELOG.md) for the exact breakdown.
 
-### Signal Observatory & Zen Triage
+## What Makes It Worth Trying
 
-Explore sorts the stars of the people you follow into four streams:
+### 1. Signal Over Noise
 
-- **Consensus**: repositories that several of them starred within the same window, 14 days by default.
-- **Hidden Gems**: low-star projects that only one of them has found.
-- **For You**: recommendations based on overlapping stars, topics and a Taste Memory you can edit.
-- **Trending**: fast-growing repositories, ranked globally or by your interests.
+Explore turns the stars of the developers you follow into four calm streams:
 
-Press `F` for **Focus triage**, a full-screen queue that shows one repository at a time. Keep it with `S`, skip it with `X`, undo with `Z`, and continue until the inbox is empty. When time is short, the **Weekly brief** puts the week's consensus, gems, rising topics and notable releases on one page.
+- **Consensus**: repos several curators starred in the same window (14 days by default).
+- **Hidden Gems**: low-star projects only one curator has spotted so far.
+- **For You**: picks driven by overlapping stars, topics, and an editable Taste Memory.
+- **Trending**: fast-rising repos, globally or tuned to your interests.
 
-The **Signal watchlist** looks out for what matters to you. Set rules such as a language, a topic or a minimum number of curators, and matching signals appear as unread alerts. The desktop app can also notify you about high priority ones; this is off until you turn it on.
+Press `F` for **Focus triage** — one repo at a time, `S` to keep, `X` to skip, `Z` to undo. Short on time? The **Daily Curator Brief** picks up to three actions worth doing today, the **Weekly brief** wraps the week onto one page, and the **Signal watchlist** watches for languages, topics, or curator thresholds (with optional desktop alerts, off by default).
 
-New here? Start with one of ten Starter Packs covering 205 open-source curators, or import the people you already follow. **Discover** then looks two hops out, at the people your curators follow, to suggest new ones.
+Don't have a list yet? Start with **10 Starter Packs covering 205 open-source curators**, import the people you already follow on GitHub, or let **Discover** look two hops out.
 
-![Constellation graph placing you and the curators you follow on one map](docs/screenshots/constellation-dark.png)
+![Constellation graph mapping overlap between you and the curators you follow](docs/screenshots/constellation-dark.png)
 
-The constellation graph maps your circle: the closer a curator sits to you, the more your taste overlaps. Click a line to see the stars you share.
+The Constellation graph pulls people with similar taste closer to you — click a line to see the stars you share. **Taste Twin** goes one step further and compares your library against any public GitHub profile.
 
-**Taste Twin** compares your library with one other person's public stars. It shows what you share, what only they have, and which projects and people to look at next.
+### 2. Read, Decide, and Actually Remember
 
-### AI Deep Triage & Reader
+Hit `Enter` on any repo to open the deep-reading drawer. If you bring an API key (or run Ollama locally), an agent with a fixed tool budget checks the README, manifest, recent commits, and your library to write a cited brief. Without a model, a rule-based brief steps in.
 
-Press `Enter` on any repository to open the deep-reading drawer. An agent with a fixed tool budget checks the README, manifest, recent commits and your own library, then writes a brief with a verdict, highlights, maintenance status and cited evidence. Without a model, you get a rule-based brief instead.
+- **Five native AI protocols**: OpenAI Responses, OpenAI-compatible Chat, Anthropic, Gemini, and local Ollama.
+- **Safe README reader**: renders Markdown as plain React elements, so HTML inside a README never runs.
+- **Personal note templates**: drop in any of five structured Markdown templates (why you starred it, trial plan, production risk, security/license, first contribution) without overwriting what you already wrote.
+- **Local-only evaluation**: vitality grades (A+ to F), a supply-chain checklist (explicitly flagging what can't be verified), a decision scorecard with ADR export, manifest matching (`package.json`, `Cargo.toml`, `pyproject.toml`, `go.mod`) with CycloneDX/SPDX SBOM export, a release notes reader, plus Contribution Radar and Blueprint for finding a first PR.
+- **Reading queue that sticks**: plan **Focus sessions** (15 min to 2 hr) with a timer and reading log, revisit queued repos with **spaced review**, walk through the **Weekly review wizard**, or check **Since your last visit**.
 
-- **Bring your own key**: five native protocols cover OpenAI Responses, OpenAI-compatible Chat, Anthropic, Gemini and local Ollama.
-- **README reader**: read a project's README without leaving the app. It is rendered as plain React elements, so HTML in the source never runs.
-- **Your language**: one setting switches both the interface and the AI output between English, Traditional Chinese, Simplified Chinese, Japanese and Korean.
+> Health and supply-chain scores are a starting point — not a security audit or legal advice.
 
-![Deep-reading drawer with a verdict, highlights and community discussion](docs/screenshots/triage-drawer-dark.png)
+![Deep-reading drawer with verdict, highlights, and community context](docs/screenshots/triage-drawer-dark.png)
 
-### Evaluate & Contribute
+### 3. A Star Manager Built for Thousands of Stars
 
-Stars alone do not tell you whether a project is safe to build on. Below the brief, the drawer adds checks that run on your device without a model and give the reasons behind every score.
+Your Library merges GitHub Stars with everything you keep in Asterism — and stays snappy even at **5,000+ stars** thanks to windowed list rendering and optimized overlap checks.
 
-- **Vitality and supply chain**: a health grade from A+ to F, plus a checklist for maintenance, license, security and documentation. What Asterism cannot verify is marked for you to check.
-- **Decision scorecard**: weigh a project against similar ones in your library and export the result as an architecture decision record (ADR). For projects you keep, you can choose when to revisit the decision.
-- **Manifest match and SBOM**: load a `package.json`, `Cargo.toml`, `pyproject.toml` or `go.mod` to see which dependencies are already in your library, then export the direct ones as CycloneDX or SPDX.
-- **First contributions**: Contribution Radar in Explore finds beginner-friendly open issues. The Contribution Blueprint in the drawer lays out the steps to your first pull request.
+- **Rule-based Smart Collections**: build dynamic collections from topics, languages, license groups, star counts, push recency, notes, tags, or lists. They stay current automatically and never touch the collections you curate by hand.
+- **Quick Capture Studio**: paste Markdown, lists, tables, chat logs, or terminal output. It extracts up to **500 GitHub repos** per paste (full URLs, SSH remotes, issue/PR/discussion links, or `owner/repo`), flags uncertain plain names in prose, masks credential-like text, and sends your picks to the Library or Reading queue.
+- **Search and cleanup**: ranked local semantic + structured search (`lang:rust #cli stars:>500`), language spectrum filtering, a cleanup studio for archived/stale/overlapping tools, and auto rules with preview and undo.
+- **Import, releases, and sync**: bring in GitHub Star Lists (optionally creating or filling collections), Awesome Lists, browser bookmarks, CSV, OPML, or Astral exports with a preview first. Track updates in **Release Radar**, and sync Stars, Following, optional Star Lists, or a private Gist (with removal tombstones and zero API keys).
 
-The scores are a starting point, not a security audit or legal advice.
+![Star Manager with smart collections, health score, and structured search](docs/screenshots/star-manager-dark.png)
 
-### Read & Review
+Torn between similar tools? Compare them side by side on stars, freshness, license, and topics.
 
-The **Reading queue** holds the projects you want to study, not just save.
+![Side-by-side comparison matrix for similar repositories](docs/screenshots/compare-matrix-dark.png)
 
-- **Focus sessions**: say how much time you have, from 15 minutes to 2 hours, and get a reading plan that fits. A timer runs it in focus blocks with breaks, and the reading log keeps track of your time and streaks.
-- **Spaced review**: queued projects come back after 1, 3 and 7 days, then at longer intervals, so you remember why you saved them.
-- **Weekly review wizard**: a guided checklist of due reviews, missing notes, stale projects and risky releases.
-- **Since your last visit**: a recap of what changed in your library, such as new releases, archived projects and new licenses.
-- **Learning paths**: turn a topic from your library into a reading order in four stages, from foundations to emerging projects.
+### 4. Share, Move Devices, and Stay in Control
 
-### Local-First Star Manager
-
-The Library combines all your GitHub Stars with the repositories you keep in Asterism.
-
-- **Search by meaning**: exact matches come first, followed by related repositories, all computed on your device. Filters such as `lang:rust #cli stars:>500` narrow the list.
-- **Clean up**: click the language spectrum to filter, then let the cleanup wizard walk you through archived, stale and overlapping repositories.
-- **Auto rules**: describe which repositories should get which tags and lists. You preview every change before applying it, and can undo it afterwards.
-- **Quick Capture**: paste up to ten GitHub links or `owner/repo` names at once.
-- **Import**: bring in GitHub Star Lists, Awesome Lists, browser bookmarks, CSV, OPML or an Astral export. You see a preview first, and the names of lists and sections can become tags.
-- **Release Radar**: see new versions of the projects you track, grouped by impact.
-- **Sync**: keep Stars, Following and, if you turn it on, Star Lists in step with GitHub. A private Gist carries your library between devices, including removals, and never includes API keys or tokens.
-
-![Star Manager with smart lists, a health score and structured search](docs/screenshots/star-manager-dark.png)
-
-Not sure which of several similar tools to keep? Compare them side by side.
-
-![Comparison of similar tools by stars, freshness, license and topics](docs/screenshots/compare-matrix-dark.png)
-
-### Share & Showcase
-
-- **Visual share cards**: turn a repository into a card in one of three themes, saved as SVG or 2× PNG.
-- **Taste Passport**: summarize your open-source taste on a single card, with the option to hide your account name.
-- **Curation momentum**: see 12 weeks of activity as a heatmap.
-- **Publish**: turn your library into an Awesome List README, a static web page, an RSS, Atom or JSON feed, or a Collection Bundle that others can preview before importing.
-- **Export**: get CSV or JSON for spreadsheets and scripts, a vault for Obsidian or Logseq, an OPML list of the people you follow, or a draft of third-party license notices.
-
-### Desktop & Security by Design
-
-The Tauri v2 app shares its interface with the web version and adds OS keychain storage, local snapshots, a system tray, native notifications and an optional global shortcut.
-
-The desktop app and the local web server enforce the same network rules:
-
-- **SSRF protection and DNS pinning**: private addresses are blocked, and each connection goes only to the address that was checked.
-- **Scoped credentials**: a GitHub token from your environment is sent only to `api.github.com`, and each official AI key only to its own provider by default.
-- **Write allowlist**: only stars, follows, Gists and Star Lists can be changed. Every GraphQL operation is parsed before it is sent.
+- **Share and export**: visual share cards and a Taste Passport (SVG or 2× PNG), a 12-week activity heatmap, Awesome List READMEs, static showcase pages, RSS/Atom/JSON feeds, Collection Bundles, CSV/JSON data exports, Obsidian/Logseq vaults, OPML, and draft third-party license notices.
+- **Preferences Pack**: carry UI preferences (language, theme, accent, reading size, motion, list density, weekly goals, checklist state) between devices as a tiny JSON file (`asterism.preferences.v1`). Previewed before applying, with no free text, no credentials, and no sync switches.
+- **Privacy footprint**: **Settings → Local data and privacy** shows what's stored on your device, how much space it uses, and flags anything worth checking — read-only, sending nothing.
+- **Desktop perks (Tauri v2)**: same UI plus OS keychain storage, rotating local snapshots with restore preview, storage health and cleanup, redacted diagnostics reports, direct vault folder export, system tray, native notifications, and an optional global shortcut (off by default).
+- **Five languages in one switch**: English, 繁體中文, 简体中文, 日本語, and 한국어 — for both the interface and AI output.
 
 ## Quick Start
 
-### Prerequisites
-
-- Node.js 22.12 or later
-- pnpm 12.10 or later
-- For the desktop app, Rust stable and the [platform prerequisites](apps/desktop/README.md#prerequisites)
-
-### Run Asterism
+Requires **Node.js 22.12+**, **pnpm 12.10+**, and (for desktop) Rust stable plus the [platform prerequisites](apps/desktop/README.md#prerequisites).
 
 ```bash
 git clone https://github.com/HowHaoChih/asterism.git
 cd asterism && pnpm install
-pnpm dev            # web, at http://127.0.0.1:5173
+pnpm dev            # web at http://127.0.0.1:5173
 ```
 
-For the desktop app, replace the last line with `pnpm desktop:dev`.
+Run `pnpm desktop:dev` instead for the desktop app.
 
-### First Steps
+Asterism opens with a demo snapshot so you can explore right away without a token. When you're ready for your own data:
 
-Asterism opens with a demo snapshot, so you can look around without a token. To use your own data:
+1. In **Settings**, enter your GitHub username (and optionally a token).
+2. In **People**, pick a Starter Pack or import who you follow.
+3. Click **Sync Stars**, open **Explore**, and press `F`.
 
-1. In **Settings**, enter your GitHub username and, ideally, a token.
-2. In **People**, choose a Starter Pack or import the people you follow.
-3. Select **Sync Stars**, then open **Explore** and press `F`.
+Migrating from another tool? Use **Import stars** in the **Library**.
 
-Coming from another tool? Select **Import stars** in the **Library**.
-
-## Everyday Use
-
-### A Simple Routine
-
-- **To keep up**: press `F` in **Explore** and clear the inbox. The sidebar shows when the **Signal watchlist** has new alerts.
-- **When you have time to read**: open the **Reading queue**, select **Focus session** and pick your minutes.
-- **Once a week**: press `Cmd`/`Ctrl` + `K` and open the **Weekly review wizard**.
-- **After time away**: open **Since your last visit** from the same palette.
-
-### Keyboard Shortcuts
+## Everyday Shortcuts & Themes
 
 | Key | Action |
 | --- | --- |
 | `J` / `K` | Move down / up |
-| `Enter` | Open the deep-reading drawer |
+| `Enter` | Open deep-reading drawer |
 | `F` | Start Focus triage in Explore |
 | `S` / `X` / `Z` | Keep / skip / undo in Explore |
-| `V` | Select for a batch action |
-| `Cmd`/`Ctrl` + `K` | Open the command palette |
-| `Alt` + `1`–`4` | Switch between Explore, Library, People and Settings |
-| `?` | Show all shortcuts |
+| `V` | Select for batch actions |
+| `Cmd`/`Ctrl` + `K` | Open command palette (Weekly review, Since your last visit, tools) |
+| `Alt` + `1`–`4` | Switch between Explore, Library, People, and Settings |
+| `?` | Search all shortcuts |
 
-### Light and Dark Themes
+Switch between dark and light themes from the sidebar anytime.
 
-Switch themes from the sidebar at any time.
-
-![Explore in the warm light theme](docs/screenshots/explore-light.png)
+![Asterism Explore view in the warm light theme](docs/screenshots/explore-light.png)
 
 ## Configuration
 
 ### GitHub Token
 
-A token raises the GitHub limit from 60 to 5,000 requests per hour. For reading, a fine-grained token with read-only access to public repositories is enough. To sync changes back, grant read and write access to **Starring**, **Followers** and **Gists**. Star Lists need a classic token with the `user` scope.
+A token lifts GitHub's rate limit from 60 to 5,000 requests/hour. For reading, a fine-grained token with read-only access to public repositories is enough. To write changes back, grant read/write access to **Starring**, **Followers**, and **Gists**. Star Lists require a classic token with the `user` scope. Check quota and reset timing under **Settings → GitHub sync budget**.
 
-**GitHub sync budget** in **Settings** shows how much of your quota is left, when it resets and whether the next sync fits.
+### AI Providers & Environment Variables
 
-### AI Providers
-
-Choose a provider in **Settings**, then enter a key or use one from your environment:
+Pick a provider in **Settings** and enter a key manually, or expose one in your shell/OS environment before launching Asterism (`.env` files are **not** loaded automatically):
 
 | Provider | Protocol | Environment variable |
 | --- | --- | --- |
 | OpenAI | `openai-responses` | `OPENAI_API_KEY` |
 | Anthropic | `anthropic` | `ANTHROPIC_API_KEY` |
-| Google Gemini | `gemini` | `GEMINI_API_KEY` |
+| Google Gemini | `gemini` | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) |
 | DeepSeek | `openai-chat` | `DEEPSEEK_API_KEY` |
 | MiniMax | `openai-chat` | `MINIMAX_API_KEY` |
 | OpenRouter | `openai-chat` | `OPENROUTER_API_KEY` |
 | xAI | `openai-chat` | `XAI_API_KEY` |
-| Groq | `openai-chat` | `GROQ_API_KEY` |
-| Ollama | `ollama` | None |
+| Ollama | `ollama` | None (`OLLAMA_HOST` optional) |
 | Custom endpoint | Your choice | `ASTERISM_LLM_API_KEY` |
 
-### Environment Variables
+`GROQ_API_KEY` is also scoped to `https://api.groq.com` when configured as an OpenAI-compatible custom endpoint. See [`.env.example`](.env.example) for the complete list (including `ASTERISM_ALLOW_CUSTOM_ORIGIN_OFFICIAL_KEYS` and desktop-only `ASTERISM_FOLLOW_CONFIG`). To keep curators and AI profiles in a file, copy [`config/follow.example.json`](config/follow.example.json) to `config/follow.json` (gitignored).
 
-Set variables in the shell or operating system before starting Asterism; `.env` files are not loaded. [`.env.example`](.env.example) lists every supported name. To keep your curators and AI profiles in a file, copy [`config/follow.example.json`](config/follow.example.json) to `config/follow.json`, which Git ignores.
-
-### Data and Backup
-
-**Settings** can export and restore a JSON backup, or reset the app to the demo. Backups contain your library, notes and decisions, but never API keys or tokens.
-
-- **What stays behind**: the reading queue, review progress and watchlist are kept on the device only. Neither the JSON backup nor Gist sync includes them.
-- **Backup Doctor**: checks a backup before you import it, repairs damaged or duplicate entries, and masks anything that looks like a key.
-- **Local snapshots**: the desktop app keeps recent copies of its data and shows what would change before you restore one.
-- **Library data export**: CSV and JSON files are for use in other programs and do not replace a backup. They leave out personal notes unless you include them.
-
-If two tabs edit the same data, the older one stops saving and keeps a recovery copy instead of overwriting newer work.
-
-## Runtime Modes
+### Runtime Modes
 
 | | Static web | Local web | Desktop |
 | --- | --- | --- | --- |
-| **Start** | Host `apps/web/dist` after `pnpm build` | `pnpm dev` or `pnpm start` | `pnpm desktop:dev` or an installed build |
-| **Data** | IndexedDB | IndexedDB | Files in the app data folder |
-| **Keys you enter** | Browser storage, unencrypted | Browser storage, unencrypted | OS keychain |
-| **Keys from the environment** | Not available | Added by the local server | Added by the native layer |
-| **Network** | Direct from the browser, subject to CORS | Through the local proxy | Through the native proxy |
+| **Launch** | Host `apps/web/dist` after `pnpm build` | `pnpm dev` or `pnpm start` | `pnpm desktop:dev` or installed app |
+| **Data** | IndexedDB | IndexedDB | App data directory files |
+| **Manual keys** | Browser storage (unencrypted) | Browser storage (unencrypted) | OS keychain |
+| **Env keys** | Not available | Injected by local server | Injected by native layer |
+| **Network** | Direct from browser (CORS applies) | Via local proxy | Via native proxy |
 
-The local server has no login. Keep it on localhost and never expose it to a network.
+The local server has no authentication — keep it on `localhost` and never expose it to a network.
 
-## Privacy
+## Backups, Privacy & Security
 
-Asterism contacts GitHub for repository data, public stars and issue searches and, during an AI deep read, Hacker News for public discussion. AI features send repository details, README excerpts and your taste preferences to the provider you choose. With Ollama, that step stays on your machine.
+- **Backups without secrets**: JSON backups carry your library, notes, and decisions — never API keys or tokens. **Backup Doctor** validates, repairs, and masks credential-like text before importing. Device-only records (reading queue, review progress, watchlist, etc.) stay on the machine and are excluded from both JSON backups and Gist sync. If two tabs/windows edit at once, the stale one pauses saving and keeps a recovery copy instead of overwriting newer work.
+- **What leaves your device**: GitHub API calls for repos, public stars, and issue searches, plus Hacker News during an AI deep read. AI requests go only to the provider you pick (or stay local with Ollama).
+- **Private Gist caveat**: a private Gist is *unlisted, not encrypted* — anyone with the link can read it.
+- **Shared proxy guardrails** (local web server and desktop): SSRF blocking with DNS pinning, scoped credentials (`GITHUB_TOKEN` only to `api.github.com`; official AI keys only to their own provider by default), and a strict write allowlist limited to stars, follows, Gists, and Star Lists — every GraphQL operation is parsed before it is sent.
 
-**Local data and privacy** in **Settings** lists what is stored on your device and how much space it takes. It also points out what deserves attention, such as an unencrypted key in browser storage. It only reads, and sends nothing.
-
-A private Gist is unlisted, not encrypted: anyone with the link can read it. See the [security policy](SECURITY.md) for the full trust model and for how to report a vulnerability.
+See the [Security Policy](SECURITY.md) for the full trust model and vulnerability reporting.
 
 ## Development
 
-### Commands
-
 | Command | Purpose |
 | --- | --- |
-| `pnpm build` | Build the web app |
-| `pnpm start` | Preview the production build at `http://127.0.0.1:4173` |
-| `pnpm typecheck` | Check types in the core and web packages |
-| `pnpm test` | Run the offline unit and integration tests |
-| `pnpm e2e` | Run the browser tests in Chromium |
-| `pnpm desktop:check` | Run the Rust checks, lints and tests |
-| `pnpm desktop:build` | Build the desktop installers |
+| `pnpm build` | Build core and web bundles (with budget checks) |
+| `pnpm start` | Preview production build at `http://127.0.0.1:4173` |
+| `pnpm typecheck` | Typecheck core and web packages |
+| `pnpm test` | Run offline unit and integration tests |
+| `pnpm eval` | Run agent evaluation suite |
+| `pnpm e2e` | Run Playwright tests in Chromium |
+| `pnpm desktop:check` | Run Rust check, clippy, and tests |
+| `pnpm desktop:build` | Build desktop installers |
 
-Windows installers are not code-signed yet, and the app does not update itself. The [release guide](docs/releasing.md) explains how to build and verify them.
-
-### Project Layout
+Windows installers are not code-signed yet, and the app does not auto-update — see the [Release Guide](docs/releasing.md).
 
 ```text
-apps/web         React 19 and Vite app, with the local server
-apps/desktop     Tauri v2 shell in Rust
-packages/core    Platform-independent TypeScript: signals, sync, search, AI
-shared           Security test cases used by both proxies
-docs             Architecture, design system and release guides
+apps/web         React 19 + Vite 8 web app & localhost server
+apps/desktop     Tauri v2 shell (Rust)
+packages/core    Platform-independent TypeScript (signals, sync, search, AI)
+shared           Security test vectors shared by both proxies
+docs             Architecture, design system, and release guides
 ```
 
 ## Documentation
 
-- [Architecture](docs/architecture.md): layers, storage, sync and security boundaries
-- [Design system](docs/design-system.md): tokens, typography and layout
-- [Desktop app](apps/desktop/README.md): prerequisites and native integration
-- [Contributing](CONTRIBUTING.md): setup, tests and pull requests
-- [Changelog](CHANGELOG.md): what is in each release
+- [Architecture](docs/architecture.md) · [Design system](docs/design-system.md) · [Desktop app](apps/desktop/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ## License
 
