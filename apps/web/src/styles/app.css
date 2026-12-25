@@ -1141,26 +1141,29 @@ main:focus,
     0 0 0 7px var(--accent-soft);
 }
 
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
+/* Touch screens keep their own bar, which lies over the page and takes no width from it */
+@media (hover: hover) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
 
-::-webkit-scrollbar-track,
-::-webkit-scrollbar-corner {
-  background: transparent;
-}
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
 
-::-webkit-scrollbar-thumb {
-  border: 3px solid transparent;
-  border-radius: 9999px;
-  background-color: var(--border-strong);
-  background-clip: padding-box;
-}
+  ::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 9999px;
+    background-color: var(--border-strong);
+    background-clip: padding-box;
+  }
 
-::-webkit-scrollbar-thumb:hover {
-  border-width: 2px;
-  background-color: var(--ink-faint);
+  ::-webkit-scrollbar-thumb:hover {
+    border-width: 2px;
+    background-color: var(--ink-faint);
+  }
 }
 
 /* Firefox only: in Chromium these properties would disable the rules above */

@@ -95,11 +95,11 @@ const openTab = (tab: string) => fireEvent.click(screen.getByTestId(`nav-${tab}`
 async function capture(text: string, opts: { explore?: boolean; tags?: string; note?: string } = {}) {
   fireEvent.click(screen.getByTestId("open-quick-capture"));
   const dialog = await screen.findByTestId("quick-capture");
-  fireEvent.change(within(dialog).getByLabelText("GitHub repository links"), { target: { value: text } });
+  fireEvent.change(within(dialog).getByLabelText("Text or links"), { target: { value: text } });
   if (opts.explore) fireEvent.click(within(dialog).getByRole("radio", { name: /Explore/ }));
-  if (opts.tags) fireEvent.change(within(dialog).getByLabelText(/Tags/), { target: { value: opts.tags } });
-  if (opts.note) fireEvent.change(within(dialog).getByLabelText(/note/), { target: { value: opts.note } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Capture" }));
+  if (opts.tags) fireEvent.change(within(dialog).getByLabelText(/Tags for all/), { target: { value: opts.tags } });
+  if (opts.note) fireEvent.change(within(dialog).getByLabelText(/note for all/), { target: { value: opts.note } });
+  fireEvent.click(within(dialog).getByTestId("quick-capture-add"));
 }
 
 describe("Quick Capture", () => {
@@ -142,9 +142,9 @@ describe("Quick Capture", () => {
   it("opens from the palette, traps the focus and gives it back", async () => {
     await openApp();
     fireEvent.click(screen.getByTestId("open-command-palette"));
-    fireEvent.click(await screen.findByText("Quick capture a GitHub repo"));
+    fireEvent.click(await screen.findByRole("option", { name: /Quick capture/ }));
     const dialog = await screen.findByTestId("quick-capture");
-    expect(document.activeElement).toBe(within(dialog).getByLabelText("GitHub repository links"));
+    expect(document.activeElement).toBe(within(dialog).getByLabelText("Text or links"));
     fireEvent.keyDown(document.activeElement!, { key: "Escape", isComposing: true });
     expect(screen.queryByTestId("quick-capture")).not.toBeNull();
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
@@ -596,7 +596,8 @@ describe("overlapping groups in the Cleanup Studio", () => {
   async function openOverlaps() {
     render(<App />);
     fireEvent.click(await screen.findByTestId("nav-library", {}, { timeout: 10_000 }));
-    fireEvent.click(await screen.findByTestId("library-cleanup"));
+    fireEvent.click(await screen.findByTestId("library-organize"));
+    fireEvent.click(screen.getByTestId("library-cleanup"));
     fireEvent.click(await screen.findByTestId("cleanup-category-overlap"));
     await screen.findByTestId("overlap-clusters-panel");
   }

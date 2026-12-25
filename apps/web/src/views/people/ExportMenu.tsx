@@ -6,6 +6,7 @@ import {
   DownloadSimple,
   FileCode,
   Rss,
+  ShareNetwork,
   WarningCircle,
   type Icon,
 } from "@phosphor-icons/react";
@@ -18,6 +19,10 @@ type Translate = (key: MessageKey, params?: Record<string, string | number>) => 
 type ExportAction = "opml" | "pack" | "copy";
 
 const FEEDBACK_MS = 3200;
+const MENU_WIDTH = 300;
+/** Smallest gap between the menu and the screen edge, in px. */
+const SCREEN_MARGIN = 16;
+const ENABLED_ITEM = '[role="menuitem"]:not(:disabled)';
 
 const ITEMS: Array<{ id: ExportAction; icon: Icon; label: MessageKey; hint: MessageKey }> = [
   { id: "opml", icon: Rss, label: "people.export.opml", hint: "people.export.opmlHint" },
@@ -31,9 +36,26 @@ const DONE_KEY: Record<ExportAction, MessageKey> = {
   copy: "people.export.copyDone",
 };
 
-/** Exports the followed people as an RSS subscription list or a shareable Starter Pack. */
-export function ExportMenu({ tr, tastemakers }: { tr: Translate; tastemakers: Tastemaker[] }) {
+interface ExportMenuProps {
+  tr: Translate;
+  tastemakers: Tastemaker[];
+  followPackLabel: string;
+  followPackHint: string;
+  /** The Follow Pack dialog also imports, so it works with nobody followed. */
+  onOpenFollowPack: () => void;
+}
+
+/** Everything that takes the followed people out of the app, or brings a shared list in. */
+export function ExportMenu({
+  tr,
+  tastemakers,
+  followPackLabel,
+  followPackHint,
+  onOpenFollowPack,
+}: ExportMenuProps) {
   const [open, setOpen] = useState(false);
+  /** How far the menu reaches past its button, so that a phone does not cut off its left side. */
+  const [shift, setShift] = useState(0);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -43,7 +65,7 @@ export function ExportMenu({ tr, tastemakers }: { tr: Translate; tastemakers: Ta
 
   useEffect(() => {
     if (!open) return;
-    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    menuRef.current?.querySelector<HTMLElement>(ENABLED_ITEM)?.focus();
     const onPointerDown = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -107,7 +129,7 @@ export function ExportMenu({ tr, tastemakers }: { tr: Translate; tastemakers: Ta
       return;
     }
     const items = Array.from(
-      menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
+      menuRef.current?.querySelectorAll<HTMLElement>(ENABLED_ITEM) ?? [],
     );
     const index = items.indexOf(document.activeElement as HTMLElement);
     const next = {
@@ -153,9 +175,13 @@ export function ExportMenu({ tr, tastemakers }: { tr: Translate; tastemakers: Ta
           aria-haspopup="menu"
           aria-expanded={open}
           aria-controls={open ? menuId : undefined}
-          disabled={empty}
-          title={tr(empty ? "people.export.empty" : "people.export.button")}
-          onClick={() => setOpen((value) => !value)}
+          title={tr("people.export.button")}
+          onClick={(event) => {
+            const { right } = event.currentTarget.getBoundingClientRect();
+            const width = Math.min(MENU_WIDTH, window.innerWidth - 2 * SCREEN_MARGIN);
+            setShift(Math.max(0, SCREEN_MARGIN - (right - width)));
+            setOpen((value) => !value);
+          }}
           data-testid="people-export"
         >
           <DownloadSimple size={14} />
@@ -170,33 +196,81 @@ export function ExportMenu({ tr, tastemakers }: { tr: Translate; tastemakers: Ta
             role="menu"
             aria-label={tr("people.export.menuAria")}
             onKeyDown={onMenuKeyDown}
-            className="absolute right-0 top-[calc(100%+6px)] z-30 w-[300px] max-w-[calc(100vw-32px)] rounded-[var(--radius-md)] p-1"
-            style={{ background: "var(--surface-elevated)", boxShadow: "var(--shadow-toast)" }}
+            className="absolute top-[calc(100%+6px)] z-30 rounded-[var(--radius-md)] p-1"
+            style={{
+              right: -shift,
+              width: MENU_WIDTH,
+              maxWidth: `calc(100vw - ${2 * SCREEN_MARGIN}px)`,
+              background: "var(--surface-elevated)",
+              boxShadow: "var(--shadow-toast)",
+            }}
           >
-            {ITEMS.map(({ id, icon: ItemIcon, label, hint }) => (
-              <button
+            {ITEMS.map(({ id, icon, label, hint }) => (
+              <MenuItem
                 key={id}
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
+                testId={`people-export-${id}`}
+                icon={icon}
+                label={tr(label)}
+                hint={tr(hint)}
+                disabled={empty}
+                title={empty ? tr("people.export.empty") : undefined}
                 onClick={() => void run(id)}
-                className="flex w-full cursor-pointer items-start gap-2.5 rounded-[var(--radius-sm)] border-0 bg-transparent px-2.5 py-2 text-left hover:bg-[var(--surface-active)] focus:bg-[var(--surface-active)] focus-visible:-outline-offset-2 [@media(hover:none)]:min-h-11"
-                data-testid={`people-export-${id}`}
-              >
-                <ItemIcon size={15} className="mt-0.5 shrink-0 text-[var(--ink-secondary)]" />
-                <span className="min-w-0">
-                  <span className="block text-[13px] font-medium leading-5" style={{ color: "var(--ink)" }}>
-                    {tr(label)}
-                  </span>
-                  <span className="block text-[12px] leading-[1.45]" style={{ color: "var(--ink-muted)" }}>
-                    {tr(hint)}
-                  </span>
-                </span>
-              </button>
+              />
             ))}
+            <div role="separator" className="mx-2.5 my-1 h-px bg-[var(--divider)]" />
+            <MenuItem
+              testId="open-follow-pack"
+              icon={ShareNetwork}
+              label={followPackLabel}
+              hint={followPackHint}
+              dialog
+              onClick={() => {
+                // The menu button gets the focus first; the dialog returns it there.
+                setOpen(false);
+                triggerRef.current?.focus();
+                onOpenFollowPack();
+              }}
+            />
           </div>
         )}
       </div>
     </div>
+  );
+}
+
+interface MenuItemProps {
+  testId: string;
+  icon: Icon;
+  label: string;
+  hint: string;
+  title?: string;
+  disabled?: boolean;
+  dialog?: boolean;
+  onClick: () => void;
+}
+
+function MenuItem({ testId, icon: ItemIcon, label, hint, title, disabled, dialog, onClick }: MenuItemProps) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      aria-haspopup={dialog ? "dialog" : undefined}
+      disabled={disabled}
+      title={title}
+      onClick={onClick}
+      className="flex w-full cursor-pointer items-start gap-2.5 rounded-[var(--radius-sm)] border-0 bg-transparent px-2.5 py-2 text-left hover:bg-[var(--surface-active)] focus:bg-[var(--surface-active)] focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:bg-transparent disabled:opacity-50 [@media(hover:none)]:min-h-11"
+      data-testid={testId}
+    >
+      <ItemIcon size={15} className="mt-0.5 shrink-0 text-[var(--ink-secondary)]" />
+      <span className="min-w-0">
+        <span className="block text-[13px] font-medium leading-5" style={{ color: "var(--ink)" }}>
+          {label}
+        </span>
+        <span className="block text-[12px] leading-[1.45]" style={{ color: "var(--ink-muted)" }}>
+          {hint}
+        </span>
+      </span>
+    </button>
   );
 }

@@ -253,6 +253,7 @@ describe("browser bookmark import", () => {
 describe("health check", () => {
   async function openReport(locale?: SupportedLocale) {
     render(<Harness locale={locale} />);
+    fireEvent.click(screen.getByTestId("library-organize"));
     fireEvent.click(screen.getByTestId("library-cleanup"));
     const dialog = await screen.findByTestId("library-cleanup-dialog");
     fireEvent.click(within(dialog).getAllByRole("tab")[1]);

@@ -58,7 +58,7 @@ test.afterEach(() => {
 const pack = (page: Page, name: string): Locator => page.getByTestId(`preferences-pack-${name}`);
 
 async function openPack(page: Page, theme: "light" | "dark" = "light"): Promise<Locator> {
-  // Only on the first load: a reload has to find what the app itself has stored.
+  // Only on the first load: a later start has to find what the app itself has stored.
   await page.addInitScript(
     ([value, token]) => {
       if (localStorage.getItem("asterism_secret_probe")) return;
@@ -186,20 +186,29 @@ for (const device of [
       await pack(page, "open").click();
       await toImport(page);
       await preview(page, packText(PACK));
+      await page.evaluate(() => Object.assign(window, { notReloaded: true }));
       await pack(page, "apply").click();
       await expect(pack(page, "done")).toBeVisible();
       await expect(pack(page, "failed")).toHaveCount(0);
       const html = page.locator("html");
-      // The accent and the size show at once, the theme and the density after the reload.
-      await expect(html).toHaveAttribute("data-accent", "cobalt");
-      await expect(html).toHaveAttribute("data-font-scale", "comfortable");
-      await expect(html).toHaveAttribute("data-theme", "light");
-      await expectFits(page, "done");
-
-      await pack(page, "reload").click();
+      // Everything shows at once, without a reload.
       await expect(html).toHaveAttribute("data-theme", "dark");
       await expect(html).toHaveAttribute("data-accent", "cobalt");
-      await expect(page.getByTestId("repo-row").first()).toBeVisible();
+      await expect(html).toHaveAttribute("data-font-scale", "comfortable");
+      await expectFits(page, "done");
+      await pack(page, "finish").click();
+      await expect(pack(page, "applied")).toHaveText("已套用 5 項偏好設定。");
+      const explore = page.getByTestId(device.touch ? "nav-explore-mobile" : "nav-explore");
+      const list = page.locator("ul[data-density]", { has: page.getByTestId("repo-row") }).first();
+      await explore.click();
+      await expect(list).toHaveAttribute("data-density", "compact");
+      expect(await page.evaluate(() => (window as { notReloaded?: boolean }).notReloaded)).toBe(true);
+
+      // The next start finds the same.
+      await page.reload();
+      await expect(html).toHaveAttribute("data-theme", "dark");
+      await expect(html).toHaveAttribute("data-accent", "cobalt");
+      await expect(list).toHaveAttribute("data-density", "compact");
       const after = await stored(page);
       expect(after["asterism:list-density"]).toBe("compact");
       expect(JSON.parse(after["asterism:curation-habit-goals"]!)).toMatchObject({ newStars: 12, notesWritten: 3 });
@@ -266,11 +275,23 @@ test("works from the keyboard alone", async ({ page }) => {
   await pack(page, "apply").focus();
   await page.keyboard.press("Enter");
   await expect(page.locator("html")).toHaveAttribute("data-accent", "rose");
-  await expect(pack(page, "reload")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(pack(page, "open")).toBeFocused();
   await expect(pack(page, "applied")).toHaveText("已套用 1 項偏好設定。");
+});
+
+test("a pack without a fixed theme follows the system at once", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await openPack(page, "light");
+  const html = page.locator("html");
+  await expect(html).toHaveAttribute("data-theme", "light");
+  await toImport(page);
+  await preview(page, packText({ "appearance.theme": "system" }));
+  await pack(page, "apply").click();
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(html).toHaveAttribute("data-theme", "light");
 });
 
 test("goes on in the language of the pack", async ({ page }) => {
@@ -313,7 +334,8 @@ for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
         await pack(page, "unchanged").locator("summary").click();
         await check("preview");
         await pack(page, "apply").click();
-        await expect(pack(page, "reload")).toBeVisible();
+        await expect(pack(page, "done")).toBeVisible();
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme === "light" ? "dark" : "light");
         await check("done");
       });
     });

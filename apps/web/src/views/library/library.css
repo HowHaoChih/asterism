@@ -1284,7 +1284,7 @@ ul[data-input="keyboard"] > .library-row * {
 
   /* A tab reached with the arrow keys stops clear of the tools */
   .library-chrome .page-tabs-row {
-    scroll-padding-inline-end: 100px;
+    scroll-padding-inline-end: 72px;
   }
 }
 

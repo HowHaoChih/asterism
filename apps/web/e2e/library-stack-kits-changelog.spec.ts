@@ -99,6 +99,7 @@ for (const width of [1440, 390]) {
           ),
         [BASELINE_KEY, tracked],
       );
+      await page.getByTestId("library-organize").click();
       await page.getByTestId("library-cleanup").click();
       await page.getByRole("tab", { name: "館藏異動與授權風險" }).click();
       await expect(page.getByTestId("changelog-license-row")).toHaveCount(1);

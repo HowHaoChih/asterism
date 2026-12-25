@@ -2,9 +2,7 @@ import { memo, Suspense, useCallback, useDeferredValue, useMemo, useRef, useStat
 import {
   BookmarkSimple,
   Broadcast,
-  Broom,
   ChartLineUp,
-  ListChecks,
   Plus,
   SquaresFour,
   Stack,
@@ -20,11 +18,11 @@ import {
   type TriageBrief,
 } from "@asterism/core";
 import type { ListDensity } from "../components/ListDensityToggle";
-import { QUICK_CAPTURE_LABEL } from "../components/Sidebar";
 import { TabList, tabPanelProps } from "../components/TabList";
 import { useSmartCollections } from "../hooks/useSmartCollections";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { createTranslator } from "../i18n";
+import { QUICK_CAPTURE_LABEL } from "../lib/curationLabels";
 import { lazyView } from "../lib/lazyView";
 import { useProgressiveWindow, WINDOW_PAGE_SIZE } from "../lib/useProgressiveWindow";
 import type { StarSyncResult, StarSyncStatus } from "../store/githubStarSync";
@@ -50,6 +48,7 @@ import {
   type LibraryStarSource,
   type StarManagerActions,
 } from "./library/model";
+import { CLEANUP_TITLE, CURATION_TITLE } from "./library/organizeLabels";
 import { ReleaseRadarPanel, type ScanReport } from "./library/ReleaseRadarPanel";
 import { reuseEntries } from "./library/reuseEntries";
 import { canSaveQuery, NO_VIEWS } from "./library/savedViews";
@@ -106,22 +105,6 @@ const LibraryGrowthHost = lazyView(() =>
 const SmartCollectionDialog = lazyView(() =>
   import("./library/SmartCollectionDialog").then((m) => m.SmartCollectionDialog),
 );
-
-/** The other texts of the dialogs load with them. */
-const CLEANUP_TITLE: Record<SupportedLocale, string> = {
-  en: "Cleanup Studio",
-  "zh-TW": "星標清理精靈",
-  "zh-CN": "星标清理向导",
-  ja: "スター整理スタジオ",
-  ko: "스타 정리 스튜디오",
-};
-const CURATION_TITLE: Record<SupportedLocale, string> = {
-  en: "Auto rules",
-  "zh-TW": "自動規則",
-  "zh-CN": "自动规则",
-  ja: "自動ルール",
-  ko: "자동 규칙",
-};
 
 const MATCH_STACK_LABEL: Record<SupportedLocale, string> = {
   en: "Match stack",
@@ -439,6 +422,8 @@ function LibraryViewInner({
 
   const openViewKits = useCallback(() => setPickingKits(true), []);
   const openTagStudio = useCallback(() => setOrganizingTags(true), []);
+  const openRules = useCallback(() => setCurating(true), []);
+  const openCleanup = useCallback(() => setCleaning(true), []);
   const openImport = useCallback(() => setImporting(true), []);
 
   const deleteSmart = useStableCallback((id: string) => {
@@ -468,40 +453,24 @@ function LibraryViewInner({
   };
 
   /** Beside the language legend: the header keeps its width, and the search with it. */
-  const spectrumActions = useMemo(
+  const spectrumAction = useMemo(
     () => (
-      <>
-        <button
-          type="button"
-          data-testid="library-growth-toggle"
-          title={GROWTH_LABEL[locale]}
-          aria-label={GROWTH_LABEL[locale]}
-          aria-expanded={showingGrowth}
-          aria-controls={GROWTH_PANEL_ID}
-          onClick={() => setShowingGrowth((shown) => !shown)}
-          className="btn-ghost library-tool library-tool-xs shrink-0"
-          style={{ paddingInline: 8, fontSize: 12 }}
-        >
-          <ChartLineUp size={14} weight="regular" />
-          <span className="hidden sm:inline">{GROWTH_LABEL[locale]}</span>
-        </button>
-        <button
-          type="button"
-          data-testid="library-cleanup"
-          disabled={!starManager}
-          title={starManager ? CLEANUP_TITLE[locale] : tr("library.readOnly")}
-          aria-label={CLEANUP_TITLE[locale]}
-          aria-haspopup="dialog"
-          onClick={() => setCleaning(true)}
-          className="btn-ghost library-tool library-tool-xs shrink-0"
-          style={{ paddingInline: 8, fontSize: 12 }}
-        >
-          <Broom size={14} weight="regular" />
-          <span className="hidden sm:inline">{CLEANUP_TITLE[locale]}</span>
-        </button>
-      </>
+      <button
+        type="button"
+        data-testid="library-growth-toggle"
+        title={GROWTH_LABEL[locale]}
+        aria-label={GROWTH_LABEL[locale]}
+        aria-expanded={showingGrowth}
+        aria-controls={GROWTH_PANEL_ID}
+        onClick={() => setShowingGrowth((shown) => !shown)}
+        className="btn-ghost library-tool library-tool-xs shrink-0"
+        style={{ paddingInline: 8, fontSize: 12 }}
+      >
+        <ChartLineUp size={14} weight="regular" />
+        <span className="hidden sm:inline">{GROWTH_LABEL[locale]}</span>
+      </button>
     ),
-    [locale, showingGrowth, starManager, tr],
+    [locale, showingGrowth],
   );
 
   // Every tab has the search field; the other list keys belong to StarsPanel.
@@ -614,20 +583,6 @@ function LibraryViewInner({
                 <Stack size={14} weight="regular" />
                 <span className="hidden lg:inline">{MATCH_STACK_LABEL[locale]}</span>
               </button>
-              <button
-                type="button"
-                data-testid="library-curation"
-                disabled={!starManager}
-                title={starManager ? CURATION_TITLE[locale] : tr("library.readOnly")}
-                aria-label={CURATION_TITLE[locale]}
-                aria-haspopup="dialog"
-                onClick={() => setCurating(true)}
-                className="btn-ghost library-tool library-tool-sm"
-                style={TAB_TOOL_STYLE}
-              >
-                <ListChecks size={14} weight="regular" />
-                <span className="hidden lg:inline">{CURATION_TITLE[locale]}</span>
-              </button>
             </span>
           </div>
         </div>
@@ -640,7 +595,7 @@ function LibraryViewInner({
             entries={entries}
             query={queryInput}
             onQueryChange={setQuery}
-            action={spectrumActions}
+            action={spectrumAction}
           />
         )}
         {subTab === "saved" && entries.length >= MIN_SPECTRUM_REPOS && (
@@ -696,7 +651,9 @@ function LibraryViewInner({
               onOpenViewKits={
                 entries.length > 0 && starManager?.createSavedLibraryView ? openViewKits : undefined
               }
-              onOrganizeTags={entries.length > 0 && starManager ? openTagStudio : undefined}
+              onOrganizeTags={openTagStudio}
+              onOpenRules={openRules}
+              onOpenCleanup={openCleanup}
               onImport={starManager ? openImport : undefined}
               smart={smartPanel}
             />

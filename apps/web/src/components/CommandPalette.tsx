@@ -6,7 +6,6 @@ import {
   BookOpen,
   BookmarkSimple,
   CardsThree,
-  ClipboardText,
   ClockCounterClockwise,
   Compass,
   Footprints,
@@ -42,7 +41,7 @@ import {
   ARTICLE_SCOUT_LABEL,
   CURATION_HABIT_STUDIO_LABEL,
   NOTES_SEARCH_LABEL,
-  QUICK_CAPTURE_STUDIO_LABEL,
+  QUICK_CAPTURE_LABEL,
   READING_QUEUE_LABEL,
   RECAP_LABEL,
   SHORTCUT_STUDIO_LABEL,
@@ -77,8 +76,6 @@ export type PaletteActionId =
   | "watchlist"
   | "notes"
   | "recap"
-  | "shortcut-studio"
-  | "capture-studio"
   | "habit-studio"
   | "since-last-visit"
   | "weekly-review";
@@ -439,9 +436,9 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     move: "Move",
     run: "Open",
     sync: "Sync Stars now",
-    capture: "Quick capture a GitHub repo",
+    capture: QUICK_CAPTURE_LABEL.en,
     theme: "Toggle light / dark theme",
-    shortcuts: "Show keyboard shortcuts",
+    shortcuts: "Keyboard shortcuts",
     zen: "Zen Focus Triage",
     passport: "Taste Passport",
     pack: "Collection Pack: export or import",
@@ -450,8 +447,6 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     watchlist: SIGNAL_WATCHLIST_LABEL.en,
     notes: NOTES_SEARCH_LABEL.en,
     recap: RECAP_LABEL.en,
-    "shortcut-studio": SHORTCUT_STUDIO_LABEL.en,
-    "capture-studio": QUICK_CAPTURE_STUDIO_LABEL.en,
     "habit-studio": CURATION_HABIT_STUDIO_LABEL.en,
     "since-last-visit": SINCE_LAST_VISIT_LABEL.en,
     "weekly-review": WEEKLY_REVIEW_LABEL.en,
@@ -472,19 +467,17 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     move: "移動",
     run: "開啟",
     sync: "立即同步星標",
-    capture: "快速收錄 GitHub 專案",
+    capture: QUICK_CAPTURE_LABEL["zh-TW"],
     theme: "切換深色／淺色主題",
-    shortcuts: "開啟鍵盤快捷鍵說明",
-    zen: "專注分診（Zen Focus Triage）",
-    passport: "品味護照（Taste Passport）",
-    pack: "合集分享包（Collection Pack）",
+    shortcuts: "鍵盤快捷鍵",
+    zen: "專注分診",
+    passport: "品味護照",
+    pack: "合集分享包",
     scout: ARTICLE_SCOUT_LABEL["zh-TW"],
     queue: READING_QUEUE_LABEL["zh-TW"],
     watchlist: SIGNAL_WATCHLIST_LABEL["zh-TW"],
     notes: NOTES_SEARCH_LABEL["zh-TW"],
     recap: RECAP_LABEL["zh-TW"],
-    "shortcut-studio": SHORTCUT_STUDIO_LABEL["zh-TW"],
-    "capture-studio": QUICK_CAPTURE_STUDIO_LABEL["zh-TW"],
     "habit-studio": CURATION_HABIT_STUDIO_LABEL["zh-TW"],
     "since-last-visit": SINCE_LAST_VISIT_LABEL["zh-TW"],
     "weekly-review": WEEKLY_REVIEW_LABEL["zh-TW"],
@@ -505,19 +498,17 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     move: "移动",
     run: "打开",
     sync: "立即同步星标",
-    capture: "快速收录 GitHub 项目",
+    capture: QUICK_CAPTURE_LABEL["zh-CN"],
     theme: "切换深色／浅色主题",
-    shortcuts: "打开键盘快捷键说明",
-    zen: "专注分诊（Zen Focus Triage）",
-    passport: "品味护照（Taste Passport）",
-    pack: "合集分享包（Collection Pack）",
+    shortcuts: "键盘快捷键",
+    zen: "专注分诊",
+    passport: "品味护照",
+    pack: "合集分享包",
     scout: ARTICLE_SCOUT_LABEL["zh-CN"],
     queue: READING_QUEUE_LABEL["zh-CN"],
     watchlist: SIGNAL_WATCHLIST_LABEL["zh-CN"],
     notes: NOTES_SEARCH_LABEL["zh-CN"],
     recap: RECAP_LABEL["zh-CN"],
-    "shortcut-studio": SHORTCUT_STUDIO_LABEL["zh-CN"],
-    "capture-studio": QUICK_CAPTURE_STUDIO_LABEL["zh-CN"],
     "habit-studio": CURATION_HABIT_STUDIO_LABEL["zh-CN"],
     "since-last-visit": SINCE_LAST_VISIT_LABEL["zh-CN"],
     "weekly-review": WEEKLY_REVIEW_LABEL["zh-CN"],
@@ -538,19 +529,17 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     move: "移動",
     run: "開く",
     sync: "今すぐスターを同期",
-    capture: "GitHub リポジトリをクイック追加",
+    capture: QUICK_CAPTURE_LABEL.ja,
     theme: "ライト／ダークテーマを切り替え",
-    shortcuts: "キーボードショートカットを表示",
-    zen: "集中トリアージ（Zen Focus Triage）",
-    passport: "テイストパスポート（Taste Passport）",
-    pack: "コレクションパック（Collection Pack）",
+    shortcuts: "キーボードショートカット",
+    zen: "集中トリアージ",
+    passport: "テイストパスポート",
+    pack: "コレクションパック",
     scout: ARTICLE_SCOUT_LABEL.ja,
     queue: READING_QUEUE_LABEL.ja,
     watchlist: SIGNAL_WATCHLIST_LABEL.ja,
     notes: NOTES_SEARCH_LABEL.ja,
     recap: RECAP_LABEL.ja,
-    "shortcut-studio": SHORTCUT_STUDIO_LABEL.ja,
-    "capture-studio": QUICK_CAPTURE_STUDIO_LABEL.ja,
     "habit-studio": CURATION_HABIT_STUDIO_LABEL.ja,
     "since-last-visit": SINCE_LAST_VISIT_LABEL.ja,
     "weekly-review": WEEKLY_REVIEW_LABEL.ja,
@@ -571,19 +560,17 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     move: "이동",
     run: "열기",
     sync: "지금 스타 동기화",
-    capture: "GitHub 저장소 빠른 추가",
+    capture: QUICK_CAPTURE_LABEL.ko,
     theme: "라이트/다크 테마 전환",
-    shortcuts: "키보드 단축키 보기",
-    zen: "집중 분류 (Zen Focus Triage)",
-    passport: "취향 여권 (Taste Passport)",
-    pack: "컬렉션 팩 (Collection Pack)",
+    shortcuts: "키보드 단축키",
+    zen: "집중 분류",
+    passport: "취향 여권",
+    pack: "컬렉션 팩",
     scout: ARTICLE_SCOUT_LABEL.ko,
     queue: READING_QUEUE_LABEL.ko,
     watchlist: SIGNAL_WATCHLIST_LABEL.ko,
     notes: NOTES_SEARCH_LABEL.ko,
     recap: RECAP_LABEL.ko,
-    "shortcut-studio": SHORTCUT_STUDIO_LABEL.ko,
-    "capture-studio": QUICK_CAPTURE_STUDIO_LABEL.ko,
     "habit-studio": CURATION_HABIT_STUDIO_LABEL.ko,
     "since-last-visit": SINCE_LAST_VISIT_LABEL.ko,
     "weekly-review": WEEKLY_REVIEW_LABEL.ko,
@@ -607,8 +594,6 @@ const ACTION_ICONS: Record<PaletteActionId, typeof Compass> = {
   watchlist: Binoculars,
   notes: Note,
   recap: ClockCounterClockwise,
-  "shortcut-studio": Keyboard,
-  "capture-studio": ClipboardText,
   "habit-studio": Target,
   "since-last-visit": Footprints,
   "weekly-review": ListChecks,
@@ -632,7 +617,8 @@ const READ_ACTIONS: ReadonlySet<PaletteActionId> = new Set([
 ]);
 const DISCOVER_ACTIONS: ReadonlySet<PaletteActionId> = new Set(["passport", "pack", "scout", "watchlist"]);
 
-const CAPTURE_KEYWORDS = "quick capture add new repo repository github url paste import +";
+const CAPTURE_KEYWORDS =
+  "quick capture add new repo repository github url links paste import markdown list chat ssh +";
 
 /** Wording used by the product brief, still searchable next to the on-screen view names. */
 const VIEW_ALIASES: Partial<Record<PaletteActionId, string>> = {
@@ -657,8 +643,8 @@ export function paletteActions(locale: SupportedLocale): PaletteAction[] {
                 ? "weekly review plan checklist wizard " + COPY.en[id]
                 : id === "since-last-visit"
                   ? "what changed new archived license release stars " + COPY.en[id]
-                  : id === "capture-studio"
-                    ? "github links markdown list chat ssh " + COPY.en[id]
+                  : id === "shortcuts"
+                    ? `show help ${SHORTCUT_STUDIO_LABEL.en} ${SHORTCUT_STUDIO_LABEL[locale] ?? ""}`
                     : COPY.en[id],
       };
     }

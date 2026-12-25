@@ -140,9 +140,6 @@ for (const width of [1440, 390]) {
         const slider = chart.getByRole("slider");
         await expect(slider).toHaveAttribute("aria-valuetext", new RegExp(`^2026年12月.*累計專案: ${count}$`));
 
-        // The cleanup button of the legend comes before the chart in the tab order.
-        await page.keyboard.press("Tab");
-        await expect(page.getByTestId("library-cleanup")).toBeFocused();
         await page.keyboard.press("Tab");
         await expect(chart.getByTestId("library-growth-range-6")).toBeFocused();
         for (const [key, range] of [["Enter", 6], ["Tab", 0], ["Tab", 0], ["Space", 24]] as const) {

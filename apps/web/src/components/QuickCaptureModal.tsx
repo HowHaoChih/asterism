@@ -1,12 +1,13 @@
 /**
- * Quick Capture studio: any pasted text becomes a list of repositories to add.
+ * Quick Capture: any pasted text, from a bare list of links to a whole article, becomes a list of
+ * repositories to add.
  *
  * The core parser (`parseQuickCaptureText`) finds them while the user types. This dialog shows what it
  * found, what is there already and what it left out, and hands the ticked ones to the host, which
  * saves them. Nothing is requested, and everything from the text is rendered as text.
  *
  * What the user has to decide starts unticked: a name that may be no repository, and a repository
- * that was skipped earlier, because adding it to the library takes that decision back.
+ * that was skipped earlier, because adding it to the library or Explore takes that decision back.
  */
 import {
   useDeferredValue,
@@ -31,16 +32,15 @@ import {
   type SupportedLocale,
 } from "@asterism/core";
 import { useDialogFocus } from "../hooks/useDialogFocus";
+import { QUICK_CAPTURE_LABEL } from "../lib/curationLabels";
 import { MAX_READING_QUEUE_GOAL_NOTE_LENGTH } from "../lib/readingQueue";
 import { useProgressiveWindow } from "../lib/useProgressiveWindow";
-import {
-  QUICK_CAPTURE_STUDIO_STRINGS,
-  type QuickCaptureStudioStrings,
-} from "./quickCaptureStudioStrings";
+import { QUICK_CAPTURE_STRINGS, type QuickCaptureStrings } from "./quickCaptureStrings";
 
-export type QuickCaptureStudioDestination = "library" | "queue";
+/** Kept in the library, waiting in Explore for a decision, or lined up in the reading queue. */
+export type QuickCaptureDestination = "library" | "explore" | "queue";
 
-export interface QuickCaptureStudioItem {
+export interface QuickCaptureItem {
   fullName: string;
   /** A private note, or the goal in the reading queue. */
   note: string;
@@ -52,6 +52,8 @@ export interface QuickCaptureModalProps {
   locale: SupportedLocale | (string & {});
   /** Lower-case `owner/repo` of everything in the library. */
   libraryKeys: ReadonlySet<string>;
+  /** Lower-case names that wait in Explore for a decision. */
+  exploreKeys: ReadonlySet<string>;
   /** Lower-case names the user decided to skip. */
   skippedKeys: ReadonlySet<string>;
   /** Lower-case names in the reading queue. */
@@ -61,7 +63,7 @@ export interface QuickCaptureModalProps {
   /** The reading queue does not accept every valid name. */
   canQueue: (fullName: string) => boolean;
   /** Saves the items and closes the dialog. A thrown error is shown and nothing is lost. */
-  onAdd: (destination: QuickCaptureStudioDestination, items: QuickCaptureStudioItem[]) => void;
+  onAdd: (destination: QuickCaptureDestination, items: QuickCaptureItem[]) => void;
   onClose: () => void;
 }
 
@@ -95,6 +97,7 @@ interface Row {
   /** It cannot be added to this destination. */
   blocked: "there" | "unsupported" | null;
   inLibrary: boolean;
+  inExplore: boolean;
   inQueue: boolean;
   skippedBefore: boolean;
   picked: boolean;
@@ -104,22 +107,29 @@ interface Row {
 
 type RowContext = Pick<
   QuickCaptureModalProps,
-  "libraryKeys" | "skippedKeys" | "queueKeys" | "canQueue"
+  "libraryKeys" | "exploreKeys" | "skippedKeys" | "queueKeys" | "canQueue"
 > & {
-  destination: QuickCaptureStudioDestination;
+  destination: QuickCaptureDestination;
   edits: ReadonlyMap<string, Edit>;
 };
 
 function buildRows(parsed: QuickCaptureParseResult, context: RowContext): Row[] {
-  const { libraryKeys, skippedKeys, queueKeys, canQueue, destination, edits } = context;
+  const { libraryKeys, exploreKeys, skippedKeys, queueKeys, canQueue, destination, edits } = context;
   return parsed.candidates.map((candidate) => {
     const { key, fullName, certain } = candidate;
     const edit = edits.get(key);
     const inLibrary = libraryKeys.has(key);
+    const inExplore = exploreKeys.has(key);
     const inQueue = queueKeys.has(key);
     const skippedBefore = skippedKeys.has(key);
+    // Explore only asks about projects that are not in the library yet.
+    const there = {
+      library: inLibrary,
+      explore: inLibrary || inExplore,
+      queue: inQueue,
+    }[destination];
     const blocked =
-      (destination === "library" ? inLibrary : inQueue)
+      there
         ? "there"
         : destination === "queue" && !canQueue(fullName)
           ? "unsupported"
@@ -128,11 +138,12 @@ function buildRows(parsed: QuickCaptureParseResult, context: RowContext): Row[] 
       candidate,
       blocked,
       inLibrary,
+      inExplore,
       inQueue,
       skippedBefore,
       picked:
         blocked === null &&
-        (edit?.picked ?? (certain && !(destination === "library" && skippedBefore))),
+        (edit?.picked ?? (certain && !(destination !== "queue" && skippedBefore))),
       note: edit?.note ?? candidate.note,
       tags: edit?.tags ?? candidate.tags.join(", "),
     };
@@ -141,9 +152,9 @@ function buildRows(parsed: QuickCaptureParseResult, context: RowContext): Row[] 
 
 interface RepoRowProps {
   row: Row;
-  destination: QuickCaptureStudioDestination;
+  destination: QuickCaptureDestination;
   open: boolean;
-  copy: QuickCaptureStudioStrings;
+  copy: QuickCaptureStrings;
   format: (value: number) => string;
   onEdit: (edit: Edit) => void;
   onToggleOpen: () => void;
@@ -156,6 +167,7 @@ function RepoRow({ row, destination, open, copy, format, onEdit, onToggleOpen }:
   const queued = destination === "queue";
   const badges = [
     row.inLibrary && copy.inLibrary,
+    row.inExplore && copy.inExplore,
     row.inQueue && copy.inQueue,
     blocked === "unsupported" && copy.notForQueue,
     reference && copy[reference.kind](reference.number),
@@ -169,7 +181,7 @@ function RepoRow({ row, destination, open, copy, format, onEdit, onToggleOpen }:
 
   return (
     <li
-      data-testid="quick-capture-studio-row"
+      data-testid="quick-capture-row"
       data-repo={fullName}
       data-state={blocked ?? (picked ? "picked" : "open")}
       className="flex min-w-0 flex-col border-0 border-t border-solid border-[var(--divider)] py-1 first:border-t-0"
@@ -297,6 +309,7 @@ function RepoRow({ row, destination, open, copy, format, onEdit, onToggleOpen }:
 export function QuickCaptureModal({
   locale,
   libraryKeys,
+  exploreKeys,
   skippedKeys,
   queueKeys,
   queueRoom,
@@ -304,10 +317,10 @@ export function QuickCaptureModal({
   onAdd,
   onClose,
 }: QuickCaptureModalProps) {
-  const lang: SupportedLocale = Object.hasOwn(QUICK_CAPTURE_STUDIO_STRINGS, locale)
+  const lang: SupportedLocale = Object.hasOwn(QUICK_CAPTURE_STRINGS, locale)
     ? (locale as SupportedLocale)
     : "en";
-  const copy = QUICK_CAPTURE_STUDIO_STRINGS[lang];
+  const copy = QUICK_CAPTURE_STRINGS[lang];
   const format = useMemo(() => {
     const formatter = new Intl.NumberFormat(lang);
     return (value: number) => formatter.format(value);
@@ -316,11 +329,13 @@ export function QuickCaptureModal({
   // Declared before the effect that focuses the text field: the hook has to record the opener.
   const panelRef = useDialogFocus<HTMLDivElement>(true, { onClose });
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const sharedTagsRef = useRef<HTMLInputElement>(null);
   const pressedBackdrop = useRef(false);
 
   const [text, setText] = useState("");
-  const [destination, setDestination] = useState<QuickCaptureStudioDestination>("library");
+  const [destination, setDestination] = useState<QuickCaptureDestination>("library");
   const [sharedTags, setSharedTags] = useState("");
+  const [sharedNote, setSharedNote] = useState("");
   const [edits, setEdits] = useState<ReadonlyMap<string, Edit>>(() => new Map());
   const [openKeys, setOpenKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [problem, setProblem] = useState<"paste" | "add" | null>(null);
@@ -332,7 +347,15 @@ export function QuickCaptureModal({
   // A long text takes a moment to read; typing goes first.
   const readText = useDeferredValue(text);
   const parsed = useMemo(() => parseQuickCaptureText(readText), [readText]);
-  const context: RowContext = { libraryKeys, skippedKeys, queueKeys, canQueue, destination, edits };
+  const context: RowContext = {
+    libraryKeys,
+    exploreKeys,
+    skippedKeys,
+    queueKeys,
+    canQueue,
+    destination,
+    edits,
+  };
   const rows = buildRows(parsed, context);
   const picked = rows.filter((row) => row.picked).length;
   const there = rows.filter((row) => row.blocked === "there").length;
@@ -341,6 +364,15 @@ export function QuickCaptureModal({
   const list = useProgressiveWindow<HTMLLIElement>({ total: rows.length, resetKey: destination });
   const { stats, skipped } = parsed;
   const hasText = text.trim() !== "";
+  const queued = destination === "queue";
+  const destinations = [
+    { value: "library", label: copy.library, hint: copy.libraryHint },
+    { value: "explore", label: copy.explore, hint: copy.exploreHint },
+    { value: "queue", label: copy.queue, hint: copy.queueHint },
+  ] as const;
+  const addLabel = { library: copy.addToLibrary, explore: copy.addToExplore, queue: copy.addToQueue }[
+    destination
+  ];
 
   const changeText = (next: string) => {
     // One character over the limit is enough for the parser to report it.
@@ -377,11 +409,16 @@ export function QuickCaptureModal({
     // The list may still be one keystroke behind the field.
     const current = readText === text ? rows : buildRows(parseQuickCaptureText(text), context);
     const chosen = current.filter((row) => row.picked);
-    const items = (destination === "queue" ? chosen.slice(0, queueRoom) : chosen).map((row) => ({
-      fullName: row.candidate.fullName,
-      note: row.note.trim(),
-      tags: destination === "queue" ? [] : readQuickCaptureTags(`${sharedTags},${row.tags}`),
-    }));
+    const items = (queued ? chosen.slice(0, queueRoom) : chosen).map((row) => {
+      const own = row.note.trim();
+      return queued
+        ? { fullName: row.candidate.fullName, note: own, tags: [] }
+        : {
+            fullName: row.candidate.fullName,
+            note: [...new Set([sharedNote.trim(), own])].filter(Boolean).join("\n"),
+            tags: readQuickCaptureTags(`${sharedTags},${row.tags}`),
+          };
+    });
     if (items.length === 0) return;
     try {
       onAdd(destination, items);
@@ -396,7 +433,9 @@ export function QuickCaptureModal({
       if (event.key === "Escape") event.preventDefault();
       return;
     }
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    // In the one-line field for all, a plain Enter adds too, as in any form.
+    const adds = event.ctrlKey || event.metaKey || event.target === sharedTagsRef.current;
+    if (event.key === "Enter" && adds) {
       event.preventDefault();
       if (!event.repeat) add();
     }
@@ -406,9 +445,9 @@ export function QuickCaptureModal({
     parsed.truncated && copy.truncated(format(QUICK_CAPTURE_MAX_CHARS)),
     stats.leftOut > 0 && copy.leftOut(format(stats.leftOut), format(QUICK_CAPTURE_MAX_REPOS)),
     stats.masked > 0 && copy.masked,
-    destination === "library" && rows.some((row) => row.skippedBefore && !row.blocked) && copy.skippedHint,
-    destination === "queue" && queueRoom === 0 && copy.queueFull,
-    destination === "queue" &&
+    !queued && rows.some((row) => row.skippedBefore && !row.blocked) && copy.skippedHint,
+    queued && queueRoom === 0 && copy.queueFull,
+    queued &&
       queueRoom > 0 &&
       picked > queueRoom &&
       copy.queueRoom(format(queueRoom), format(picked - queueRoom)),
@@ -417,7 +456,7 @@ export function QuickCaptureModal({
   return createPortal(
     <div
       className="drawer-backdrop fixed inset-0 z-50 flex items-center justify-center p-3"
-      data-testid="quick-capture-studio-backdrop"
+      data-testid="quick-capture-backdrop"
       // Selecting text and releasing outside the panel is not a request to close.
       onMouseDown={(event) => {
         pressedBackdrop.current = event.target === event.currentTarget;
@@ -434,7 +473,7 @@ export function QuickCaptureModal({
         aria-labelledby={`${id}-title`}
         aria-describedby={`${id}-subtitle`}
         lang={lang}
-        data-testid="quick-capture-studio"
+        data-testid="quick-capture"
         tabIndex={-1}
         onKeyDown={handleKeyDown}
         className="dialog-surface flex max-h-full w-full min-w-0 max-w-[720px] flex-col overflow-hidden"
@@ -442,7 +481,7 @@ export function QuickCaptureModal({
         <div className="flex shrink-0 items-start justify-between gap-3 border-0 border-b border-solid border-[var(--divider)] py-2.5 pl-4 pr-3">
           <div className="min-w-0">
             <h2 id={`${id}-title`} className="heading-section m-0" style={{ fontSize: 15 }}>
-              {copy.title}
+              {QUICK_CAPTURE_LABEL[lang]}
             </h2>
             <p id={`${id}-subtitle`} className="m-0 mt-1 text-[12.5px] text-[var(--ink-muted)]">
               {copy.subtitle}
@@ -452,7 +491,7 @@ export function QuickCaptureModal({
             type="button"
             onClick={onClose}
             aria-label={copy.close}
-            data-testid="quick-capture-studio-close"
+            data-testid="quick-capture-close"
             className={`btn-ghost w-9 shrink-0 [@media(hover:none)]:w-11 ${TOUCH} ${FOCUS}`}
             style={{ padding: 0 }}
           >
@@ -474,7 +513,7 @@ export function QuickCaptureModal({
                       changeText("");
                       inputRef.current?.focus();
                     }}
-                    data-testid="quick-capture-studio-clear"
+                    data-testid="quick-capture-clear"
                     className={`btn-ghost ${TOUCH} ${FOCUS}`}
                   >
                     {copy.clear}
@@ -483,7 +522,7 @@ export function QuickCaptureModal({
                 <button
                   type="button"
                   onClick={() => void paste()}
-                  data-testid="quick-capture-studio-paste"
+                  data-testid="quick-capture-paste"
                   className={`btn-secondary ${TOUCH} ${FOCUS}`}
                 >
                   <ClipboardText size={14} aria-hidden="true" />
@@ -501,7 +540,7 @@ export function QuickCaptureModal({
               rows={5}
               spellCheck={false}
               autoComplete="off"
-              data-testid="quick-capture-studio-input"
+              data-testid="quick-capture-input"
               className="field-input font-mono-code min-w-0 max-w-full resize-y text-[13px]"
             />
             <p id={`${id}-input-hint`} className={HINT}>
@@ -510,7 +549,7 @@ export function QuickCaptureModal({
             {problem && (
               <p
                 role="alert"
-                data-testid="quick-capture-studio-problem"
+                data-testid="quick-capture-problem"
                 className="m-0 text-[12.5px] text-[var(--status-danger)]"
               >
                 {problem === "paste" ? copy.pasteFailed : copy.failed}
@@ -520,16 +559,12 @@ export function QuickCaptureModal({
 
           <fieldset className="m-0 min-w-0 border-0 p-0">
             <legend className={`mb-1.5 p-0 ${LABEL}`}>{copy.destination}</legend>
-            <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
-              {(
-                [
-                  ["library", copy.library, copy.libraryHint],
-                  ["queue", copy.queue, copy.queueHint],
-                ] as const
-              ).map(([value, label, hint]) => (
+            {/* On a phone the three share one line, and only the chosen one is explained. */}
+            <div className="flex min-w-0 gap-2 sm:grid sm:grid-cols-3">
+              {destinations.map(({ value, label, hint }) => (
                 <label
                   key={value}
-                  className={`flex min-w-0 cursor-pointer items-start gap-2.5 rounded-[var(--radius-md)] border border-solid px-3 py-2 ${
+                  className={`flex min-w-0 cursor-pointer items-start gap-2.5 rounded-[var(--radius-md)] border border-solid px-3 py-2 max-sm:flex-auto max-sm:items-center max-sm:gap-2 max-sm:px-2.5 ${TOUCH} ${
                     destination === value
                       ? "border-[var(--accent)] bg-[var(--accent-soft)]"
                       : "border-[var(--border)] bg-[var(--surface-subtle)]"
@@ -543,39 +578,62 @@ export function QuickCaptureModal({
                     onChange={() => setDestination(value)}
                     aria-label={label}
                     aria-describedby={`${id}-${value}`}
-                    className={`${BOX} mt-0.5`}
+                    className={`${BOX} sm:mt-0.5`}
                   />
                   <span className="flex min-w-0 flex-col">
                     <span className="font-medium text-[var(--ink)]">{label}</span>
-                    <span id={`${id}-${value}`} className="text-[12px] text-[var(--ink-secondary)]">
+                    <span
+                      id={`${id}-${value}`}
+                      className="text-[12px] text-[var(--ink-secondary)] max-sm:hidden"
+                    >
                       {hint}
                     </span>
                   </span>
                 </label>
               ))}
             </div>
+            <p aria-hidden="true" className={`${HINT} mt-1.5 sm:hidden`}>
+              {destinations.find(({ value }) => value === destination)?.hint}
+            </p>
           </fieldset>
 
-          {destination === "library" && rows.length > 0 && (
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <label htmlFor={`${id}-shared`} className={LABEL}>
-                {copy.sharedTags}
-              </label>
-              <input
-                id={`${id}-shared`}
-                type="text"
-                value={sharedTags}
-                onChange={(event) => setSharedTags(event.target.value)}
-                placeholder={copy.tagsPlaceholder}
-                aria-describedby={`${id}-shared-hint`}
-                autoComplete="off"
-                spellCheck={false}
-                data-testid="quick-capture-studio-shared-tags"
-                className={`field-input min-w-0 text-[13px] ${TOUCH}`}
-              />
-              <p id={`${id}-shared-hint`} className={HINT}>
-                {copy.sharedTagsHint}
-              </p>
+          {!queued && rows.length > 0 && (
+            <div className="grid min-w-0 gap-x-3 gap-y-2.5 sm:grid-cols-2">
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <label htmlFor={`${id}-shared`} className={LABEL}>
+                  {copy.sharedTags}
+                </label>
+                <input
+                  id={`${id}-shared`}
+                  ref={sharedTagsRef}
+                  type="text"
+                  value={sharedTags}
+                  onChange={(event) => setSharedTags(event.target.value)}
+                  placeholder={copy.tagsPlaceholder}
+                  aria-describedby={`${id}-shared-hint`}
+                  autoComplete="off"
+                  spellCheck={false}
+                  data-testid="quick-capture-shared-tags"
+                  className={`field-input min-w-0 text-[13px] ${TOUCH}`}
+                />
+                <p id={`${id}-shared-hint`} className={HINT}>
+                  {copy.sharedTagsHint}
+                </p>
+              </div>
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <label htmlFor={`${id}-shared-note`} className={LABEL}>
+                  {copy.sharedNote}
+                </label>
+                <textarea
+                  id={`${id}-shared-note`}
+                  value={sharedNote}
+                  onChange={(event) => setSharedNote(event.target.value)}
+                  maxLength={QUICK_CAPTURE_MAX_ITEM_NOTE_LENGTH}
+                  rows={2}
+                  data-testid="quick-capture-shared-note"
+                  className="field-input min-w-0 max-w-full flex-1 resize-y text-[13px]"
+                />
+              </div>
             </div>
           )}
 
@@ -583,7 +641,7 @@ export function QuickCaptureModal({
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <p
                 role="status"
-                data-testid="quick-capture-studio-status"
+                data-testid="quick-capture-status"
                 className="tabular m-0 min-w-0 text-[12.5px] text-[var(--ink-secondary)]"
               >
                 {rows.length > 0
@@ -614,7 +672,7 @@ export function QuickCaptureModal({
             )}
             {notices.length > 0 && (
               <ul
-                data-testid="quick-capture-studio-notices"
+                data-testid="quick-capture-notices"
                 className="m-0 flex min-w-0 list-none flex-col gap-1 rounded-[var(--radius-md)] bg-[var(--surface-subtle)] px-3 py-2 text-[12px] leading-[1.5] text-[var(--ink-secondary)]"
               >
                 {notices.map((notice) => (
@@ -625,7 +683,7 @@ export function QuickCaptureModal({
             {rows.length > 0 && (
               <ul
                 aria-label={copy.results}
-                data-testid="quick-capture-studio-list"
+                data-testid="quick-capture-list"
                 className="m-0 min-w-0 list-none rounded-[var(--radius-md)] border border-solid border-[var(--border)] px-1 py-0"
               >
                 {rows.slice(0, list.mounted).map((row) => {
@@ -654,7 +712,7 @@ export function QuickCaptureModal({
                     <button
                       type="button"
                       onClick={list.showMore}
-                      data-testid="quick-capture-studio-more"
+                      data-testid="quick-capture-more"
                       className={`btn-ghost ${TOUCH} ${FOCUS}`}
                     >
                       {copy.showMore(format(rows.length - list.mounted))}
@@ -664,7 +722,7 @@ export function QuickCaptureModal({
               </ul>
             )}
             {stats.skipped > 0 && (
-              <details className="min-w-0" data-testid="quick-capture-studio-skipped">
+              <details className="min-w-0" data-testid="quick-capture-skipped">
                 <summary
                   className={`flex cursor-pointer items-center text-[12.5px] text-[var(--ink-secondary)] ${TOUCH} ${FOCUS}`}
                 >
@@ -704,10 +762,10 @@ export function QuickCaptureModal({
               type="button"
               onClick={add}
               disabled={addable === 0}
-              data-testid="quick-capture-studio-add"
+              data-testid="quick-capture-add"
               className={`btn-primary tabular ${TOUCH} ${FOCUS}`}
             >
-              {(destination === "queue" ? copy.addToQueue : copy.addToLibrary)(format(addable))}
+              {addLabel(format(addable))}
             </button>
           </div>
         </div>

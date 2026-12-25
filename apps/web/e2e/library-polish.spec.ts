@@ -233,7 +233,7 @@ test("every control of the toolbar shows where the keyboard is", async ({ page }
     seen.push(stop.name);
   }
   expect(seen).toEqual(
-    expect.arrayContaining(["library-sort", "library-clear-filters", "library-organize-tags"]),
+    expect.arrayContaining(["library-organize", "library-sort", "library-clear-filters"]),
   );
 });
 

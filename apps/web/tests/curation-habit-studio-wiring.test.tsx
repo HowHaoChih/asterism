@@ -156,7 +156,7 @@ describe("the palette command", () => {
     expect(result.actions).toHaveLength(8);
     expect(result.studios.map((action) => action.id)).toContain("habit-studio");
     expect(result.studios.map((action) => action.id).indexOf("habit-studio")).toBeGreaterThan(
-      result.studios.map((action) => action.id).indexOf("shortcut-studio"),
+      result.studios.map((action) => action.id).indexOf("passport"),
     );
   });
 });

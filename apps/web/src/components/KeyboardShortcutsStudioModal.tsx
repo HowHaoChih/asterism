@@ -596,14 +596,14 @@ const SEEDS: readonly ShortcutSeed[] = [
     keysMac: ["⌘", "Enter"],
     keysOther: ["Ctrl", "Enter"],
     copy: {
-      "zh-TW": { label: "快速收錄", description: "在快速收錄對話框裡立刻收錄貼上的網址" },
-      "zh-CN": { label: "快速收录", description: "在快速收录对话框里立刻收录贴上的网址" },
+      "zh-TW": { label: "快速收錄", description: "在快速收錄裡加入勾選的專案" },
+      "zh-CN": { label: "快速收录", description: "在快速收录里加入勾选的项目" },
       en: {
         label: "Quick capture",
-        description: "Capture the pasted URL right away in the quick capture dialog",
+        description: "Add the ticked projects in Quick capture",
       },
-      ja: { label: "クイック追加", description: "クイック追加ダイアログで貼り付けた URL をすぐ追加" },
-      ko: { label: "빠른 추가", description: "빠른 추가 대화상자에서 붙여넣은 URL을 바로 추가" },
+      ja: { label: "クイック追加", description: "クイック追加でチェックしたプロジェクトを追加" },
+      ko: { label: "빠른 추가", description: "빠른 추가에서 선택한 저장소를 추가" },
     },
   },
   {

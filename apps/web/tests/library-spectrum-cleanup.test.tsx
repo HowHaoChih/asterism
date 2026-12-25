@@ -186,6 +186,7 @@ const tagsOf = (name: string) =>
 
 async function openStudio(props: Partial<Parameters<typeof Harness>[0]> = {}) {
   const view = show(props);
+  fireEvent.click(screen.getByTestId("library-organize"));
   fireEvent.click(screen.getByTestId("library-cleanup"));
   await screen.findByTestId("library-cleanup-dialog");
   // The pairs are compared in the background.
@@ -398,7 +399,7 @@ describe("Cleanup Studio", () => {
     expect(screen.queryByTestId("library-cleanup-dialog")).toBeNull();
     unmount();
     show({ readOnly: true });
-    expect(screen.getByTestId<HTMLButtonElement>("library-cleanup").disabled).toBe(true);
+    expect(screen.getByTestId<HTMLButtonElement>("library-organize").disabled).toBe(true);
   });
 });
 

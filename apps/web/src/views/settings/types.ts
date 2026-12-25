@@ -9,6 +9,8 @@ import type { LocalBridgeState } from "../../adapters/bridge";
 import type { DesktopRuntimeInfo } from "../../adapters/tauri";
 import type { AppearancePreferences, AppearanceTheme } from "../../lib/appearancePreferences";
 import type { createTranslator } from "../../i18n";
+import type { ListDensity } from "../../components/ListDensityToggle";
+import type { ThemePreference } from "../../lib/themePreference";
 import type { ImportJsonOutcome } from "../../store/useAsterism";
 import type { GistSyncActionResult } from "../../store/useStarManager";
 
@@ -19,6 +21,14 @@ export type Translator = ReturnType<typeof createTranslator>;
 /** One section's state: working, not set up, or failing. Drawn as the dot in the index. */
 export type SettingsHealth = "ok" | "off" | "error";
 
+/** The theme choice and the list density in use, which the app shell keeps. */
+export interface DisplayPreferences {
+  theme: ThemePreference;
+  onThemeChange: (next: ThemePreference) => void;
+  density: ListDensity;
+  onDensityChange: (next: ListDensity) => void;
+}
+
 export interface SettingsViewProps {
   state: AsterismState;
   locale: SupportedLocale;
@@ -27,6 +37,8 @@ export interface SettingsViewProps {
   /** The appearance studio renders only when both are provided. */
   appearance?: AppearancePreferences;
   onAppearanceChange?: (next: AppearancePreferences) => void;
+  /** The Preferences Pack also needs these. */
+  display?: DisplayPreferences;
   githubToken: string;
   llmApiKey: string;
   llmEnabled: boolean;

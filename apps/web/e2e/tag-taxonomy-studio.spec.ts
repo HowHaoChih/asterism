@@ -86,6 +86,7 @@ for (const width of [1440, 390]) {
       await addTag(page, 0, "dev-tools");
       await expectFits(page);
 
+      await page.getByTestId("library-organize").click();
       await page.getByTestId("library-organize-tags").click();
       const studio = page.getByTestId("tag-taxonomy-studio-dialog");
       await expect(studio).toBeVisible();
@@ -109,7 +110,7 @@ for (const width of [1440, 390]) {
 
       await page.keyboard.press("Escape");
       await expect(studio).toHaveCount(0);
-      await expect(page.getByTestId("library-organize-tags")).toBeFocused();
+      await expect(page.getByTestId("library-organize")).toBeFocused();
       const filter = page.getByRole("group", { name: "依標籤篩選專案" });
       await expect(filter.getByRole("button", { name: `#${topic}` })).toBeVisible();
       await expect(filter.getByRole("button", { name: `#${orphan}` })).toHaveCount(0);
