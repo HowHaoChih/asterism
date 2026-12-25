@@ -94,14 +94,26 @@ function NoteEditor({
       }}
       className="mt-3 space-y-2.5"
     >
-      <input
-        type="text"
-        value={noteDraft}
-        onChange={(event) => setNoteDraft(event.target.value)}
-        placeholder={tr("library.notePlaceholder")}
-        className="field-input text-[13px]"
-        autoFocus
-      />
+      {/* A one-line field would join the lines of a longer note, such as a template. */}
+      {/[\r\n]/.test(note) ? (
+        <textarea
+          value={noteDraft}
+          rows={8}
+          onChange={(event) => setNoteDraft(event.target.value)}
+          placeholder={tr("library.notePlaceholder")}
+          className="field-input block resize-y text-[13px]"
+          autoFocus
+        />
+      ) : (
+        <input
+          type="text"
+          value={noteDraft}
+          onChange={(event) => setNoteDraft(event.target.value)}
+          placeholder={tr("library.notePlaceholder")}
+          className="field-input text-[13px]"
+          autoFocus
+        />
+      )}
       <input
         type="text"
         value={tagsDraft}
