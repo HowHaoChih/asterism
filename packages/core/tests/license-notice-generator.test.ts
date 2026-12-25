@@ -12,6 +12,7 @@ import {
   SECRET_PLACEHOLDER,
   type LicenseNoticeProjectInput,
 } from "../src/index.ts";
+import { expectWithin } from "./timing.ts";
 
 /** Built from parts, so that no secret scanner mistakes the test for a leak. */
 const GITHUB_TOKEN = ["ghp", "_", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("");
@@ -469,24 +470,20 @@ describe("performance", () => {
   );
 
   it.each(LICENSE_NOTICE_FORMATS)("turns 5,000 projects into a %s file within 250 ms", (format) => {
-    // One undisturbed run is enough: the budget is about this code, not about a busy machine.
-    let best = Infinity;
-    for (let run = 0; run < 20 && best >= 250; run++) {
-      const started = performance.now();
-      const result = buildLicenseNotices(LARGE);
-      formatLicenseNotices(result, format, "en");
-      best = Math.min(best, performance.now() - started);
-      expect(result.summary.total).toBe(5000);
-    }
-    expect(best).toBeLessThan(250);
+    const { result } = expectWithin(250, () => {
+      const notices = buildLicenseNotices(LARGE);
+      formatLicenseNotices(notices, format, "en");
+      return notices;
+    });
+    expect(result.summary.total).toBe(5000);
   });
 
   it("stays fast on hostile text", () => {
-    const started = performance.now();
-    for (const unit of ["a", "a.", "://", "a@", "www.", "`", " OR ", " WITH ", "(", "-----BEGIN PRIVATE KEY-----"]) {
-      const value = unit.repeat(20_000 / unit.length);
-      both([project("a/b", value, { owner: value, description: value, homepage: value, dependencies: [{ name: value }] })]);
-    }
-    expect(performance.now() - started).toBeLessThan(3000);
+    expectWithin(3000, () => {
+      for (const unit of ["a", "a.", "://", "a@", "www.", "`", " OR ", " WITH ", "(", "-----BEGIN PRIVATE KEY-----"]) {
+        const value = unit.repeat(20_000 / unit.length);
+        both([project("a/b", value, { owner: value, description: value, homepage: value, dependencies: [{ name: value }] })]);
+      }
+    });
   });
 });

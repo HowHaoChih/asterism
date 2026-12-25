@@ -4,6 +4,7 @@ import {
   type ReleaseHighlightCategory,
   type ReleaseImpactInput,
 } from "../src/releaseImpact.ts";
+import { expectWithin } from "./timing.ts";
 
 const analyze = (input: Partial<ReleaseImpactInput> = {}) =>
   analyzeReleaseImpact({
@@ -306,9 +307,7 @@ describe("hostile input", () => {
     "|a", "\\", "CVE-2024-", "GHSA-abcd-", "drop a ", "not a b ", "Thanks @", "> ",
   ])("handles 120k characters of %j in time", (unit) => {
     const body = unit.repeat(Math.ceil(120_000 / unit.length));
-    const start = performance.now();
-    notes(body, { title: body });
-    expect(performance.now() - start).toBeLessThan(2_500);
+    expectWithin(2_500, () => notes(body, { title: body }));
   });
 
   it("is deterministic and does not change its input", () => {

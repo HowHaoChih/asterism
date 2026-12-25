@@ -9,6 +9,7 @@ import {
   parseDelimitedText,
   parseStarImport,
 } from "../src/starImporter.ts";
+import { expectWithin } from "./timing.ts";
 
 const ASTRAL_JSON = JSON.stringify([
   { full_name: "vercel/next.js", tags: ["react", "framework"], notes: "The web framework", collection: "Web" },
@@ -535,9 +536,9 @@ describe("damaged and large files", () => {
       { length: 9_000 },
       (_, i) => `<DT><A HREF="https://github.com/owner${i}/repo" ICON="${"x".repeat(300)}">r</A>`,
     );
-    const started = performance.now();
-    const result = parseStarImport(`<!DOCTYPE NETSCAPE-Bookmark-file-1><DL>${links.join("\n")}</DL>`);
+    const { result } = expectWithin(1_500, () =>
+      parseStarImport(`<!DOCTYPE NETSCAPE-Bookmark-file-1><DL>${links.join("\n")}</DL>`),
+    );
     expect(result.entries).toHaveLength(9_000);
-    expect(performance.now() - started).toBeLessThan(1_500);
   });
 });

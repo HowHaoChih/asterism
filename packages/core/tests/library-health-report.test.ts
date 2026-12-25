@@ -11,6 +11,7 @@ import {
   type LibraryHealthRepoInput,
   type LibraryHealthReport,
 } from "../src/libraryHealthReport.ts";
+import { expectWithin } from "./timing.ts";
 
 const NOW = new Date("2026-12-01T00:00:00Z");
 const DAY_MS = 86_400_000;
@@ -711,28 +712,13 @@ describe("computeLibraryHealthReport - performance", () => {
       license: index % 8 === 0 ? null : "MIT",
     }));
 
-    const runs: number[] = [];
-    for (let round = 0; round < 3; round += 1) {
-      const started = performance.now();
-      const report = computeLibraryHealthReport(entries, { referenceDate: NOW });
-      runs.push(performance.now() - started);
-      expect(report.totalRepos).toBe(5000);
-      expectNoBrokenNumbers(report);
-    }
-
-    const sorted = [...runs].sort((a, b) => a - b);
-    const median = sorted[Math.floor(sorted.length / 2)];
     // The CI gate is deliberately loose: it catches a quadratic regression,
-    // not a slow runner. The measured median is reported for the record.
-    expect(median).toBeLessThan(250);
+    // not a slow runner. The measured time is reported for the record.
+    const { result: report, ms } = expectWithin(250, () => computeLibraryHealthReport(entries, { referenceDate: NOW }));
+    expect(report.totalRepos).toBe(5000);
+    expectNoBrokenNumbers(report);
     // eslint-disable-next-line no-console
-    console.log(
-      "library health report: 5000 repos in " +
-        median.toFixed(2) +
-        " ms (runs: " +
-        runs.map((run) => run.toFixed(2)).join(", ") +
-        ")",
-    );
+    console.log("library health report: 5000 repos in " + ms.toFixed(2) + " ms");
   });
 });
 

@@ -15,6 +15,7 @@ import {
   type ContributionFilters,
   type ContributionRepo,
 } from "../src/index.ts";
+import { expectWithin } from "./timing.ts";
 
 const NOW = "2026-06-30T12:00:00.000Z";
 const daysAgo = (days: number) => new Date(Date.parse(NOW) - days * 86_400_000).toISOString();
@@ -354,17 +355,9 @@ describe("size", () => {
         ...label("good first issue", `area/module-${i % 300}`, "priority: high"),
       }),
     );
-    build(issues);
-    // The fastest of some runs, so that a busy machine does not fail the build.
-    let best = Infinity;
-    for (let run = 0; run < 15 && best >= 250; run += 1) {
-      const start = performance.now();
-      build(issues, { label: "goodFirst" });
-      best = Math.min(best, performance.now() - start);
-    }
+    expectWithin(250, () => build(issues, { label: "goodFirst" }));
     const report = build(issues);
     expect(report).toMatchObject({ totalCount: CONTRIBUTION_RADAR_MAX_ISSUES, truncated: true });
-    expect(best).toBeLessThan(250);
   });
 });
 

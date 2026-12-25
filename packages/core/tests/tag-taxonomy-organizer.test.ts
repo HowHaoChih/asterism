@@ -14,6 +14,7 @@ import {
   type TagTaxonomyReport,
   type TaxonomyRepoInput,
 } from "../src/tagTaxonomyOrganizer.ts";
+import { expectWithin } from "./timing.ts";
 
 function repo(
   fullName: string,
@@ -797,25 +798,11 @@ describe("tag taxonomy performance", () => {
 
   it("analyses 5,000 repositories with 200 tags each in well under a second", () => {
     const repos = buildLibrary(5000, 200);
-    // Three runs, so the number reflects the steady state of the engine
-    // instead of the very first call the JavaScript engine has to interpret.
-    const timings: number[] = [];
-    let report = analyzeTagTaxonomy(repos);
-    for (let i = 0; i < 3; i++) {
-      const started = performance.now();
-      report = analyzeTagTaxonomy(repos);
-      timings.push(performance.now() - started);
-    }
-    const sorted = [...timings].sort((a, b) => a - b);
-    const elapsed = sorted[Math.floor(sorted.length / 2)];
+    const { result: report, ms } = expectWithin(250, () => analyzeTagTaxonomy(repos));
 
     // eslint-disable-next-line no-console
-    console.log(
-      `[tag-taxonomy] 5,000 repos x 200 tags analysed in ${elapsed.toFixed(1)} ms ` +
-        `(runs: ${timings.map((t) => t.toFixed(1)).join(", ")} ms)`,
-    );
+    console.log(`[tag-taxonomy] 5,000 repos x 200 tags analysed in ${ms.toFixed(1)} ms`);
 
-    expect(elapsed).toBeLessThan(250);
     expect(report.totalRepos).toBe(5000);
     expect(report.distinctTagCount).toBe(110);
     expect(report.mergeSuggestions.length).toBe(10);

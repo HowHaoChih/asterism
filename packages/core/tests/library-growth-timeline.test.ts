@@ -9,6 +9,7 @@ import {
   type LibraryGrowthRange,
   type LibraryGrowthRepoInput,
 } from "../src/libraryGrowthTimeline.ts";
+import { expectWithin } from "./timing.ts";
 
 const NOW = "2026-12-24T12:00:00Z";
 let serial = 0;
@@ -301,14 +302,6 @@ it("handles 5,000 stars quickly", () => {
     topics: Array.from({ length: 20 }, (_, t) => `topic-${(i * 13 + t * 7) % 900}`),
     archived: i % 9 === 0,
   }));
-  // The fastest run, so that a busy machine does not fail the build.
-  const elapsed = Math.min(
-    ...[1, 2, 3].map(() => {
-      const started = performance.now();
-      formatLibraryGrowthSummary(compute(input, 24));
-      return performance.now() - started;
-    }),
-  );
+  expectWithin(250, () => formatLibraryGrowthSummary(compute(input, 24)));
   expect(compute(input, 24).datedRepos).toBe(5000);
-  expect(elapsed).toBeLessThan(250);
 });

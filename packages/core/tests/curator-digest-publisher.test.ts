@@ -21,6 +21,7 @@ import {
   type DigestRepoInput,
   type DigestReleaseInput,
 } from "../src/curatorDigestPublisher.ts";
+import { expectWithin } from "./timing.ts";
 
 /*
  * Fake credentials are assembled at runtime from fragments, so that no real-looking secret is
@@ -1220,14 +1221,14 @@ describe("performance", () => {
       };
     }
 
-    const started = Date.now();
-    const report = buildCuratorDigest({ repos, releases }, { now: NOW, windowDays: 30 });
-    renderCuratorDigest(report, "editorial_markdown");
-    renderCuratorDigest(report, "team_chat");
-    renderCuratorDigest(report, "plain_text");
-    const elapsed = Date.now() - started;
+    const { result: report } = expectWithin(250, () => {
+      const digest = buildCuratorDigest({ repos, releases }, { now: NOW, windowDays: 30 });
+      renderCuratorDigest(digest, "editorial_markdown");
+      renderCuratorDigest(digest, "team_chat");
+      renderCuratorDigest(digest, "plain_text");
+      return digest;
+    });
 
     expect(report.includedRepoCount).toBeGreaterThan(0);
-    expect(elapsed).toBeLessThanOrEqual(250);
   });
 });

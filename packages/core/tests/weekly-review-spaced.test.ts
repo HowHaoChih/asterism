@@ -15,6 +15,7 @@ import {
   type WeeklyReviewQueueInput,
   type WeeklyReviewSectionId,
 } from "../src/weeklyReviewPlanner.ts";
+import { expectWithin } from "./timing.ts";
 
 /** A Thursday; its week runs from 2026-12-21 to 2026-12-27. */
 const NOW = "2026-12-24T12:00:00Z";
@@ -338,16 +339,7 @@ it("plans 5,000 projects, all of them in spaced review, within 250 ms", () => {
     review(fullName, { level: i % 7, lastReviewedAt: daysAgo(i % 90), dueOn: i % 2 ? null : daysAgo((i % 60) - 30).slice(0, 10) }),
   );
   const queue = projects.map(({ fullName }) => queued(fullName));
-  // The best of a few runs, so that a busy machine does not decide.
-  const elapsed = Math.min(
-    ...Array.from({ length: 5 }, () => {
-      const started = performance.now();
-      plan({ projects, queue, spacedReviews });
-      return performance.now() - started;
-    }),
-  );
-  const result = plan({ projects, queue, spacedReviews });
+  const { result } = expectWithin(250, () => plan({ projects, queue, spacedReviews }));
   expect(section(result, "review")!.totalCandidates).toBeGreaterThan(1000);
   expect(section(result, "queue")).toBeUndefined();
-  expect(elapsed).toBeLessThan(250);
 });

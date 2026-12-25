@@ -20,6 +20,7 @@ import {
   type StarListsOptions,
   type StarListsPreview,
 } from "../src/index.ts";
+import { expectWithin } from "./timing.ts";
 
 const TOKEN = `ghp_${"a1B2c3D4".repeat(5)}`;
 
@@ -305,10 +306,8 @@ describe("limits", () => {
     ["spaces", `# a${" ".repeat(400_000)}b`],
     ["a long list name", JSON.stringify({ ["a -".repeat(400_000)]: ["o/a"] })],
   ])("stays fast on %s", (_name, input) => {
-    const start = performance.now();
-    parseStarLists(input);
     // Quadratic work on this size takes minutes, so a slow machine does not matter.
-    expect(performance.now() - start).toBeLessThan(5_000);
+    expectWithin(5_000, () => parseStarLists(input));
   });
 });
 

@@ -11,6 +11,7 @@ import {
   updateSavedView,
   type SavedLibraryView,
 } from "../src/savedViews.ts";
+import { expectWithin } from "./timing.ts";
 
 const NOW = Date.parse("2026-06-01T00:00:00Z");
 const ISO = "2026-06-01T00:00:00.000Z";
@@ -381,13 +382,19 @@ describe("suggestSmartViewsFromLibrary", () => {
 
   it("handles 5,000 repositories and 50 views quickly", () => {
     const base = library();
-    const items = Array.from({ length: 5000 }, (_, i) => ({
-      ...base[i % 40]!,
-      fullName: `o${i}/r${i}`,
-    }));
-    const start = performance.now();
-    countSavedViews(manyViews(50), items, NOW);
-    suggest(items);
-    expect(performance.now() - start).toBeLessThan(3000);
+    // The search caches the text of each item, so every run gets new ones.
+    const setup = () =>
+      Array.from({ length: 5000 }, (_, i) => ({
+        ...base[i % 40]!,
+        fullName: `o${i}/r${i}`,
+      }));
+    expectWithin(
+      3000,
+      (items) => {
+        countSavedViews(manyViews(50), items, NOW);
+        suggest(items);
+      },
+      { setup },
+    );
   });
 });

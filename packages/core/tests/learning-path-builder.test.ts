@@ -15,6 +15,7 @@ import {
   type LearningPathStageGroup,
   type TopicLearningPathReport,
 } from "../src/learningPathBuilder.ts";
+import { expectWithin } from "./timing.ts";
 
 /**
  * The fake credentials are assembled at runtime on purpose: a literal token in
@@ -842,26 +843,10 @@ describe("learning path builder: scale", () => {
         }),
       );
     }
-    // One warm up round, so the number reports the steady cost and not the
-    // cost of the first run through the interpreter.
-    buildTopicLearningPath(shelf, { now: NOW, locale: "zh-TW" });
-    const samples: number[] = [];
-    let report = buildTopicLearningPath(shelf, { now: NOW, locale: "zh-TW" });
-    for (let round = 0; round < 5; round++) {
-      const started = performance.now();
-      report = buildTopicLearningPath(shelf, { now: NOW, locale: "zh-TW" });
-      samples.push(performance.now() - started);
-    }
-    samples.sort((a, b) => a - b);
-    const elapsed = samples[Math.floor(samples.length / 2)];
-    console.log(
-      "2k learning path build: median " +
-        elapsed.toFixed(2) +
-        " ms (runs " +
-        samples.map((value) => value.toFixed(1)).join(", ") +
-        ")",
+    const { result: report, ms } = expectWithin(250, () =>
+      buildTopicLearningPath(shelf, { now: NOW, locale: "zh-TW" }),
     );
-    expect(elapsed).toBeLessThan(250);
+    console.log("2k learning path build: " + ms.toFixed(2) + " ms");
     expect(report.includedCount).toBeGreaterThan(0);
     expect(report.stages).toHaveLength(4);
   });

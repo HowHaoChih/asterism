@@ -16,6 +16,7 @@ import {
   type CurationRuleRepo,
 } from "../src/curationRules.ts";
 import { SUPPORTED_LOCALES } from "../src/i18n.ts";
+import { expectWithin } from "./timing.ts";
 
 const NOW = new Date("2026-12-23T00:00:00Z");
 const DAY_MS = 86_400_000;
@@ -244,9 +245,8 @@ describe("user text is never a pattern", () => {
 
   it("stays fast on input that makes backtracking patterns explode", () => {
     const description = `${"a".repeat(50_000)}!`;
-    const started = performance.now();
-    expect(matches({ keywordsAny: ["(a+)+$", "(a|aa)+$"] }, { description })).toBe(false);
-    expect(performance.now() - started).toBeLessThan(500);
+    const { result } = expectWithin(500, () => matches({ keywordsAny: ["(a+)+$", "(a|aa)+$"] }, { description }));
+    expect(result).toBe(false);
   });
 });
 
@@ -665,19 +665,8 @@ describe("5,000 repositories x 20 rules", () => {
     const context = { now: NOW, curatorCounts };
     expect(rules).toHaveLength(20);
 
-    const timings: number[] = [];
-    let preview = previewCurationRulesBatch([], rules, context);
-    for (let run = 0; run < 7; run++) {
-      const started = performance.now();
-      preview = previewCurationRulesBatch(repos, rules, context);
-      timings.push(performance.now() - started);
-    }
-    const cold = timings[0]!;
-    const median = [...timings].sort((a, b) => a - b)[3]!;
-    console.info(
-      `[curation-rules] 5,000 repos x 20 rules: cold ${cold.toFixed(1)} ms, median ${median.toFixed(1)} ms`,
-    );
-    expect(Math.max(...timings)).toBeLessThan(2_000);
+    const { result: preview, ms } = expectWithin(2_000, () => previewCurationRulesBatch(repos, rules, context));
+    console.info(`[curation-rules] 5,000 repos x 20 rules: ${ms.toFixed(1)} ms`);
 
     expect(preview.totalRepos).toBe(5_000);
     expect(preview.rules).toHaveLength(20);

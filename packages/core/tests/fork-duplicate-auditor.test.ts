@@ -9,6 +9,7 @@ import {
   type DuplicateAuditFinding,
   type ForkDuplicateAuditReport,
 } from "../src/forkDuplicateAuditor.ts";
+import { expectWithin } from "./timing.ts";
 
 /**
  * A credential-shaped string is assembled at run time, so the source file
@@ -964,28 +965,10 @@ describe("auditForkAndDuplicateStars: scale", () => {
     input.push(repo("site-a/project", { homepage: "https://example.com/tool" }));
     input.push(repo("site-b/project", { homepage: "https://example.com/tool" }));
 
-    const report = auditForkAndDuplicateStars(input);
+    const { result: report, ms } = expectWithin(250, () => auditForkAndDuplicateStars(input));
+    console.info("fork-duplicate-auditor: 5,000 repositories audited in " + ms.toFixed(1) + " ms");
     expect(report.totalReposScanned).toBe(5000);
     expect(report.findings.length).toBeGreaterThan(0);
-
-    // The middle of three runs, so one slow run on a busy machine does not
-    // fail the build. The measured time is reported either way.
-    const runs: number[] = [];
-    for (let index = 0; index < 3; index += 1) {
-      const started = performance.now();
-      auditForkAndDuplicateStars(input);
-      runs.push(performance.now() - started);
-    }
-    runs.sort((a, b) => a - b);
-    const median = runs[1]!;
-    console.info(
-      "fork-duplicate-auditor: 5,000 repositories audited in " +
-        median.toFixed(1) +
-        " ms (runs: " +
-        runs.map((run) => run.toFixed(1)).join(", ") +
-        ")",
-    );
-    expect(median).toBeLessThan(250);
   });
 
   it("keeps the findings of a large library deterministic", () => {

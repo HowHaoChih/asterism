@@ -14,6 +14,7 @@ import { LlmClient, LlmClientError } from "../src/llm.ts";
 import type { HttpPort, HttpRequest, HttpResponse } from "../src/ports.ts";
 import type { AgentBudget, EvidenceCitation, LlmConfig, Repo } from "../src/types.ts";
 import { buildWeeklyBriefDeterministic, renderWeeklyBriefMarkdown } from "../src/weeklyBrief.ts";
+import { expectWithin, expectWithinAsync } from "./timing.ts";
 
 /** What existing users have saved: the old 1024 output limit. */
 const CFG: LlmConfig = {
@@ -191,8 +192,12 @@ describe("time budget", () => {
   });
 
   it("synthesizes without tools after a tool used up its share of the time", async () => {
-    const { llm, sent } = mockLlm((turn) => (turn === 1 ? callTool() : say(ANSWER)));
-    const result = await run(llm, probe(() => wait(2_000)), { timeoutMs: 600 });
+    const { sent, result } = (
+      await expectWithinAsync(600, async () => {
+        const { llm, sent } = mockLlm((turn) => (turn === 1 ? callTool() : say(ANSWER)));
+        return { sent, result: await run(llm, probe(() => wait(2_000)), { timeoutMs: 600 }) };
+      })
+    ).result;
     expect(sent).toHaveLength(2);
     expect(sent[1].tools).toBeUndefined();
     expect(result).toMatchObject({ finalText: ANSWER, truncatedByBudget: true });
@@ -218,8 +223,12 @@ describe("time budget", () => {
   });
 
   it("synthesizes when a tool round hangs in a transport that ignores the abort signal", async () => {
-    const { llm, sent } = mockLlm((turn) => (turn === 1 ? hang() : say(ANSWER)));
-    const result = await run(llm, probe(), { timeoutMs: 600 });
+    const { sent, result } = (
+      await expectWithinAsync(600, async () => {
+        const { llm, sent } = mockLlm((turn) => (turn === 1 ? hang() : say(ANSWER)));
+        return { sent, result: await run(llm, probe(), { timeoutMs: 600 }) };
+      })
+    ).result;
     expect(sent).toHaveLength(2);
     expect(result.finalText).toBe(ANSWER);
     expect(result.durationMs).toBeLessThan(600);
@@ -234,9 +243,7 @@ describe("time budget", () => {
   });
 
   it("ends a run on a dead transport within the caller's budget and says why", async () => {
-    const startedAt = Date.now();
-    const brief = await triage(mockLlm(hang).llm, { timeoutMs: 300 });
-    expect(Date.now() - startedAt).toBeLessThan(1_000);
+    const { result: brief } = await expectWithinAsync(1_000, () => triage(mockLlm(hang).llm, { timeoutMs: 300 }));
     expect(brief.fallbackReason).toBe("budget_exhausted");
   });
 });
@@ -245,10 +252,11 @@ describe("permanent provider errors", () => {
   const RETIRED = "The model reasoner-1 is no longer available. (2069)";
 
   it("gives up on a retired model at once", async () => {
-    const { llm, sent, sleeps } = mockLlm(() => json({ error: { message: RETIRED } }, 404));
-    const startedAt = Date.now();
-    const brief = await triage(llm);
-    expect(Date.now() - startedAt).toBeLessThan(100);
+    const { result } = await expectWithinAsync(100, async () => {
+      const mock = mockLlm(() => json({ error: { message: RETIRED } }, 404));
+      return { ...mock, brief: await triage(mock.llm) };
+    });
+    const { sent, sleeps, brief } = result;
     expect(sent).toHaveLength(1);
     expect(sleeps).toEqual([]);
     expect(brief).toMatchObject({
@@ -367,12 +375,12 @@ describe("evidence excerpts", () => {
 
   it("stays fast on hostile input", () => {
     const n = 40_000;
-    const startedAt = Date.now();
-    for (const piece of ["[", "![", "](", "<a", "<!--", "`", "``a", "*a", "[a](", "[a][", "> ", "- ", "\\", "a_"]) {
-      cleanEvidenceExcerpt(piece.repeat(n), 220);
-      cleanEvidenceExcerpt(`${piece.repeat(n)}>)]`, 220);
-    }
-    expect(Date.now() - startedAt).toBeLessThan(5_000);
+    expectWithin(5_000, () => {
+      for (const piece of ["[", "![", "](", "<a", "<!--", "`", "``a", "*a", "[a](", "[a][", "> ", "- ", "\\", "a_"]) {
+        cleanEvidenceExcerpt(piece.repeat(n), 220);
+        cleanEvidenceExcerpt(`${piece.repeat(n)}>)]`, 220);
+      }
+    });
   });
 
   it("cleans README and issue text on the way into the evidence", async () => {

@@ -18,6 +18,7 @@ import {
   type SpacedReviewOptions,
   type SpacedReviewPlan,
 } from "../src/spacedReview.ts";
+import { expectWithin } from "./timing.ts";
 
 const NOW = "2026-12-24T12:00:00Z";
 const TODAY = "2026-12-24";
@@ -410,17 +411,11 @@ describe("the module", () => {
         hasNotes: i % 2 === 0,
       }),
     );
-    plan(items);
-    // The best of three: other work on the machine must not decide.
-    let best = Infinity;
-    let result = plan([]);
-    for (let i = 0; i < 3; i += 1) {
-      const start = performance.now();
-      result = plan(items);
-      formatSpacedReviewMarkdown(result);
-      best = Math.min(best, performance.now() - start);
-    }
-    expect(best).toBeLessThan(250);
+    const { result } = expectWithin(250, () => {
+      const reviewPlan = plan(items);
+      formatSpacedReviewMarkdown(reviewPlan);
+      return reviewPlan;
+    });
     expect(result.total).toBe(5_000);
     expect(entries(plan([...items].reverse())).map((e) => e.fullName)).toEqual(entries(result).map((e) => e.fullName));
   });

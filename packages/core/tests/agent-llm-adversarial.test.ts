@@ -16,6 +16,7 @@ import { SUPPORTED_LOCALES } from "../src/i18n.ts";
 import { cleanLlmText, LlmClient, LlmClientError } from "../src/llm.ts";
 import type { HttpPort, HttpRequest, HttpResponse } from "../src/ports.ts";
 import type { AgentBudget, EvidenceCitation, LlmConfig, LlmProtocol, LlmProviderPresetId, Repo } from "../src/types.ts";
+import { expectWithin, expectWithinAsync } from "./timing.ts";
 
 // ---------------------------------------------------------------- fixtures
 
@@ -97,19 +98,6 @@ const failure = async (work: Promise<unknown>): Promise<LlmClientError> => {
 const exposed = (err: Error): string =>
   [err.message, err.stack, String(err), JSON.stringify(err), JSON.stringify({ ...err }), String(err.cause ?? "")].join("\n");
 
-/**
- * Asserts that `work` can finish within `limitMs`. Test files run in parallel, so a slow run may
- * only mean a busy machine; it is repeated, unless it is far beyond the limit.
- */
-function expectWithin(limitMs: number, work: () => unknown): void {
-  let best = Infinity;
-  for (let i = 0; i < 20 && best >= limitMs && (i === 0 || best < 50 * limitMs); i++) {
-    const t0 = performance.now();
-    work();
-    best = Math.min(best, performance.now() - t0);
-  }
-  expect(best).toBeLessThan(limitMs);
-}
 /** Reading 400 KB takes under 20 ms when idle and seconds if it turns quadratic. */
 const LINEAR_400_KB_MS = 100;
 const fill = (unit: string, size: number) => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
@@ -351,9 +339,7 @@ describe("LLM client: malformed bodies", () => {
   it("classifies a 5 MB error page quickly and keeps the message short", async () => {
     const page = `<html>${fill("Bearer sk-aaaaaaaa <p>model</p> ", 5_000_000)}`;
     const { llm } = client("OpenAI Chat", () => raw(page, 500), { maxRetries: 0 });
-    const t0 = performance.now();
-    const err = await failure(llm.complete(ASK));
-    expect(performance.now() - t0).toBeLessThan(500);
+    const { result: err } = await expectWithinAsync(500, () => failure(llm.complete(ASK)));
     expect(err.message.length).toBeLessThan(300);
   });
 
@@ -638,14 +624,14 @@ describe("README and issue text: hostile Markdown", () => {
 
   it.each(ATTACKS)("a 2 MB README of %j is cleaned in linear time and clamped", (unit) => {
     const readme = `# Why\n${fill(unit, 2_000_000)}x`;
-    const t0 = performance.now();
-    // These two run the other two on the whole text.
-    expect(excerptReadme(readme).length).toBeLessThanOrEqual(AGENT_README_MAX_CHARS + 5);
-    expect(extractMotivation(readme).length).toBeLessThanOrEqual(220);
-    expect(compressReadme(readme.slice(0, 50_000)).length).toBeLessThanOrEqual(AGENT_README_MAX_CHARS);
-    expect(cleanEvidenceExcerpt(readme.slice(0, 50_000), 220).length).toBeLessThanOrEqual(220);
     // Quadratic behaviour takes minutes at this size; the bound only leaves room for a busy machine.
-    expect(performance.now() - t0).toBeLessThan(6_000);
+    expectWithin(6_000, () => {
+      // These two run the other two on the whole text.
+      expect(excerptReadme(readme).length).toBeLessThanOrEqual(AGENT_README_MAX_CHARS + 5);
+      expect(extractMotivation(readme).length).toBeLessThanOrEqual(220);
+      expect(compressReadme(readme.slice(0, 50_000)).length).toBeLessThanOrEqual(AGENT_README_MAX_CHARS);
+      expect(cleanEvidenceExcerpt(readme.slice(0, 50_000), 220).length).toBeLessThanOrEqual(220);
+    });
   });
 
   it("hides what GitHub hides: an unclosed comment never reaches the model", () => {
@@ -750,9 +736,8 @@ describe("README and issue text: hostile Markdown", () => {
   it("search_user_library stays fast with absurd keywords", async () => {
     const library = Array.from({ length: 2_000 }, (_, i): Repo => ({ ...REPO, fullName: `me/r${i}` }));
     const { tool } = triageTool("search_user_library", { userLibraryRepos: library });
-    const t0 = performance.now();
-    await tool.execute({ keywords: [`${".".repeat(200_000)}x`, "ab ".repeat(100_000), ...Array.from({ length: 5_000 }, (_, i) => `k${i}`)] });
-    expect(performance.now() - t0).toBeLessThan(1_500);
+    const keywords = [`${".".repeat(200_000)}x`, "ab ".repeat(100_000), ...Array.from({ length: 5_000 }, (_, i) => `k${i}`)];
+    await expectWithinAsync(1_500, () => tool.execute({ keywords }));
   });
 });
 
@@ -965,9 +950,7 @@ describe("triage: hostile answers and degraded briefs", () => {
       communityBuzz: Array.from({ length: 20_000 }, (_, i) => `Thread number ${i}`),
       verdict: "worth_checking",
     };
-    const t0 = performance.now();
-    const brief = await triage(() => say(JSON.stringify(huge)));
-    expect(performance.now() - t0).toBeLessThan(1_500);
+    const { result: brief } = await expectWithinAsync(1_500, () => triage(() => say(JSON.stringify(huge))));
     expect(brief.mode).toBe("agent");
     expect(brief.highlights).toHaveLength(3);
     expect(brief.communityBuzz).toHaveLength(3);

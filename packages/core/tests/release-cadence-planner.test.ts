@@ -7,6 +7,7 @@ import {
   type RepoReleaseSeriesInput,
   type WeeklyUpgradeBriefReport,
 } from "../src/releaseCadencePlanner.ts";
+import { expectWithin } from "./timing.ts";
 
 const NOW = new Date("2026-06-01T00:00:00.000Z");
 const DAY = 86_400_000;
@@ -837,12 +838,9 @@ describe("performance", () => {
     expect(repos).toHaveLength(2000);
     expect(repos.reduce((sum, item) => sum + item.releases.length, 0)).toBe(10000);
 
-    const started = performance.now();
-    const report = analyzeReleaseCadence(repos, { locale: "en", now: NOW });
-    const elapsed = performance.now() - started;
+    const { result: report, ms } = expectWithin(250, () => analyzeReleaseCadence(repos, { locale: "en", now: NOW }));
 
-    console.log(`release cadence: 2000 repositories / 10000 releases in ${elapsed.toFixed(1)} ms`);
+    console.log(`release cadence: 2000 repositories / 10000 releases in ${ms.toFixed(1)} ms`);
     expect(report.totalRepos).toBe(2000);
-    expect(elapsed).toBeLessThan(250);
   });
 });

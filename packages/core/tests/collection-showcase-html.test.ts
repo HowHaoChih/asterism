@@ -14,6 +14,7 @@ import {
   type CollectionShowcaseHtmlOptions,
   type ShowcaseRepoInput,
 } from "../src/collectionShowcaseHtml.ts";
+import { expectWithin } from "./timing.ts";
 
 /* ------------------------------------------------------------------ *
  * Fixtures
@@ -737,12 +738,9 @@ describe("buildCollectionShowcaseHtml - performance", () => {
         whySelected: "Worth a look for a systems reader.",
       }),
     );
-    const started = performance.now();
-    const result = build(repos);
-    const elapsed = performance.now() - started;
+    const { result } = expectWithin(200, () => build(repos));
     expect(result.repoCount).toBe(MAX_SHOWCASE_HTML_REPOS);
     expect(result.truncated).toBe(false);
-    expect(elapsed).toBeLessThan(200);
   });
 
   it("renders 500 repositories again within the same budget", () => {
@@ -750,9 +748,6 @@ describe("buildCollectionShowcaseHtml - performance", () => {
       fullName: "owner/repo-" + index,
       description: "Description " + index,
     }));
-    const started = performance.now();
-    build(repos);
-    const elapsed = performance.now() - started;
-    expect(elapsed).toBeLessThan(200);
+    expectWithin(200, () => build(repos));
   });
 });

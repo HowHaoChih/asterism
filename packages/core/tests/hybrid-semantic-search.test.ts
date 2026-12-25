@@ -5,6 +5,7 @@ import {
   type LibrarySearchItem,
   type LibrarySearchOptions,
 } from "../src/librarySearch.ts";
+import { expectFastest, timeOnce } from "./timing.ts";
 
 function item(fullName: string, description: string, extra: Partial<LibrarySearchItem> = {}): LibrarySearchItem {
   return { fullName, description, language: "", stars: 100, topics: [], ...extra };
@@ -246,36 +247,23 @@ describe("5,000 stars", () => {
       }),
     );
   };
-  const time = (run: () => void) => {
-    const start = performance.now();
-    run();
-    return performance.now() - start;
-  };
   const report: string[] = [];
   afterAll(() => console.info(`5k semantic\n${report.join("\n")}`));
 
-  /** Fastest of several runs: the cost of the work, not of a busy machine. */
-  function measure(label: string, run: (items: LibrarySearchItem[]) => void) {
-    const cold: number[] = [];
+  /** Times one round on new items, so that the first call finds no cached features. */
+  function round(run: (items: LibrarySearchItem[]) => void) {
+    const items = library();
+    const quarter = library(1_250);
+    const cold = timeOnce(() => run(items));
+    run(quarter);
     const warm: number[] = [];
     const warmQuarter: number[] = [];
-    for (let i = 0; i < 3; i++) {
-      const items = library();
-      const quarter = library(1_250);
-      cold.push(time(() => run(items)));
-      run(quarter);
-      // Alternating the sizes exposes both to the same load.
-      for (let j = 0; j < 5; j++) {
-        warm.push(time(() => run(items)));
-        warmQuarter.push(time(() => run(quarter)));
-      }
+    // Alternating the sizes exposes both to the same load.
+    for (let i = 0; i < 5; i++) {
+      warm.push(timeOnce(() => run(items)));
+      warmQuarter.push(timeOnce(() => run(quarter)));
     }
-    const result = { cold: Math.min(...cold), warm: Math.min(...warm), warmQuarter: Math.min(...warmQuarter) };
-    report.push(
-      `${label}: cold ${cold.map((ms) => ms.toFixed(1)).join("/")} ms, warm ${result.warm.toFixed(1)} ms, ` +
-        `warm at a quarter of the size ${result.warmQuarter.toFixed(1)} ms`,
-    );
-    return result;
+    return { cold, warm: Math.min(...warm), warmQuarter: Math.min(...warmQuarter) };
   }
 
   /**
@@ -283,27 +271,33 @@ describe("5,000 stars", () => {
    * machine. The two comparisons hold at any load: a repeated call must profit from the cached
    * features, and four times the stars must cost about four times as much, not sixteen.
    */
-  function expectFast({ cold, warm, warmQuarter }: ReturnType<typeof measure>) {
-    expect(warm).toBeLessThan(200);
-    expect(warm).toBeLessThan(cold / 2);
-    expect(warm / warmQuarter).toBeLessThan(10);
-    // The first call also reads every description; many times the measured value.
-    expect(cold).toBeLessThan(1_500);
+  function expectFast(label: string, run: (items: LibrarySearchItem[]) => void) {
+    const { cold, warm, warmQuarter } = expectFastest(
+      () => round(run),
+      ({ cold, warm, warmQuarter }) => {
+        expect(warm).toBeLessThan(200);
+        expect(warm).toBeLessThan(cold / 2);
+        expect(warm / warmQuarter).toBeLessThan(10);
+        // The first call also reads every description, which takes about half a second.
+        expect(cold).toBeLessThan(1_500);
+      },
+      { minRounds: 3, maxTotalMs: 40_000 },
+    );
+    report.push(
+      `${label}: cold ${cold.toFixed(1)} ms, warm ${warm.toFixed(1)} ms, ` +
+        `warm at a quarter of the size ${warmQuarter.toFixed(1)} ms`,
+    );
   }
 
-  it("finds similar repos quickly and in linear time", () => {
-    expectFast(
-      measure("findSimilarStarredRepos", (items) => {
-        expect(findSimilarStarredRepos(items[42]!.fullName, items)).toHaveLength(5);
-      }),
-    );
+  it("finds similar repos quickly and in linear time", { timeout: 60_000 }, () => {
+    expectFast("findSimilarStarredRepos", (items) => {
+      expect(findSimilarStarredRepos(items[42]!.fullName, items)).toHaveLength(5);
+    });
   });
 
-  it("answers a concept query quickly and in linear time", () => {
-    expectFast(
-      measure("semantic search", (items) => {
-        expect(search("vector database", {}, items).length).toBeGreaterThan(0);
-      }),
-    );
+  it("answers a concept query quickly and in linear time", { timeout: 60_000 }, () => {
+    expectFast("semantic search", (items) => {
+      expect(search("vector database", {}, items).length).toBeGreaterThan(0);
+    });
   });
 });

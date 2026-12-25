@@ -11,6 +11,7 @@ import {
 import { LlmClient, LlmClientError, type ChatCompletionResult, type ChatMessage } from "../src/llm.ts";
 import type { HttpRequest } from "../src/ports.ts";
 import type { Repo } from "../src/types.ts";
+import { expectWithin } from "./timing.ts";
 
 function repo(fullName: string, description = "", topics: string[] = [], language = ""): Repo {
   return {
@@ -208,15 +209,10 @@ describe("autoTagReposBatchHeuristic", () => {
       const [description, topics, language] = kinds[i % kinds.length]!;
       return repo(`owner${i}/project-${i}`, `${description} (${i})`, [...topics, `topic-${i % 200}`], language);
     });
-    // Best of several runs: measures the algorithm, not JIT warm-up or a busy CI host.
-    let best = Infinity;
-    for (let i = 0; i < 60 && best >= 200; i++) {
-      const start = performance.now();
-      const result = autoTagReposBatchHeuristic(repos, { existingVocabulary: ["LLM", "Obsidian", "go"] });
-      best = Math.min(best, performance.now() - start);
-      expect(result.newlyTaggedCount).toBe(1000);
-    }
-    expect(best).toBeLessThan(200);
+    const { result } = expectWithin(200, () =>
+      autoTagReposBatchHeuristic(repos, { existingVocabulary: ["LLM", "Obsidian", "go"] }),
+    );
+    expect(result.newlyTaggedCount).toBe(1000);
   });
 });
 

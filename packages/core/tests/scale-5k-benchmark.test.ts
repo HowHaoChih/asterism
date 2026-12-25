@@ -21,6 +21,7 @@ import {
 } from "../src/signals.ts";
 import { auditStarLibraryHealth } from "../src/starHealth.ts";
 import type { Repo, StarEvent, Tastemaker } from "../src/types.ts";
+import { expectWithinAsync } from "./timing.ts";
 
 const REPO_COUNT = 5_000;
 const EVENT_COUNT = 15_000;
@@ -28,7 +29,6 @@ const CURATOR_COUNT = 40;
 const ME = "me";
 const DAY_MS = 86_400_000;
 const NOW = new Date("2026-12-18T00:00:00Z");
-const WARM_RUNS = 5;
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -130,28 +130,22 @@ async function measure<I, R>(
   makeInput: () => I,
   run: (input: I) => R | Promise<R>,
 ): Promise<R> {
-  const input = makeInput();
-  const heap = process.memoryUsage().heapUsed;
-  const coldStart = performance.now();
-  const result = await run(input);
-  const cold = performance.now() - coldStart;
-  const bytes = allocated(heap);
-  const warm: number[] = [];
-  for (let i = 0; i < WARM_RUNS; i += 1) {
-    const start = performance.now();
-    await run(input);
-    warm.push(performance.now() - start);
-  }
-  warm.sort((a, b) => a - b);
-  const median = warm[Math.floor(WARM_RUNS / 2)]!;
+  const { result: first, ms: cold } = await expectWithinAsync(
+    limitMs,
+    async (input) => {
+      const heap = process.memoryUsage().heapUsed;
+      const result = await run(input);
+      return { input, result, bytes: allocated(heap) };
+    },
+    { setup: makeInput },
+  );
+  const { input, result, bytes } = first;
+  const { ms: warm } = await expectWithinAsync(limitMs / 2, async () => run(input));
   report.push(
-    `${label.padEnd(34)} cold ${cold.toFixed(1).padStart(7)} ms   warm ${median.toFixed(1).padStart(7)} ms   heap ${
+    `${label.padEnd(34)} cold ${cold.toFixed(1).padStart(7)} ms   warm ${warm.toFixed(1).padStart(7)} ms   heap ${
       bytes === null ? "(gc)" : `${(bytes / 1_048_576).toFixed(1)} MB`
     }`,
   );
-  expect(cold).toBeLessThan(limitMs);
-  // The fastest run, so that a busy machine does not fail the build.
-  expect(warm[0]).toBeLessThan(limitMs / 2);
   return result;
 }
 

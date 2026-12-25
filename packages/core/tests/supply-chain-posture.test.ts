@@ -27,6 +27,7 @@ import {
   type SupplyChainRepoInput,
 } from "../src/supplyChainPosture.ts";
 import { assessLicense } from "../src/licenseAdvisor.ts";
+import { expectWithin } from "./timing.ts";
 
 const NOW = "2026-06-01T00:00:00.000Z";
 const RECENT = "2026-05-20T00:00:00.000Z";
@@ -788,19 +789,10 @@ describe("壓測：5,000 個專案", () => {
 
   it("5,000 個專案的批次評估在毫秒級完成", () => {
     const inputs = buildRepos(5000);
-    // 取三次中最快的一次：其他測試同時占用 CPU 時，量到的是排程而不是引擎本身。
-    let elapsed = Number.POSITIVE_INFINITY;
-    let batch = evaluateSupplyChainBatch(inputs, { now: NOW });
-    for (let round = 0; round < 3; round += 1) {
-      const started = performance.now();
-      batch = evaluateSupplyChainBatch(inputs, { now: NOW });
-      const roundElapsed = performance.now() - started;
-      if (roundElapsed < elapsed) elapsed = roundElapsed;
-    }
-    console.log("supply-chain-posture: 5,000 repos evaluated in " + elapsed.toFixed(2) + " ms");
+    const { result: batch, ms } = expectWithin(250, () => evaluateSupplyChainBatch(inputs, { now: NOW }));
+    console.log("supply-chain-posture: 5,000 repos evaluated in " + ms.toFixed(2) + " ms");
     expect(batch.totalRepos).toBe(5000);
     expect(batch.reports).toHaveLength(5000);
-    expect(elapsed).toBeLessThan(250);
   });
 
   it("5,000 個專案的評估結果是確定性的", () => {

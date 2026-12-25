@@ -16,6 +16,7 @@ import {
   type LibrarySnapshotRepoInput,
   type StarLibraryChangelogReport,
 } from "../src/starLibraryChangelog.ts";
+import { expectWithin } from "./timing.ts";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -952,24 +953,16 @@ describe("star library changelog: performance", () => {
   it("compares 5,000 against 5,000 repositories within milliseconds", () => {
     const previous = largeSnapshot(0);
     const current = largeSnapshot(900, true);
-    const run = () => buildStarLibraryChangelog(previous, current, { comparedAt: FIXED_AT });
-    // The fastest run, so that a busy machine does not fail the build.
-    const elapsed = Math.min(
-      ...[1, 2, 3].map(() => {
-        const started = performance.now();
-        run();
-        return performance.now() - started;
-      }),
+    const { result: report, ms } = expectWithin(250, () =>
+      buildStarLibraryChangelog(previous, current, { comparedAt: FIXED_AT }),
     );
-    const report = run();
     console.log(
       "star library changelog: 5k vs 5k comparison took " +
-        elapsed.toFixed(2) +
+        ms.toFixed(2) +
         " ms",
     );
     expect(report.previousCount).toBe(REPO_COUNT);
     expect(report.currentCount).toBe(REPO_COUNT);
-    expect(elapsed).toBeLessThan(250);
   });
 
   it("keeps the surge list bounded at scale", () => {

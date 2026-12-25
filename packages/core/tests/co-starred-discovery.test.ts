@@ -6,6 +6,7 @@ import {
   type CoStarredDiscoveryReport,
   type ConvergenceGemResult,
 } from "../src/coStarredDiscovery.ts";
+import { expectWithin } from "./timing.ts";
 
 const NOW = new Date("2026-06-01T00:00:00.000Z");
 const NOW_MS = NOW.getTime();
@@ -730,14 +731,11 @@ describe("discoverCrossCommunityGems: scale", () => {
         starredAt: daysAgo(index % 120),
       });
     }
-    const started = performance.now();
-    const report = run(events);
-    const elapsed = performance.now() - started;
-    console.log("5k events scanned in " + elapsed.toFixed(2) + " ms");
+    // A regression guard, not a benchmark: shared CI runners are several times slower.
+    const { result: report, ms } = expectWithin(1000, () => run(events));
+    console.log("5k events scanned in " + ms.toFixed(2) + " ms");
     expect(report.totalEventsScanned).toBe(5000);
     expect(report.uniqueReposEvaluated).toBe(500);
-    // A regression guard, not a benchmark: shared CI runners are several times slower.
-    expect(elapsed).toBeLessThan(1000);
   });
 
   it("keeps the result deterministic at scale", () => {

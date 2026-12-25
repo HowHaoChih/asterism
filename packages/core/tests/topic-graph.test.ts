@@ -4,6 +4,7 @@ import {
   type TopicGalaxyGraph,
   type TopicGraphRepoInput,
 } from "../src/topicGraph.ts";
+import { expectWithin } from "./timing.ts";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -348,12 +349,7 @@ describe("determinism and speed", () => {
 
   it("handles 5,000 repositories within the CI limit", () => {
     const input = library(5000);
-    const runs = Array.from({ length: 5 }, () => {
-      const start = performance.now();
-      buildTopicGalaxyGraph(input);
-      return performance.now() - start;
-    });
-    console.info(`topic galaxy, 5,000 repositories: ${runs.map((ms) => ms.toFixed(1)).join(", ")} ms`);
-    expect(Math.max(...runs)).toBeLessThan(1000);
+    const { ms } = expectWithin(1000, () => buildTopicGalaxyGraph(input));
+    console.info(`topic galaxy, 5,000 repositories: ${ms.toFixed(1)} ms`);
   });
 });

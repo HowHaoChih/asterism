@@ -12,6 +12,7 @@ import {
 import type { HttpPort, HttpRequest, HttpResponse } from "../src/ports.ts";
 import { buildCorpusIdf } from "../src/signals.ts";
 import type { Repo } from "../src/types.ts";
+import { expectWithin } from "./timing.ts";
 
 function repo(fullName: string, description: string, language = "", topics: string[] = [], stars = 100): Repo {
   return {
@@ -325,10 +326,10 @@ describe("performance with 500 repos", () => {
   );
 
   it("finds and clusters quickly, without crossing categories", () => {
-    const started = performance.now();
-    const similar = findSimilarRepos("org0/proj0", many, { topK: 10 });
-    const clusters = clusterSimilarRepos(many);
-    expect(performance.now() - started).toBeLessThan(4_000);
+    const { similar, clusters } = expectWithin(4_000, () => ({
+      similar: findSimilarRepos("org0/proj0", many, { topK: 10 }),
+      clusters: clusterSimilarRepos(many),
+    })).result;
 
     const categoryOf = (name: string) => Number(name.split("proj")[1]) % 5;
     expect(similar).toHaveLength(10);
@@ -341,9 +342,7 @@ describe("performance with 500 repos", () => {
 
   it("stays bounded when every repo shares the same terms", () => {
     const same = record(...Array.from({ length: 500 }, (_, i) => repo(`o${i}/clone`, "terminal emulator gpu")));
-    const started = performance.now();
-    const clusters = clusterSimilarRepos(same);
-    expect(performance.now() - started).toBeLessThan(4_000);
+    const { result: clusters } = expectWithin(4_000, () => clusterSimilarRepos(same));
     expect(clusters.flatMap((c) => c.repos)).toHaveLength(500);
   });
 });

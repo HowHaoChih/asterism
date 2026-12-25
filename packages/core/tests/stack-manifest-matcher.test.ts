@@ -9,6 +9,7 @@ import {
   parseStackManifest,
   type StackStarredRepoInput,
 } from "../src/stackManifestMatcher.ts";
+import { expectWithin } from "./timing.ts";
 
 const SOURCE = readFileSync(
   fileURLToPath(new URL("../src/stackManifestMatcher.ts", import.meta.url)),
@@ -737,22 +738,14 @@ describe("performance", () => {
       starred.push({ fullName: `vendor-${i}/pkg-${i}`, stars: 1000 - i });
     }
 
-    const run = () => matchManifestAgainstLibrary(content, starred, { filenameHint: "package.json" });
-    // The fastest run, so that a busy machine does not fail the build.
-    const elapsed = Math.min(
-      ...[1, 2, 3].map(() => {
-        const started = performance.now();
-        run();
-        return performance.now() - started;
-      }),
+    const { result: report, ms } = expectWithin(250, () =>
+      matchManifestAgainstLibrary(content, starred, { filenameHint: "package.json" }),
     );
-    const report = run();
 
     expect(report.totalDependencies).toBe(500);
     expect(report.matchedInLibrary).toHaveLength(100);
     expect(report.untrackedDependencies).toHaveLength(400);
     expect(report.coveragePercent).toBe(20);
-    expect(elapsed).toBeLessThan(250);
-    console.log(`[stack-manifest-matcher] 500 dependencies x 5000 repos took ${elapsed.toFixed(2)} ms`);
+    console.log(`[stack-manifest-matcher] 500 dependencies x 5000 repos took ${ms.toFixed(2)} ms`);
   });
 });

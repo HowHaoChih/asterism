@@ -5,6 +5,7 @@ import {
   type BackupDoctorReport,
   type NormalizedBackupArchive,
 } from "../src/backupArchiveDoctor.ts";
+import { expectWithin } from "./timing.ts";
 
 /**
  * The fake credentials below are assembled at runtime on purpose: a literal
@@ -739,16 +740,13 @@ describe("backup archive doctor", () => {
         repos,
       });
 
-      const started = performance.now();
-      const report = diagnoseAndRepairBackupArchive(json, { locale: "en" });
-      const elapsed = performance.now() - started;
+      // A regression guard, not a benchmark: shared CI runners are several times slower.
+      const { result: report, ms } = expectWithin(1000, () => diagnoseAndRepairBackupArchive(json, { locale: "en" }));
 
-      console.log(`five thousand repository archive: ${elapsed.toFixed(1)} ms`);
+      console.log(`five thousand repository archive: ${ms.toFixed(1)} ms`);
 
       expect(report.stats.recoveredRepos).toBe(5000);
       expect(report.healthScore).toBe(100);
-      // A regression guard, not a benchmark: shared CI runners are several times slower.
-      expect(elapsed).toBeLessThan(1000);
     });
   });
 

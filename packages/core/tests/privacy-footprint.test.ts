@@ -17,6 +17,7 @@ import {
   type FootprintInput,
   type FootprintMetric,
 } from "../src/index.ts";
+import { expectWithin } from "./timing.ts";
 
 const LOCALES = ["zh-TW", "zh-CN", "en", "ja", "ko"] as const;
 const measuredAt = Date.parse("2026-12-24T10:42:31Z");
@@ -382,11 +383,12 @@ it("handles 5,000 measurements and a library of 5,000 projects quickly", () => {
       { fullName: `owner-${i}/project-${i}`, description: `專案 ${i} `.repeat(12), topics: ["cli", "rust"], stars: i },
     ]),
   );
-  const start = performance.now();
-  const bytes = estimateJsonBytes(repos)!;
-  const report = build({ metrics: [...metrics, { category: "library", items: 5000, bytes }] });
-  formatFootprintSummary(report);
-  expect(performance.now() - start).toBeLessThan(250);
+  const { result: report } = expectWithin(250, () => {
+    const bytes = estimateJsonBytes(repos)!;
+    const footprint = build({ metrics: [...metrics, { category: "library", items: 5000, bytes }] });
+    formatFootprintSummary(footprint);
+    return footprint;
+  });
   expect(report.categories).toHaveLength(FOOTPRINT_CATEGORIES.length);
   expect(report.totalItems).toBe((4999 * 5000) / 2 + 5000);
 });

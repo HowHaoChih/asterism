@@ -4,6 +4,7 @@ import {
   type TopicSignalEventInput,
   type TopicTrendWindowDays,
 } from "../src/topicTrends.ts";
+import { expectWithin } from "./timing.ts";
 
 const REF = "2026-12-24T12:00:00.000Z";
 const REF_MS = Date.parse(REF);
@@ -353,16 +354,9 @@ describe("report", () => {
 
   it("handles 5,000 events in under 80 ms", () => {
     const events = bulk(5000);
-    // The fastest run is the one other processes disturbed least.
-    let best = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < 12; i += 1) {
-      const from = performance.now();
-      const { rows } = run(events, 90);
-      best = Math.min(best, performance.now() - from);
-      expect(rows).toHaveLength(40);
-    }
-    console.info(`[topic-trends] 5,000 events: ${best.toFixed(2)} ms`);
-    expect(best).toBeLessThan(80);
+    const { result, ms } = expectWithin(80, () => run(events, 90));
+    expect(result.rows).toHaveLength(40);
+    console.info(`[topic-trends] 5,000 events: ${ms.toFixed(2)} ms`);
   });
 });
 

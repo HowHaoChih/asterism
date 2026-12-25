@@ -16,6 +16,7 @@ import {
   type ContributionBlueprintFactorId,
   type ContributionBlueprintInput,
 } from "../src/contributionBlueprint.ts";
+import { expectWithin } from "./timing.ts";
 
 const NOW = "2026-12-16T12:00:00Z";
 const DAY = 86_400_000;
@@ -325,15 +326,8 @@ describe("many repositories", () => {
         archived: i % 50 === 0,
       }),
     );
-    // The best of several runs, so that a busy machine does not decide the result.
-    let best = Infinity;
-    for (let run = 0; run < 8 && best >= 250; run += 1) {
-      const start = performance.now();
-      const { items, skipped } = buildContributionBlueprints(many, { now: NOW });
-      best = Math.min(best, performance.now() - start);
-      expect([items.length, skipped.duplicate]).toEqual([4900, 100]);
-    }
-    expect(best).toBeLessThan(250);
+    const { items, skipped } = expectWithin(250, () => buildContributionBlueprints(many, { now: NOW })).result;
+    expect([items.length, skipped.duplicate]).toEqual([4900, 100]);
   });
 });
 

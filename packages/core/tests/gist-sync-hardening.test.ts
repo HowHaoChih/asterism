@@ -17,6 +17,7 @@ import {
   type GistSyncSource,
 } from "../src/gistSync.ts";
 import type { HttpResponse } from "../src/ports.ts";
+import { expectFastest, expectWithin, expectWithinAsync, timeOnce } from "./timing.ts";
 
 const T0 = "1970-01-01T00:00:00.000Z";
 const T1 = "2026-01-01T00:00:00.000Z";
@@ -780,40 +781,45 @@ describe("scale", () => {
     };
   }
 
-  function measure(size: number) {
+  /** Merges the libraries of two devices with this many stars each. */
+  function merger(size: number) {
     const a = build(library(size, 0, "A", T1));
     const b = wire(build(library(size, size / 2, "B", T2)));
-    mergeGistSyncPayload(a, b); // warm-up
-    const start = performance.now();
-    const { payload, diff } = mergeGistSyncPayload(a, b);
-    return { payload, diff, ms: performance.now() - start };
+    return () => mergeGistSyncPayload(a, b);
   }
 
   it("merges two libraries of 5,000 stars in linear time and loses nothing", () => {
-    const { payload, diff, ms } = measure(5000);
-    const quadruple = measure(20_000).ms;
-    console.info(`[gist-sync] merge 5,000 + 5,000 stars: ${ms.toFixed(1)} ms; 20,000 + 20,000: ${quadruple.toFixed(1)} ms`);
+    const merge = merger(5000);
+    const mergeQuadruple = merger(20_000);
+    const { payload, diff } = merge();
     expect(payload.decisions).toHaveLength(7500);
     expect(diff.addedDecisions).toBe(2500);
     expect(payload.decisions.filter((d) => d.tags.length === 3)).toHaveLength(2500);
     expect(payload.savedViews).toHaveLength(50);
-    expect(ms).toBeLessThan(2000);
-    // Quadratic work would take 16 times as long; the constant absorbs noise on a busy machine.
-    expect(quadruple).toBeLessThan(ms * 8 + 300);
+    const { ms, quadruple } = expectFastest(
+      () => ({ ms: timeOnce(merge), quadruple: timeOnce(mergeQuadruple) }),
+      ({ ms, quadruple }) => {
+        expect(ms).toBeLessThan(2000);
+        // Quadratic work would take 16 times as long; the constant absorbs noise on a busy machine.
+        expect(quadruple).toBeLessThan(ms * 8 + 300);
+      },
+      { minRounds: 2 },
+    );
+    console.info(`[gist-sync] merge 5,000 + 5,000 stars: ${ms.toFixed(1)} ms; 20,000 + 20,000: ${quadruple.toFixed(1)} ms`);
   }, 30_000);
 
   it("builds, uploads, downloads and merges 5,000 stars within the limit", async () => {
     const local = library(5000, 0, "A", T1);
-    const start = performance.now();
-    const upload = server(reply(201, { id: "abc123" }));
-    expect((await pushToPrivateGist(upload.http, build(local))).ok).toBe(true);
-    const { content } = JSON.parse(upload.calls[0].body!).files[GIST_SYNC_FILENAME];
-    const { payload } = await pull(server(gistWith(content)).http);
-    const merged = mergeGistSyncPayload(build(library(5000, 2500, "B", T2)), payload!).payload;
-    const ms = performance.now() - start;
-    console.info(`[gist-sync] full round trip of 5,000 stars: ${ms.toFixed(1)} ms, ${(upload.calls[0].body!.length / 1e6).toFixed(2)} MB request`);
-    expect(merged.decisions).toHaveLength(7500);
-    expect(ms).toBeLessThan(10_000);
+    const { result, ms } = await expectWithinAsync(10_000, async () => {
+      const upload = server(reply(201, { id: "abc123" }));
+      expect((await pushToPrivateGist(upload.http, build(local))).ok).toBe(true);
+      const body = upload.calls[0].body!;
+      const { content } = JSON.parse(body).files[GIST_SYNC_FILENAME];
+      const { payload } = await pull(server(gistWith(content)).http);
+      return { body, merged: mergeGistSyncPayload(build(library(5000, 2500, "B", T2)), payload!).payload };
+    });
+    console.info(`[gist-sync] full round trip of 5,000 stars: ${ms.toFixed(1)} ms, ${(result.body.length / 1e6).toFixed(2)} MB request`);
+    expect(result.merged.decisions).toHaveLength(7500);
   }, 30_000);
 });
 
@@ -1249,14 +1255,12 @@ describe("removals inside a row (tombstones)", () => {
         collectionMemberRemovedAt: gone.map((repo) => ({ collectionId: "c", repo, removedAt: T2 })),
       });
       const remote = wire(stale);
-      const start = performance.now();
-      const { payload } = mergeGistSyncPayload(current, remote);
-      const ms = performance.now() - start;
+      const { result, ms } = expectWithin(2000, () => mergeGistSyncPayload(current, remote));
+      const { payload } = result;
       console.info(`[gist-sync] merge 5,000 stars with 6,000 tombstones: ${ms.toFixed(1)} ms`);
       expect(payload.decisions).toHaveLength(3000);
       expect(payload.decisions.filter((d) => d.tags.includes("old"))).toHaveLength(1000);
       expect(payload.collections[0].repos).toHaveLength(3000);
-      expect(ms).toBeLessThan(2000);
     });
   });
 

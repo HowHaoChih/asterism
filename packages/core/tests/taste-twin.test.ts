@@ -11,6 +11,7 @@ import {
   type TasteTwinInput,
   type TasteTwinRepoInput,
 } from "../src/tasteTwin.ts";
+import { expectWithin } from "./timing.ts";
 
 const LOCALES = ["zh-TW", "zh-CN", "en", "ja", "ko"] as const;
 /** Assembled at runtime, so that no scanner takes the source for a leak. */
@@ -300,13 +301,8 @@ describe("compareTasteTwin", () => {
       login: `curator${i}`,
       repos: names(input.theirs.slice(i * 100, i * 100 + 500)),
     }));
-    compareTasteTwin(input, { curators });
-    const times = [0, 1, 2].map(() => {
-      const start = performance.now();
-      expect(compareTasteTwin(input, { curators }).sharedCount).toBe(2500);
-      return performance.now() - start;
-    });
-    expect(Math.min(...times)).toBeLessThan(process.env.CI ? 1000 : 250);
+    const { result } = expectWithin(process.env.CI ? 1000 : 250, () => compareTasteTwin(input, { curators }));
+    expect(result.sharedCount).toBe(2500);
   });
 });
 
@@ -403,11 +399,11 @@ describe("parseTasteTwinStars", () => {
   });
 
   it("stays fast on hostile lines", () => {
-    const start = performance.now();
-    for (const raw of ["[".repeat(300_000), "- ".repeat(300_000), "[a](".repeat(100_000), "a/".repeat(300_000)]) {
-      expect(parseTasteTwinStars(raw).repos).toEqual([]);
-    }
-    expect(performance.now() - start).toBeLessThan(process.env.CI ? 8000 : 2000);
+    expectWithin(process.env.CI ? 8000 : 2000, () => {
+      for (const raw of ["[".repeat(300_000), "- ".repeat(300_000), "[a](".repeat(100_000), "a/".repeat(300_000)]) {
+        expect(parseTasteTwinStars(raw).repos).toEqual([]);
+      }
+    });
   });
 });
 

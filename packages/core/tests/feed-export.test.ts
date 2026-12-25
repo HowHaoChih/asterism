@@ -7,6 +7,7 @@ import {
   type FeedExportRepo,
 } from "../src/feedExport.ts";
 import * as core from "../src/index.ts";
+import { expectWithin } from "./timing.ts";
 
 const AT = "2026-12-23T10:00:00.000Z";
 const TOKEN = `ghp_${"a1B2c3D4e5".repeat(4)}`;
@@ -515,27 +516,20 @@ describe("all formats", () => {
       note: `Line one of ${i}\nLine two`,
     }));
     const logins = Array.from({ length: 5000 }, (_, i) => ({ login: `user-${i}`, bio: "Builds & ships" }));
-    // The best of three, because the other test files compete for the processor.
-    let best = Infinity;
-    for (let run = 0; run < 3; run += 1) {
-      const start = performance.now();
-      const results = [
-        exportObsidianMarkdown(repos),
-        exportStarsAtomXml(repos),
-        exportTastemakersOpml(logins),
-      ];
-      best = Math.min(best, performance.now() - start);
-      expect(results.map((result) => result.itemCount)).toEqual([5000, 5000, 5000]);
-    }
-    expect(best).toBeLessThan(5000);
+    const { result: results } = expectWithin(5000, () => [
+      exportObsidianMarkdown(repos),
+      exportStarsAtomXml(repos),
+      exportTastemakersOpml(logins),
+    ]);
+    expect(results.map((result) => result.itemCount)).toEqual([5000, 5000, 5000]);
   }, 60_000);
 
   it("stay fast on adversarial text", () => {
-    const start = performance.now();
-    for (const chunk of ["C:\\Users\\a ", "/home/", "~/.ssh", "token:", "eyJ-", "#", "_", "\\\\a\\", "{{", " \n"]) {
-      const text = chunk.repeat(5000);
-      note([repo("a/b", { note: text, description: text })]);
-    }
-    expect(performance.now() - start).toBeLessThan(5000);
+    expectWithin(5000, () => {
+      for (const chunk of ["C:\\Users\\a ", "/home/", "~/.ssh", "token:", "eyJ-", "#", "_", "\\\\a\\", "{{", " \n"]) {
+        const text = chunk.repeat(5000);
+        note([repo("a/b", { note: text, description: text })]);
+      }
+    });
   });
 });
