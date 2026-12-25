@@ -254,7 +254,7 @@ Asterism 自 `0.1.0` 起遵循 [Semantic Versioning](https://semver.org/spec/v2.
 
 | 版本 | 用途 |
 | --- | --- |
-| Patch，`0.1.x` | 修正與小幅精修 |
+| Patch，`0.2.x` | 修正與小幅精修 |
 | Minor，`0.x.0` | 新功能 |
 | Major，`x.0.0` | 重大變更，由專案維護者決定 |
 

@@ -2,7 +2,7 @@
 
 **Stop letting GitHub Stars turn into a graveyard. Follow developers whose taste you trust, see what they converge on, and manage your library locally on web and desktop (Tauri v2).**
 
-[![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-f59e0b)](CHANGELOG.md) [![MIT License](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
+[![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-f59e0b)](CHANGELOG.md) [![MIT License](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
 
 **English** · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
@@ -11,8 +11,6 @@
 GitHub Trending is loud, and most starred repos are never opened again. Asterism gives you a calmer loop: pick the developers whose judgment you admire, watch where their stars overlap, read the promising ones properly, and keep what matters in a library that syncs back to GitHub.
 
 No Asterism account. No hosted backend. No telemetry. Your data stays on your device, and AI is completely optional.
-
-> `v0.1.0` is the latest tagged release. The highlights below also cover features already on `main` ahead of `v0.2.0` — see the [Changelog](CHANGELOG.md) for the exact breakdown.
 
 ## What Makes It Worth Trying
 
@@ -52,9 +50,9 @@ Hit `Enter` on any repo to open the deep-reading drawer. If you bring an API key
 Your Library merges GitHub Stars with everything you keep in Asterism — and stays snappy even at **5,000+ stars** thanks to windowed list rendering and optimized overlap checks.
 
 - **Rule-based Smart Collections**: build dynamic collections from topics, languages, license groups, star counts, push recency, notes, tags, or lists. They stay current automatically and never touch the collections you curate by hand.
-- **Quick Capture Studio**: paste Markdown, lists, tables, chat logs, or terminal output. It extracts up to **500 GitHub repos** per paste (full URLs, SSH remotes, issue/PR/discussion links, or `owner/repo`), flags uncertain plain names in prose, masks credential-like text, and sends your picks to the Library or Reading queue.
+- **Quick capture**: paste Markdown, lists, tables, chat logs, or terminal output. It extracts up to **500 GitHub repos** per paste (full URLs, SSH remotes, issue/PR/discussion links, or `owner/repo`), flags uncertain plain names in prose, masks credential-like text, and sends your picks to the Library, Explore, or Reading queue.
 - **Search and cleanup**: ranked local semantic + structured search (`lang:rust #cli stars:>500`), language spectrum filtering, a cleanup studio for archived/stale/overlapping tools, and auto rules with preview and undo.
-- **Import, releases, and sync**: bring in GitHub Star Lists (optionally creating or filling collections), Awesome Lists, browser bookmarks, CSV, OPML, or Astral exports with a preview first. Track updates in **Release Radar**, and sync Stars, Following, optional Star Lists, or a private Gist (with removal tombstones and zero API keys).
+- **Import, releases, and sync**: bring in GitHub Star Lists (optionally creating or filling collections), Awesome Lists, browser bookmarks, CSV, OPML, or Astral exports with a preview first. Track updates in **Release Radar**, and sync Stars, Following, optional Star Lists, or a private Gist (with removal tombstones and zero API keys). The Gist sync dialog previews the differences first and also carries the reading queue, smart collections, and interface preferences.
 
 ![Star Manager with smart collections, health score, and structured search](docs/screenshots/star-manager-dark.png)
 
@@ -145,7 +143,7 @@ The local server has no authentication — keep it on `localhost` and never expo
 
 ## Backups, Privacy & Security
 
-- **Backups without secrets**: JSON backups carry your library, notes, and decisions — never API keys or tokens. **Backup Doctor** validates, repairs, and masks credential-like text before importing. Device-only records (reading queue, review progress, watchlist, etc.) stay on the machine and are excluded from both JSON backups and Gist sync. If two tabs/windows edit at once, the stale one pauses saving and keeps a recovery copy instead of overwriting newer work.
+- **Backups without secrets**: JSON backups carry your library, notes, and decisions — never API keys or tokens. **Backup Doctor** validates, repairs, and masks credential-like text before importing. JSON backups leave out device-only records such as the reading queue, review progress, and watchlist. The Gist sync dialog can carry the reading queue, smart collections, and interface preferences; review progress, the watchlist, and other records stay on the machine. If two tabs/windows edit at once, the stale one pauses saving and keeps a recovery copy instead of overwriting newer work.
 - **What leaves your device**: GitHub API calls for repos, public stars, and issue searches, plus Hacker News during an AI deep read. AI requests go only to the provider you pick (or stay local with Ollama).
 - **Private Gist caveat**: a private Gist is *unlisted, not encrypted* — anyone with the link can read it.
 - **Shared proxy guardrails** (local web server and desktop): SSRF blocking with DNS pinning, scoped credentials (`GITHUB_TOKEN` only to `api.github.com`; official AI keys only to their own provider by default), and a strict write allowlist limited to stars, follows, Gists, and Star Lists — every GraphQL operation is parsed before it is sent.
