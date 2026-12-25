@@ -1,0 +1,430 @@
+import type { QuickCaptureSkipReason, SupportedLocale } from "@asterism/core";
+
+/** Copy of the Quick Capture studio. It loads with the studio, not with the app. */
+export interface QuickCaptureStudioStrings {
+  title: string;
+  subtitle: string;
+  close: string;
+  input: string;
+  inputPlaceholder: string;
+  inputHint: string;
+  paste: string;
+  pasteFailed: string;
+  clear: string;
+  destination: string;
+  library: string;
+  libraryHint: string;
+  queue: string;
+  queueHint: string;
+  sharedTags: string;
+  sharedTagsHint: string;
+  tagsPlaceholder: string;
+  results: string;
+  found: (count: string) => string;
+  alreadyThere: (count: string) => string;
+  toCheck: (count: string) => string;
+  selectAll: string;
+  selectNone: string;
+  select: (name: string) => string;
+  openRepo: (name: string) => string;
+  inLibrary: string;
+  inQueue: string;
+  skippedBefore: string;
+  notForQueue: string;
+  uncertain: string;
+  issue: (number: number) => string;
+  pull: (number: number) => string;
+  discussion: (number: number) => string;
+  edit: string;
+  editOf: (name: string) => string;
+  note: string;
+  noteOf: (name: string) => string;
+  goal: string;
+  goalOf: (name: string) => string;
+  goalHint: (max: string) => string;
+  tags: string;
+  tagsOf: (name: string) => string;
+  sourceLine: (line: string) => string;
+  showMore: (count: string) => string;
+  empty: string;
+  nothingFound: string;
+  nothingFoundHint: string;
+  skippedLinks: (count: string) => string;
+  skippedMore: (count: string) => string;
+  reasons: Record<QuickCaptureSkipReason, string>;
+  truncated: (count: string) => string;
+  leftOut: (count: string, max: string) => string;
+  masked: string;
+  skippedHint: string;
+  queueFull: string;
+  queueRoom: (room: string, left: string) => string;
+  shortcut: string;
+  cancel: string;
+  addToLibrary: (count: string) => string;
+  addToQueue: (count: string) => string;
+  failed: string;
+  queued: (count: string) => string;
+  queuedPartly: (count: string, left: string) => string;
+  queueNotSaved: string;
+}
+
+export const QUICK_CAPTURE_STUDIO_STRINGS: Record<SupportedLocale, QuickCaptureStudioStrings> = {
+  "zh-TW": {
+    title: "快速收錄工作室",
+    subtitle: "貼上任何文字，找出裡面的 GitHub 專案，挑選後再加入。",
+    close: "關閉快速收錄工作室",
+    input: "文字或連結",
+    inputPlaceholder: "- [專案](https://github.com/owner/repo) - 為什麼有用 #標籤\nowner/repo\ngit@github.com:owner/repo.git",
+    inputHint: "清單、文章、聊天紀錄都可以；Issue 與 PR 連結會對應到所屬專案。文字只在這台裝置上解析。",
+    paste: "貼上",
+    pasteFailed: "瀏覽器不允許讀取剪貼簿，請在欄位中用鍵盤或選單貼上。",
+    clear: "清空",
+    destination: "加入到",
+    library: "我的清單",
+    libraryHint: "附上筆記與標籤，不會在 GitHub 上加星",
+    queue: "研讀清單",
+    queueHint: "筆記會成為研讀目標",
+    sharedTags: "為全部加上標籤（選填）",
+    sharedTagsHint: "以逗號分隔，會加在每個選取的專案上。",
+    tagsPlaceholder: "ai, cli",
+    results: "找到的專案",
+    found: (count) => `找到 ${count} 個專案`,
+    alreadyThere: (count) => `${count} 個已經在裡面`,
+    toCheck: (count) => `${count} 個需要確認`,
+    selectAll: "全選",
+    selectNone: "全部取消",
+    select: (name) => `選取 ${name}`,
+    openRepo: (name) => `在 GitHub 開啟 ${name}`,
+    inLibrary: "已在清單",
+    inQueue: "已在研讀清單",
+    skippedBefore: "先前略過",
+    notForQueue: "無法加入研讀清單",
+    uncertain: "請確認名稱",
+    issue: (number) => `Issue #${number}`,
+    pull: (number) => `PR #${number}`,
+    discussion: (number) => `討論 #${number}`,
+    edit: "筆記",
+    editOf: (name) => `編輯 ${name} 的筆記`,
+    note: "私人筆記",
+    noteOf: (name) => `${name} 的私人筆記`,
+    goal: "研讀目標",
+    goalOf: (name) => `${name} 的研讀目標`,
+    goalHint: (max) => `最多保留 ${max} 個字元。`,
+    tags: "標籤",
+    tagsOf: (name) => `${name} 的標籤`,
+    sourceLine: (line) => `第 ${line} 行`,
+    showMore: (count) => `再顯示 ${count} 個`,
+    empty: "貼上文字後，找到的專案會出現在這裡。",
+    nothingFound: "這段文字裡沒有 GitHub 專案。",
+    nothingFoundHint: "請貼上 github.com 連結、SSH 位址，或單獨一行的 owner/repo。",
+    skippedLinks: (count) => `略過 ${count} 個連結`,
+    skippedMore: (count) => `還有 ${count} 個`,
+    reasons: {
+      not_repository: "GitHub 頁面，但不是專案",
+      other_host: "不在 github.com",
+      unsupported_link: "不支援的連結類型",
+      invalid_name: "名稱不正確",
+    },
+    truncated: (count) => `文字太長，只讀取了前 ${count} 個字元。`,
+    leftOut: (count, max) => `一次最多 ${max} 個專案，還有 ${count} 個沒有列出，請分次貼上。`,
+    masked: "看起來像密碼或權杖的內容已遮蔽，不會存進筆記。",
+    skippedHint: "先前略過的專案不會預先選取；加入清單會取消原本的略過。",
+    queueFull: "研讀清單已滿。請先完成或移除一個專案。",
+    queueRoom: (room, left) => `研讀清單還有 ${room} 個空位，選取的最後 ${left} 個不會加入。`,
+    shortcut: "Ctrl/⌘ + Enter 加入",
+    cancel: "取消",
+    addToLibrary: (count) => `加入清單（${count}）`,
+    addToQueue: (count) => `加入研讀清單（${count}）`,
+    failed: "無法加入，請再試一次。",
+    queued: (count) => `已將 ${count} 個專案加入研讀清單`,
+    queuedPartly: (count, left) => `已將 ${count} 個專案加入研讀清單，${left} 個沒有空位`,
+    queueNotSaved: "已加入研讀清單，但瀏覽器無法儲存，重新載入後會消失",
+  },
+  "zh-CN": {
+    title: "快速收录工作室",
+    subtitle: "粘贴任意文字，找出其中的 GitHub 项目，挑选后再加入。",
+    close: "关闭快速收录工作室",
+    input: "文字或链接",
+    inputPlaceholder: "- [项目](https://github.com/owner/repo) - 为什么有用 #标签\nowner/repo\ngit@github.com:owner/repo.git",
+    inputHint: "清单、文章、聊天记录都可以；Issue 与 PR 链接会对应到所属项目。文字只在这台设备上解析。",
+    paste: "粘贴",
+    pasteFailed: "浏览器不允许读取剪贴板，请在输入框中用键盘或菜单粘贴。",
+    clear: "清空",
+    destination: "加入到",
+    library: "我的清单",
+    libraryHint: "附上笔记与标签，不会在 GitHub 上加星",
+    queue: "研读清单",
+    queueHint: "笔记会成为研读目标",
+    sharedTags: "为全部加上标签（选填）",
+    sharedTagsHint: "以逗号分隔，会加在每个选中的项目上。",
+    tagsPlaceholder: "ai, cli",
+    results: "找到的项目",
+    found: (count) => `找到 ${count} 个项目`,
+    alreadyThere: (count) => `${count} 个已经在里面`,
+    toCheck: (count) => `${count} 个需要确认`,
+    selectAll: "全选",
+    selectNone: "全部取消",
+    select: (name) => `选择 ${name}`,
+    openRepo: (name) => `在 GitHub 打开 ${name}`,
+    inLibrary: "已在清单",
+    inQueue: "已在研读清单",
+    skippedBefore: "之前略过",
+    notForQueue: "无法加入研读清单",
+    uncertain: "请确认名称",
+    issue: (number) => `Issue #${number}`,
+    pull: (number) => `PR #${number}`,
+    discussion: (number) => `讨论 #${number}`,
+    edit: "笔记",
+    editOf: (name) => `编辑 ${name} 的笔记`,
+    note: "私人笔记",
+    noteOf: (name) => `${name} 的私人笔记`,
+    goal: "研读目标",
+    goalOf: (name) => `${name} 的研读目标`,
+    goalHint: (max) => `最多保留 ${max} 个字符。`,
+    tags: "标签",
+    tagsOf: (name) => `${name} 的标签`,
+    sourceLine: (line) => `第 ${line} 行`,
+    showMore: (count) => `再显示 ${count} 个`,
+    empty: "粘贴文字后，找到的项目会出现在这里。",
+    nothingFound: "这段文字里没有 GitHub 项目。",
+    nothingFoundHint: "请粘贴 github.com 链接、SSH 地址，或单独一行的 owner/repo。",
+    skippedLinks: (count) => `略过 ${count} 个链接`,
+    skippedMore: (count) => `还有 ${count} 个`,
+    reasons: {
+      not_repository: "GitHub 页面，但不是项目",
+      other_host: "不在 github.com",
+      unsupported_link: "不支持的链接类型",
+      invalid_name: "名称不正确",
+    },
+    truncated: (count) => `文字太长，只读取了前 ${count} 个字符。`,
+    leftOut: (count, max) => `一次最多 ${max} 个项目，还有 ${count} 个没有列出，请分次粘贴。`,
+    masked: "看起来像密码或令牌的内容已遮蔽，不会存进笔记。",
+    skippedHint: "之前略过的项目不会预先选中；加入清单会取消原来的略过。",
+    queueFull: "研读清单已满。请先完成或移除一个项目。",
+    queueRoom: (room, left) => `研读清单还有 ${room} 个空位，选中的最后 ${left} 个不会加入。`,
+    shortcut: "Ctrl/⌘ + Enter 加入",
+    cancel: "取消",
+    addToLibrary: (count) => `加入清单（${count}）`,
+    addToQueue: (count) => `加入研读清单（${count}）`,
+    failed: "无法加入，请再试一次。",
+    queued: (count) => `已将 ${count} 个项目加入研读清单`,
+    queuedPartly: (count, left) => `已将 ${count} 个项目加入研读清单，${left} 个没有空位`,
+    queueNotSaved: "已加入研读清单，但浏览器无法保存，重新加载后会消失",
+  },
+  en: {
+    title: "Quick capture studio",
+    subtitle: "Paste any text, see the GitHub repositories in it, and add the ones you want.",
+    close: "Close quick capture studio",
+    input: "Text or links",
+    inputPlaceholder: "- [Project](https://github.com/owner/repo) - why it is useful #tag\nowner/repo\ngit@github.com:owner/repo.git",
+    inputHint:
+      "Lists, articles and chats all work. Links to an issue or pull request count as their repository. The text is read on this device only.",
+    paste: "Paste",
+    pasteFailed: "The browser does not allow reading the clipboard. Paste into the field with the keyboard or its menu.",
+    clear: "Clear",
+    destination: "Add to",
+    library: "Library",
+    libraryHint: "With notes and tags. Nothing is starred on GitHub",
+    queue: "Reading queue",
+    queueHint: "Notes become reading goals",
+    sharedTags: "Tags for all (optional)",
+    sharedTagsHint: "Comma separated. Added to every selected repository.",
+    tagsPlaceholder: "ai, cli",
+    results: "Repositories found",
+    found: (count) => (count === "1" ? "1 repository found" : `${count} repositories found`),
+    alreadyThere: (count) => `${count} already there`,
+    toCheck: (count) => `${count} to check`,
+    selectAll: "Select all",
+    selectNone: "Select none",
+    select: (name) => `Select ${name}`,
+    openRepo: (name) => `Open ${name} on GitHub`,
+    inLibrary: "In library",
+    inQueue: "In reading queue",
+    skippedBefore: "Skipped before",
+    notForQueue: "Cannot be queued",
+    uncertain: "Check the name",
+    issue: (number) => `Issue #${number}`,
+    pull: (number) => `PR #${number}`,
+    discussion: (number) => `Discussion #${number}`,
+    edit: "Note",
+    editOf: (name) => `Edit the note of ${name}`,
+    note: "Private note",
+    noteOf: (name) => `Private note for ${name}`,
+    goal: "Reading goal",
+    goalOf: (name) => `Reading goal for ${name}`,
+    goalHint: (max) => `Up to ${max} characters are kept.`,
+    tags: "Tags",
+    tagsOf: (name) => `Tags for ${name}`,
+    sourceLine: (line) => `Line ${line}`,
+    showMore: (count) => `Show ${count} more`,
+    empty: "The repositories in your text show up here.",
+    nothingFound: "There is no GitHub repository in this text.",
+    nothingFoundHint: "Paste a github.com link, an SSH address, or owner/repo on a line of its own.",
+    skippedLinks: (count) => (count === "1" ? "1 link left out" : `${count} links left out`),
+    skippedMore: (count) => `${count} more`,
+    reasons: {
+      not_repository: "A GitHub page, but no repository",
+      other_host: "Not on github.com",
+      unsupported_link: "Unsupported kind of link",
+      invalid_name: "Not a valid name",
+    },
+    truncated: (count) => `The text is too long. Only the first ${count} characters were read.`,
+    leftOut: (count, max) => `One paste lists up to ${max} repositories. ${count} more are not shown; paste them separately.`,
+    masked: "Text that looks like a password or token is masked and never saved in a note.",
+    skippedHint: "Repositories you skipped before start unselected. Adding one to the library takes the skip back.",
+    queueFull: "The reading queue is full. Finish or remove a project first.",
+    queueRoom: (room, left) => `The reading queue has room for ${room}. The last ${left} selected will not be added.`,
+    shortcut: "Ctrl/⌘ + Enter to add",
+    cancel: "Cancel",
+    addToLibrary: (count) => `Add to library (${count})`,
+    addToQueue: (count) => `Add to queue (${count})`,
+    failed: "That did not work. Please try again.",
+    queued: (count) => `Added to your reading queue: ${count}`,
+    queuedPartly: (count, left) => `Added to your reading queue: ${count}. No room for ${left}`,
+    queueNotSaved: "Added to your reading queue, but the browser could not save it. It is gone after a reload",
+  },
+  ja: {
+    title: "クイック追加スタジオ",
+    subtitle: "テキストを貼り付けると、中の GitHub リポジトリを見つけます。選んで追加できます。",
+    close: "クイック追加スタジオを閉じる",
+    input: "テキストまたはリンク",
+    inputPlaceholder: "- [プロジェクト](https://github.com/owner/repo) - 役立つ理由 #タグ\nowner/repo\ngit@github.com:owner/repo.git",
+    inputHint:
+      "リスト、記事、チャットに対応。Issue や PR のリンクはそのリポジトリとして扱います。テキストはこの端末内だけで解析します。",
+    paste: "貼り付け",
+    pasteFailed: "ブラウザがクリップボードの読み取りを許可していません。キーボードかメニューで欄に貼り付けてください。",
+    clear: "クリア",
+    destination: "追加先",
+    library: "マイリスト",
+    libraryHint: "メモとタグ付きで保存。GitHub ではスターしません",
+    queue: "読書キュー",
+    queueHint: "メモは読書の目的になります",
+    sharedTags: "すべてに付けるタグ（任意）",
+    sharedTagsHint: "カンマ区切り。選択した各リポジトリに付きます。",
+    tagsPlaceholder: "ai, cli",
+    results: "見つかったリポジトリ",
+    found: (count) => `${count} 件のリポジトリを検出`,
+    alreadyThere: (count) => `${count} 件は追加済み`,
+    toCheck: (count) => `${count} 件は要確認`,
+    selectAll: "すべて選択",
+    selectNone: "選択を解除",
+    select: (name) => `${name} を選択`,
+    openRepo: (name) => `${name} を GitHub で開く`,
+    inLibrary: "リストに追加済み",
+    inQueue: "読書キューに追加済み",
+    skippedBefore: "以前スキップ",
+    notForQueue: "キューに追加不可",
+    uncertain: "名前を確認",
+    issue: (number) => `Issue #${number}`,
+    pull: (number) => `PR #${number}`,
+    discussion: (number) => `ディスカッション #${number}`,
+    edit: "メモ",
+    editOf: (name) => `${name} のメモを編集`,
+    note: "非公開メモ",
+    noteOf: (name) => `${name} の非公開メモ`,
+    goal: "読書の目的",
+    goalOf: (name) => `${name} の読書の目的`,
+    goalHint: (max) => `${max} 文字まで保存されます。`,
+    tags: "タグ",
+    tagsOf: (name) => `${name} のタグ`,
+    sourceLine: (line) => `${line} 行目`,
+    showMore: (count) => `さらに ${count} 件を表示`,
+    empty: "テキスト内のリポジトリがここに表示されます。",
+    nothingFound: "このテキストに GitHub リポジトリはありません。",
+    nothingFoundHint: "github.com のリンク、SSH アドレス、または 1 行に 1 つの owner/repo を貼り付けてください。",
+    skippedLinks: (count) => `対象外のリンク ${count} 件`,
+    skippedMore: (count) => `ほか ${count} 件`,
+    reasons: {
+      not_repository: "GitHub のページですがリポジトリではありません",
+      other_host: "github.com ではありません",
+      unsupported_link: "対応していない種類のリンク",
+      invalid_name: "名前が正しくありません",
+    },
+    truncated: (count) => `テキストが長すぎるため、先頭の ${count} 文字だけを読み取りました。`,
+    leftOut: (count, max) => `一度に表示できるのは ${max} 件までです。残り ${count} 件は分けて貼り付けてください。`,
+    masked: "パスワードやトークンらしい文字列は伏せてあり、メモには保存されません。",
+    skippedHint: "以前スキップしたものは未選択で始まります。リストに追加するとスキップは取り消されます。",
+    queueFull: "読書キューがいっぱいです。先にプロジェクトを完了するか削除してください。",
+    queueRoom: (room, left) => `読書キューの空きは ${room} 件です。選択した最後の ${left} 件は追加されません。`,
+    shortcut: "Ctrl/⌘ + Enter で追加",
+    cancel: "キャンセル",
+    addToLibrary: (count) => `リストに追加（${count}）`,
+    addToQueue: (count) => `キューに追加（${count}）`,
+    failed: "追加できませんでした。もう一度お試しください。",
+    queued: (count) => `${count} 件を読書キューに追加しました`,
+    queuedPartly: (count, left) => `${count} 件を読書キューに追加しました。${left} 件は空きがありません`,
+    queueNotSaved: "読書キューに追加しましたが、ブラウザに保存できませんでした。再読み込みすると消えます",
+  },
+  ko: {
+    title: "빠른 추가 스튜디오",
+    subtitle: "텍스트를 붙여넣으면 그 안의 GitHub 저장소를 찾아 줍니다. 원하는 것만 골라 추가하세요.",
+    close: "빠른 추가 스튜디오 닫기",
+    input: "텍스트 또는 링크",
+    inputPlaceholder: "- [프로젝트](https://github.com/owner/repo) - 유용한 이유 #태그\nowner/repo\ngit@github.com:owner/repo.git",
+    inputHint:
+      "목록, 글, 채팅 모두 가능합니다. 이슈와 PR 링크는 해당 저장소로 처리합니다. 텍스트는 이 기기에서만 분석합니다.",
+    paste: "붙여넣기",
+    pasteFailed: "브라우저가 클립보드 읽기를 허용하지 않습니다. 키보드나 메뉴로 입력란에 붙여넣으세요.",
+    clear: "지우기",
+    destination: "추가할 곳",
+    library: "내 목록",
+    libraryHint: "메모와 태그를 함께 저장하며 GitHub에서 스타하지 않습니다",
+    queue: "독서 큐",
+    queueHint: "메모가 읽기 목표가 됩니다",
+    sharedTags: "모두에 붙일 태그 (선택)",
+    sharedTagsHint: "쉼표로 구분합니다. 선택한 모든 저장소에 붙습니다.",
+    tagsPlaceholder: "ai, cli",
+    results: "찾은 저장소",
+    found: (count) => `저장소 ${count}개를 찾았습니다`,
+    alreadyThere: (count) => `${count}개는 이미 있음`,
+    toCheck: (count) => `${count}개는 확인 필요`,
+    selectAll: "모두 선택",
+    selectNone: "모두 해제",
+    select: (name) => `${name} 선택`,
+    openRepo: (name) => `GitHub에서 ${name} 열기`,
+    inLibrary: "목록에 있음",
+    inQueue: "독서 큐에 있음",
+    skippedBefore: "이전에 건너뜀",
+    notForQueue: "큐에 추가할 수 없음",
+    uncertain: "이름 확인",
+    issue: (number) => `이슈 #${number}`,
+    pull: (number) => `PR #${number}`,
+    discussion: (number) => `토론 #${number}`,
+    edit: "메모",
+    editOf: (name) => `${name} 메모 편집`,
+    note: "비공개 메모",
+    noteOf: (name) => `${name}의 비공개 메모`,
+    goal: "읽기 목표",
+    goalOf: (name) => `${name}의 읽기 목표`,
+    goalHint: (max) => `${max}자까지 저장됩니다.`,
+    tags: "태그",
+    tagsOf: (name) => `${name}의 태그`,
+    sourceLine: (line) => `${line}번째 줄`,
+    showMore: (count) => `${count}개 더 보기`,
+    empty: "텍스트에서 찾은 저장소가 여기에 표시됩니다.",
+    nothingFound: "이 텍스트에는 GitHub 저장소가 없습니다.",
+    nothingFoundHint: "github.com 링크, SSH 주소 또는 한 줄에 하나씩 owner/repo를 붙여넣으세요.",
+    skippedLinks: (count) => `제외된 링크 ${count}개`,
+    skippedMore: (count) => `${count}개 더`,
+    reasons: {
+      not_repository: "GitHub 페이지지만 저장소가 아님",
+      other_host: "github.com이 아님",
+      unsupported_link: "지원하지 않는 링크 종류",
+      invalid_name: "올바르지 않은 이름",
+    },
+    truncated: (count) => `텍스트가 너무 길어 앞의 ${count}자만 읽었습니다.`,
+    leftOut: (count, max) => `한 번에 최대 ${max}개까지 표시합니다. 나머지 ${count}개는 따로 붙여넣으세요.`,
+    masked: "비밀번호나 토큰처럼 보이는 내용은 가렸으며 메모에 저장되지 않습니다.",
+    skippedHint: "이전에 건너뛴 저장소는 선택되지 않은 상태로 시작합니다. 목록에 추가하면 건너뛰기가 취소됩니다.",
+    queueFull: "독서 큐가 가득 찼습니다. 먼저 프로젝트를 완료하거나 삭제하세요.",
+    queueRoom: (room, left) => `독서 큐에 ${room}개 자리가 있습니다. 선택한 마지막 ${left}개는 추가되지 않습니다.`,
+    shortcut: "Ctrl/⌘ + Enter로 추가",
+    cancel: "취소",
+    addToLibrary: (count) => `목록에 추가 (${count})`,
+    addToQueue: (count) => `큐에 추가 (${count})`,
+    failed: "추가하지 못했습니다. 다시 시도하세요.",
+    queued: (count) => `저장소 ${count}개를 독서 큐에 추가했습니다`,
+    queuedPartly: (count, left) => `저장소 ${count}개를 독서 큐에 추가했습니다. ${left}개는 자리가 없습니다`,
+    queueNotSaved: "독서 큐에 추가했지만 브라우저에 저장하지 못했습니다. 새로고침하면 사라집니다",
+  },
+};

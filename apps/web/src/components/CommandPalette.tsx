@@ -6,6 +6,7 @@ import {
   BookOpen,
   BookmarkSimple,
   CardsThree,
+  ClipboardText,
   ClockCounterClockwise,
   Compass,
   Footprints,
@@ -41,6 +42,7 @@ import {
   ARTICLE_SCOUT_LABEL,
   CURATION_HABIT_STUDIO_LABEL,
   NOTES_SEARCH_LABEL,
+  QUICK_CAPTURE_STUDIO_LABEL,
   READING_QUEUE_LABEL,
   RECAP_LABEL,
   SHORTCUT_STUDIO_LABEL,
@@ -76,6 +78,7 @@ export type PaletteActionId =
   | "notes"
   | "recap"
   | "shortcut-studio"
+  | "capture-studio"
   | "habit-studio"
   | "since-last-visit"
   | "weekly-review";
@@ -448,6 +451,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     notes: NOTES_SEARCH_LABEL.en,
     recap: RECAP_LABEL.en,
     "shortcut-studio": SHORTCUT_STUDIO_LABEL.en,
+    "capture-studio": QUICK_CAPTURE_STUDIO_LABEL.en,
     "habit-studio": CURATION_HABIT_STUDIO_LABEL.en,
     "since-last-visit": SINCE_LAST_VISIT_LABEL.en,
     "weekly-review": WEEKLY_REVIEW_LABEL.en,
@@ -480,6 +484,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     notes: NOTES_SEARCH_LABEL["zh-TW"],
     recap: RECAP_LABEL["zh-TW"],
     "shortcut-studio": SHORTCUT_STUDIO_LABEL["zh-TW"],
+    "capture-studio": QUICK_CAPTURE_STUDIO_LABEL["zh-TW"],
     "habit-studio": CURATION_HABIT_STUDIO_LABEL["zh-TW"],
     "since-last-visit": SINCE_LAST_VISIT_LABEL["zh-TW"],
     "weekly-review": WEEKLY_REVIEW_LABEL["zh-TW"],
@@ -512,6 +517,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     notes: NOTES_SEARCH_LABEL["zh-CN"],
     recap: RECAP_LABEL["zh-CN"],
     "shortcut-studio": SHORTCUT_STUDIO_LABEL["zh-CN"],
+    "capture-studio": QUICK_CAPTURE_STUDIO_LABEL["zh-CN"],
     "habit-studio": CURATION_HABIT_STUDIO_LABEL["zh-CN"],
     "since-last-visit": SINCE_LAST_VISIT_LABEL["zh-CN"],
     "weekly-review": WEEKLY_REVIEW_LABEL["zh-CN"],
@@ -544,6 +550,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     notes: NOTES_SEARCH_LABEL.ja,
     recap: RECAP_LABEL.ja,
     "shortcut-studio": SHORTCUT_STUDIO_LABEL.ja,
+    "capture-studio": QUICK_CAPTURE_STUDIO_LABEL.ja,
     "habit-studio": CURATION_HABIT_STUDIO_LABEL.ja,
     "since-last-visit": SINCE_LAST_VISIT_LABEL.ja,
     "weekly-review": WEEKLY_REVIEW_LABEL.ja,
@@ -576,6 +583,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     notes: NOTES_SEARCH_LABEL.ko,
     recap: RECAP_LABEL.ko,
     "shortcut-studio": SHORTCUT_STUDIO_LABEL.ko,
+    "capture-studio": QUICK_CAPTURE_STUDIO_LABEL.ko,
     "habit-studio": CURATION_HABIT_STUDIO_LABEL.ko,
     "since-last-visit": SINCE_LAST_VISIT_LABEL.ko,
     "weekly-review": WEEKLY_REVIEW_LABEL.ko,
@@ -600,6 +608,7 @@ const ACTION_ICONS: Record<PaletteActionId, typeof Compass> = {
   notes: Note,
   recap: ClockCounterClockwise,
   "shortcut-studio": Keyboard,
+  "capture-studio": ClipboardText,
   "habit-studio": Target,
   "since-last-visit": Footprints,
   "weekly-review": ListChecks,
@@ -648,7 +657,9 @@ export function paletteActions(locale: SupportedLocale): PaletteAction[] {
                 ? "weekly review plan checklist wizard " + COPY.en[id]
                 : id === "since-last-visit"
                   ? "what changed new archived license release stars " + COPY.en[id]
-                  : COPY.en[id],
+                  : id === "capture-studio"
+                    ? "github links markdown list chat ssh " + COPY.en[id]
+                    : COPY.en[id],
       };
     }
     const tab = id.slice("view:".length) as "explore" | "library" | "people" | "settings";

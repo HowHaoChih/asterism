@@ -108,6 +108,9 @@ const CollectionPackHost = lazyView(() =>
 const ArticleScoutHost = lazyView(() =>
   import("./components/ArticleScoutHost").then((m) => m.ArticleScoutHost),
 );
+const QuickCaptureHost = lazyView(() =>
+  import("./components/QuickCaptureHost").then((m) => m.QuickCaptureHost),
+);
 const ReadingQueueHost = lazyView(() =>
   import("./components/ReadingQueueHost").then((m) => m.ReadingQueueHost),
 );
@@ -554,6 +557,7 @@ function AppShell() {
     | "notes"
     | "recap"
     | "shortcut-studio"
+    | "capture-studio"
     | "habit-studio"
     | "weekly-review"
     | "since-last-visit"
@@ -1153,7 +1157,7 @@ function AppShell() {
     else if (id === "pack") setPack({});
     else if (id === "scout" || id === "queue" || id === "watchlist" || id === "recap") setTool(id);
     else if (id === "notes" || id === "shortcut-studio" || id === "habit-studio") setTool(id);
-    else if (id === "weekly-review" || id === "since-last-visit") setTool(id);
+    else if (id === "weekly-review" || id === "since-last-visit" || id === "capture-studio") setTool(id);
     else if (id === "zen" || id === "passport") {
       setActiveTab(id === "zen" ? "explore" : "people");
       setRequested(id);
@@ -1707,6 +1711,16 @@ function AppShell() {
               />
             ) : tool === "shortcut-studio" ? (
               <KeyboardShortcutsStudioHost locale={locale} onClose={handleCloseTool} />
+            ) : tool === "capture-studio" ? (
+              <QuickCaptureHost
+                locale={locale}
+                state={app.state}
+                queue={readingQueue.items}
+                onUpdateQueue={readingQueue.update}
+                onCapture={captureRepos}
+                onNotify={app.showToast}
+                onClose={handleCloseTool}
+              />
             ) : tool === "habit-studio" ? (
               <CurationHabitStudioHost
                 locale={locale}
