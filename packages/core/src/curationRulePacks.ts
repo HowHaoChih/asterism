@@ -236,7 +236,7 @@ const PACK_DEFINITIONS: readonly PackDefinition[] = [
     descriptions: {
       en: "Finds design systems, component libraries and UI kits worth keeping close.",
       "zh-TW": "找出值得留在手邊的設計系統、元件函式庫與 UI 套件。",
-      "zh-CN": "找出值得留在手边的设计系统、组件库与 UI 套件。",
+      "zh-CN": "找出值得留在手边的设计系统、组件库与 UI 工具包。",
       ja: "手元に残しておきたいデザインシステムやコンポーネントライブラリ、UIキットを見つけます。",
       ko: "손에 두고 싶은 디자인 시스템, 컴포넌트 라이브러리, UI 키트를 찾아냅니다.",
     },
@@ -279,7 +279,7 @@ const PACK_DEFINITIONS: readonly PackDefinition[] = [
         names: {
           en: "Design systems and UI kits",
           "zh-TW": "設計系統與 UI 套件",
-          "zh-CN": "设计系统与 UI 套件",
+          "zh-CN": "设计系统与 UI 工具包",
           ja: "デザインシステムとUIキット",
           ko: "디자인 시스템과 UI 키트",
         },

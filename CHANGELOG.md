@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### Evaluate & Contribute
 
 - Vitality grade from A+ to F and a supply-chain check in the deep-reading drawer, each with the
-  reasons behind it. The supply-chain check also reads whether GitHub reports a security policy.
+  reasons behind it. The supply-chain check reads whether GitHub reports a security policy, and sync
+  keeps that answer fresh for the repositories you follow.
 - Decision scorecard with four weight presets and export as an architecture decision record (ADR), in
   the comparison dialog and in the drawer. Kept projects can get a date to review the decision.
 - Matching of `package.json`, `Cargo.toml`, `pyproject.toml` and `go.mod` with your library, and export
@@ -21,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fixes, breaking changes, deprecations and migration notes.
 - Contribution Radar, which finds beginner-friendly open issues, and a Contribution Blueprint with the
   steps to a first pull request.
+- Five note templates in the triage drawer — why a project was starred, a trial plan, a production risk
+  review, a security and license review, and a first contribution plan — available in all five
+  languages. A template is placed before or after the existing note without overwriting it.
 
 #### Read & Review
 
@@ -28,12 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   calendar.
 - Focus sessions planned for the time you have, with a timer, breaks and a reading log.
 - Spaced review of queued projects after 1, 3, 7, 14, 30, 60 and 120 days.
-- Daily brief in Explore with up to three actions for today.
 - Weekly review wizard, a recap of what changed since your last visit, weekly curation goals, and an
   observatory recap of your keep and skip decisions.
 
 #### Explore & People
 
+- Daily Curator Brief in Explore, which turns today's signals into up to three clear actions.
 - Signal watchlist with your own rules and, in the desktop app, optional notifications.
 - Cross-community gems, saved filter presets, curator preview cards and a getting-started checklist.
 - Taste Twin, which compares your library with the public stars of one other person.
@@ -43,18 +47,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Library
 
+- Smart Collections that follow your rules — topics, languages, license group, stars, activity, notes,
+  tags or lists — and refill themselves from the Library whenever your stars change. Preview the
+  matches and keep smart collections beside saved views.
+- Quick Capture Studio for pasted text, articles and Markdown: it finds GitHub repositories, shows
+  what is already in the Library or reading queue, and lets you add the ones you choose with shared
+  tags and a note.
 - Search completion, new filters such as `topic:` and `license:`, and a search across your notes.
 - Cleanup Studio tabs for a health check, forks and duplicates, and changes since a saved baseline.
 - Tag studio, library growth chart, saved view templates, and twelve rule packs with a rule check.
 - Weekly upgrade brief in Release Radar with real release intervals.
 - Import of browser bookmarks, sectioned Awesome Lists and GitHub Star Lists, with a preview first.
-  Folder, section and list names can become tags. Star Lists can also become or fill collections.
+  Folder, section and list names can become tags. Star Lists can also become new collections or fill
+  existing ones, with tags, collections and new repositories saved together.
 - New exports: Awesome List README, static web page, RSS 2.0, Atom 1.0, JSON Feed 1.1, CSV,
   JSON, Obsidian or Logseq vault, third-party license notices, comparison tables, and weekly or
   monthly digests.
 
 #### Interface, Settings & Desktop
 
+- Preferences Pack: export interface preferences — language, theme, accent, reading size, motion, list
+  density, weekly goals and getting-started state — as a small JSON file, preview what changes, and
+  import it on another device. The pack never carries credentials, notes, stars, collections or people.
 - Accent color, reading size and reduced motion in Settings.
 - Searchable list of all keyboard shortcuts.
 - Panels for the local data footprint and the GitHub sync budget, loaded only when opened.
@@ -68,20 +82,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The deep-reading drawer has a section index, and its evaluation sections fold in one common way. The
   README preview moved to **Sources** at the end. A curator's name opens a preview card, which holds
   the GitHub link.
+- The Explore tools share one row above the list, and the checklist, Daily Curator Brief and gems use
+  one calmer card layout whose panels fade in only when motion is allowed.
+- The People view has a pinned section index for the taste profile, and its header tools share one row.
+  Discover shows a fixed-height scan status so a scan no longer pushes the list, and empty states and
+  taste cards share one layout across screen sizes.
 - The command palette lists frequently used commands first, groups the rest, and jumps between groups
   with `Page Up` and `Page Down`.
 - The Library toolbar and filters stay on screen, and turning on a filter no longer moves the list.
 - Settings shares one title level and grouped cards, and its index is a sticky column on wide screens
   and a scrolling row above the sections on narrow screens. A search field (`/`) finds any setting by
   name, hint or section and opens the fold around it; folded reports use one disclosure.
-- Navigation, drawer, command palette, Library and Settings controls have touch targets of at least
-  44 px.
+- Navigation, drawer, command palette, Library, People and Settings controls have touch targets of at
+  least 44 px.
 - Sync also stores a repository's website, forks, open issues, fork parent and whether GitHub reports
   a security policy. Existing libraries receive these with the next syncs that use a GitHub token,
   up to 400 repositories at a time.
+- Timed core tests now repeat their measurements under load and keep process priority, so they fail
+  only on real regressions instead of occasionally on a busy machine.
 
 ### Performance
 
+- The Library keeps large lists responsive: with 5,000 or more stars, rows far off screen leave the
+  page and return as you scroll, rows and unchanged entries are memoized, and sorting and searching use
+  cached keys, so scrolling, selecting and editing stay smooth.
 - Finding overlapping tools among 5,000 stars is more than ten times faster in synthetic tests, and
   the result no longer depends on the order of the library.
 - Reports and exports of large libraries do less repeated work, with the same output.
@@ -98,12 +122,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Deep triage no longer starts another round of tools when its time is up.
 - The getting-started progress bar no longer animates when reduced motion is on.
 - A Settings switch that scrolls under the pinned index no longer covers its links.
+- The short note field of a Library row keeps the line breaks of a longer note.
 
 ### Security
 
 - New features send requests only to `api.github.com` and add no kind of GitHub write.
 - New exports mask text that looks like a credential, and leave personal notes out unless you include
   them.
+- Preferences Pack accepts only a closed list of keys and values, previews every change before import,
+  and cannot carry tokens, notes, stars, collections or people.
 
 ### Documentation
 
