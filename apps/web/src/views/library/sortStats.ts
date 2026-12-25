@@ -5,6 +5,9 @@ export type LibrarySortKey = "recent" | "stars" | "pushed" | "name";
 
 export const LIBRARY_SORT_KEYS: readonly LibrarySortKey[] = ["recent", "stars", "pushed", "name"];
 
+/** One collator for every comparison: `localeCompare` with options would build one each time. */
+const NAMES = new Intl.Collator("en", { sensitivity: "base" });
+
 function timeOf(value: string | undefined): number {
   const time = value ? Date.parse(value) : Number.NaN;
   return Number.isNaN(time) ? -1 : time;
@@ -20,16 +23,13 @@ export function sortLibrary(
   key: LibrarySortKey,
 ): Decision[] {
   const recent = (a: Decision, b: Decision) => b.decidedAt.localeCompare(a.decidedAt);
-  return [...decisions].sort((a, b) => {
-    switch (key) {
-      case "recent":
-        return recent(a, b);
-      case "stars":
-        return (repos[b.repo]?.stars ?? -1) - (repos[a.repo]?.stars ?? -1) || recent(a, b);
-      case "pushed":
-        return timeOf(repos[b.repo]?.pushedAt) - timeOf(repos[a.repo]?.pushedAt) || recent(a, b);
-      case "name":
-        return a.repo.localeCompare(b.repo, "en", { sensitivity: "base" });
-    }
-  });
+  if (key === "recent") return [...decisions].sort(recent);
+  if (key === "name") return [...decisions].sort((a, b) => NAMES.compare(a.repo, b.repo));
+  // Looked up once per repository; a large library compares each of them a dozen times.
+  const valueOf = (repo: Repo | undefined) =>
+    key === "stars" ? (repo?.stars ?? -1) : timeOf(repo?.pushedAt);
+  return decisions
+    .map((decision) => ({ decision, value: valueOf(repos[decision.repo]) }))
+    .sort((a, b) => b.value - a.value || recent(a.decision, b.decision))
+    .map(({ decision }) => decision);
 }

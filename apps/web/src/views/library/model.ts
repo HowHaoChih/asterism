@@ -330,6 +330,14 @@ function latestDate({ starredAt, keptAt }: UnifiedStarItem): string {
     : (starredAt ?? "");
 }
 
+/** The entries that carry the tag, or all of them without one. */
+export function withTag(
+  entries: readonly LibraryEntry[],
+  tag: string | null,
+): readonly LibraryEntry[] {
+  return tag ? entries.filter((entry) => entry.star.tags.includes(tag)) : entries;
+}
+
 /**
  * Entries of a list that match the search and the tag. Free-text results are ranked by
  * relevance unless the user picked a sort order other than the default.
@@ -340,8 +348,17 @@ export function filterLibrary(
   repos: Record<string, Repo>,
   now: Date = new Date(),
 ): LibraryEntry[] {
-  const scoped = entriesInScope(entries, scope, now).filter((e) => !tag || e.star.tags.includes(tag));
-  const found = searchLibraryItems(scoped, query, { now }).map((result) => result.item);
+  return searchEntries(withTag(entriesInScope(entries, scope, now), tag), { query, sort }, repos, now);
+}
+
+/** The last step of `filterLibrary`, and the only one that typing repeats. */
+export function searchEntries(
+  entries: readonly LibraryEntry[],
+  { query, sort }: Pick<LibraryFilter, "query" | "sort">,
+  repos: Record<string, Repo>,
+  now: Date = new Date(),
+): LibraryEntry[] {
+  const found = searchLibraryItems(entries, query, { now }).map((result) => result.item);
   // The library arrives newest first and the search keeps that order for equal scores.
   if (sort === "recent") return found;
   const byName = new Map(found.map((entry) => [entry.fullName, entry]));

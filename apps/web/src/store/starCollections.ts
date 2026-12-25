@@ -323,6 +323,9 @@ export function buildUnifiedStarLibrary(state: UnifiedStarLibraryState): Unified
     };
   });
 
-  const latest = (item: UnifiedStarItem) => Math.max(timeOf(item.starredAt), timeOf(item.keptAt));
-  return items.sort((a, b) => latest(b) - latest(a) || a.fullName.localeCompare(b.fullName));
+  // Parsed once per item, not in every comparison.
+  return items
+    .map((item) => ({ item, latest: Math.max(timeOf(item.starredAt), timeOf(item.keptAt)) }))
+    .sort((a, b) => b.latest - a.latest || a.item.fullName.localeCompare(b.item.fullName))
+    .map(({ item }) => item);
 }

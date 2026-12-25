@@ -7,24 +7,15 @@ export const WINDOW_PAGE_SIZE = 80;
 /** How far below the visible area the end of the list may be before the next page is mounted. */
 const NEAR_END_PX = 800;
 
-/**
- * Calls `onNearEnd` when scrolling brings the end of a list close to the visible area.
- *
- * `getEnd` returns the element after the last mounted row, or null when the list is complete.
- * Only scrolling and resizing trigger the check, so a list that was just opened stays at its
- * first page.
- */
-function useNearEnd(getEnd: () => Element | null, onNearEnd: () => void): void {
-  const check = useStableCallback(() => {
-    const end = getEnd();
-    if (end && end.getBoundingClientRect().top <= window.innerHeight + NEAR_END_PX) onNearEnd();
-  });
+/** Calls `onFrame` at most once per frame while anything scrolls or the window changes its size. */
+export function useViewportFrame(onFrame: () => void): void {
+  const stable = useStableCallback(onFrame);
   useEffect(() => {
     let frame = 0;
     const schedule = () => {
       frame ||= requestAnimationFrame(() => {
         frame = 0;
-        check();
+        stable();
       });
     };
     // Scroll events do not bubble; capturing also sees the ones of the scrolling <main>.
@@ -35,7 +26,21 @@ function useNearEnd(getEnd: () => Element | null, onNearEnd: () => void): void {
       window.removeEventListener("scroll", schedule, { capture: true });
       window.removeEventListener("resize", schedule);
     };
-  }, [check]);
+  }, [stable]);
+}
+
+/**
+ * Calls `onNearEnd` when scrolling brings the end of a list close to the visible area.
+ *
+ * `getEnd` returns the element after the last mounted row, or null when the list is complete.
+ * Only scrolling and resizing trigger the check, so a list that was just opened stays at its
+ * first page.
+ */
+function useNearEnd(getEnd: () => Element | null, onNearEnd: () => void): void {
+  useViewportFrame(() => {
+    const end = getEnd();
+    if (end && end.getBoundingClientRect().top <= window.innerHeight + NEAR_END_PX) onNearEnd();
+  });
 }
 
 interface ProgressiveWindowOptions {

@@ -126,7 +126,7 @@ function NoteEditor({
   );
 }
 
-interface LibraryRepoCardProps {
+export interface LibraryRepoCardProps {
   tr: Translate;
   locale?: SupportedLocale;
   entry: LibraryEntry;
@@ -138,6 +138,10 @@ interface LibraryRepoCardProps {
   selected: boolean;
   /** The row that the list shortcuts act on. */
   current?: boolean;
+  /** Its place in the whole list, from 1. The page holds only some of the rows. */
+  position?: number;
+  /** The length of the whole list. */
+  listSize?: number;
   /** A click or focus inside the row makes it the current one. */
   onActivate?: () => void;
   onToggleSelected: () => void;
@@ -167,6 +171,8 @@ export function LibraryRepoCard({
   syncStatus,
   selected,
   current = false,
+  position,
+  listSize,
   onActivate,
   onToggleSelected,
   onOpen,
@@ -226,6 +232,8 @@ export function LibraryRepoCard({
       data-selected={selected}
       data-current={current}
       aria-current={current || undefined}
+      aria-posinset={position}
+      aria-setsize={listSize}
       onFocus={onActivate}
       onClick={onActivate}
       className={`library-row ${current ? "row-selected" : "row-interactive"}`}
