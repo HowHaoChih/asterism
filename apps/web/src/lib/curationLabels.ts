@@ -69,6 +69,15 @@ export const SINCE_LAST_VISIT_LABEL: Record<SupportedLocale, string> = {
   ko: "지난 방문 이후 변화",
 };
 
+/** Finds repositories in any pasted text; the plain quick capture takes one link per line. */
+export const QUICK_CAPTURE_STUDIO_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "快速收錄工作室：貼上任何文字",
+  "zh-CN": "快速收录工作室：粘贴任意文字",
+  en: "Quick capture studio: paste any text",
+  ja: "クイック追加スタジオ：テキストを貼り付け",
+  ko: "빠른 추가 스튜디오: 텍스트 붙여넣기",
+};
+
 export const RECAP_LABEL: Record<SupportedLocale, string> = {
   "zh-TW": "探索回顧",
   "zh-CN": "探索回顾",

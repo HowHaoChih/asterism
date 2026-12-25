@@ -13,6 +13,8 @@ export interface QuickCaptureInput {
   destination: "library" | "explore";
   tags: readonly string[];
   note: string;
+  /** Own notes and tags of single repositories by `repoKey`, on top of the shared ones. */
+  details?: ReadonlyMap<string, { note: string; tags: readonly string[] }>;
   /** Public facts that came with the names, shown until GitHub answers. */
   known?: ReadonlyArray<Pick<Repo, "fullName"> & Partial<Pick<Repo, "description" | "language" | "topics">>>;
 }
@@ -102,11 +104,12 @@ export function applyQuickCapture(
     }
     spelling.set(key, name);
     const own = next.decisions[name] ?? next.decisionAnnotations?.[name];
+    const detail = input.details?.get(key);
     next = applyDecisionNote(
       next,
       name,
-      mergeNote(own?.note, input.note),
-      addTags(own?.tags, input.tags) ?? own?.tags ?? [],
+      mergeNote(mergeNote(own?.note, input.note), detail?.note ?? ""),
+      addTags(own?.tags, [...input.tags, ...(detail?.tags ?? [])]) ?? own?.tags ?? [],
       now,
     );
   }
