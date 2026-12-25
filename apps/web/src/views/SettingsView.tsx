@@ -11,6 +11,7 @@ import { GitHubSection } from "./settings/GitHubSection";
 import { LanguageBand } from "./settings/LanguageBand";
 import { LlmSection } from "./settings/LlmSection";
 import { LocalBridgeSection } from "./settings/LocalBridgeSection";
+import { PreferencesPackSection } from "./settings/PreferencesPackSection";
 import { PrivacyFootprintSection } from "./settings/PrivacyFootprintSection";
 import {
   SETTINGS_END_ID,
@@ -226,6 +227,14 @@ export function SettingsView({
                 hasGithubToken={Boolean(githubToken.trim()) || localBridge.hasGithubToken}
                 llmEnabled={llmEnabled}
               />
+              {appearance && onAppearanceChange && (
+                <PreferencesPackSection
+                  locale={locale}
+                  appearance={appearance}
+                  onSetUiLanguage={onSetUiLanguage}
+                  onAppearanceChange={onAppearanceChange}
+                />
+              )}
               <DataSection
                 tr={tr}
                 state={state}
