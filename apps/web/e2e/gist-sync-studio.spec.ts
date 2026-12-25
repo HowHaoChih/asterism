@@ -203,7 +203,10 @@ async function expectFits(page: Page, where: string): Promise<void> {
           return box.width > 0 && (box.left < -0.5 || box.right > width + 0.5);
         })
         .map(name),
-      clipped: nodes.filter((el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1).map(name),
+      // A text field scrolls a long address itself; how much fits depends on the fonts installed.
+      clipped: nodes
+        .filter((el) => el.tagName !== "INPUT" && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)
+        .map(name),
       tall: dialog.getBoundingClientRect().height > innerHeight,
     };
   });
