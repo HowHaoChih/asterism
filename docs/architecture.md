@@ -129,13 +129,13 @@ When running locally via Vite dev (`pnpm dev`) or preview (`pnpm start` / `pnpm 
 
 ## 4. Desktop Native (Tauri v2)
 
-[`apps/desktop`](../apps/desktop/README.md) wraps the same `apps/web` UI in a Tauri v2 shell. The desktop app does not depend on the Vite `local-bridge` dev server: `apps/web/src/adapters/tauri.ts` binds the three core ports to Rust commands registered in `apps/desktop/src-tauri/src/lib.rs` (28 native commands, declared in `build.rs` and granted to the `main` window in `capabilities/main.json`):
+[`apps/desktop`](../apps/desktop/README.md) wraps the same `apps/web` UI in a Tauri v2 shell. The desktop app does not depend on the Vite `local-bridge` dev server: `apps/web/src/adapters/tauri.ts` binds the three core ports to Rust commands registered in `apps/desktop/src-tauri/src/lib.rs` (29 native commands, declared in `build.rs` and granted to the `main` window in `capabilities/main.json`):
 
 | Command | Port / purpose | Module |
 | --- | --- | --- |
 | `desktop_http_request`, `desktop_http_cancel` | `HttpPort`: native `reqwest` client, manual per-hop redirect validation, request cancellation by id | `http.rs`, `security.rs` |
 | `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache` | `StoragePort`: `state.json` + `cache/<fnv1a64>.json`, atomic writes, revision CAS via `expected_revision` | `storage.rs` |
-| `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup` | Rotating snapshots of `state.json`, addressed by id and never by path | `backup.rs`, `storage.rs` |
+| `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`, `open_backups_folder` | Rotating snapshots of `state.json`, addressed by id and never by path, plus opening `backups/` in the file manager | `backup.rs`, `storage.rs` |
 | `get_storage_health` | Read-only counts and sizes of the state (and its revision), snapshots, HTTP cache and leftover temp files, without paths, file names or content | `diagnostics.rs`, `storage.rs` |
 | `compact_storage` | Removes cached responses unused for 30 days (adjustable from 1 to 365), orphaned temp files and surplus snapshots, and returns counts and sizes only | `compaction.rs`, `storage.rs` |
 | `export_markdown_vault` | Writes a notes vault as Markdown files to a new folder in `<app_data_dir>/exports/`; relative paths, sizes and counts are checked before anything is written, and only the folder name, file count and size are returned | `vault_export.rs` |
@@ -174,7 +174,7 @@ Desktop security boundaries mirror and extend the Local Bridge rules:
 2. **Scoped GitHub token**: `GITHUB_TOKEN` / `GH_TOKEN` are injected only for `https://api.github.com`.
 3. **Scoped LLM keys**: only allowlisted provider env vars plus `api_key_env` names from `follow.json`; `GITHUB_TOKEN` can never be used as an LLM key, and a key is injected only for an origin bound to that variable by a built-in preset or `follow.json` profile.
 4. **No raw env secrets in the webview**: bootstrap exposes names/booleans only; a caller-supplied key (Settings manual mode) takes precedence and is never combined with env injection. Native policy rejections (SSRF, credential scope) surface as errors and never fall back to webview `fetch`.
-5. **Least-privilege IPC**: `build.rs` generates an app manifest so each custom command is opt-in; `capabilities/main.json` grants only the 28 native commands to the main window, plus `core:event:allow-listen` / `allow-unlisten` for the tray menu event (all other Tauri core and plugin APIs are omitted; the Tauri plugins are used from Rust only and their JS commands are not exposed).
+5. **Least-privilege IPC**: `build.rs` generates an app manifest so each custom command is opt-in; `capabilities/main.json` grants only the 29 native commands to the main window, plus `core:event:allow-listen` / `allow-unlisten` for the tray menu event (all other Tauri core and plugin APIs are omitted; the Tauri plugins are used from Rust only and their JS commands are not exposed).
 6. **Strict endpoint write allowlist**: besides plain reads, exactly four kinds of GitHub request are accepted, all on `https://api.github.com`:
    - `PUT` / `DELETE` `/user/starred/{owner}/{repo}`: star on keep; unstar on undo or after confirmation.
    - `PUT` / `DELETE` `/user/following/{username}`: follow or unfollow tracked people.

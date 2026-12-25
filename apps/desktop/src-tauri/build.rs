@@ -11,6 +11,7 @@ const COMMANDS: &[&str] = &[
     "read_state_backup",
     "create_state_backup",
     "restore_state_backup",
+    "open_backups_folder",
     "compact_storage",
     "get_storage_health",
     "export_markdown_vault",

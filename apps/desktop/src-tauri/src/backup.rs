@@ -58,6 +58,8 @@ pub enum BackupError {
     UnsupportedState,
     /// There is no saved state to back up.
     NoState,
+    /// The snapshot payload contains a sensitive credential field with a non-empty value.
+    SensitiveData,
     SymlinkRejected,
     /// A short description of the failure, without paths or file content.
     Io(String),
@@ -73,6 +75,7 @@ impl BackupError {
             Self::InvalidJson => "backup_invalid_data",
             Self::UnsupportedState => "backup_unsupported",
             Self::NoState => "backup_no_state",
+            Self::SensitiveData => "backup_sensitive_data",
             Self::SymlinkRejected => "backup_link_refused",
             Self::Io(_) => "backup_io",
         }
@@ -88,6 +91,7 @@ impl std::fmt::Display for BackupError {
             Self::InvalidJson => f.write_str("backup is not a JSON object"),
             Self::UnsupportedState => f.write_str("state metadata is not supported"),
             Self::NoState => f.write_str("there is no saved state to back up"),
+            Self::SensitiveData => f.write_str("backup contains sensitive credential fields"),
             Self::SymlinkRejected => f.write_str("symbolic links are not allowed"),
             Self::Io(reason) => write!(f, "backup I/O failed: {reason}"),
         }
@@ -334,13 +338,97 @@ fn log_cleanup(result: Result<(), BackupError>) {
     }
 }
 
+/// Normalized object keys (lowercased, `_` and `-` removed) that must never hold a non-empty
+/// credential string inside a state snapshot.
+const SENSITIVE_CREDENTIAL_KEYS: &[&str] = &[
+    "apikey",
+    "llmapikey",
+    "githubtoken",
+    "ghtoken",
+    "accesstoken",
+    "refreshtoken",
+    "idtoken",
+    "authtoken",
+    "bearertoken",
+    "clientsecret",
+    "privatekey",
+    "password",
+    "passwd",
+    "authorization",
+    "proxyauthorization",
+    "cookie",
+    "setcookie",
+    "sessiontoken",
+    "secretkey",
+    "signingkey",
+    "webhooksecret",
+];
+
+fn is_sensitive_key(key: &str) -> bool {
+    let normalized: String = key
+        .chars()
+        .filter(|c| *c != '_' && *c != '-')
+        .flat_map(char::to_lowercase)
+        .collect();
+    SENSITIVE_CREDENTIAL_KEYS.contains(&normalized.as_str())
+}
+
+/// Returns `true` when any nested object contains a known credential key mapped to a non-empty
+/// string value. Empty strings, nulls, and metadata names such as `apiKeyEnv` are allowed.
+pub fn contains_sensitive_credential_field(value: &Value) -> bool {
+    let mut stack = vec![value];
+    while let Some(node) = stack.pop() {
+        match node {
+            Value::Object(map) => {
+                for (key, val) in map {
+                    if is_sensitive_key(key) && val.as_str().is_some_and(|s| !s.trim().is_empty()) {
+                        return true;
+                    }
+                    stack.push(val);
+                }
+            }
+            Value::Array(items) => stack.extend(items),
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Ensures `backup_dir` exists and is a real directory (not a file, symlink, or junction), then
+/// returns its normalized path for the system file manager.
+pub fn prepare_backups_dir(backup_dir: &Path) -> Result<std::path::PathBuf, BackupError> {
+    if !backup_dir.is_absolute() {
+        return Err(BackupError::Io("invalid backup directory".to_string()));
+    }
+    if !check_backup_dir(backup_dir)? {
+        fs::create_dir_all(backup_dir)?;
+    }
+    // Re-check after creation and normalize separators without introducing a Windows `\\?\` prefix.
+    if !check_backup_dir(backup_dir)? {
+        return Err(BackupError::Io("backup directory could not be created".to_string()));
+    }
+    Ok(backup_dir.components().collect())
+}
+
+/// Prepares `backup_dir` and hands it to `launch`. Tests pass a stub launcher so no window opens.
+pub fn open_backups_dir_with(
+    backup_dir: &Path,
+    launch: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> Result<(), BackupError> {
+    let dir = prepare_backups_dir(backup_dir)?;
+    launch(&dir).map_err(BackupError::from)
+}
+
 /// Stores `payload` as a new snapshot and rotates out the oldest ones.
 pub fn create_backup(
     backup_dir: &Path,
     payload: &[u8],
     now_unix_ms: u64,
 ) -> Result<BackupEntry, BackupError> {
-    check_payload(payload)?;
+    let parsed = parse_payload(payload)?;
+    if contains_sensitive_credential_field(&parsed) {
+        return Err(BackupError::SensitiveData);
+    }
     let _writer = lock_writer();
     check_backup_dir(backup_dir)?;
     let entry = write_backup(backup_dir, payload, now_unix_ms)?;
@@ -1184,5 +1272,64 @@ mod tests {
     #[test]
     fn the_size_limit_matches_storage() {
         assert_eq!(MAX_BACKUP_BYTES, crate::storage::MAX_DOCUMENT_BYTES as u64);
+    }
+
+    // --- sensitive credential guard & open backups dir ---
+
+    #[test]
+    fn refuses_sensitive_credential_fields_without_echoing_them() {
+        for payload in [
+            r#"{"githubToken":"ghp_secret123"}"#,
+            r#"{"nested":{"api_key":"sk-secret123"}}"#,
+            r#"{"items":[{"Authorization":"Bearer abc"}]}"#,
+            r#"{"config":{"client-secret":"shh"}}"#,
+            r#"{"password":"hunter2"}"#,
+            r#"{"privateKey":"-----BEGIN KEY-----"}"#,
+        ] {
+            let f = fixture();
+            let err = create_backup(&f.backups, payload.as_bytes(), T).unwrap_err();
+            assert_eq!(err, BackupError::SensitiveData, "{payload}");
+            assert_eq!(err.code(), "backup_sensitive_data");
+            assert!(!err.to_string().contains("secret123"));
+            assert!(!err.to_string().contains("hunter2"));
+            assert!(!f.backups.exists());
+        }
+    }
+
+    #[test]
+    fn allows_empty_sensitive_fields_and_env_var_names() {
+        for payload in [
+            r#"{"apiKey":"","password":null,"githubToken":"   "}"#,
+            r#"{"llm":{"apiKeyEnv":"OPENAI_API_KEY","maxTokens":1024}}"#,
+            r#"{"notes":"discussed apiKey rotation in README"}"#,
+        ] {
+            let f = fixture();
+            assert!(create_backup(&f.backups, payload.as_bytes(), T).is_ok(), "{payload}");
+        }
+    }
+
+    #[test]
+    fn prepare_and_open_backups_dir_creates_folder_and_refuses_links() {
+        let f = fixture();
+        let opened = std::cell::RefCell::new(Vec::new());
+        open_backups_dir_with(&f.backups, |path| {
+            opened.borrow_mut().push(path.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        assert!(f.backups.is_dir());
+        assert_eq!(opened.into_inner(), [f.backups.components().collect::<PathBuf>()]);
+
+        let linked = fixture();
+        let outside = linked.root.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        link_dir(&outside, &linked.backups);
+        let err = open_backups_dir_with(&linked.backups, |_| panic!("must not open")).unwrap_err();
+        assert_eq!(err, BackupError::SymlinkRejected);
+
+        let as_file = fixture();
+        fs::write(&as_file.backups, b"not a dir").unwrap();
+        let err = open_backups_dir_with(&as_file.backups, |_| panic!("must not open")).unwrap_err();
+        assert!(matches!(err, BackupError::Io(_)));
     }
 }

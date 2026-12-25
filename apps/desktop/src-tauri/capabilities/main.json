@@ -16,6 +16,7 @@
     "allow-read-state-backup",
     "allow-create-state-backup",
     "allow-restore-state-backup",
+    "allow-open-backups-folder",
     "allow-compact-storage",
     "allow-get-storage-health",
     "allow-export-markdown-vault",

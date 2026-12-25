@@ -8,7 +8,7 @@ Vite `local-bridge` dev server.
 | --- | --- | --- |
 | `HttpPort` | `desktop_http_request`: reqwest, no CORS limits, request and response headers (ETag) passed through; `desktop_http_cancel` aborts an in-flight request by id | `src-tauri/src/http.rs`, `security.rs`, `lib.rs` |
 | `StoragePort` | `storage_load_state` / `storage_save_state` / `storage_get_cache` / `storage_set_cache`: JSON documents in the OS app data dir (`state.json` with a revision envelope, `cache/<fnv1a64>.json`), written atomically (temp file, fsync, rename) under a write lock; `storage_save_state` takes `expected_revision` for compare-and-swap | `src-tauri/src/storage.rs` |
-| State backups | `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`: rotating snapshots of `state.json` in `backups/`, addressed by id and never by path | `src-tauri/src/backup.rs`, `storage.rs` |
+| State backups | `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`, `open_backups_folder`: rotating snapshots of `state.json` in `backups/`, addressed by id and never by path, with sensitive credential field refusal and safe folder opening | `src-tauri/src/backup.rs`, `storage.rs` |
 | Storage compaction | `compact_storage`: removes expired cache files, orphaned temp files and surplus snapshots on request | `src-tauri/src/compaction.rs`, `storage.rs` |
 | Notes vault export | `export_markdown_vault`: writes a notes vault as a folder of Markdown files in `exports/` | `src-tauri/src/vault_export.rs` |
 | `SecretPort` | `secret_get` / `secret_set` / `secret_clear`: OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service) via `keyring`; the webview `localStorage` copy is a fallback only if the keychain command fails | `src-tauri/src/secrets.rs` |
@@ -47,10 +47,10 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   caller-supplied key (Settings, manual mode) always takes precedence, and nothing is injected
   alongside it.
 - **Least-privilege IPC.** `build.rs` declares an app manifest, so each custom command is opt-in.
-  `capabilities/main.json` grants only the 28 native commands to the `main` window
+  `capabilities/main.json` grants only the 29 native commands to the `main` window
   (`desktop_bootstrap`, `desktop_ollama_models`, `desktop_http_request`, `desktop_http_cancel`,
   `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache`,
-  `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`, `compact_storage`,
+  `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`, `open_backups_folder`, `compact_storage`,
   `get_storage_health`, `export_markdown_vault`, `open_export_folder`,
   `secret_get`, `secret_set`, `secret_clear`, `desktop_set_window_badge`, `desktop_open_external_url`,
   `desktop_notify_signals`, `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_open_data_dir`,
