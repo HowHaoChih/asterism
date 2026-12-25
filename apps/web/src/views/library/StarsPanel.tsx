@@ -22,6 +22,7 @@ import {
 } from "@phosphor-icons/react";
 import {
   countSavedViews,
+  describeSmartCollectionRules,
   isRepoUsageStatus,
   REPO_USAGE_STATUSES,
   type SavedLibraryView,
@@ -56,6 +57,7 @@ import {
 } from "./model";
 import { MENU_ITEM_CLASS, Popover } from "./Popover";
 import { findViewByQuery, NO_VIEWS, suggestViews } from "./savedViews";
+import { SMART_COLLECTION_LABELS, type SmartCollectionPanel } from "./smartCollections";
 import { SmartListRail } from "./SmartListRail";
 import { LIBRARY_SORT_KEYS, type LibrarySortKey } from "./sortStats";
 import { useBottomBarOffset } from "./useBottomBarOffset";
@@ -130,6 +132,8 @@ interface StarsPanelProps {
   onOrganizeTags?: () => void;
   /** Opens the import of stars; an empty library offers it. */
   onImport?: () => void;
+  /** Collections filled by rules. */
+  smart?: SmartCollectionPanel;
 }
 
 const ORGANIZE_TAGS_LABEL: Record<SupportedLocale, string> = {
@@ -174,6 +178,7 @@ export function StarsPanel({
   onOpenViewKits,
   onOrganizeTags,
   onImport,
+  smart,
 }: StarsPanelProps) {
   const sectionRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -225,9 +230,13 @@ export function StarsPanel({
 
   const collection: StarCollection | undefined =
     scope.kind === "collection" ? collections.find((c) => c.id === scope.id) : undefined;
+  const smartCollection =
+    scope.kind === "rules" ? smart?.collections.find((c) => c.id === scope.id) : undefined;
+  const smartLabels = SMART_COLLECTION_LABELS[locale];
   const title =
     activeView?.name ??
     collection?.name ??
+    smartCollection?.name ??
     railListName(findRailList(scope.id), tr, locale);
   const readOnly = !starManager;
   const readOnlyTitle = readOnly ? tr("library.readOnly") : undefined;
@@ -244,6 +253,25 @@ export function StarsPanel({
     if (activeView) onQueryChange("");
     onScopeChange(next);
   };
+
+  const openSmartCollection = useStableCallback((id: string) => {
+    selectScope({ kind: "rules", id });
+    // The row that offered it can leave the screen.
+    sectionRef.current?.focus({ preventScroll: true });
+  });
+
+  /** What the delete confirmation is about. */
+  const deletable = collection
+    ? {
+        name: collection.name,
+        label: tr("library.collection.delete"),
+        remove: starManager && (() => starManager.deleteStarCollection(collection.id)),
+      }
+    : smartCollection && {
+        name: smartCollection.name,
+        label: smartLabels.delete,
+        remove: smart?.onDelete && (() => smart.onDelete?.(smartCollection.id)),
+      };
 
   const selectView = (view: SavedLibraryView) => {
     setSelected(new Set());
@@ -359,6 +387,13 @@ export function StarsPanel({
               (() => starManager.bulkAssignStarCollection(collection.id, [fullName], "remove"))
             }
             onUnstarFromGithub={onUnstarFromGithub && (() => onUnstarFromGithub(fullName))}
+            smart={
+              smart && {
+                title: smartLabels.title,
+                collections: smart.collections.filter(({ id }) => smart.matches.get(id)?.has(entry)),
+                onOpen: openSmartCollection,
+              }
+            }
           />
         );
       }),
@@ -376,7 +411,10 @@ export function StarsPanel({
       onUpdateNote,
       select,
       selected,
+      openSmartCollection,
       slice.repos,
+      smart,
+      smartLabels,
       starManager,
       starSyncStatus,
       toggleSelected,
@@ -450,6 +488,7 @@ export function StarsPanel({
         onSyncGithubLists={onSyncGithubLists}
         listsSyncEnabled={listsSyncEnabled}
         syncingGithubLists={syncingGithubLists}
+        smart={smart}
       />
 
       <section
@@ -523,6 +562,33 @@ export function StarsPanel({
                     </button>
                   );
                 })}
+              </span>
+            )}
+            {smartCollection && smart?.onEdit && smart.onDelete && (
+              <span className="inline-flex shrink-0">
+                <button
+                  type="button"
+                  data-testid="smart-collection-edit"
+                  aria-haspopup="dialog"
+                  aria-label={smartLabels.edit}
+                  title={smartLabels.edit}
+                  onClick={() => smart.onEdit?.(smartCollection.id)}
+                  className="btn-ghost library-tool library-tool-sm w-7"
+                  style={{ padding: 0 }}
+                >
+                  <PencilSimple size={13} weight="regular" />
+                </button>
+                <button
+                  type="button"
+                  data-testid="smart-collection-delete"
+                  aria-label={smartLabels.delete}
+                  title={smartLabels.delete}
+                  onClick={() => setCollectionAction("delete")}
+                  className="btn-ghost library-tool library-tool-sm w-7"
+                  style={{ padding: 0 }}
+                >
+                  <Trash size={13} weight="regular" />
+                </button>
               </span>
             )}
           </div>
@@ -667,14 +733,14 @@ export function StarsPanel({
             />
           </div>
         )}
-        {collection && starManager && collectionAction === "delete" && (
+        {deletable?.remove && collectionAction === "delete" && (
           <div
             role="alertdialog"
-            aria-label={tr("library.collection.delete")}
+            aria-label={deletable.label}
             className="mb-3 flex flex-wrap items-center gap-2 rounded-[var(--radius-sm)] bg-[var(--status-danger-soft)] px-3 py-2 text-[12.5px]"
           >
             <span className="min-w-0 flex-1">
-              {tr("library.collection.deleteConfirm", { name: collection.name })}
+              {tr("library.collection.deleteConfirm", { name: deletable.name })}
             </span>
             <button
               type="button"
@@ -688,15 +754,25 @@ export function StarsPanel({
             <button
               type="button"
               onClick={() => {
-                starManager.deleteStarCollection(collection.id);
+                deletable.remove?.();
                 selectScope(ALL_SCOPE);
+                // This button goes away with the collection.
+                sectionRef.current?.focus({ preventScroll: true });
               }}
               className="btn-secondary library-tool"
               style={{ ...TOOL_BUTTON, color: "var(--status-danger)" }}
             >
-              {tr("library.collection.delete")}
+              {deletable.label}
             </button>
           </div>
+        )}
+        {smartCollection && (
+          <p
+            data-testid="smart-collection-summary"
+            className="m-0 mb-2 break-words text-[12.5px] leading-[1.5] text-[var(--ink-secondary)]"
+          >
+            {describeSmartCollectionRules(smartCollection.rules, locale).join(" · ")}
+          </p>
         )}
 
         {listsStatus && (
@@ -800,7 +876,10 @@ export function StarsPanel({
               }
             />
           ) : (
-            <LibraryEmpty title={tr("library.list.emptyTitle")} body={tr("library.list.emptyBody")} />
+            <LibraryEmpty
+              title={tr("library.list.emptyTitle")}
+              body={smartCollection ? smartLabels.emptyBody : tr("library.list.emptyBody")}
+            />
           )
         ) : (
           <>

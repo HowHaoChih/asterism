@@ -22,6 +22,7 @@ import {
 import type { ListDensity } from "../components/ListDensityToggle";
 import { QUICK_CAPTURE_LABEL } from "../components/Sidebar";
 import { TabList, tabPanelProps } from "../components/TabList";
+import { useSmartCollections } from "../hooks/useSmartCollections";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { createTranslator } from "../i18n";
 import { lazyView } from "../lib/lazyView";
@@ -51,6 +52,11 @@ import {
 import { ReleaseRadarPanel, type ScanReport } from "./library/ReleaseRadarPanel";
 import { canSaveQuery, NO_VIEWS } from "./library/savedViews";
 import { SkippedPanel } from "./library/SkippedPanel";
+import {
+  matchSmartCollections,
+  SMART_COLLECTION_LABELS,
+  type SmartCollectionPanel,
+} from "./library/smartCollections";
 import type { LibrarySortKey } from "./library/sortStats";
 import { StarsPanel as StarsPanelImpl } from "./library/StarsPanel";
 import { listShortcutKey, useWindowKeydown } from "./library/useKeyboardList";
@@ -93,6 +99,10 @@ const TagTaxonomyHost = lazyView(() =>
 
 const LibraryGrowthHost = lazyView(() =>
   import("./library/LibraryGrowthHost").then((m) => m.LibraryGrowthHost),
+);
+
+const SmartCollectionDialog = lazyView(() =>
+  import("./library/SmartCollectionDialog").then((m) => m.SmartCollectionDialog),
 );
 
 /** The other texts of the dialogs load with them. */
@@ -233,6 +243,9 @@ function LibraryViewInner({
   const [pickingKits, setPickingKits] = useState(false);
   const [organizingTags, setOrganizingTags] = useState(false);
   const [showingGrowth, setShowingGrowth] = useState(false);
+  const smart = useSmartCollections();
+  /** The Smart Collection in the builder: its id, or "new". */
+  const [buildingSmart, setBuildingSmart] = useState<string | null>(null);
   /** The last Apply; kept here, so Undo is still there when the dialog reopens. */
   const [curationRun, setCurationRun] = useState<CurationRun | null>(null);
   const [scanReport, setScanReport] = useState<ScanReport>(null);
@@ -289,13 +302,23 @@ function LibraryViewInner({
   );
 
   // A list or tag that disappeared falls back to showing everything.
+  const known = scopeChoice.kind === "rules" ? smart.collections : starCollections;
   const scope =
-    scopeChoice.kind === "smart" || starCollections?.some((c) => c.id === scopeChoice.id)
+    scopeChoice.kind === "smart" || known?.some((c) => c.id === scopeChoice.id)
       ? scopeChoice
       : ALL_SCOPE;
+  const smartMatches = useMemo(
+    () => matchSmartCollections(smart.collections, entries),
+    [entries, smart.collections],
+  );
+  /** The library, or what the rules of the open Smart Collection leave of it. */
+  const candidates = useMemo(() => {
+    const matches = scope.kind === "rules" ? smartMatches.get(scope.id) : undefined;
+    return matches ? entries.filter((entry) => matches.has(entry)) : entries;
+  }, [entries, scope, smartMatches]);
   const tags = useMemo(
-    () => collectTagCounts(entriesInScope(entries, scope).map((entry) => entry.tags)),
-    [entries, scope],
+    () => collectTagCounts(entriesInScope(candidates, scope).map((entry) => entry.tags)),
+    [candidates, scope],
   );
   const tag = tags.some((item) => item.tag === tagChoice) ? tagChoice : null;
   const skippedTags = useMemo(() => collectTagCounts(skipped.map((entry) => entry.tags)), [skipped]);
@@ -304,8 +327,8 @@ function LibraryViewInner({
     : null;
 
   const visible = useMemo(
-    () => filterLibrary(entries, { scope, query, tag, sort }, repos),
-    [entries, query, repos, scope, sort, tag],
+    () => filterLibrary(candidates, { scope, query, tag, sort }, repos),
+    [candidates, query, repos, scope, sort, tag],
   );
   const visibleSkipped = useMemo(
     () =>
@@ -424,6 +447,23 @@ function LibraryViewInner({
   const openViewKits = useCallback(() => setPickingKits(true), []);
   const openTagStudio = useCallback(() => setOrganizingTags(true), []);
   const openImport = useCallback(() => setImporting(true), []);
+
+  const deleteSmart = useStableCallback((id: string) => {
+    if (!smart.remove(id)) onNotify?.(SMART_COLLECTION_LABELS[locale].notStored);
+  });
+  const canEdit = Boolean(starManager);
+  const smartPanel = useMemo<SmartCollectionPanel>(
+    () => ({
+      collections: smart.collections,
+      matches: smartMatches,
+      ...(canEdit && {
+        onCreate: () => setBuildingSmart("new"),
+        onEdit: setBuildingSmart,
+        onDelete: deleteSmart,
+      }),
+    }),
+    [canEdit, deleteSmart, smart.collections, smartMatches],
+  );
 
   /** Leaves a dialog for the rows one of its findings is about. */
   const showInLibrary = (nextQuery: string) => {
@@ -665,6 +705,7 @@ function LibraryViewInner({
               }
               onOrganizeTags={entries.length > 0 && starManager ? openTagStudio : undefined}
               onImport={starManager ? openImport : undefined}
+              smart={smartPanel}
             />
           </div>
         )}
@@ -830,6 +871,35 @@ function LibraryViewInner({
             onImport={starManager.importBookmarks}
             onNotify={onNotify}
             onClose={() => setImportingStarLists(false)}
+          />
+        </Suspense>
+      )}
+      {buildingSmart && starManager && (
+        <Suspense fallback={null}>
+          <SmartCollectionDialog
+            tr={tr}
+            locale={locale}
+            collection={smart.collections.find(({ id }) => id === buildingSmart)}
+            takenNames={smart.collections
+              .filter(({ id }) => id !== buildingSmart)
+              .map(({ name }) => name)}
+            entries={entries}
+            lists={starCollections ?? []}
+            onSave={(draft) => {
+              const isNew = buildingSmart === "new";
+              const saved = smart.save(draft, isNew ? undefined : buildingSmart);
+              if (!saved) return false;
+              if (isNew) {
+                // Opens with exactly the repositories the preview showed.
+                setScope({ kind: "rules", id: saved.id });
+                setTag(null);
+                setQuery("");
+              }
+              if (!saved.stored) onNotify?.(SMART_COLLECTION_LABELS[locale].notStored);
+              setBuildingSmart(null);
+              return true;
+            }}
+            onClose={() => setBuildingSmart(null)}
           />
         </Suspense>
       )}

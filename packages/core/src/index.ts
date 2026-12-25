@@ -93,3 +93,4 @@ export * from "./decisionReviewScheduler.ts";
 export * from "./contributionBlueprint.ts";
 export * from "./dailyBrief.ts";
 export * from "./releaseNotesReader.ts";
+export * from "./smartCollectionRules.ts";

@@ -34,6 +34,7 @@ import { LAST_VISIT_STORAGE_KEY } from "../../lib/lastVisitStorage";
 import { PALETTE_HISTORY_STORAGE_KEY } from "../../lib/paletteHistory";
 import { READING_QUEUE_STORAGE_KEY, readReadingQueue } from "../../lib/readingQueue";
 import { SIGNAL_WATCHLIST_STORAGE_KEY, readSignalWatchlist } from "../../lib/signalWatchlistStorage";
+import { SMART_COLLECTIONS_STORAGE_KEY } from "../../lib/smartCollectionStorage";
 import { SPACED_REVIEW_STORAGE_KEY, readSpacedReviews } from "../../lib/spacedReviewStorage";
 import { WEEKLY_REVIEW_STORAGE_KEY, readWeeklyReviewWeeks } from "../../lib/weeklyReviewStorage";
 import { CHANGELOG_BASELINE_KEY } from "../library/changelogBaseline";
@@ -127,6 +128,7 @@ const LOCAL_CATEGORY: ReadonlyMap<string, FootprintCategoryId> = new Map([
   ["asterism:explore-filter-presets", "settings"],
   ["asterism:list-density", "settings"],
   ["asterism:onboarding-checklist", "settings"],
+  [SMART_COLLECTIONS_STORAGE_KEY, "settings"],
   [PALETTE_HISTORY_STORAGE_KEY, "settings"],
   ["asterism_theme", "settings"],
   ["asterism_ui_language", "settings"],

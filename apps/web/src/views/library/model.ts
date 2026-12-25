@@ -214,7 +214,11 @@ export function auditLibrary(
 // Lists
 // ---------------------------------------------------------------------------
 
-export type LibraryScope = { kind: "smart" | "collection"; id: string };
+/**
+ * `smart` is a list of the rail, `collection` one filled by hand. `rules` is a Smart Collection: its
+ * entries are picked by `matchSmartCollections`, and here it lets every entry through.
+ */
+export type LibraryScope = { kind: "smart" | "collection" | "rules"; id: string };
 
 export const ALL_SCOPE: LibraryScope = { kind: "smart", id: "all" };
 
@@ -305,6 +309,7 @@ export function entriesInScope(
   if (scope.kind === "collection") {
     return entries.filter((entry) => entry.star.collections.some((c) => c.id === scope.id));
   }
+  if (scope.kind === "rules") return entries;
   const list = findRailList(scope.id);
   const days = list.keptWithinDays;
   const matching = new Set(
