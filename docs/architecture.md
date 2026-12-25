@@ -312,6 +312,8 @@ Progress that belongs to one device is kept outside `AsterismState`, in small va
 
 Interface preferences are kept the same way: `asterism:appearance-preferences`, `asterism:list-density`, `asterism:explore-filter-presets`, `asterism:onboarding-checklist`, `asterism_theme` and `asterism_ui_language`.
 
+The Preferences Pack in Settings carries most of these preferences to another device as a small JSON file (`asterism.preferences.v1`, up to 32 KB): language, theme, accent, reading size, motion, list density, the weekly targets, and whether the getting-started checklist is folded or hidden. `packages/core/src/preferencesPack.ts` holds the closed list of keys and values, so free text, credentials and library content can neither leave nor enter. Filter presets are left out because they can name people, and the sync switches because a file must not turn on writes to GitHub. An import is previewed first and then written through the helper of each feature.
+
 The privacy footprint in Settings measures these entries by category. A new `asterism` key needs a category there; a test fails without one.
 
 ### Desktop native
