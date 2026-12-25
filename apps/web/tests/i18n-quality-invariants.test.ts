@@ -353,6 +353,67 @@ describe("i18n quality invariants", () => {
     }
   });
 
+  it("never leaves English fallback copy in a non-English locale", () => {
+    // Proper nouns, format names and identifiers may stay in English in every
+    // locale. Anything else that matches the English value is an untranslated
+    // fallback that slipped into the catalogue.
+    const ALLOWED_TOKENS = [
+      "Asterism",
+      "GitHub",
+      "JSON",
+      "CSV",
+      "OPML",
+      "Markdown",
+      "Ollama",
+      "API",
+      "URL",
+      "Tauri",
+      "SPDX",
+      "CycloneDX",
+      "ADR",
+      "Gist",
+      "Starter",
+      "Pack",
+      "ID",
+      "RSS",
+      "Atom",
+      "HTML",
+      "CSS",
+      "SVG",
+      "PNG",
+      "CORS",
+      "DNS",
+      "CLI",
+      "TUI",
+      "MCP",
+      "AI",
+      "LLM",
+      "Gems",
+      "Copyleft",
+      "REST",
+      "GraphQL",
+      "macOS",
+      "Windows",
+      "Linux",
+    ].sort((a, b) => b.length - a.length);
+    const placeholderKeys = new Set(["settings.github.patPlaceholderManual"]);
+    for (const locale of LOCALES) {
+      if (locale === "en") continue;
+      for (const key of REFERENCE_KEYS) {
+        const value = MESSAGES[locale][key];
+        if (value !== MESSAGES.en[key] || placeholderKeys.has(key)) continue;
+        let stripped = value.replace(/\{[^}]*\}/g, " ");
+        for (const token of ALLOWED_TOKENS) {
+          stripped = stripped.split(token).join(" ");
+        }
+        expect(
+          /[A-Za-z]/.test(stripped),
+          `${locale}/${key} left an English fallback untranslated: ${JSON.stringify(value)}`,
+        ).toBe(false);
+      }
+    }
+  });
+
   it("keeps the WCAG 2.5.3 accessible names attached to their visible text", () => {
     for (const locale of LOCALES) {
       const radar = MESSAGES[locale]["library.radar.open"];
