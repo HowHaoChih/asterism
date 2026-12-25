@@ -60,6 +60,7 @@ import { CompareDialog } from "../views/library/CompareDialog";
 import { AppErrorBoundary } from "./AppErrorBoundary";
 import { EditorialText } from "./EditorialText";
 import { LicenseBadge } from "./LicenseBadge";
+import { NoteTemplateButton } from "./NoteTemplateButton";
 import { ReadmePreview } from "./ReadmePreview";
 import { CuratorPreviewTrigger } from "./CuratorPreviewTrigger";
 import { DrawerSectionPlaceholder } from "./DrawerSectionHeader";
@@ -442,6 +443,9 @@ function focusableListContainer(start: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
+/** The note grows with its text up to here and scrolls from then on. */
+const NOTE_MAX_ROWS = 14;
+
 /**
  * Note and tags of a decided repo. The note is saved on blur and on unmount
  * (J / K, Esc), so leaving the drawer never drops typed text.
@@ -462,6 +466,8 @@ function NoteEditor({
   const [note, setNote] = useState(decision.note ?? "");
   const [tagDraft, setTagDraft] = useState("");
   const tags = decision.tags ?? [];
+  /** Where to continue typing once a template is in the field. */
+  const [caret, setCaret] = useState<number | null>(null);
   const latest = useRef({ note, tags, saved: decision.note ?? "", onSave });
   latest.current = { note, tags, saved: decision.note ?? "", onSave };
 
@@ -472,6 +478,14 @@ function NoteEditor({
   };
 
   useEffect(() => commitNote, []);
+
+  // Runs after the picker gave the focus back. The caret is set first, so the field scrolls to it.
+  useEffect(() => {
+    if (caret === null) return;
+    noteRef.current?.setSelectionRange(caret, caret);
+    noteRef.current?.focus();
+    setCaret(null);
+  }, [caret, noteRef]);
 
   const addTag = () => {
     const tag = tagDraft.trim();
@@ -485,13 +499,21 @@ function NoteEditor({
       <textarea
         ref={noteRef}
         value={note}
-        rows={3}
+        rows={Math.min(NOTE_MAX_ROWS, Math.max(3, note.split("\n").length))}
         onChange={(ev) => setNote(ev.target.value)}
         onBlur={commitNote}
         aria-label={t(locale, "drawer.notes.noteAria")}
         aria-keyshortcuts="N"
         placeholder={t(locale, "drawer.notes.placeholder")}
         className="field-input block resize-y text-[13.5px]"
+      />
+      <NoteTemplateButton
+        locale={locale}
+        note={note}
+        onApply={(next, at) => {
+          setNote(next);
+          setCaret(at);
+        }}
       />
       {tags.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
