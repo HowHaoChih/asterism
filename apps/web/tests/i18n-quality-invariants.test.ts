@@ -1,7 +1,7 @@
 /**
  * Quality invariants for the five-locale message catalogue.
  *
- * The catalogue ships 1,018 keys per locale (5 locales = 5,090 strings). These
+ * The catalogue ships 1,019 keys per locale (5 locales = 5,095 strings). These
  * invariants lock that surface down so a translation edit can never silently
  * drop a key, lose an interpolation placeholder, ship a blank string, leak a
  * development code, or mix one script into another locale.
@@ -18,7 +18,7 @@ import { MESSAGES, type MessageKey } from "../src/i18n/messages";
 const LOCALES = [...SUPPORTED_LOCALES] as SupportedLocale[];
 /** The canonical dictionary every other locale is compared against. */
 const REFERENCE: SupportedLocale = "zh-TW";
-const EXPECTED_KEYS_PER_LOCALE = 1018;
+const EXPECTED_KEYS_PER_LOCALE = 1019;
 const EXPECTED_TOTAL_STRINGS = EXPECTED_KEYS_PER_LOCALE * LOCALES.length;
 
 /** Locale file names, used for the source-level duplicate key check. */
@@ -188,7 +188,7 @@ const DEV_CODE_PATTERNS = [
 const BRAND_NAMES = ["Asterism", "GitHub", "Obsidian", "OPML", "Gist", "Markdown"];
 
 describe("i18n quality invariants", () => {
-  it("ships 1,018 keys per locale and 5,090 strings in total", () => {
+  it("ships 1,019 keys per locale and 5,095 strings in total", () => {
     for (const locale of LOCALES) {
       expect(Object.keys(MESSAGES[locale]).length, `${locale} key count`).toBe(
         EXPECTED_KEYS_PER_LOCALE,

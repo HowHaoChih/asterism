@@ -36,6 +36,7 @@ export const GIST_ERROR_KEYS: Record<GistSyncActionErrorCode, MessageKey> = {
   "gist_sync.unauthorized": "settings.gist.error.unauthorized",
   "gist_sync.invalid_payload": "settings.gist.error.invalidPayload",
   "gist_sync.secret_detected": "settings.gist.error.secretDetected",
+  "gist_sync.public_gist": "settings.gist.error.publicGist",
   "gist_sync.not_configured": "settings.gist.error.notConfigured",
   "gist_sync.invalid_gist_id": "settings.gist.error.invalidGistId",
   "gist_sync.busy": "settings.gist.error.busy",

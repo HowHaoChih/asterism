@@ -574,12 +574,12 @@ describe("hostile remote gist", () => {
   });
 
   it.each([
-    ["an empty gist", reply(200, { files: {} })],
-    ["files: null", reply(200, { files: null })],
-    ["files as a list", reply(200, { files: [] })],
-    ["another file name", reply(200, { files: { "notes.txt": { content: "{}" } } })],
-    ["a null file", reply(200, { files: { [GIST_SYNC_FILENAME]: null } })],
-    ["a file without content", reply(200, { files: { [GIST_SYNC_FILENAME]: {} } })],
+    ["an empty gist", reply(200, { public: false, files: {} })],
+    ["files: null", reply(200, { public: false, files: null })],
+    ["files as a list", reply(200, { public: false, files: [] })],
+    ["another file name", reply(200, { public: false, files: { "notes.txt": { content: "{}" } } })],
+    ["a null file", reply(200, { public: false, files: { [GIST_SYNC_FILENAME]: null } })],
+    ["a file without content", reply(200, { public: false, files: { [GIST_SYNC_FILENAME]: {} } })],
     ["a null response", reply(200, "null")],
     ["an empty body", reply(200, "")],
     ["an HTML page", reply(200, "<html></html>")],
@@ -649,7 +649,7 @@ describe("hostile remote gist", () => {
   it("refuses a public gist, whose id would be used for the next upload", async () => {
     const response = reply(200, { public: true, files: { [GIST_SYNC_FILENAME]: { content: JSON.stringify(valid()) } } });
     const result = await pull(server(response).http);
-    expect(result).toMatchObject({ ok: false, error: { code: CODES.invalidPayload } });
+    expect(result).toMatchObject({ ok: false, error: { code: CODES.publicGist } });
     expect(result.error!.message).toContain("public");
   });
 });
@@ -754,15 +754,16 @@ describe("upload", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("reports a new gist without an id, and an updated gist that is public", async () => {
+  it("reports a new gist without an id, and a gist that became public during the update", async () => {
     expect(await pushToPrivateGist(server(reply(201, "")).http, payload())).toMatchObject({
       ok: false,
       error: { code: CODES.invalidPayload },
     });
-    const open = await pushToPrivateGist(server(reply(200, { id: "abc123", public: true })).http, payload(), { gistId: "abc123" });
-    expect(open.ok).toBe(false);
+    const known = { gistId: "abc123", knownPrivate: true };
+    const open = await pushToPrivateGist(server(reply(200, { id: "abc123", public: true })).http, payload(), known);
+    expect(open).toMatchObject({ ok: false, error: { code: CODES.publicGist } });
     expect(open.error!.message).toContain("public");
-    expect(await pushToPrivateGist(server(reply(200, "")).http, payload(), { gistId: "abc123" })).toMatchObject({ ok: true, gistId: "abc123" });
+    expect(await pushToPrivateGist(server(reply(200, "")).http, payload(), known)).toMatchObject({ ok: true, gistId: "abc123" });
   });
 });
 

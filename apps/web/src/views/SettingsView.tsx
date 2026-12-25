@@ -6,6 +6,7 @@ import { lazyView } from "../lib/lazyView";
 import { BackupSection, backupSectionTitle } from "./settings/BackupSection";
 import { DataSection } from "./settings/DataSection";
 import { DesktopSection } from "./settings/DesktopSection";
+import { GistStudioSection } from "./settings/GistStudioSection";
 import { GistSyncSection } from "./settings/GistSyncSection";
 import { GitHubSection } from "./settings/GitHubSection";
 import { LanguageBand } from "./settings/LanguageBand";
@@ -228,6 +229,17 @@ export function SettingsView({
                 hasGithubToken={Boolean(githubToken.trim()) || localBridge.hasGithubToken}
                 llmEnabled={llmEnabled}
               />
+              {hasGist && appearance && onAppearanceChange && display && (
+                <GistStudioSection
+                  tr={tr}
+                  state={state}
+                  locale={locale}
+                  appearance={appearance}
+                  display={display}
+                  onSetUiLanguage={onSetUiLanguage}
+                  onAppearanceChange={onAppearanceChange}
+                />
+              )}
               {appearance && onAppearanceChange && display && (
                 <PreferencesPackSection
                   locale={locale}

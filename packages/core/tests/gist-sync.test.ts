@@ -264,14 +264,16 @@ describe("pushToPrivateGist", () => {
   });
 
   it("patches an existing gist and still forces public:false", async () => {
-    const { http, calls } = mockHttp(() => res(200, { id: "gist-9" }));
+    const { http, calls } = mockHttp(() => res(200, { id: "gist-9", public: false }));
 
     const result = await pushToPrivateGist(http, payload(), { gistId: "gist-9", token: "t" });
 
     expect(result.ok).toBe(true);
-    expect(calls[0].method).toBe("PATCH");
-    expect(calls[0].url).toBe("https://api.github.com/gists/gist-9");
-    expect(JSON.parse(calls[0].body ?? "{}").public).toBe(false);
+    // The gist is read first: only a private one is written to.
+    expect(calls.map((call) => call.method)).toEqual(["GET", "PATCH"]);
+    expect(calls.map((call) => call.url)).toEqual(Array(2).fill("https://api.github.com/gists/gist-9"));
+    expect(calls[0].body).toBeUndefined();
+    expect(JSON.parse(calls[1].body ?? "{}").public).toBe(false);
   });
 
   it("reports a missing gist scope on 403", async () => {
@@ -328,6 +330,7 @@ describe("pullFromPrivateGist", () => {
   it("reads and validates the sync file", async () => {
     const { http, calls } = mockHttp(() =>
       res(200, {
+        public: false,
         files: {
           [GIST_SYNC_FILENAME]: { content: JSON.stringify(valid) },
         },
@@ -342,7 +345,7 @@ describe("pullFromPrivateGist", () => {
 
   it("rejects a malformed remote payload", async () => {
     const { http } = mockHttp(() =>
-      res(200, { files: { [GIST_SYNC_FILENAME]: { content: "{not json" } } }),
+      res(200, { public: false, files: { [GIST_SYNC_FILENAME]: { content: "{not json" } } }),
     );
     const result = await pullFromPrivateGist(http, { gistId: "gist-1" });
     expect(result.ok).toBe(false);
@@ -351,7 +354,7 @@ describe("pullFromPrivateGist", () => {
 
   it("rejects a remote payload that exceeds the size limit", async () => {
     const huge = "x".repeat(GIST_SYNC_MAX_REMOTE_BYTES + 10);
-    const { http } = mockHttp(() => res(200, { files: { [GIST_SYNC_FILENAME]: { content: huge } } }));
+    const { http } = mockHttp(() => res(200, { public: false, files: { [GIST_SYNC_FILENAME]: { content: huge } } }));
     const result = await pullFromPrivateGist(http, { gistId: "gist-1" });
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe(GIST_SYNC_ERROR_CODES.invalidPayload);
@@ -373,7 +376,7 @@ describe("pullFromPrivateGist", () => {
   it("round-trips a payload through push and pull", async () => {
     const { http } = mockHttp((req) => {
       if (req.method === "GET") {
-        return res(200, { files: { [GIST_SYNC_FILENAME]: { content: req.body ?? "{}" } } });
+        return res(200, { public: false, files: { [GIST_SYNC_FILENAME]: { content: req.body ?? "{}" } } });
       }
       return res(201, { id: "gist-rt" });
     });
@@ -381,7 +384,7 @@ describe("pullFromPrivateGist", () => {
     expect(pushed.ok).toBe(true);
 
     const pullHttp = mockHttp(() =>
-      res(200, { files: { [GIST_SYNC_FILENAME]: { content: JSON.stringify(valid) } } }),
+      res(200, { public: false, files: { [GIST_SYNC_FILENAME]: { content: JSON.stringify(valid) } } }),
     );
     const pulled = await pullFromPrivateGist(pullHttp.http, { gistId: "gist-rt" });
     expect(pulled.payload?.tastemakers[0].login).toBe("alice");

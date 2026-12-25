@@ -21,6 +21,7 @@ export * from "./noteTemplates.ts";
 export * from "./savedViews.ts";
 export * from "./awesomeExport.ts";
 export * from "./gistSync.ts";
+export * from "./gistSyncPreview.ts";
 export * from "./starHealth.ts";
 export * from "./starHistory.ts";
 export * from "./topicTrends.ts";

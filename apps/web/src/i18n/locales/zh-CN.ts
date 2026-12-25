@@ -436,6 +436,7 @@ export const MESSAGES_ZH_CN: MessageDict = {
   "settings.gist.error.unauthorized": "缺少 GitHub Token 或 Token 被拒绝。请设置具有 Gist 权限的有效 Token。",
   "settings.gist.error.invalidPayload": "Gist 内容不是有效的 Asterism 同步文件，或文件过大，未应用任何变更。",
   "settings.gist.error.secretDetected": "已停止上传：数据中含有疑似密钥或 Token 的内容。请从笔记中移除后再试。",
+  "settings.gist.error.publicGist": "这个 Gist 是公开的，或无法确认为私密，因此拒绝同步，以免公开你的笔记。请改用私密（Secret）Gist；如果曾同步到这个公开 Gist，请到 GitHub 删除它。",
   "settings.gist.error.notConfigured": "尚无 Gist ID。请粘贴已有 ID，或先推送创建一个。",
   "settings.gist.error.invalidGistId": "Gist ID 格式不正确。请只粘贴 ID，而不是完整网址。",
   "settings.gist.error.busy": "另一项同步仍在进行，完成后再试。",

@@ -436,6 +436,7 @@ export const MESSAGES_EN: MessageDict = {
   "settings.gist.error.unauthorized": "GitHub token missing or rejected. Set a valid token with Gist permission.",
   "settings.gist.error.invalidPayload": "The Gist content is not a valid Asterism sync file, or is too large. Nothing was applied.",
   "settings.gist.error.secretDetected": "Upload stopped: the data contains something that looks like a key or token. Remove it from your notes, then try again.",
+  "settings.gist.error.publicGist": "This Gist is public, or could not be confirmed as private, so syncing was refused to keep your notes private. Use a secret Gist. If you ever synced to this public one, delete it on GitHub.",
   "settings.gist.error.notConfigured": "No Gist ID yet. Paste one, or push first to create it.",
   "settings.gist.error.invalidGistId": "That Gist ID is not valid. Paste only the ID, not the full URL.",
   "settings.gist.error.busy": "Another sync is still running. Try again when it finishes.",

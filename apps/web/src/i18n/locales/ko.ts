@@ -436,6 +436,7 @@ export const MESSAGES_KO: MessageDict = {
   "settings.gist.error.unauthorized": "GitHub 토큰이 없거나 거부되었습니다. Gist 권한이 있는 유효한 토큰을 설정하세요.",
   "settings.gist.error.invalidPayload": "Gist 내용이 유효한 Asterism 동기화 파일이 아니거나 너무 큽니다. 아무것도 적용하지 않았습니다.",
   "settings.gist.error.secretDetected": "업로드를 중단했습니다. 키나 토큰으로 보이는 내용이 있습니다. 메모에서 지운 뒤 다시 시도하세요.",
+  "settings.gist.error.publicGist": "이 Gist는 공개 상태이거나 비공개인지 확인할 수 없어, 메모가 공개되지 않도록 동기화를 거부했습니다. Secret Gist를 사용하세요. 이 공개 Gist에 동기화한 적이 있다면 GitHub에서 삭제하세요.",
   "settings.gist.error.notConfigured": "Gist ID가 없습니다. 기존 ID를 붙여넣거나 먼저 푸시해 만드세요.",
   "settings.gist.error.invalidGistId": "Gist ID 형식이 올바르지 않습니다. 전체 URL이 아니라 ID만 붙여넣으세요.",
   "settings.gist.error.busy": "다른 동기화가 진행 중입니다. 끝난 뒤 다시 시도하세요.",
