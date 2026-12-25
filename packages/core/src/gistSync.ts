@@ -12,6 +12,9 @@
 
 import { normalizeCurationRules, type CurationRule } from "./curationRules.ts";
 import type { HttpResponse } from "./ports.ts";
+// Types only: the pack itself loads with its dialog, not at startup.
+import type { PreferenceKey, PreferenceSnapshot, PreferenceValue } from "./preferencesPack.ts";
+import type { SmartCollection, SmartCollectionCondition } from "./smartCollectionRules.ts";
 import { normalizeStarHistory, type StarHistoryPoint } from "./starHistory.ts";
 import { HIDDEN_CHARACTERS, mayContainToken, needsFolding, STYLED_CHARACTERS } from "./textScan.ts";
 
@@ -36,8 +39,17 @@ const MAX_RESPONSE_CHARS = 4 * GIST_SYNC_MAX_REMOTE_BYTES;
 /** GitHub serves files over 1 MB only from here. */
 const GIST_RAW_HOST = "gist.githubusercontent.com";
 
-/** Default GitHub API root; overridable for tests and GitHub Enterprise. */
-export const GIST_SYNC_DEFAULT_BASE_URL = "https://api.github.com";
+/** The only address that ever receives the token or the sync data. Not configurable on purpose. */
+export const GIST_SYNC_API_URL = "https://api.github.com/gists";
+
+/**
+ * Most rows of the reading queue, and most smart collections, kept in a gist. More than one device
+ * holds: the rows that find no room on a device stay in the gist instead of being lost.
+ */
+export const GIST_SYNC_MAX_COMPANION_ROWS = 200;
+
+/** Longest research goal of a queued project, as in the reading queue itself. */
+const MAX_GOAL_NOTE_LENGTH = 200;
 
 /* ------------------------------------------------------------------ *
  * Payload shape (schema v1)
@@ -157,7 +169,30 @@ export interface GistSyncCollectionMemberTombstone {
   removedAt: string;
 }
 
-export interface GistSyncPayload {
+export type GistSyncReadingStatus = "queued" | "reading" | "done";
+
+/** A project of the reading queue, with how far the reader got. */
+export interface GistSyncReadingItem {
+  repo: string;
+  status: GistSyncReadingStatus;
+  goalNote: string;
+  addedAt: string;
+  updatedAt: string;
+}
+
+/**
+ * What the app keeps beside its main state, one browser entry each. Absent when the writing device
+ * does not know or did not read the section.
+ */
+export interface GistSyncCompanions {
+  /** In the reader's order. */
+  readingQueue?: GistSyncReadingItem[];
+  /** Names and rules only; which repositories match is worked out on each device. */
+  smartCollections?: SmartCollection[];
+  preferences?: PreferenceSnapshot;
+}
+
+export interface GistSyncPayload extends GistSyncCompanions {
   schemaVersion: number;
   updatedAt: string;
   device: string;
@@ -251,6 +286,9 @@ export interface GistSyncSource {
   /** `{ collectionId, repo, removedAt }` */
   collectionMemberRemovedAt?: unknown[];
   curationRules?: unknown[];
+  readingQueue?: unknown[];
+  smartCollections?: unknown[];
+  preferences?: unknown;
 }
 
 /* ------------------------------------------------------------------ *
@@ -643,6 +681,9 @@ export function buildGistSyncPayload(
       tagRemovedAt: state.tagRemovedAt,
       collectionMemberRemovedAt: state.collectionMemberRemovedAt,
       curationRules: state.curationRules,
+      readingQueue: state.readingQueue,
+      smartCollections: state.smartCollections,
+      preferences: state.preferences,
     },
     toIso(options.now, new Date().toISOString()),
   );
@@ -754,10 +795,12 @@ function cleanPayload(
     schemaVersion: GIST_SYNC_SCHEMA_VERSION,
     updatedAt,
     device: cleanText(raw.device),
-    tastemakers,
+    // Sorted like every other list, so the same data always gives the same file.
+    tastemakers: tastemakers.sort(byLogin),
     removedTastemakers: asRows(raw.removedTastemakers)
       .map((row) => ({ login: cleanLogin(row.login), removedAt: date(row.removedAt) }))
-      .filter((tomb) => tomb.login && timeOf(tomb.removedAt) > 0),
+      .filter((tomb) => tomb.login && timeOf(tomb.removedAt) > 0)
+      .sort(byLogin),
     excludedTastemakers: uniqueSorted(
       asStringArray(raw.excludedTastemakers).map(cleanLogin).filter(Boolean),
     ),
@@ -820,7 +863,134 @@ function cleanPayload(
       (rule) => scanForSecrets(rule).length === 0,
     );
   }
+  if (Array.isArray(raw.readingQueue)) payload.readingQueue = cleanReadingQueue(raw.readingQueue, date);
+  if (Array.isArray(raw.smartCollections)) {
+    const smart = new Map<string, SmartCollection>();
+    for (const row of raw.smartCollections) {
+      const collection = cleanSmartCollection(row);
+      if (!collection || smart.has(collection.id)) continue;
+      // Dropped rather than redacted, for the same reason as a curation rule.
+      if (scanForSecrets(collection).length > 0) continue;
+      smart.set(collection.id, collection);
+      if (smart.size === GIST_SYNC_MAX_COMPANION_ROWS) break;
+    }
+    payload.smartCollections = [...smart.values()];
+  }
+  const appPreferences = asRows([raw.preferences])[0];
+  if (appPreferences) payload.preferences = cleanPreferences(appPreferences);
   return payload;
+}
+
+/** The type makes a new condition fail the type check until it is listed here. */
+const SMART_CONDITIONS: Record<SmartCollectionCondition, "words" | "number" | "flag"> = {
+  topicsAny: "words",
+  topicsAll: "words",
+  languagesIn: "words",
+  languagesExclude: "words",
+  licenseGroups: "words",
+  archived: "flag",
+  minStars: "number",
+  maxStars: "number",
+  pushedWithinDays: "number",
+  hasNote: "flag",
+  kept: "flag",
+  tagsAny: "words",
+  listsAny: "words",
+};
+const MAX_SMART_WORDS = 30;
+const MAX_SMART_WORD_LENGTH = 100;
+/** In characters, each up to two code units long. */
+const MAX_SMART_NAME_LENGTH = 60;
+
+/**
+ * Known conditions with values of the right kind, in a fixed order. A collection with anything else
+ * is dropped as a whole, because without one condition it matches other repositories. The full check
+ * in `smartCollectionRules.ts` needs the license tables, which load with the features that show
+ * smart collections; whoever stores a downloaded collection runs it.
+ */
+function cleanSmartCollection(row: unknown): SmartCollection | null {
+  const { id, name, rules } = asRows([row])[0] ?? {};
+  const conditions = asRows([rules])[0];
+  if (typeof id !== "string" || !/^[\w-]{1,64}$/.test(id) || !conditions) return null;
+  if (typeof name !== "string" || !name.trim() || name.length > 2 * MAX_SMART_NAME_LENGTH) return null;
+  const fits = (kind: "words" | "number" | "flag", value: unknown) =>
+    kind === "flag"
+      ? typeof value === "boolean"
+      : kind === "number"
+        ? typeof value === "number" && Number.isFinite(value)
+        : Array.isArray(value) &&
+          value.length <= MAX_SMART_WORDS &&
+          value.every((word) => typeof word === "string" && word.length <= MAX_SMART_WORD_LENGTH);
+  const cleaned: Record<string, unknown> = {};
+  for (const [condition, kind] of Object.entries(SMART_CONDITIONS)) {
+    const value = conditions[condition];
+    if (value === undefined) continue;
+    if (!fits(kind, value)) return null;
+    cleaned[condition] = value;
+  }
+  const known = Object.keys(cleaned).length;
+  if (known === 0 || known !== Object.keys(conditions).length) return null;
+  return { id, name: name.trim(), rules: cleaned as SmartCollection["rules"] };
+}
+
+const READING_STATUSES: readonly unknown[] = ["queued", "reading", "done"];
+
+/** One row per project, in the given order. */
+function cleanReadingQueue(value: unknown, date: ReadDate): GistSyncReadingItem[] {
+  const rows = new Map<string, GistSyncReadingItem>();
+  for (const row of asRows(value)) {
+    if (rows.size === GIST_SYNC_MAX_COMPANION_ROWS) break;
+    const repo = cleanRepo(row.repo);
+    if (!repo || rows.has(repo.toLowerCase())) continue;
+    rows.set(repo.toLowerCase(), {
+      repo,
+      status: READING_STATUSES.includes(row.status) ? (row.status as GistSyncReadingStatus) : "queued",
+      goalNote: shorten(cleanText(row.goalNote)),
+      addedAt: date(row.addedAt),
+      updatedAt: date(row.updatedAt ?? row.addedAt),
+    });
+  }
+  return [...rows.values()];
+}
+
+const shorten = (note: string): string =>
+  note.length <= MAX_GOAL_NOTE_LENGTH
+    ? note
+    : Array.from(note).slice(0, MAX_GOAL_NOTE_LENGTH).join("").trimEnd();
+
+const isFlag = (value: unknown): boolean => typeof value === "boolean";
+const isCount = (value: unknown): boolean =>
+  Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 1000;
+/** One of a few fixed words, such as `zh-TW` or `comfortable`: too short for a key or a token. */
+const isWord = (value: unknown): boolean => typeof value === "string" && /^[A-Za-z-]{2,16}$/.test(value);
+
+/**
+ * Every preference that may leave the device; the type makes sure that none is missing. The
+ * Preferences Pack checks the exact values where they are read and applied.
+ */
+const SYNCED_PREFERENCES: Record<PreferenceKey, (value: unknown) => boolean> = {
+  "general.language": isWord,
+  "appearance.theme": isWord,
+  "appearance.accent": isWord,
+  "appearance.readingSize": isWord,
+  "appearance.motion": isWord,
+  "lists.density": isWord,
+  "goals.newStars": isCount,
+  "goals.notesWritten": isCount,
+  "goals.queueReviews": isCount,
+  "checklist.collapsed": isFlag,
+  "checklist.dismissed": isFlag,
+};
+const PREFERENCES = Object.entries(SYNCED_PREFERENCES) as Array<
+  [PreferenceKey, (value: unknown) => boolean]
+>;
+
+function cleanPreferences(source: Record<string, unknown>): PreferenceSnapshot {
+  return Object.fromEntries(
+    PREFERENCES.filter(([key, accepts]) => Object.hasOwn(source, key) && accepts(source[key])).map(
+      ([key]) => [key, source[key]],
+    ),
+  );
 }
 
 /* ------------------------------------------------------------------ *
@@ -921,6 +1091,10 @@ function removalsInForce<T extends { removedAt: string }>(
 
 function byId(a: { id: string }, b: { id: string }): number {
   return compare(a.id, b.id);
+}
+
+function byLogin(a: { login: string }, b: { login: string }): number {
+  return compare(a.login, b.login);
 }
 
 function byRepoName(a: { repo: string }, b: { repo: string }): number {
@@ -1089,6 +1263,125 @@ function withUniqueNames(views: Iterable<GistSyncSavedView>): GistSyncSavedView[
 }
 
 /**
+ * One text that holds both notes, the preferred one first. A note that already contains the other
+ * one stays as it is, so merging again on another device adds nothing.
+ */
+export function joinGistNotes(preferred: string, other: string): string {
+  const [first, second] = [preferred.trim(), other.trim()];
+  if (!second || first.includes(second)) return first;
+  if (!first || second.includes(first)) return second;
+  return `${first}\n\n---\n\n${second}`;
+}
+
+export interface MergeGistCompanionsOptions {
+  /**
+   * What this device and the gist had in common after the last sync. It tells an edit or a removal
+   * from a row the other side has never had. Without it, nothing counts as removed.
+   */
+  base?: GistSyncCompanions;
+  /** `gist` takes the remote version wherever both have a row. Local rows still stay. */
+  prefer?: "gist";
+}
+
+/** Rows of both sides in the local order, then what only the gist has. */
+function mergeThreeWay<T>(
+  local: readonly T[] | undefined,
+  remote: readonly T[] | undefined,
+  base: readonly T[] | undefined,
+  keyOf: (row: T) => string,
+  /** What makes two versions the same, without their dates. */
+  versionOf: (row: T) => string,
+  /** Both sides changed the row since the last sync, or there was none. */
+  resolve: (local: T, remote: T) => T,
+  prefer: "gist" | undefined,
+): T[] | undefined {
+  // A device that does not know the section says nothing about its rows.
+  if (!local || !remote) return (local ?? remote)?.slice();
+  const theirs = new Map(remote.map((row) => [keyOf(row), row]));
+  const known = new Map(base?.map((row) => [keyOf(row), versionOf(row)]));
+  const isKnown = (row: T) => known.get(keyOf(row)) === versionOf(row);
+  const out: T[] = [];
+  for (const mine of local) {
+    const other = theirs.get(keyOf(mine));
+    theirs.delete(keyOf(mine));
+    if (!other) {
+      // Unchanged here and gone there: removed on another device.
+      if (!isKnown(mine)) out.push(mine);
+    } else if (versionOf(mine) === versionOf(other)) out.push(mine);
+    else if (isKnown(mine)) out.push(other);
+    else if (isKnown(other) && prefer !== "gist") out.push(mine);
+    else out.push(resolve(mine, other));
+  }
+  // A whole section gone at once looks like cleared storage; the gist is then the backup.
+  const restore = prefer === "gist" || (local.length === 0 && remote.length > 1);
+  for (const row of theirs.values()) if (restore || !isKnown(row)) out.push(row);
+  return out;
+}
+
+const readingVersion = (row: GistSyncReadingItem) => `${row.status}\n${row.goalNote}`;
+
+function mergeReadingItems(
+  local: GistSyncReadingItem,
+  remote: GistSyncReadingItem,
+  prefer: "gist" | undefined,
+): GistSyncReadingItem {
+  const [winner, loser] = prefer === "gist" ? [remote, local] : rank(local, remote, (row) => row.updatedAt);
+  if (prefer === "gist") return { ...winner, repo: local.repo, goalNote: winner.goalNote || loser.goalNote };
+  const both = joinGistNotes(winner.goalNote, loser.goalNote).replace(/\s+/g, " ");
+  return {
+    ...winner,
+    repo: local.repo,
+    // Two goals that do not fit together: the one written here stays.
+    goalNote: both.length <= MAX_GOAL_NOTE_LENGTH ? both : local.goalNote,
+  };
+}
+
+/**
+ * Merges the sections kept beside the main state. A research goal that both sides wrote keeps both
+ * texts; for a rule or a preference changed on both sides, the local one stays.
+ */
+export function mergeGistCompanions(
+  local: GistSyncCompanions,
+  remote: GistSyncCompanions,
+  { base, prefer }: MergeGistCompanionsOptions = {},
+): GistSyncCompanions {
+  const readingQueue = mergeThreeWay(
+    local.readingQueue,
+    remote.readingQueue,
+    base?.readingQueue,
+    (row) => row.repo.toLowerCase(),
+    readingVersion,
+    (mine, theirs) => mergeReadingItems(mine, theirs, prefer),
+    prefer,
+  );
+  const smartCollections = mergeThreeWay(
+    local.smartCollections,
+    remote.smartCollections,
+    base?.smartCollections,
+    idOf,
+    (row) => JSON.stringify([row.name, row.rules]),
+    (mine, theirs) => (prefer === "gist" ? theirs : mine),
+    prefer,
+  );
+  const rowsOf = (values: PreferenceSnapshot | undefined) =>
+    values && (Object.entries(values) as Array<[PreferenceKey, PreferenceValue]>);
+  const preferences = mergeThreeWay(
+    rowsOf(local.preferences),
+    rowsOf(remote.preferences),
+    rowsOf(base?.preferences),
+    ([key]) => key,
+    ([, value]) => String(value),
+    (mine, theirs) => (prefer === "gist" ? theirs : mine),
+    prefer,
+  );
+  return {
+    ...(readingQueue && { readingQueue }),
+    ...(smartCollections && { smartCollections }),
+    ...(preferences && { preferences: cleanPreferences(Object.fromEntries(preferences)) }),
+  };
+}
+
+/**
  * Merges two payloads without losing user content.
  *
  * Rules (names of repositories and people match ignoring case, in the local spelling):
@@ -1110,10 +1403,12 @@ function withUniqueNames(views: Iterable<GistSyncSavedView>): GistSyncSavedView[
  * - starHistory: union of all observations.
  * - curationRules: they carry no date, so of two rules with the same id the local one stays.
  *   Remote rules with a new id follow the local ones, up to `MAX_CURATION_RULES`.
+ * - readingQueue / smartCollections / preferences: see `mergeGistCompanions`.
  */
 export function mergeGistSyncPayload(
   localPayload: GistSyncPayload,
   remotePayload: GistSyncPayload,
+  companions?: MergeGistCompanionsOptions,
 ): GistSyncMergeResult {
   let updatedNotes = 0;
   let mergedTags = 0;
@@ -1372,6 +1667,8 @@ export function mergeGistSyncPayload(
     ]);
   }
 
+  Object.assign(payload, mergeGistCompanions(localPayload, remotePayload, companions));
+
   const knownViews = new Set((localPayload.savedViews ?? []).map(idOf));
   return {
     payload,
@@ -1487,6 +1784,8 @@ export const GIST_SYNC_ERROR_CODES = {
   invalidPayload: "gist_sync.invalid_payload",
   /** The payload still contained something secret-looking; upload refused. */
   secretDetected: "gist_sync.secret_detected",
+  /** The gist is public, or GitHub did not say that it is private. Nothing was written to it. */
+  publicGist: "gist_sync.public_gist",
 } as const;
 
 export type GistSyncErrorCode = (typeof GIST_SYNC_ERROR_CODES)[keyof typeof GIST_SYNC_ERROR_CODES];
@@ -1502,10 +1801,13 @@ export interface GistSyncPushOptions {
   gistId?: string;
   /** GitHub token with the `gist` scope. Never stored in the payload. */
   token?: string;
-  /** API root; defaults to the public GitHub API. */
-  baseUrl?: string;
   /** Description shown in the gist list. */
   description?: string;
+  /**
+   * Set when `pullFromPrivateGist` has just read this gist, which proves that it is private.
+   * Otherwise the push asks GitHub first.
+   */
+  knownPrivate?: boolean;
 }
 
 export interface GistSyncPushResult {
@@ -1518,7 +1820,6 @@ export interface GistSyncPushResult {
 export interface GistSyncPullOptions {
   gistId: string;
   token?: string;
-  baseUrl?: string;
 }
 
 export interface GistSyncPullResult {
@@ -1611,12 +1912,24 @@ function httpError(
 
 type SendResult = { ok: true; status: number; text: string } | { ok: false; error: GistSyncError };
 
+/**
+ * True for the addresses this module may call with a token: the list of gists and a single gist.
+ * The raw text is matched, so other hosts, ports, credentials, queries and traversal never qualify.
+ */
+export function isGistApiUrl(url: string): boolean {
+  return /^https:\/\/api\.github\.com\/gists(?:\/[A-Za-z0-9-]{1,64})?$/.test(url);
+}
+
 /** Sends one request; every failure, including a malformed response object, becomes an error value. */
 async function send(
   http: GistSyncHttpPort,
   req: Parameters<GistSyncHttpPort["request"]>[0],
   action: "reading" | "writing",
 ): Promise<SendResult> {
+  // The last look before the network: a token or a body for any other address is a bug.
+  if ((req.headers || req.body) && !isGistApiUrl(req.url)) {
+    return failure(GIST_SYNC_ERROR_CODES.networkError, "Refused: not the GitHub gist API.");
+  }
   try {
     const response = await http.request(req);
     const headers: Record<string, string> = {};
@@ -1634,16 +1947,38 @@ async function send(
 }
 
 /** Null when the id could change which endpoint is called; an empty one would list all gists. */
-function gistUrl(baseUrl: string | undefined, gistId: string): string | null {
+function gistUrl(gistId: string): string | null {
   if (!/^[A-Za-z0-9-]{1,64}$/.test(gistId)) return null;
-  return `${apiRoot(baseUrl)}/gists/${gistId}`;
+  return `${GIST_SYNC_API_URL}/${gistId}`;
 }
 
-function apiRoot(baseUrl: string | undefined): string {
-  return (baseUrl ?? GIST_SYNC_DEFAULT_BASE_URL).replace(/\/+$/, "");
+/**
+ * The gist id in what a user pastes: the id itself, or the address of a gist on github.com with or
+ * without the owner, a revision or a file anchor. Null for everything else, also for other hosts.
+ */
+export function parseGistReference(input: string): string | null {
+  const text = input.trim();
+  if (GIST_ID_RE.test(text)) return text;
+  let url: URL;
+  try {
+    url = new URL(/^gist\.github\.com\//i.test(text) ? `https://${text}` : text);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.port || url.username || url.password) return null;
+  const parts = url.pathname.split("/").filter(Boolean);
+  let id: string | undefined;
+  if (url.hostname === "api.github.com") id = parts[0] === "gists" ? parts[1] : undefined;
+  else if (url.hostname === "gist.github.com") {
+    // Alone, a word can also be the name of a user. Ids consist of hexadecimal digits.
+    id = /^[0-9a-f]{6,64}(?:\.git)?$/i.test(parts[0] ?? "") ? parts[0] : parts[1];
+  }
+  id = id?.replace(/\.git$/, "");
+  return id && GIST_ID_RE.test(id) ? id : null;
 }
 
 const MALFORMED_ID = "The gist id is malformed.";
+const TOO_LARGE = `The remote payload exceeds ${GIST_SYNC_MAX_REMOTE_BYTES} bytes; refused.`;
 
 function parseObject(text: string): Record<string, unknown> | null {
   try {
@@ -1655,9 +1990,39 @@ function parseObject(text: string): Record<string, unknown> | null {
   }
 }
 
+type ReadGistResult =
+  | { ok: true; gist: Record<string, unknown>; status: number }
+  | { ok: false; error: GistSyncError };
+
+/** Reads a gist and refuses it unless GitHub says that it is private. */
+async function readPrivateGist(
+  http: GistSyncHttpPort,
+  url: string,
+  token: string | undefined,
+): Promise<ReadGistResult> {
+  const received = await send(http, { url, method: "GET", headers: authHeaders(token) }, "reading");
+  if (!received.ok) return received;
+  const { status } = received;
+  if (received.text.length > MAX_RESPONSE_CHARS) return failure(invalidPayload, TOO_LARGE, status);
+  const gist = parseObject(received.text);
+  if (!gist) return failure(invalidPayload, "The gist response was not valid JSON.", status);
+  if (gist.public !== false) {
+    // Its id would be stored, and the next upload would publish the user's notes.
+    return failure(
+      GIST_SYNC_ERROR_CODES.publicGist,
+      gist.public === true
+        ? "This gist is public. Only private gists can be synced."
+        : "GitHub did not say whether this gist is private or public; refused.",
+      status,
+    );
+  }
+  return { ok: true, gist, status };
+}
+
 /**
  * Uploads the payload to a **private** gist. `public: false` is always sent;
- * there is no code path that can create a public gist.
+ * there is no code path that can create a public gist. GitHub ignores that field when it updates a
+ * gist, so an existing one must be known to be private before anything is written to it.
  */
 export async function pushToPrivateGist(
   http: GistSyncHttpPort,
@@ -1673,9 +2038,7 @@ export async function pushToPrivateGist(
     );
   }
 
-  const url = options.gistId
-    ? gistUrl(options.baseUrl, options.gistId)
-    : `${apiRoot(options.baseUrl)}/gists`;
+  const url = options.gistId ? gistUrl(options.gistId) : GIST_SYNC_API_URL;
   if (!url) return failure(GIST_SYNC_ERROR_CODES.notFound, MALFORMED_ID);
 
   // Copied field by field, so that nothing a caller added to the object is uploaded. Compact,
@@ -1697,6 +2060,11 @@ export async function pushToPrivateGist(
       GIST_SYNC_ERROR_CODES.secretDetected,
       "Refusing to upload: the data contains the GitHub token in use.",
     );
+  }
+
+  if (options.gistId && !options.knownPrivate) {
+    const target = await readPrivateGist(http, url, options.token);
+    if (!target.ok) return target;
   }
 
   const sent = await send(
@@ -1722,9 +2090,9 @@ export async function pushToPrivateGist(
     return failure(invalidPayload, "GitHub did not return the id of the new gist.", sent.status);
   }
   if (gist.public === true) {
-    // GitHub ignores `public: false` when it updates a gist.
+    // Made public between the check and the upload.
     return failure(
-      invalidPayload,
+      GIST_SYNC_ERROR_CODES.publicGist,
       `Gist ${gistId} is public, so the uploaded data is visible to everyone. Delete it and sync to a new private gist.`,
       sent.status,
     );
@@ -1753,25 +2121,11 @@ export async function pullFromPrivateGist(
   http: GistSyncHttpPort,
   options: GistSyncPullOptions,
 ): Promise<GistSyncPullResult> {
-  const url = gistUrl(options.baseUrl, options.gistId);
+  const url = gistUrl(options.gistId);
   if (!url) return failure(GIST_SYNC_ERROR_CODES.notFound, MALFORMED_ID);
-  const tooLarge = `The remote payload exceeds ${GIST_SYNC_MAX_REMOTE_BYTES} bytes; refused.`;
-
-  const received = await send(
-    http,
-    { url, method: "GET", headers: authHeaders(options.token) },
-    "reading",
-  );
+  const received = await readPrivateGist(http, url, options.token);
   if (!received.ok) return received;
-  const { status } = received;
-  if (received.text.length > MAX_RESPONSE_CHARS) return failure(invalidPayload, tooLarge, status);
-
-  const gist = parseObject(received.text);
-  if (!gist) return failure(invalidPayload, "The gist response was not valid JSON.", status);
-  if (gist.public === true) {
-    // Its id would be stored, and the next upload would publish the user's notes.
-    return failure(invalidPayload, "This gist is public. Only private gists can be synced.", status);
-  }
+  const { gist, status } = received;
 
   const files = asRows([gist.files])[0] ?? {};
   const file = asRows([files[GIST_SYNC_FILENAME]])[0];
@@ -1779,7 +2133,7 @@ export async function pullFromPrivateGist(
     return failure(invalidPayload, `The gist does not contain ${GIST_SYNC_FILENAME}.`, status);
   }
   if (asNumber(file.size) > GIST_SYNC_MAX_REMOTE_BYTES) {
-    return failure(invalidPayload, tooLarge, status);
+    return failure(invalidPayload, TOO_LARGE, status);
   }
 
   let content = asString(file.content);
@@ -1798,7 +2152,7 @@ export async function pullFromPrivateGist(
     content = full.text;
   }
   if (utf8Bytes(content) > GIST_SYNC_MAX_REMOTE_BYTES) {
-    return failure(invalidPayload, tooLarge, status);
+    return failure(invalidPayload, TOO_LARGE, status);
   }
 
   const remote = parseObject(content);

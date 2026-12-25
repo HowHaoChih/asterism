@@ -8,6 +8,7 @@ import {
   type AsterismState,
   type Decision,
   type GistSyncCollectionMemberTombstone,
+  type GistSyncCompanions,
   type GistSyncDecisionTombstone,
   type GistSyncPayload,
   type GistSyncTagTombstone,
@@ -35,6 +36,11 @@ export interface GistSyncMeta {
    * is not news: whatever differs locally was changed on this device.
    */
   seenRows?: Record<string, string[]>;
+  /**
+   * The reading queue, smart collections and preferences this device and the gist had in common
+   * after the last sync. Kept as rows, not as hashes: a merge has to know what is gone.
+   */
+  companions?: GistSyncCompanions;
 }
 
 export type GistSyncMetaState = AsterismState & { gistSyncMeta?: GistSyncMeta };
@@ -376,6 +382,17 @@ export function isLastSeen(meta: GistSyncMeta, [key, version]: [string, string])
   return meta.seenRows?.[key]?.at(-1) === version;
 }
 
+/**
+ * What was seen in one gist says nothing about another one: its rows would look removed here.
+ * Unchanged when `gistId` is the gist in use.
+ */
+export function forgetOtherGist(state: AsterismState, gistId: string | undefined): AsterismState {
+  const { seenRows, companions, ...meta } = getGistSyncMeta(state);
+  if (state.config.gistSync?.gistId === gistId || (!seenRows && !companions)) return state;
+  const next: GistSyncMetaState = { ...state, gistSyncMeta: meta };
+  return next;
+}
+
 /** Remembers `payload` as the current content of the gist. */
 export function rememberGistContent(state: AsterismState, payload: GistSyncPayload): AsterismState {
   const seenRows = { ...getGistSyncMeta(state).seenRows };
@@ -430,7 +447,19 @@ export function normalizeGistSyncMeta(value: unknown): GistSyncMeta | undefined 
   if (removedTastemakers) out.removedTastemakers = removedTastemakers;
   const rows = (list: unknown) => (Array.isArray(list) ? list : []);
   // The payload builder drops damaged and unsafe rows, keeps one per item and applies the limit.
-  const { decisionRemovedAt, tagRemovedAt, collectionMemberRemovedAt } = buildGistSyncPayload({
+  const base = isRecord(value.companions) ? value.companions : {};
+  const optionalRows = (list: unknown) => (Array.isArray(list) ? list : undefined);
+  const {
+    decisionRemovedAt,
+    tagRemovedAt,
+    collectionMemberRemovedAt,
+    readingQueue,
+    smartCollections,
+    preferences,
+  } = buildGistSyncPayload({
+    readingQueue: optionalRows(base.readingQueue),
+    smartCollections: optionalRows(base.smartCollections),
+    preferences: base.preferences,
     decisionRemovedAt: rows(value.decisionRemovedAt),
     tagRemovedAt: rows(value.tagRemovedAt),
     collectionMemberRemovedAt: rows(value.collectionMemberRemovedAt),
@@ -438,6 +467,13 @@ export function normalizeGistSyncMeta(value: unknown): GistSyncMeta | undefined 
   if (decisionRemovedAt?.length) out.decisionRemovedAt = decisionRemovedAt;
   if (tagRemovedAt?.length) out.tagRemovedAt = tagRemovedAt;
   if (collectionMemberRemovedAt?.length) out.collectionMemberRemovedAt = collectionMemberRemovedAt;
+  if (readingQueue || smartCollections || preferences) {
+    out.companions = {
+      ...(readingQueue && { readingQueue }),
+      ...(smartCollections && { smartCollections }),
+      ...(preferences && { preferences }),
+    };
+  }
   if (isRecord(value.noteEditedAt)) {
     const valid = Object.entries(value.noteEditedAt).filter(
       (entry): entry is [string, string] =>

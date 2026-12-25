@@ -283,7 +283,7 @@ describe("gist sync", () => {
     });
     expect(result.current.state.config.gistSync).toMatchObject({ gistId: GIST_ID, lastDirection: "push" });
     const { content } = JSON.parse(requests[0].body!).files[GIST_SYNC_FILENAME];
-    respond = () => reply(200, { id: GIST_ID, files: { [GIST_SYNC_FILENAME]: { content } } });
+    respond = () => reply(200, { id: GIST_ID, public: false, files: { [GIST_SYNC_FILENAME]: { content } } });
     await act(async () => void (await result.current.pushGistSync()));
     expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual([
       "POST https://api.github.com/gists",
@@ -329,7 +329,7 @@ describe("gist sync", () => {
       "2026-12-02T00:00:00.000Z",
     );
     act(() => result.current.setRepoUsageStatus("a/agent", "using"));
-    respond = () => reply(200, { files: { [GIST_SYNC_FILENAME]: { content: JSON.stringify(remote) } } });
+    respond = () => reply(200, { public: false, files: { [GIST_SYNC_FILENAME]: { content: JSON.stringify(remote) } } });
     await act(async () => {
       expect(await result.current.pullGistSync(GIST_ID)).toMatchObject({ ok: true, gistId: GIST_ID });
     });
@@ -349,7 +349,7 @@ describe("gist sync", () => {
     await act(async () => void (await result.current.importJsonConfig(JSON.stringify(liveState()))));
     await act(async () => {
       const content = JSON.stringify(buildLocalGistPayload(liveState(), "2026-12-02T00:00:00.000Z"));
-      release(reply(200, { files: { [GIST_SYNC_FILENAME]: { content } } }));
+      release(reply(200, { public: false, files: { [GIST_SYNC_FILENAME]: { content } } }));
       expect(await run).toMatchObject({ ok: false, code: "gist_sync.superseded" });
     });
     expect(result.current.state.config.gistSync).toBeUndefined();

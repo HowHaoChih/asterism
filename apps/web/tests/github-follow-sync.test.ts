@@ -503,7 +503,7 @@ describe("automatic gist push after a star sync", () => {
       if (req.method === "PATCH") return response(200, JSON.stringify({ id: GIST_ID }));
       if (req.url.endsWith(`/gists/${GIST_ID}`)) {
         const content = JSON.stringify({ schemaVersion: 1, decisions: [], tastemakers: [], tasteMemory: {} });
-        return response(200, JSON.stringify({ files: { [GIST_SYNC_FILENAME]: { content } } }));
+        return response(200, JSON.stringify({ public: false, files: { [GIST_SYNC_FILENAME]: { content } } }));
       }
       if (/\/users\/[^/]+\/starred/.test(req.url)) {
         return response(200, JSON.stringify([

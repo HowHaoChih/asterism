@@ -110,7 +110,9 @@ The backup in `packages/core/src/gistSync.ts` is built to contain no secrets:
 - **Field allowlist**: the payload is assembled from named fields only. API keys, tokens, LLM settings and caches are never read.
 - **Redaction**: text that looks like a credential, and local file paths, are replaced before upload. Matching ignores invisible characters and folds full-width and styled letters, so a token split by a zero-width character is still found.
 - **Final scan**: the finished payload is scanned again. The upload is refused if anything credential-like remains, or if it contains the GitHub token in use.
-- **Private only**: every write sends `public: false`, and a public Gist is refused as a download source. GitHub ignores `public: false` when an existing Gist is updated, so if the target turns out to be public after an update, the sync reports an error that tells you to delete it.
+- **One address**: sync requests go to `https://api.github.com/gists` and nowhere else; the address cannot be configured. Files too large for the API response are read from `gist.githubusercontent.com` without the token.
+- **Private only**: every write sends `public: false`. GitHub ignores that when an existing Gist is updated, so the Gist is read first, and it is neither read into the app nor updated unless GitHub reports `public: false`.
+- **No silent overwrite**: the Gist sync dialog compares both sides before it changes either. If notes would be replaced that the other side has never held, it lists them and asks for an explicit confirmation.
 - **Removals**: deleted people, collections, saved views, decisions, tags and collection members are synced as timestamped tombstones, so an outdated device does not restore them. A tombstone holds the name or identifier of the removed item and the time.
 - **Strict download**: payloads over 4 MB, malformed structures and keys such as `__proto__` are rejected or dropped before merging.
 

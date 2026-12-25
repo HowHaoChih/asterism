@@ -1,0 +1,594 @@
+/**
+ * The Gist sync studio: compare first, then merge, push or pull. Loaded with its dialog.
+ *
+ * Rules every action keeps:
+ * - Nothing changes on either side before the reader has seen a comparison and picked a direction.
+ * - The gist is downloaded again right before a change. When it is not the one that was compared,
+ *   nothing happens and a new comparison is returned.
+ * - A note the other side has never held is not replaced unless the reader confirmed exactly that.
+ * - Only a gist GitHub calls private is read or written.
+ */
+import {
+  buildGistSyncPayload,
+  compareGistSyncPayloads,
+  findLostNotes,
+  GIST_ID_RE,
+  GIST_SYNC_ERROR_CODES,
+  joinGistNotes,
+  mergeGistCompanions,
+  pullFromPrivateGist,
+  pushToPrivateGist,
+  summarizeGistSyncEffect,
+  type AsterismState,
+  type GistSyncComparison,
+  type GistSyncCompanions,
+  type GistSyncEffect,
+  type GistSyncError,
+  type GistSyncLostNote,
+  type GistSyncPayload,
+  type GistSyncTombstone,
+  type IsUnchangedSinceSync,
+  type PreferenceSnapshot,
+} from "@asterism/core";
+import {
+  commonRows,
+  companionRows,
+  fitMergedLists,
+  readLocalLists,
+  writeLocalLists,
+  type FittedLists,
+  type LocalLists,
+} from "./gistCompanions";
+import { getGistStudioAccess, type GistStudioAccess } from "./gistStudioAccess";
+import {
+  forgetOtherGist,
+  getGistSyncMeta,
+  isLastSeen,
+  recordNoteEdit,
+  rememberGistContent,
+  rowVersion,
+  wasSeen,
+  withGistSyncMeta,
+} from "./gistSyncMeta";
+import { applyGistPull, buildGistPushPayload, buildLocalGistPayload, recordGistSync } from "./starManager";
+import type { GistSyncActionErrorCode } from "./useStarManager";
+
+/** `merge` changes both sides, `push` only the gist and `pull` only this device. */
+export type GistStudioMode = "merge" | "push" | "pull";
+export const GIST_STUDIO_MODES: readonly GistStudioMode[] = ["merge", "push", "pull"];
+
+export type GistStudioErrorCode =
+  | GistSyncActionErrorCode
+  /** GitHub lets the token read the gist but not change it. */
+  | "gist_sync.not_writable"
+  | "unknown";
+
+export interface GistStudioFailure {
+  ok: false;
+  code: GistStudioErrorCode;
+  /** The merged data is on this device already; only the upload is missing. */
+  localApplied?: boolean;
+}
+
+export interface GistStudioOutcome {
+  /** What the choice does to this device and to the gist. */
+  device: GistSyncEffect;
+  gist: GistSyncEffect;
+  /**
+   * Notes and goals this choice replaces although the other side has never held them. Always empty
+   * for a merge, except for two research goals that do not fit together.
+   */
+  atRisk: GistSyncLostNote[];
+  /** Rows of the gist without room on this device; they stay in the gist. */
+  leftOut: number;
+}
+
+export interface GistStudioPreview {
+  gistId: string;
+  /** True when this device is linked to the gist already. */
+  linked: boolean;
+  /** When the gist was written last. */
+  remoteUpdatedAt: string;
+  comparison: GistSyncComparison;
+  outcomes: Record<GistStudioMode, GistStudioOutcome>;
+  /** The exact content that was compared. */
+  remoteText: string;
+}
+
+export interface GistStudioDone {
+  ok: true;
+  mode: GistStudioMode | "create";
+  gistId: string;
+  url?: string;
+  device: GistSyncEffect;
+  gist: GistSyncEffect;
+  /** False when the browser did not keep the reading queue, smart collections or preferences. */
+  stored: boolean;
+}
+
+export interface GistPreferenceAccess {
+  read: () => PreferenceSnapshot;
+  /** Applies the given preferences; false when the browser did not keep them all. */
+  apply: (changes: PreferenceSnapshot) => boolean;
+}
+
+const NO_EFFECT: GistSyncEffect = { added: 0, updated: 0, removed: 0 };
+const fail = (code: GistStudioErrorCode): GistStudioFailure => ({ ok: false, code });
+
+/* ------------------------------------------------------------------ *
+ * Planning: no I/O below this line until the actions
+ * ------------------------------------------------------------------ */
+
+interface LocalSide {
+  state: AsterismState;
+  lists: LocalLists;
+  preferences: PreferenceSnapshot | undefined;
+}
+
+/** The payload this device would upload on its own. */
+function localPayload({ state, lists, preferences }: LocalSide, now: string): GistSyncPayload {
+  const { readingQueue, smartCollections, preferences: cleanPreferences } = buildGistSyncPayload(
+    companionRows(lists, preferences),
+    { now },
+  );
+  return {
+    ...buildLocalGistPayload(state, now),
+    readingQueue,
+    smartCollections,
+    ...(cleanPreferences && { preferences: cleanPreferences }),
+  };
+}
+
+/** What the record of the last sync says about each row of the two payloads. */
+function sinceLastSync(
+  state: AsterismState,
+  local: GistSyncPayload,
+  remote: GistSyncPayload,
+): IsUnchangedSinceSync {
+  const meta = getGistSyncMeta(state);
+  const base = meta.companions ?? {};
+  const lastSync = Date.parse(state.config.gistSync?.lastSyncedAt ?? "") || 0;
+  const isOld = (at: string | undefined) => lastSync > 0 && (Date.parse(at ?? "") || 0) <= lastSync;
+  const read = (payload: GistSyncPayload, isKnown: (row: [string, string]) => boolean) => {
+    const known = new Set<string>();
+    const edited = new Set<string>();
+    const sort = (section: string, key: string, unchanged: boolean) =>
+      (unchanged ? known : edited).add(`${section}\n${key}`);
+    for (const row of payload.decisions) {
+      sort("repo", row.repo.toLowerCase(), isKnown(rowVersion.decision(row)));
+    }
+    for (const row of payload.decisionAnnotations) {
+      sort("repo", row.repo.toLowerCase(), isKnown(rowVersion.annotation(row)));
+    }
+    for (const row of payload.collections) {
+      sort("collections", row.id, isKnown(rowVersion.collection(row)));
+    }
+    for (const row of payload.curationRules ?? []) {
+      sort("curationRules", row.id, isKnown(rowVersion.curationRule(row)));
+    }
+    for (const row of payload.tasteMemory.preferences) {
+      const key = row.id ? `id:${row.id}` : `label:${row.label.toLowerCase()}`;
+      sort("taste", key, isKnown(rowVersion.preference(row)));
+    }
+    // No version of these is recorded; their own date has to do.
+    sort("taste", "summary", isOld(payload.tasteMemory.updatedAt));
+    for (const row of payload.savedViews ?? []) sort("savedViews", row.id, isOld(row.updatedAt));
+    for (const row of payload.tastemakers) sort("people", row.login.toLowerCase(), isOld(row.addedAt));
+
+    const goals = new Map(base.readingQueue?.map((row) => [row.repo.toLowerCase(), row]));
+    for (const row of payload.readingQueue ?? []) {
+      const before = goals.get(row.repo.toLowerCase());
+      const unchanged = before?.status === row.status && before.goalNote === row.goalNote;
+      sort("readingQueue", row.repo.toLowerCase(), unchanged);
+    }
+    const smart = new Map(base.smartCollections?.map((row) => [row.id, JSON.stringify([row.name, row.rules])]));
+    for (const row of payload.smartCollections ?? []) {
+      sort("smartCollections", row.id, smart.get(row.id) === JSON.stringify([row.name, row.rules]));
+    }
+    for (const [key, value] of Object.entries(payload.preferences ?? {})) {
+      sort("preferences", key, base.preferences?.[key as keyof PreferenceSnapshot] === value);
+    }
+    return (section: string, key: string) => known.has(`${section}\n${key}`) && !edited.has(`${section}\n${key}`);
+  };
+  const sides = {
+    local: read(local, (row) => isLastSeen(meta, row)),
+    remote: read(remote, (row) => wasSeen(meta, row)),
+  };
+  return (side, section, key) =>
+    sides[side](section === "notes" || section === "tags" || section === "decisions" ? "repo" : section, key);
+}
+
+/** Replaces the note of a repository, on its decision or beside it, and dates the edit. */
+function withNote(state: AsterismState, repoKey: string, edit: (note: string) => string, now: string): AsterismState {
+  const own = Object.keys(state.decisions).find((repo) => repo.toLowerCase() === repoKey);
+  if (own) {
+    const decision = state.decisions[own];
+    const decisions = { ...state.decisions, [own]: { ...decision, note: edit(decision.note ?? "") } };
+    return recordNoteEdit({ ...state, decisions }, decision, now);
+  }
+  const annotations = { ...state.decisionAnnotations };
+  const name = Object.keys(annotations).find((repo) => repo.toLowerCase() === repoKey) ?? repoKey;
+  annotations[name] = { ...annotations[name], note: edit(annotations[name]?.note ?? "") };
+  return { ...state, decisionAnnotations: annotations };
+}
+
+function rawNote(state: AsterismState, repoKey: string): string {
+  for (const rows of [state.decisions, state.decisionAnnotations ?? {}]) {
+    for (const [repo, row] of Object.entries(rows)) {
+      if (repo.toLowerCase() === repoKey && row.note?.trim()) return row.note;
+    }
+  }
+  return "";
+}
+
+const payloadNote = (payload: GistSyncPayload, repoKey: string): string =>
+  [...payload.decisions, ...payload.decisionAnnotations].find(
+    (row) => row.note && row.repo.toLowerCase() === repoKey,
+  )?.note ?? "";
+
+/** Merges the gist into the state. Where both sides wrote a note, the newer one comes first. */
+function mergeState(
+  state: AsterismState,
+  local: GistSyncPayload,
+  remote: GistSyncPayload,
+  isUnchanged: IsUnchangedSinceSync,
+  now: string,
+): AsterismState {
+  let next = applyGistPull(state, remote, now, { keepLocalRemovals: true }).state;
+  const after = buildLocalGistPayload(next, now);
+  const lost = (side: "local" | "remote", payload: GistSyncPayload) =>
+    findLostNotes({ ...payload, readingQueue: undefined }, after).filter(
+      ({ key }) => !isUnchanged(side, "notes", key),
+    );
+  for (const { key } of lost("local", local)) {
+    const mine = rawNote(state, key);
+    next = withNote(next, key, (note) => joinGistNotes(note, mine), now);
+  }
+  for (const { key } of lost("remote", remote)) {
+    next = withNote(next, key, (note) => joinGistNotes(note, payloadNote(remote, key)), now);
+  }
+  return next;
+}
+
+/**
+ * Removals only the gist knows. Overwriting the gist must not forget them, or a third device would
+ * bring back what was removed. One whose item this device still has is dropped: the item wins.
+ */
+function withRemoteRemovals(local: GistSyncPayload, remote: GistSyncPayload): GistSyncPayload {
+  const lists = new Map(local.collections.map((c) => [c.id, new Set(c.repos.map((r) => r.toLowerCase()))]));
+  const repos = new Set(local.decisions.map((row) => row.repo.toLowerCase()));
+  const tags = new Set(
+    [...local.decisions, ...local.decisionAnnotations].flatMap((row) =>
+      row.tags.map((tag) => `${row.repo}\n${tag}`.toLowerCase()),
+    ),
+  );
+  const views = new Set(local.savedViews?.map((view) => view.id));
+  const people = new Set(local.tastemakers.map((row) => row.login.toLowerCase()));
+  const byId = (mine: GistSyncTombstone[] | undefined, theirs: GistSyncTombstone[] | undefined, has: (id: string) => boolean) => {
+    if (!theirs) return mine;
+    const known = new Set(mine?.map((tomb) => tomb.id));
+    return [...(mine ?? []), ...theirs.filter(({ id }) => !known.has(id) && !has(id))];
+  };
+  // The upload keeps one tombstone per item and applies the limit.
+  const add = <T,>(mine: T[] | undefined, theirs: T[] | undefined, has: (tomb: T) => boolean) =>
+    theirs ? [...(mine ?? []), ...theirs.filter((tomb) => !has(tomb))] : mine;
+  const removed = new Set(local.removedTastemakers.map((tomb) => tomb.login.toLowerCase()));
+  return {
+    ...local,
+    removedTastemakers: [
+      ...local.removedTastemakers,
+      ...remote.removedTastemakers.filter(
+        ({ login }) => !removed.has(login.toLowerCase()) && !people.has(login.toLowerCase()),
+      ),
+    ],
+    removedCollections: byId(local.removedCollections, remote.removedCollections, (id) => lists.has(id)),
+    removedSavedViews: byId(local.removedSavedViews, remote.removedSavedViews, (id) => views.has(id)),
+    decisionRemovedAt: add(local.decisionRemovedAt, remote.decisionRemovedAt, (t) => repos.has(t.repo)),
+    tagRemovedAt: add(local.tagRemovedAt, remote.tagRemovedAt, (t) => tags.has(`${t.repo}\n${t.tag}`)),
+    collectionMemberRemovedAt: add(
+      local.collectionMemberRemovedAt,
+      remote.collectionMemberRemovedAt,
+      (t) => lists.get(t.collectionId)?.has(t.repo) ?? false,
+    ),
+  };
+}
+
+interface Plan {
+  state: (state: AsterismState) => AsterismState;
+  /** What goes to the gist, or null for a pull. */
+  upload: GistSyncPayload | null;
+  lists: FittedLists;
+  /** Only the preferences that change here. */
+  preferences: PreferenceSnapshot;
+  outcome: GistStudioOutcome;
+}
+
+function planSync(side: LocalSide, remote: GistSyncPayload, mode: GistStudioMode, now: string): Plan {
+  const local = localPayload(side, now);
+  const isUnchanged = sinceLastSync(side.state, local, remote);
+  const merged: GistSyncCompanions =
+    mode === "push"
+      ? local
+      : mergeGistCompanions(local, remote, {
+          base: getGistSyncMeta(side.state).companions,
+          ...(mode === "pull" && { prefer: "gist" as const }),
+        });
+  const lists = fitMergedLists(side.lists, local, merged);
+  const transition = (state: AsterismState): AsterismState => {
+    if (mode === "push") return state;
+    if (mode === "pull") return applyGistPull(state, remote, now, { preferGist: true }).state;
+    return mergeState(state, local, remote, isUnchanged, now);
+  };
+  const next = transition(side.state);
+  const preferences = Object.fromEntries(
+    Object.entries(side.preferences ? (merged.preferences ?? {}) : {}).filter(
+      ([key, value]) => local.preferences?.[key as keyof PreferenceSnapshot] !== value,
+    ),
+  );
+  const after = localPayload(
+    { state: next, lists, preferences: side.preferences && { ...side.preferences, ...preferences } },
+    now,
+  );
+
+  let upload: GistSyncPayload | null = null;
+  if (mode !== "pull") {
+    const sections: GistSyncCompanions = {
+      readingQueue: merged.readingQueue,
+      smartCollections: merged.smartCollections,
+      // Without access to them, this device passes the preferences of the gist on.
+      preferences: side.preferences ? merged.preferences : remote.preferences,
+    };
+    const own = { ...buildGistPushPayload(next, remote, now), ...sections };
+    upload = mode === "push" ? withRemoteRemovals(own, remote) : own;
+  }
+
+  const lostHere = findLostNotes(local, after).filter(
+    ({ section, key }) => !isUnchanged("local", section, key),
+  );
+  const lostThere = upload
+    ? findLostNotes(remote, upload).filter(({ section, key }) => !isUnchanged("remote", section, key))
+    : [];
+  return {
+    state: transition,
+    upload,
+    lists,
+    preferences,
+    outcome: {
+      device: summarizeGistSyncEffect(local, after),
+      gist: upload ? summarizeGistSyncEffect(remote, upload) : NO_EFFECT,
+      atRisk: [...lostHere, ...lostThere],
+      leftOut: lists.leftOut.queue.length + lists.leftOut.smartCollections.length,
+    },
+  };
+}
+
+function buildPreview(side: LocalSide, remote: GistSyncPayload, gistId: string, linked: boolean): GistStudioPreview {
+  const now = new Date().toISOString();
+  const local = localPayload(side, now);
+  const outcomes = {} as Record<GistStudioMode, GistStudioOutcome>;
+  for (const mode of GIST_STUDIO_MODES) outcomes[mode] = planSync(side, remote, mode, now).outcome;
+  return {
+    gistId,
+    linked,
+    remoteUpdatedAt: remote.updatedAt,
+    comparison: compareGistSyncPayloads(local, remote, sinceLastSync(side.state, local, remote)),
+    outcomes,
+    remoteText: JSON.stringify(remote),
+  };
+}
+
+/** What a new gist would hold. The other side is empty, so every row counts as only here. */
+export function describeLocalContent(state: AsterismState, preferences?: PreferenceSnapshot): GistSyncComparison {
+  const now = new Date().toISOString();
+  const side = { state, lists: readLocalLists(), preferences };
+  return compareGistSyncPayloads(localPayload(side, now), buildGistSyncPayload({}, { now }));
+}
+
+/* ------------------------------------------------------------------ *
+ * Actions
+ * ------------------------------------------------------------------ */
+
+function sideOf(access: GistStudioAccess, gistId: string, preferences?: GistPreferenceAccess): LocalSide {
+  return {
+    state: forgetOtherGist(access.getState(), gistId),
+    lists: readLocalLists(),
+    preferences: preferences?.read(),
+  };
+}
+
+const linkedId = (access: GistStudioAccess) => access.getState().config.gistSync?.gistId;
+
+/** Runs a task with the store and the lock; any surprise becomes a failure value. */
+async function run<T>(
+  direction: "push" | "pull",
+  task: (access: GistStudioAccess, isStale: () => boolean) => Promise<T | GistStudioFailure>,
+): Promise<T | GistStudioFailure> {
+  const access = getGistStudioAccess();
+  if (!access) return fail("unknown");
+  if (!access.hasAuth) return fail(GIST_SYNC_ERROR_CODES.unauthorized);
+  try {
+    const result = await access.runExclusive(direction, (generation) =>
+      task(access, () => access.getGeneration() !== generation),
+    );
+    // The lock answers in the store's own shape, whose message is not for the reader.
+    return result;
+  } catch {
+    return fail("unknown");
+  }
+}
+
+const readError = (error: GistSyncError | undefined): GistStudioFailure =>
+  fail(error?.code ?? GIST_SYNC_ERROR_CODES.invalidPayload);
+
+/** Downloads a gist and compares it. Changes nothing, not even the link. */
+export function previewGist(
+  gistId: string | undefined,
+  preferences?: GistPreferenceAccess,
+): Promise<GistStudioPreview | GistStudioFailure> {
+  return run("pull", async (access, isStale) => {
+    const id = gistId ?? linkedId(access);
+    if (!id) return fail("gist_sync.not_configured");
+    if (!GIST_ID_RE.test(id)) return fail("gist_sync.invalid_gist_id");
+    const pulled = await pullFromPrivateGist(access.http, { gistId: id, token: access.token });
+    if (!pulled.ok || !pulled.payload) return readError(pulled.error);
+    if (isStale()) return fail("gist_sync.superseded");
+    return buildPreview(sideOf(access, id, preferences), pulled.payload, id, linkedId(access) === id);
+  });
+}
+
+/** Records what the two sides have in common now. */
+function settle(
+  state: AsterismState,
+  shared: GistSyncPayload,
+  lists: FittedLists | null,
+): AsterismState {
+  const next = rememberGistContent(state, shared);
+  return lists ? withGistSyncMeta(next, { companions: commonRows(shared, lists) }) : next;
+}
+
+/** Creates a private gist with the data of this device and links it. */
+export function createGist(preferences?: GistPreferenceAccess): Promise<GistStudioDone | GistStudioFailure> {
+  return run("push", async (access, isStale) => {
+    if (linkedId(access)) return fail("gist_sync.superseded");
+    const now = new Date().toISOString();
+    const side = sideOf(access, "", preferences);
+    const upload = localPayload(side, now);
+    const pushed = await pushToPrivateGist(access.http, upload, { token: access.token });
+    if (!pushed.ok || !pushed.gistId) {
+      const failure = readError(pushed.error);
+      // GitHub answers 404, not 403, when a classic token without the scope creates a gist.
+      return failure.code === GIST_SYNC_ERROR_CODES.notFound ? fail(GIST_SYNC_ERROR_CODES.missingScope) : failure;
+    }
+    if (isStale()) return fail("gist_sync.superseded");
+    const { gistId, url } = pushed;
+    const lists = fitMergedLists(side.lists, upload, upload);
+    access.setState((prev) =>
+      recordGistSync(settle(forgetOtherGist(prev, gistId), upload, lists), gistId, "push", now),
+    );
+    return {
+      ok: true,
+      mode: "create",
+      gistId,
+      ...(url && { url }),
+      device: NO_EFFECT,
+      gist: summarizeGistSyncEffect(buildGistSyncPayload({}, { now }), upload),
+      stored: true,
+    };
+  });
+}
+
+export interface GistSyncRequest {
+  /** What the reader looked at. */
+  preview: GistStudioPreview;
+  mode: GistStudioMode;
+  /** The reader agreed to replace the notes listed for this mode. */
+  acknowledged: boolean;
+}
+
+/** The gist or this device changed since the comparison; nothing was done. */
+export interface GistStudioOutdated {
+  ok: false;
+  code: "outdated";
+  preview: GistStudioPreview;
+}
+
+const riskKey = ({ section, key }: GistSyncLostNote) => `${section}\n${key}`;
+
+/** Carries out the choice made for a comparison, and links the gist. */
+export function syncGist(
+  { preview, mode, acknowledged }: GistSyncRequest,
+  preferences?: GistPreferenceAccess,
+): Promise<GistStudioDone | GistStudioFailure | GistStudioOutdated> {
+  const { gistId } = preview;
+  return run<GistStudioDone | GistStudioOutdated>(mode === "pull" ? "pull" : "push", async (access, isStale) => {
+    // Linked to another gist in the meantime.
+    if ((linkedId(access) ?? gistId) !== gistId) return fail("gist_sync.superseded");
+    const pulled = await pullFromPrivateGist(access.http, { gistId, token: access.token });
+    if (!pulled.ok || !pulled.payload) return readError(pulled.error);
+    if (isStale()) return fail("gist_sync.superseded");
+    const remote = pulled.payload;
+    const now = new Date().toISOString();
+    const side = sideOf(access, gistId, preferences);
+    const plan = planSync(side, remote, mode, now);
+    const agreed = new Set(acknowledged ? preview.outcomes[mode].atRisk.map(riskKey) : []);
+    if (
+      JSON.stringify(remote) !== preview.remoteText ||
+      !plan.outcome.atRisk.every((note) => agreed.has(riskKey(note)))
+    ) {
+      const linked = linkedId(access) === gistId;
+      return { ok: false, code: "outdated", preview: buildPreview(side, remote, gistId, linked) };
+    }
+
+    let stored = true;
+    if (mode !== "push") {
+      stored = writeLocalLists(plan.lists);
+      access.setState((prev) => {
+        const next = plan.state(forgetOtherGist(prev, gistId));
+        return recordGistSync(settle(next, remote, stored ? plan.lists : null), gistId, "pull", now);
+      });
+      if (preferences && Object.keys(plan.preferences).length > 0) {
+        stored = preferences.apply(plan.preferences) && stored;
+      }
+    }
+
+    let url: string | undefined;
+    if (plan.upload) {
+      const { upload } = plan;
+      const pushed = await pushToPrivateGist(access.http, upload, {
+        gistId,
+        token: access.token,
+        // Downloaded a moment ago, which a public gist would have refused.
+        knownPrivate: true,
+      });
+      if (!pushed.ok) {
+        const failure = readError(pushed.error);
+        // It could be read just now, so it exists: the token may not write to it.
+        const code = failure.code === GIST_SYNC_ERROR_CODES.notFound ? "gist_sync.not_writable" : failure.code;
+        return { ...fail(code), localApplied: mode === "merge" };
+      }
+      if (isStale()) return fail("gist_sync.superseded");
+      url = pushed.url;
+      access.setState((prev) =>
+        recordGistSync(
+          settle(forgetOtherGist(prev, gistId), upload, stored ? plan.lists : null),
+          gistId,
+          "push",
+          now,
+        ),
+      );
+    }
+    return {
+      ok: true,
+      mode,
+      gistId,
+      ...(url && { url }),
+      device: plan.outcome.device,
+      gist: plan.outcome.gist,
+      stored,
+    };
+  });
+}
+
+/** The state without its gist link. */
+export function withoutGist(state: AsterismState): AsterismState {
+  const { gistSync: _gistSync, ...config } = state.config;
+  const next = forgetOtherGist({ ...state, config: { ...config, autoGistSync: false } }, "");
+  const { syncQueue } = next;
+  if (!syncQueue) return next;
+  const items = syncQueue.items.filter((item) => item.kind !== "push_gist");
+  return { ...next, syncQueue: { ...syncQueue, items } };
+}
+
+/**
+ * Forgets the gist on this device. The gist itself, and everything saved here, stay as they are.
+ * Also ends the automatic backup, and drops a queued one: it would create a new gist. Refused while
+ * a sync runs, which would link the gist again when it ends.
+ */
+export async function unlinkGist(): Promise<{ ok: true } | GistStudioFailure> {
+  const access = getGistStudioAccess();
+  if (!access) return fail("unknown");
+  return access.runExclusive("push", async () => {
+    access.setState(withoutGist);
+    return { ok: true as const };
+  });
+}

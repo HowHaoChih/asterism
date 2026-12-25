@@ -1,5 +1,5 @@
 /** Star Manager store actions; `useAsterism` spreads the returned object into its API. */
-import { useCallback, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import {
   autoTagReposBatchHeuristic,
   autoTagReposWithLlm,
@@ -61,7 +61,8 @@ import {
 } from "./bookmarkImport";
 import { isDemoSession } from "./demoCleanup";
 import { applyQuickCapture, blankRepo, isBlankRepo, type QuickCaptureInput } from "./quickCapture";
-import { recordRemovedRow, rememberGistContent } from "./gistSyncMeta";
+import { registerGistStudio } from "./gistStudioAccess";
+import { forgetOtherGist, recordRemovedRow, rememberGistContent } from "./gistSyncMeta";
 import {
   applyAutoTags,
   applyGistPull,
@@ -696,10 +697,10 @@ export function useStarManager(deps: StarManagerDeps) {
   // Private gist sync ------------------------------------------------------
 
   const runGistSync = useCallback(
-    async (
+    async <T,>(
       direction: "push" | "pull",
-      task: (epoch: number) => Promise<GistSyncActionResult>,
-    ): Promise<GistSyncActionResult> => {
+      task: (epoch: number) => Promise<T>,
+    ): Promise<T | Extract<GistSyncActionResult, { ok: false }>> => {
       if (gistInFlightRef.current) {
         return { ok: false, code: "gist_sync.busy", message: "Another gist sync is still running." };
       }
@@ -738,7 +739,7 @@ export function useStarManager(deps: StarManagerDeps) {
    */
   const pushGistSync = useCallback(
     () =>
-      runGistSync("push", async (epoch) => {
+      runGistSync<GistSyncActionResult>("push", async (epoch) => {
         if (!hasGithubAuth) {
           return {
             ok: false,
@@ -796,6 +797,8 @@ export function useStarManager(deps: StarManagerDeps) {
         const res = await pushToPrivateGist(gistHttp, uploaded, {
           gistId: storedId,
           token: githubToken,
+          // Just downloaded above, which a public gist would have refused.
+          knownPrivate: true,
         });
         if (!res.ok || !res.gistId) {
           return failed(res.error, "GitHub did not return the id of the new gist.");
@@ -825,7 +828,7 @@ export function useStarManager(deps: StarManagerDeps) {
 
   const pullGistSync = useCallback(
     (gistIdOverride?: string) =>
-      runGistSync("pull", async (epoch) => {
+      runGistSync<GistSyncActionResult>("pull", async (epoch) => {
         const gistId = gistIdOverride?.trim() || stateRef.current.config.gistSync?.gistId;
         if (!gistId) {
           return { ok: false, code: "gist_sync.not_configured", message: "No gist id is configured." };
@@ -851,13 +854,27 @@ export function useStarManager(deps: StarManagerDeps) {
           };
         }
         const now = new Date().toISOString();
-        const { diff } = applyGistPull(stateRef.current, payload, now);
-        setState((prev) =>
-          recordGistSync(applyGistPull(prev, payload, now).state, gistId, "pull", now),
-        );
+        const merge = (state: AsterismState) =>
+          applyGistPull(forgetOtherGist(state, gistId), payload, now);
+        const { diff } = merge(stateRef.current);
+        setState((prev) => recordGistSync(merge(prev).state, gistId, "pull", now));
         return { ok: true, direction: "pull", gistId, syncedAt: now, diff };
       }),
     [generationRef, gistHttp, githubToken, runGistSync, setState, stateRef],
+  );
+
+  useEffect(
+    () =>
+      registerGistStudio({
+        http: gistHttp,
+        token: githubToken,
+        hasAuth: hasGithubAuth,
+        getState: () => stateRef.current,
+        setState,
+        getGeneration: () => generationRef.current,
+        runExclusive: runGistSync,
+      }),
+    [generationRef, gistHttp, githubToken, hasGithubAuth, runGistSync, setState, stateRef],
   );
 
   return {

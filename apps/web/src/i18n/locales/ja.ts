@@ -436,6 +436,7 @@ export const MESSAGES_JA: MessageDict = {
   "settings.gist.error.unauthorized": "GitHub トークンがないか拒否されました。Gist 権限のある有効なトークンを設定してください。",
   "settings.gist.error.invalidPayload": "Gist の内容が有効な Asterism 同期ファイルではないか、大きすぎます。何も適用していません。",
   "settings.gist.error.secretDetected": "アップロードを中止しました。キーやトークンらしき内容が含まれています。メモから削除して再試行してください。",
+  "settings.gist.error.publicGist": "この Gist は公開されているか、非公開と確認できないため、メモが公開されないよう同期を拒否しました。Secret Gist を使ってください。この公開 Gist に同期したことがある場合は、GitHub で削除してください。",
   "settings.gist.error.notConfigured": "Gist ID がありません。貼り付けるか、先にプッシュして作成してください。",
   "settings.gist.error.invalidGistId": "Gist ID の形式が正しくありません。URL ではなく ID だけを貼り付けてください。",
   "settings.gist.error.busy": "別の同期が実行中です。完了後に再試行してください。",

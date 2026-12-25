@@ -1,0 +1,627 @@
+// @vitest-environment happy-dom
+/**
+ * The Gist sync studio against the real store hook, a real localStorage and one fake GitHub. Two
+ * devices take turns; everything that would reach the network is recorded.
+ */
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  GIST_SYNC_FILENAME,
+  type AsterismState,
+  type GistSyncPayload,
+  type HttpRequest,
+  type HttpResponse,
+  type PreferenceSnapshot,
+  type SmartCollection,
+} from "@asterism/core";
+
+const persisted: { current: unknown } = { current: null };
+let bridgeHasToken = true;
+let requests: HttpRequest[] = [];
+let respond: (req: HttpRequest) => HttpResponse | Promise<HttpResponse>;
+
+vi.mock("../src/adapters", () => ({
+  createRuntimeAdapters: () => ({
+    storage: {
+      loadState: async () => persisted.current,
+      saveState: async () => {},
+      getCache: async () => null,
+      setCache: async () => {},
+    },
+    secrets: { getSecret: async () => "", setSecret: async () => {} },
+    http: {
+      setBridgeState: () => {},
+      request: async (req: HttpRequest) => {
+        requests.push(req);
+        return respond(req);
+      },
+    },
+    bootstrap: async () => ({
+      available: true,
+      detectedEnvVars: [],
+      ollamaModels: [],
+      hasGithubToken: bridgeHasToken,
+      followConfig: null,
+    }),
+  }),
+}));
+
+const { useAsterism } = await import("../src/store/useAsterism");
+const { migrateAndNormalizeState } = await import("../src/store/stateMigrations");
+const { getGistSyncMeta } = await import("../src/store/gistSyncMeta");
+const { createGist, previewGist, syncGist, unlinkGist, withoutGist } = await import(
+  "../src/store/gistStudio"
+);
+const { readReadingQueue, writeReadingQueue, MAX_READING_QUEUE_ITEMS } = await import(
+  "../src/lib/readingQueue"
+);
+const { readSmartCollections, writeSmartCollections } = await import("../src/lib/smartCollectionStorage");
+type Preview = Extract<Awaited<ReturnType<typeof previewGist>>, { gistId: string }>;
+type Mode = "merge" | "push" | "pull";
+
+const GIST_ID = "abc123def456";
+const GIST_URL = `https://api.github.com/gists/${GIST_ID}`;
+const T1 = "2026-01-01T00:00:00.000Z";
+const T2 = "2026-01-02T00:00:00.000Z";
+const TOKEN = `ghp_${"k".repeat(36)}`;
+
+const reply = (status: number, body: unknown): HttpResponse => ({
+  status,
+  headers: { "x-ratelimit-remaining": "4000" },
+  text: JSON.stringify(body),
+});
+
+/** The one gist of the fake GitHub; null until it is created. */
+const gist = { content: null as string | null, isPublic: false as unknown };
+const remote = () => JSON.parse(gist.content!) as GistSyncPayload;
+const gistResponse = () =>
+  reply(200, {
+    id: GIST_ID,
+    public: gist.isPublic,
+    html_url: `https://gist.github.com/${GIST_ID}`,
+    files: { [GIST_SYNC_FILENAME]: { content: gist.content } },
+  });
+
+function fakeGithub(req: HttpRequest): HttpResponse {
+  if (!req.url.startsWith("https://api.github.com/gists")) return reply(200, []);
+  if (req.method === "GET") return gist.content === null ? reply(404, {}) : gistResponse();
+  const body = JSON.parse(req.body!) as { files: Record<string, { content: string }> };
+  gist.content = body.files[GIST_SYNC_FILENAME].content;
+  return gistResponse();
+}
+const gistCalls = () =>
+  requests.filter((r) => r.url.startsWith("https://api.github.com/gists")).map((r) => r.method);
+
+const repo = (fullName: string) => ({
+  fullName,
+  description: "",
+  language: "",
+  stars: 1,
+  topics: [],
+  createdAt: "",
+  pushedAt: "",
+  archived: false,
+  htmlUrl: `https://github.com/${fullName}`,
+});
+function live(over: Partial<AsterismState> = {}, gistId?: string): AsterismState {
+  const base = migrateAndNormalizeState({ version: 2, demoSeed: false } as AsterismState);
+  return {
+    ...base,
+    config: { ...base.config, mode: "live", me: "me", ...(gistId && { gistSync: { gistId } }) },
+    repos: { "a/a": repo("a/a"), "b/b": repo("b/b"), "s/s": repo("s/s") },
+    ...over,
+  };
+}
+const kept = (name: string, note: string, decidedAt = T1, tags: string[] = []) => ({
+  [name]: { repo: name, decision: "keep" as const, decidedAt, note, tags },
+});
+const goal = (fullName: string, goalNote = "", status: "queued" | "reading" | "done" = "queued") => ({
+  fullName,
+  status,
+  goalNote,
+  addedAt: T1,
+  updatedAt: T1,
+});
+const smart = (id: string, name: string): SmartCollection => ({ id, name, rules: { languagesIn: ["Rust"] } });
+
+/** What a device keeps besides the store: its lists and its preferences. */
+interface Device {
+  state: AsterismState;
+  storage: Record<string, string>;
+  preferences: PreferenceSnapshot;
+}
+const newDevice = (
+  state: AsterismState,
+  { queue = [], collections = [], preferences = {} }: {
+    queue?: Parameters<typeof writeReadingQueue>[0];
+    collections?: SmartCollection[];
+    preferences?: PreferenceSnapshot;
+  } = {},
+): Device => {
+  localStorage.clear();
+  writeReadingQueue(queue);
+  writeSmartCollections(collections);
+  return { state, storage: { ...localStorage }, preferences };
+};
+
+/** Opens a device, lets it work, and keeps what it has at the end. */
+async function on<T>(device: Device, work: (tools: Tools) => Promise<T>): Promise<T> {
+  localStorage.clear();
+  for (const [key, value] of Object.entries(device.storage)) localStorage.setItem(key, value);
+  persisted.current = device.state;
+  const hook = renderHook(() => useAsterism());
+  await waitFor(() => {
+    expect(hook.result.current.hydrated).toBe(true);
+    expect(hook.result.current.localBridge.available).toBe(true);
+  });
+  const access = {
+    read: () => device.preferences,
+    apply: (changes: PreferenceSnapshot) => {
+      device.preferences = { ...device.preferences, ...changes };
+      return true;
+    },
+  };
+  const during = async <R,>(task: () => Promise<R>): Promise<R> => {
+    let result!: R;
+    await act(async () => {
+      result = await task();
+    });
+    return result;
+  };
+  const preview = async (gistId?: string) => {
+    const result = await during(() => previewGist(gistId, access));
+    if (!("gistId" in result)) throw new Error(`no preview: ${result.code}`);
+    return result;
+  };
+  const tools: Tools = {
+    app: () => hook.result.current,
+    preview,
+    tryPreview: (gistId) => during(() => previewGist(gistId, access)),
+    create: () => during(() => createGist(access)),
+    confirm: (shown, mode, acknowledged = false) =>
+      during(() => syncGist({ preview: shown, mode, acknowledged }, access)),
+    sync: async (mode, acknowledged = false) =>
+      during(async () => syncGist({ preview: await preview(), mode, acknowledged }, access)),
+    unlink: () => during(unlinkGist),
+  };
+  try {
+    return await work(tools);
+  } finally {
+    device.state = hook.result.current.state;
+    device.storage = { ...localStorage };
+    hook.unmount();
+  }
+}
+interface Tools {
+  app: () => ReturnType<typeof useAsterism>;
+  preview: (gistId?: string) => Promise<Preview>;
+  tryPreview: (gistId?: string) => ReturnType<typeof previewGist>;
+  create: () => ReturnType<typeof createGist>;
+  confirm: (shown: Preview, mode: Mode, acknowledged?: boolean) => ReturnType<typeof syncGist>;
+  sync: (mode: Mode, acknowledged?: boolean) => ReturnType<typeof syncGist>;
+  unlink: () => ReturnType<typeof unlinkGist>;
+}
+
+/** Two devices with the same content, both linked to the gist. */
+async function pair(state: AsterismState, lists: Parameters<typeof newDevice>[1] = {}) {
+  const [a, b] = [newDevice(state, lists), newDevice(state, lists)];
+  await on(a, (t) => t.create());
+  await on(b, async (t) => {
+    expect(await t.confirm(await t.preview(GIST_ID), "pull", true)).toMatchObject({ ok: true });
+  });
+  requests = [];
+  return { a, b };
+}
+
+const noteOf = ({ state }: Device, name: string) =>
+  state.decisions[name]?.note ?? state.decisionAnnotations?.[name]?.note;
+
+beforeEach(() => {
+  gist.content = null;
+  gist.isPublic = false;
+  bridgeHasToken = true;
+  requests = [];
+  respond = fakeGithub;
+});
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+describe("creating and linking", () => {
+  it("creates a private gist with every section and links it", async () => {
+    const a = newDevice(live({ decisions: kept("a/a", "why", T1, ["cli"]) }), {
+      queue: [goal("b/b", "read the docs")],
+      collections: [smart("sc1", "Rust tools")],
+      preferences: { "appearance.accent": "rose" },
+    });
+    const done = await on(a, (t) => t.create());
+    expect(done).toMatchObject({ ok: true, mode: "create", gistId: GIST_ID, stored: true });
+    expect(gistCalls()).toEqual(["POST"]);
+    expect(JSON.parse(requests.find((r) => r.method === "POST")!.body!)).toMatchObject({ public: false });
+    expect(remote()).toMatchObject({
+      schemaVersion: 1,
+      decisions: [{ repo: "a/a", note: "why", tags: ["cli"] }],
+      readingQueue: [{ repo: "b/b", goalNote: "read the docs" }],
+      smartCollections: [{ id: "sc1", name: "Rust tools" }],
+      preferences: { "appearance.accent": "rose" },
+    });
+    expect(a.state.config.gistSync).toMatchObject({ gistId: GIST_ID, lastDirection: "push" });
+  });
+
+  it("does not create a second gist beside the linked one", async () => {
+    const { a } = await pair(live());
+    expect(await on(a, (t) => t.create())).toMatchObject({ ok: false });
+    expect(gistCalls()).toEqual([]);
+  });
+
+  it("explains a token without the gist scope", async () => {
+    respond = (req) => (req.method === "POST" ? reply(404, {}) : reply(200, []));
+    const a = newDevice(live());
+    expect(await on(a, (t) => t.create())).toEqual({ ok: false, code: "gist_sync.missing_scope" });
+    expect(a.state.config.gistSync).toBeUndefined();
+  });
+
+  it("asks for a token before any request", async () => {
+    bridgeHasToken = false;
+    await on(newDevice(live()), async (t) => {
+      const failure = { ok: false, code: "gist_sync.unauthorized" };
+      expect(await t.create()).toEqual(failure);
+      expect(await t.tryPreview(GIST_ID)).toEqual(failure);
+    });
+    expect(gistCalls()).toEqual([]);
+  });
+
+  it("previews another device's gist without changing or linking anything", async () => {
+    await on(newDevice(live({ decisions: kept("a/a", "from A") })), (t) => t.create());
+    const before = gist.content;
+    const b = newDevice(live({ decisions: kept("b/b", "from B") }), { queue: [goal("s/s")] });
+    const [state, storage] = [b.state, b.storage];
+    requests = [];
+    const preview = await on(b, (t) => t.preview(GIST_ID));
+    expect(preview).toMatchObject({ gistId: GIST_ID, linked: false });
+    expect(preview.comparison.sections.find((s) => s.section === "notes")).toMatchObject({
+      localOnly: 1,
+      remoteOnly: 1,
+    });
+    expect(gistCalls()).toEqual(["GET"]);
+    expect(gist.content).toBe(before);
+    expect(b.state.decisions).toEqual(state.decisions);
+    expect(b.state.config.gistSync).toBeUndefined();
+    expect(b.storage).toEqual(storage);
+  });
+
+  it.each([true, undefined, "false"])("refuses a gist whose public flag is %s", async (flag) => {
+    const { a } = await pair(live({ decisions: kept("a/a", "private") }));
+    const shown = await on(a, (t) => t.preview());
+    gist.isPublic = flag;
+    requests = [];
+    await on(a, async (t) => {
+      const refusal = { ok: false, code: "gist_sync.public_gist" };
+      expect(await t.tryPreview()).toEqual(refusal);
+      // Made public between the preview and the confirmation.
+      for (const mode of ["merge", "push", "pull"] as const) {
+        expect(await t.confirm(shown, mode, true)).toEqual(refusal);
+      }
+    });
+    expect(new Set(gistCalls())).toEqual(new Set(["GET"]));
+  });
+
+  it("refuses a malformed id without a request", async () => {
+    await on(newDevice(live()), async (t) => {
+      expect(await t.tryPreview("../user")).toEqual({ ok: false, code: "gist_sync.invalid_gist_id" });
+    });
+    expect(gistCalls()).toEqual([]);
+  });
+});
+
+describe("merge", () => {
+  it("brings the work of two devices together", async () => {
+    const { a, b } = await pair(live({ decisions: { ...kept("a/a", "old a"), ...kept("b/b", "old b") } }), {
+      queue: [goal("a/a", "start"), goal("b/b")],
+      collections: [smart("sc1", "One")],
+      preferences: { "appearance.accent": "ink", "lists.density": "comfortable" },
+    });
+    await on(a, async (t) => {
+      act(() => t.app().updateDecisionNote("a/a", "from A", ["x"]));
+      writeReadingQueue([goal("a/a", "start", "done")]); // b/b removed
+      writeSmartCollections([smart("sc1", "One"), smart("sc2", "Two")]);
+      expect(await t.sync("merge")).toMatchObject({ ok: true });
+    });
+    a.preferences = { ...a.preferences };
+    b.preferences = { ...b.preferences, "appearance.accent": "rose" };
+    await on(b, async (t) => {
+      act(() => t.app().updateDecisionNote("b/b", "from B", []));
+      const shown = await t.preview();
+      expect(shown.comparison.totals.conflicts).toBe(0);
+      expect(shown.outcomes.merge.atRisk).toEqual([]);
+      expect(await t.confirm(shown, "merge")).toMatchObject({ ok: true, stored: true });
+    });
+    await on(a, async (t) => {
+      expect(await t.sync("merge")).toMatchObject({ ok: true });
+      expect((await t.preview()).comparison.identical).toBe(true);
+    });
+    for (const device of [a, b]) {
+      expect(noteOf(device, "a/a")).toBe("from A");
+      expect(noteOf(device, "b/b")).toBe("from B");
+      expect(device.preferences).toEqual({ "appearance.accent": "rose", "lists.density": "comfortable" });
+      localStorage.clear();
+      for (const [key, value] of Object.entries(device.storage)) localStorage.setItem(key, value);
+      expect(readReadingQueue()).toMatchObject([{ fullName: "a/a", status: "done", goalNote: "start" }]);
+      expect(readSmartCollections().map((c) => c.name)).toEqual(["One", "Two"]);
+    }
+  });
+
+  it("joins a note that both devices changed, and marks it as a conflict", async () => {
+    const { a, b } = await pair(
+      live({ decisions: kept("a/a", "old"), decisionAnnotations: { "s/s": { note: "old s" } } }),
+    );
+    await on(a, async (t) => {
+      act(() => {
+        t.app().updateDecisionNote("a/a", "from A", []);
+        t.app().updateDecisionNote("s/s", "s from A", []);
+      });
+      await t.sync("merge");
+    });
+    await on(b, async (t) => {
+      act(() => {
+        t.app().updateDecisionNote("a/a", "from B", []);
+        t.app().updateDecisionNote("s/s", "s from B", []);
+      });
+      const shown = await t.preview();
+      expect(shown.comparison.differences).toMatchObject([
+        { section: "notes", key: "a/a", change: "conflict" },
+        { section: "notes", key: "s/s", change: "conflict" },
+      ]);
+      expect(shown.outcomes.merge.atRisk).toEqual([]);
+      await t.confirm(shown, "merge");
+    });
+    await on(a, (t) => t.sync("merge"));
+    for (const device of [a, b]) {
+      for (const text of ["from A", "from B"]) expect(noteOf(device, "a/a")).toContain(text);
+      for (const text of ["s from A", "s from B"]) expect(noteOf(device, "s/s")).toContain(text);
+    }
+    expect(noteOf(a, "a/a")).toBe(noteOf(b, "a/a"));
+  });
+
+  it("does not join the old text of a note that only one device changed", async () => {
+    const { a, b } = await pair(live({ decisions: kept("a/a", "old") }));
+    await on(a, async (t) => {
+      act(() => t.app().updateDecisionNote("a/a", "rewritten", []));
+      await t.sync("merge");
+    });
+    await on(b, (t) => t.sync("merge"));
+    expect(noteOf(b, "a/a")).toBe("rewritten");
+    expect(remote().decisions[0].note).toBe("rewritten");
+  });
+
+  it("keeps the merged data and says so when only the upload fails", async () => {
+    const { a, b } = await pair(live());
+    await on(a, async (t) => {
+      act(() => t.app().updateDecisionNote("s/s", "from A", []));
+      await t.sync("merge");
+    });
+    const before = gist.content;
+    respond = (req) => (req.method === "PATCH" ? reply(404, {}) : fakeGithub(req));
+    await on(b, async (t) => {
+      act(() => t.app().updateDecisionNote("a/a", "from B", []));
+      expect(await t.sync("merge")).toEqual({
+        ok: false,
+        code: "gist_sync.not_writable",
+        localApplied: true,
+      });
+    });
+    expect(noteOf(b, "s/s")).toBe("from A");
+    expect(noteOf(b, "a/a")).toBe("from B");
+    expect(gist.content).toBe(before);
+    respond = fakeGithub;
+    await on(b, (t) => t.sync("merge"));
+    expect(JSON.stringify(remote())).toContain("from B");
+  });
+
+  it("never evicts from a full reading queue and leaves the rest in the gist", async () => {
+    const full = Array.from({ length: MAX_READING_QUEUE_ITEMS }, (_, i) => goal(`own/r${i}`));
+    await on(newDevice(live(), { queue: [goal("a/a", "A"), goal("b/b", "B", "done")] }), (t) => t.create());
+    const b = newDevice(live(), { queue: full.slice(1) });
+    await on(b, async (t) => {
+      const shown = await t.preview(GIST_ID);
+      expect(shown.outcomes.merge.leftOut).toBe(1);
+      await t.confirm(shown, "merge");
+      // The open project had priority for the last place.
+      expect(readReadingQueue().map((row) => row.fullName)).toEqual([
+        ...full.slice(1).map((row) => row.fullName),
+        "a/a",
+      ]);
+      expect(remote().readingQueue).toHaveLength(MAX_READING_QUEUE_ITEMS + 1);
+      // Not taken for a removal at the next sync.
+      await t.sync("merge");
+      expect(remote().readingQueue?.map((row) => row.repo)).toContain("b/b");
+    });
+  });
+});
+
+describe("push and pull", () => {
+  async function apart() {
+    const { a, b } = await pair(live({ decisions: kept("a/a", "old") }), { queue: [goal("a/a", "old goal")] });
+    await on(a, async (t) => {
+      act(() => t.app().updateDecisionNote("a/a", "from A", []));
+      writeReadingQueue([goal("a/a", "goal A")]);
+      await t.sync("merge");
+    });
+    b.storage = newDevice(b.state, { queue: [goal("a/a", "goal B")] }).storage;
+    await on(b, async (t) => act(() => t.app().updateDecisionNote("a/a", "from B", [])));
+    requests = [];
+    return { a, b };
+  }
+
+  it("overwrites notes this device has never seen only after the reader agreed", async () => {
+    const { b } = await apart();
+    await on(b, async (t) => {
+      const shown = await t.preview();
+      expect(shown.outcomes.push.atRisk).toMatchObject([
+        { section: "notes", key: "a/a" },
+        { section: "readingQueue", key: "a/a" },
+      ]);
+      expect(await t.confirm(shown, "push")).toMatchObject({ ok: false, code: "outdated" });
+      expect(gistCalls()).not.toContain("PATCH");
+      expect(remote().decisions[0].note).toBe("from A");
+
+      expect(await t.confirm(shown, "push", true)).toMatchObject({ ok: true, mode: "push" });
+      expect(remote().decisions[0].note).toBe("from B");
+      expect(remote().readingQueue?.[0].goalNote).toBe("goal B");
+      expect(readReadingQueue()[0].goalNote).toBe("goal B");
+    });
+    expect(noteOf(b, "a/a")).toBe("from B");
+  });
+
+  it("replaces unsaved local notes only after the reader agreed, and leaves the gist alone", async () => {
+    const { b } = await apart();
+    const before = gist.content;
+    await on(b, async (t) => {
+      const shown = await t.preview();
+      expect(shown.outcomes.pull).toMatchObject({ gist: { added: 0, updated: 0, removed: 0 } });
+      expect(shown.outcomes.pull.atRisk).toHaveLength(2);
+      expect(await t.confirm(shown, "pull")).toMatchObject({ ok: false, code: "outdated" });
+      expect(t.app().state.decisions["a/a"].note).toBe("from B");
+      expect(readReadingQueue()[0].goalNote).toBe("goal B");
+
+      expect(await t.confirm(shown, "pull", true)).toMatchObject({ ok: true, mode: "pull" });
+      expect(readReadingQueue()[0].goalNote).toBe("goal A");
+    });
+    expect(noteOf(b, "a/a")).toBe("from A");
+    expect(gist.content).toBe(before);
+    expect(new Set(gistCalls())).toEqual(new Set(["GET"]));
+  });
+
+  it("does nothing when the gist or the notes changed after the preview", async () => {
+    const { a, b } = await apart();
+    const shown = await on(b, (t) => t.preview());
+    await on(a, async (t) => {
+      act(() => t.app().updateDecisionNote("s/s", "later", []));
+      await t.sync("merge");
+    });
+    const before = gist.content;
+    await on(b, async (t) => {
+      const outdated = await t.confirm(shown, "push", true);
+      if (outdated.ok || outdated.code !== "outdated") throw new Error("expected a new preview");
+      expect(outdated.preview.outcomes.push.atRisk.map((note) => note.key)).toContain("s/s");
+      expect(gist.content).toBe(before);
+
+      // A note written after the reader agreed is not covered by that agreement.
+      const pull = await t.preview();
+      act(() => t.app().updateDecisionNote("s/s", "mine, just now", []));
+      expect(await t.confirm(pull, "pull", true)).toMatchObject({ ok: false, code: "outdated" });
+      expect(t.app().state.decisionAnnotations?.["s/s"].note).toBe("mine, just now");
+    });
+  });
+
+  it("keeps what other devices removed when it overwrites the gist", async () => {
+    const { a, b } = await pair(live({ decisions: { ...kept("a/a", ""), ...kept("b/b", "") } }));
+    await on(a, async (t) => {
+      act(() => t.app().undoDecision("b/b"));
+      await t.sync("merge");
+    });
+    expect(remote().decisionRemovedAt).toMatchObject([{ repo: "b/b" }]);
+    await on(b, async (t) => {
+      await t.sync("pull", true);
+      await t.sync("push", true);
+    });
+    expect(remote().decisions.map((row) => row.repo)).toEqual(["a/a"]);
+    expect(remote().decisionRemovedAt).toMatchObject([{ repo: "b/b" }]);
+  });
+
+  it("applies preferences from the gist", async () => {
+    const { a, b } = await pair(live(), { preferences: { "appearance.theme": "light" } });
+    a.preferences = { "appearance.theme": "dark" };
+    await on(a, (t) => t.sync("push", true));
+    expect(await on(b, (t) => t.sync("pull"))).toMatchObject({ ok: true, stored: true });
+    expect(b.preferences).toEqual({ "appearance.theme": "dark" });
+  });
+});
+
+describe("secrets and paths", () => {
+  it("never uploads a key, a token or a local path, and keeps the local text", async () => {
+    const key = `sk-ant-api03-${"q".repeat(40)}`;
+    const path = "C:\\Users\\someone\\notes.txt";
+    const a = newDevice(
+      live({
+        decisions: kept("a/a", `use ${TOKEN}`),
+        decisionAnnotations: { "s/s": { note: `see ${path}` } },
+      }),
+      { queue: [goal("b/b", `key ${key}`)], collections: [smart("sc1", `Token ${TOKEN}`)] },
+    );
+    await on(a, async (t) => {
+      expect(await t.create()).toMatchObject({ ok: true });
+      expect(await t.sync("merge")).toMatchObject({ ok: true });
+      expect(readReadingQueue()[0].goalNote).toBe(`key ${key}`);
+      expect(readSmartCollections()[0].name).toBe(`Token ${TOKEN}`);
+    });
+    expect(noteOf(a, "a/a")).toBe(`use ${TOKEN}`);
+    const sent = requests.map((r) => `${r.url}${r.body ?? ""}`).join("\n");
+    for (const secret of [TOKEN, key, "someone"]) expect(sent).not.toContain(secret);
+  });
+
+  it("only ever talks to the gist endpoint of api.github.com", async () => {
+    const { a } = await pair(live());
+    await on(a, (t) => t.sync("merge"));
+    const urls = new Set(requests.filter((r) => r.url.includes("gist")).map((r) => r.url));
+    expect(urls).toEqual(new Set([GIST_URL]));
+  });
+});
+
+describe("unlink", () => {
+  it("forgets the gist, the shared base, the automatic backup and a queued upload", async () => {
+    const { a } = await pair(live({ decisions: kept("a/a", "note") }), { queue: [goal("a/a", "goal")] });
+    a.state = { ...a.state, config: { ...a.state.config, autoGistSync: true } };
+    const before = gist.content;
+    await on(a, async (t) => {
+      expect(await t.unlink()).toEqual({ ok: true });
+      expect(t.app().state.config.gistSync).toBeUndefined();
+      expect(t.app().state.config.autoGistSync).toBe(false);
+      expect(getGistSyncMeta(t.app().state)).not.toHaveProperty("companions");
+      expect(getGistSyncMeta(t.app().state)).not.toHaveProperty("seenRows");
+      expect(readReadingQueue()).toHaveLength(1);
+    });
+    expect(noteOf(a, "a/a")).toBe("note");
+    expect(gist.content).toBe(before);
+    expect(gistCalls()).toEqual([]);
+  });
+
+  it("drops only the queued gist uploads", () => {
+    const item = (id: string, kind: "push_gist" | "star") =>
+      ({ id, kind, target: "x", status: "pending", attempts: 0 }) as never;
+    const state = { ...live({}, GIST_ID), syncQueue: { items: [item("1", "push_gist"), item("2", "star")] } };
+    expect(withoutGist(state as unknown as AsterismState).syncQueue?.items.map((row) => row.id)).toEqual(["2"]);
+  });
+
+  it("is refused while a sync runs", async () => {
+    const { a } = await pair(live());
+    let release = () => {};
+    respond = (req) =>
+      new Promise((done) => {
+        release = () => done(fakeGithub(req));
+      });
+    await on(a, async (t) => {
+      const running = previewGist(undefined);
+      expect(await unlinkGist()).toMatchObject({ ok: false, code: "gist_sync.busy" });
+      release();
+      await act(async () => {
+        await running;
+      });
+      expect(t.app().state.config.gistSync?.gistId).toBe(GIST_ID);
+    });
+  });
+
+  it("treats another gist as unknown, not as a set of removals", async () => {
+    const { a } = await pair(live({ decisions: kept("a/a", "mine", T2) }), { queue: [goal("a/a", "mine")] });
+    await on(a, (t) => t.unlink());
+    gist.content = JSON.stringify({ ...remote(), decisions: [], readingQueue: [] });
+    await on(a, async (t) => {
+      const shown = await t.preview(GIST_ID);
+      expect(shown.outcomes.merge.device.removed).toBe(0);
+      await t.confirm(shown, "merge");
+      expect(readReadingQueue()).toHaveLength(1);
+    });
+    expect(noteOf(a, "a/a")).toBe("mine");
+  });
+});

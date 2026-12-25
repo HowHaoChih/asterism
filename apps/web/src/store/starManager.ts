@@ -720,6 +720,60 @@ function alignRemotePayload(local: GistSyncPayload, clean: GistSyncPayload): Gis
   };
 }
 
+/** Older than any date in a payload, also than the one of rows that never had a date. */
+const BEFORE_ALL = new Date(-1).toISOString();
+
+/**
+ * The local payload as if every row the gist also has were the older one, and as if nothing the
+ * gist has had been removed here. The merge then takes the version of the gist, with its real date.
+ */
+function yieldToGist(local: GistSyncPayload, remote: GistSyncPayload): GistSyncPayload {
+  const keys = <T>(rows: readonly T[] | undefined, keyOf: (row: T) => string) =>
+    new Set((rows ?? []).map(keyOf));
+  const byRepo = (row: { repo: string }) => repoKey(row.repo);
+  const byLogin = (row: { login: string }) => row.login.toLowerCase();
+  const byId = (row: { id: string }) => row.id;
+  const decided = keys(remote.decisions, byRepo);
+  const noted = keys(remote.decisionAnnotations.filter((a) => a.note), byRepo);
+  const people = keys(remote.tastemakers, byLogin);
+  const lists = keys(remote.collections, byId);
+  const listNames = keys(remote.collections, (c) => c.name.toLowerCase());
+  const stages = keys(remote.usageStatus, byRepo);
+  const views = keys(remote.savedViews, byId);
+  const rules = new Map(remote.curationRules?.map((rule) => [rule.id, rule]));
+  const tags = new Set(
+    [...remote.decisions, ...remote.decisionAnnotations].flatMap((row) =>
+      row.tags.map((tag) => tagKey(row.repo, tag)),
+    ),
+  );
+  const members = new Set(
+    remote.collections.flatMap((c) => c.repos.map((repo) => `${c.id}\n${repoKey(repo)}`)),
+  );
+  return {
+    ...local,
+    decisions: local.decisions.map((d) => (decided.has(byRepo(d)) ? { ...d, decidedAt: BEFORE_ALL } : d)),
+    decisionAnnotations: local.decisionAnnotations.map((a) =>
+      noted.has(byRepo(a)) ? { ...a, note: "" } : a,
+    ),
+    tastemakers: local.tastemakers.map((t) => (people.has(byLogin(t)) ? { ...t, addedAt: BEFORE_ALL } : t)),
+    tasteMemory: { ...local.tasteMemory, updatedAt: BEFORE_ALL },
+    collections: local.collections.map((c) =>
+      lists.has(c.id) || listNames.has(c.name.toLowerCase()) ? { ...c, updatedAt: BEFORE_ALL } : c,
+    ),
+    usageStatus: local.usageStatus.map((s) => (stages.has(byRepo(s)) ? { ...s, updatedAt: BEFORE_ALL } : s)),
+    savedViews: local.savedViews?.map((v) => (views.has(v.id) ? { ...v, updatedAt: BEFORE_ALL } : v)),
+    curationRules: local.curationRules?.map((rule) => rules.get(rule.id) ?? rule),
+    removedTastemakers: local.removedTastemakers.filter((tomb) => !people.has(byLogin(tomb))),
+    removedCollections: local.removedCollections?.filter((tomb) => !lists.has(tomb.id)),
+    removedSavedViews: local.removedSavedViews?.filter((tomb) => !views.has(tomb.id)),
+    decisionRemovedAt: local.decisionRemovedAt?.filter((tomb) => !decided.has(byRepo(tomb))),
+    tagRemovedAt: local.tagRemovedAt?.filter((tomb) => !tags.has(tagKey(tomb.repo, tomb.tag))),
+    collectionMemberRemovedAt: local.collectionMemberRemovedAt?.filter(
+      (tomb) => !members.has(`${tomb.collectionId}\n${repoKey(tomb.repo)}`),
+    ),
+  };
+}
+
 function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((value, i) => value === b[i]);
 }
@@ -782,6 +836,11 @@ export interface GistPullOptions {
    * removed. A plain pull restores what has no tombstone, because that is what a backup is for.
    */
   keepLocalRemovals?: boolean;
+  /**
+   * Takes the version of the gist wherever both have a row, whichever is newer. What only this
+   * device has stays, and an empty note in the gist never erases one written here.
+   */
+  preferGist?: boolean;
 }
 
 export interface GistPullApplyResult {
@@ -808,8 +867,10 @@ export function applyGistPull(
   const local = buildLocalGistPayload(state, now);
   const remote = cleanRemotePayload(local, remotePayload);
   const unseen = options.keepLocalRemovals ? withoutSeenRows(local, remote, meta) : remote;
-  const news = dropRemovedAnnotationTags(unseen, local, meta);
-  const mine = yieldUneditedRows(dropRemovedAnnotationTags(local, remote, meta), news, meta);
+  const { preferGist = false } = options;
+  const ours = preferGist ? yieldToGist(local, remote) : local;
+  const news = dropRemovedAnnotationTags(unseen, ours, meta);
+  const mine = yieldUneditedRows(dropRemovedAnnotationTags(ours, remote, meta), news, meta);
   const { payload: merged, diff } = mergeGistSyncPayload(mine, alignRemotePayload(mine, news));
   const removedTags = new Set(merged.tagRemovedAt?.map((tomb) => tagKey(tomb.repo, tomb.tag)));
 
@@ -846,7 +907,11 @@ export function applyGistPull(
     if (d.decidedAt !== sent.decidedAt) {
       // With the same status only the note or tags are newer, which does not reorder the library.
       if (d.status !== sent.status) next.decidedAt = d.decidedAt;
-      else noteEditedAt[repoKey(d.repo)] = d.decidedAt;
+      else {
+        noteEditedAt[repoKey(d.repo)] = d.decidedAt;
+        // An older version was chosen on purpose; its date must not stay behind the local one.
+        if (preferGist && d.decidedAt < own.decidedAt) next.decidedAt = d.decidedAt;
+      }
     }
     decisions[d.repo] = next;
   }
@@ -872,6 +937,7 @@ export function applyGistPull(
   // Annotations of repos that are decided by now move onto the decision.
   const sentAnnotations = new Map(local.decisionAnnotations.map((a) => [a.repo, a]));
   const decidedKeys = new Map(Object.keys(decisions).map((key) => [repoKey(key), key]));
+  const decidedInGist = new Set(remote.decisions.map((d) => repoKey(d.repo)));
   for (const a of merged.decisionAnnotations) {
     const own = annotations[a.repo];
     const sent = sentAnnotations.get(a.repo);
@@ -883,9 +949,11 @@ export function applyGistPull(
     if (decided) {
       delete annotations[a.repo];
       const decision = decisions[decided];
+      const theirs =
+        preferGist && !decidedInGist.has(repoKey(a.repo)) && remoteAnnotations.get(a.repo)?.note;
       decisions[decided] = {
         ...decision,
-        ...(decision.note?.trim() || !note ? {} : { note }),
+        ...(theirs ? { note: theirs } : decision.note?.trim() || !note ? {} : { note }),
         tags:
           addTags(
             decision.tags,
@@ -916,9 +984,16 @@ export function applyGistPull(
       .filter(({ key, removedAt }) => !listed.has(key) && removedAt >= (sentAddedAt.get(key) ?? ""))
       .map(({ key }) => key),
   );
-  const tastemakers: Tastemaker[] = state.config.tastemakers.filter(
-    (t) => !removedLogins.has(t.login.toLowerCase()),
+  const chosen = new Map(
+    preferGist ? remote.tastemakers.map((t) => [t.login.toLowerCase(), t]) : [],
   );
+  const tastemakers: Tastemaker[] = state.config.tastemakers
+    .filter((t) => !removedLogins.has(t.login.toLowerCase()))
+    .map((t) => {
+      const theirs = chosen.get(t.login.toLowerCase());
+      if (!theirs) return t;
+      return { ...t, note: theirs.note || t.note, weight: theirs.weight > 0 ? theirs.weight : t.weight };
+    });
   const tracked = new Set(tastemakers.map((t) => t.login.toLowerCase()));
   for (const { login, note, weight } of merged.tastemakers) {
     const key = login.toLowerCase();
@@ -1039,8 +1114,17 @@ export function buildGistPushPayload(
   now: string,
 ): GistSyncPayload {
   const payload = buildLocalGistPayload(state, now);
-  // The web app has no smart lists; the ones another client stored must survive the upload.
-  return remote ? { ...payload, smartLists: remote.smartLists } : payload;
+  if (!remote) return payload;
+  // What this state does not hold must survive the upload: the web app has no smart lists, and the
+  // reading queue, smart collections and preferences change only in the sync studio, after a preview.
+  const { smartLists, readingQueue, smartCollections, preferences } = remote;
+  return {
+    ...payload,
+    smartLists,
+    ...(readingQueue && { readingQueue }),
+    ...(smartCollections && { smartCollections }),
+    ...(preferences && { preferences }),
+  };
 }
 
 export function recordGistSync(
