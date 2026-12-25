@@ -42,6 +42,7 @@ import { SafetyConfirmDialog } from "./components/SafetyConfirmDialog";
 import { AppShellSkeleton, PageSkeleton } from "./components/ShellSkeleton";
 import { Sidebar, SkipLink, type NavTab } from "./components/Sidebar";
 import { useDialogFocus } from "./hooks/useDialogFocus";
+import { useDesktopQuickCapture } from "./hooks/useDesktopQuickCapture";
 import { useCuratorPreview } from "./hooks/useCuratorPreview";
 import { useStableCallback } from "./hooks/useStableCallback";
 import { useAppearance } from "./hooks/useAppearance";
@@ -1201,6 +1202,7 @@ function AppShell() {
       unlisten?.();
     };
   }, [handleTrayAction]);
+  useDesktopQuickCapture(handleOpenCapture);
 
   // Stable wrappers: the memoized views must not be invalidated by a new callback
   // identity on every App render.

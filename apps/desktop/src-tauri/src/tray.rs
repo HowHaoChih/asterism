@@ -27,8 +27,11 @@ const MAX_STATUS_CHARS: usize = 120;
 const MAX_TOOLTIP_UTF16: usize = 120;
 /// Event sent to the webview when a menu entry needs the UI to do something.
 pub const TRAY_ACTION_EVENT: &str = "asterism:tray-action";
+/// Event sent to the webview to open Quick Capture (tray menu or global shortcut).
+pub const QUICK_CAPTURE_EVENT: &str = "asterism://open-quick-capture";
 
 pub const MENU_SHOW_ID: &str = "show";
+pub const MENU_QUICK_CAPTURE_ID: &str = "quick_capture";
 pub const MENU_EXPLORE_ID: &str = "nav_explore";
 pub const MENU_LIBRARY_ID: &str = "nav_library";
 pub const MENU_PEOPLE_ID: &str = "nav_people";
@@ -37,7 +40,7 @@ pub const MENU_QUIT_ID: &str = "quit";
 
 /// The menu as `(id, label)` entries, with a separator between groups.
 const MENU_GROUPS: &[&[(&str, &str)]] = &[
-    &[(MENU_SHOW_ID, "Show Asterism")],
+    &[(MENU_SHOW_ID, "Show Asterism"), (MENU_QUICK_CAPTURE_ID, "Quick Capture")],
     &[
         (MENU_EXPLORE_ID, "Explore Signals"),
         (MENU_LIBRARY_ID, "My Library"),
@@ -70,6 +73,8 @@ pub enum TrayView {
 pub enum TrayAction {
     /// Bring the main window back to the foreground.
     Show,
+    /// Show the main window and open Quick Capture.
+    QuickCapture,
     /// Show the main window and open a view.
     Navigate(TrayView),
     /// Show the main window and start a star sync.
@@ -122,6 +127,7 @@ pub fn should_hide_to_tray(tray_available: bool, is_quitting: bool) -> bool {
 pub fn resolve_tray_action(menu_id: &str) -> Option<TrayAction> {
     match menu_id {
         MENU_SHOW_ID => Some(TrayAction::Show),
+        MENU_QUICK_CAPTURE_ID => Some(TrayAction::QuickCapture),
         MENU_EXPLORE_ID => Some(TrayAction::Navigate(TrayView::Explore)),
         MENU_LIBRARY_ID => Some(TrayAction::Navigate(TrayView::Library)),
         MENU_PEOPLE_ID => Some(TrayAction::Navigate(TrayView::People)),
@@ -131,12 +137,13 @@ pub fn resolve_tray_action(menu_id: &str) -> Option<TrayAction> {
     }
 }
 
-/// The event payload for an action, or `None` when Rust handles the action alone.
+/// The event payload for an action, or `None` when Rust handles the action alone or emits a
+/// dedicated event (such as [`QUICK_CAPTURE_EVENT`]).
 pub fn tray_action_payload(action: TrayAction) -> Option<TrayActionPayload> {
     match action {
         TrayAction::Navigate(view) => Some(TrayActionPayload::Navigate { view }),
         TrayAction::Sync => Some(TrayActionPayload::Sync),
-        TrayAction::Show | TrayAction::Quit => None,
+        TrayAction::Show | TrayAction::QuickCapture | TrayAction::Quit => None,
     }
 }
 
@@ -241,9 +248,24 @@ pub(crate) fn save_window_state<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// Shows, restores, and focuses the main window, then emits [`QUICK_CAPTURE_EVENT`].
+pub fn open_quick_capture<R: Runtime>(app: &AppHandle<R>) {
+    show_main_window(app);
+    if let Err(e) = app.emit(QUICK_CAPTURE_EVENT, ()) {
+        crate::log_warning(
+            "tray",
+            "quick_capture_event_failed",
+            format_args!("could not send the quick capture event: {e}"),
+        );
+    }
+}
+
 /// Handles a tray menu selection.
 fn run_tray_action<R: Runtime>(app: &AppHandle<R>, action: TrayAction) {
     match action {
+        TrayAction::QuickCapture => {
+            open_quick_capture(app);
+        }
         TrayAction::Show | TrayAction::Navigate(_) | TrayAction::Sync => {
             show_main_window(app);
             if let Some(payload) = tray_action_payload(action) {
@@ -639,7 +661,7 @@ mod tests {
     #[test]
     fn menu_lists_the_entries_in_order() {
         let expected: &[&[(&str, &str)]] = &[
-            &[("show", "Show Asterism")],
+            &[("show", "Show Asterism"), ("quick_capture", "Quick Capture")],
             &[
                 ("nav_explore", "Explore Signals"),
                 ("nav_library", "My Library"),
@@ -665,6 +687,7 @@ mod tests {
     fn resolves_the_tray_menu_actions() {
         for (id, action) in [
             ("show", TrayAction::Show),
+            ("quick_capture", TrayAction::QuickCapture),
             ("nav_explore", TrayAction::Navigate(TrayView::Explore)),
             ("nav_library", TrayAction::Navigate(TrayView::Library)),
             ("nav_people", TrayAction::Navigate(TrayView::People)),
@@ -699,8 +722,10 @@ mod tests {
     }
 
     #[test]
-    fn show_and_quit_send_no_event() {
+    fn show_quick_capture_and_quit_send_no_tray_action_payload() {
+        assert_eq!(QUICK_CAPTURE_EVENT, "asterism://open-quick-capture");
         assert_eq!(tray_action_payload(TrayAction::Show), None);
+        assert_eq!(tray_action_payload(TrayAction::QuickCapture), None);
         assert_eq!(tray_action_payload(TrayAction::Quit), None);
     }
 

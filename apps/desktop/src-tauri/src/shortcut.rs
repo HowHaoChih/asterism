@@ -21,6 +21,11 @@ pub const ERR_IN_USE: &str = "shortcut_in_use";
 pub const ERR_UNAVAILABLE: &str = "shortcut_unavailable";
 pub const ERR_FAILED: &str = "shortcut_failed";
 
+/// Best-effort default global shortcut that wakes the main window and emits
+/// [`crate::tray::QUICK_CAPTURE_EVENT`]. Chosen to avoid common editor bindings; if another app
+/// already owns it, startup logs a warning and degrades silently.
+pub const DEFAULT_QUICK_CAPTURE_SHORTCUT: &str = "CommandOrControl+Alt+Shift+A";
+
 const MAX_SHORTCUT_LEN: usize = 64;
 
 /// The registered shortcut in canonical form. `None` until the webview sets one.
@@ -313,8 +318,26 @@ fn session_supported() -> bool {
     true
 }
 
-/// Sets up shortcut support without registering any shortcut. The plugin is added here and not
-/// on the app builder, where a failure to initialize would abort the launch.
+/// Attempts to register the best-effort Quick Capture shortcut. Returns `true` when registered;
+/// any failure is logged and never interrupts startup.
+fn try_register_quick_capture_with(register: impl FnOnce(&str) -> Result<(), String>, shortcut: &str) -> bool {
+    match register(shortcut) {
+        Ok(()) => true,
+        Err(e) => {
+            crate::log_warning(
+                "shortcut",
+                "quick_capture_shortcut_unavailable",
+                format_args!("quick capture global shortcut could not be registered: {e}"),
+            );
+            false
+        }
+    }
+}
+
+/// Sets up shortcut support and attempts a best-effort registration of
+/// [`DEFAULT_QUICK_CAPTURE_SHORTCUT`] for Quick Capture. The plugin is added here and not on the
+/// app builder, where a failure to initialize would abort the launch. The user's window-toggle
+/// shortcut (`desktop_set_global_shortcut`) remains off until configured.
 pub fn init<R: Runtime>(app: &AppHandle<R>) {
     app.manage(ShortcutKeeper::default());
     if !session_supported() {
@@ -330,6 +353,22 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
             "shortcut",
             "shortcut_init_failed",
             format_args!("global shortcuts unavailable: {e}"),
+        );
+        return;
+    }
+    if let Some(plugin) = app.try_state::<GlobalShortcut<R>>() {
+        try_register_quick_capture_with(
+            |shortcut| {
+                plugin
+                    .inner()
+                    .on_shortcut(shortcut, |app, _shortcut, event| {
+                        if event.state == ShortcutState::Pressed {
+                            tray::open_quick_capture(app);
+                        }
+                    })
+                    .map_err(|e| describe_plugin_error(&e))
+            },
+            DEFAULT_QUICK_CAPTURE_SHORTCUT,
         );
     }
 }
@@ -414,12 +453,24 @@ mod tests {
     fn canonical_form_is_stable_and_understood_by_the_plugin() {
         use tauri_plugin_global_shortcut::Shortcut;
 
-        for raw in ["ctrl+shift+a", "alt+shift+9", "alt+shift+space"] {
+        for raw in ["ctrl+shift+a", "alt+shift+9", "alt+shift+space", DEFAULT_QUICK_CAPTURE_SHORTCUT] {
             let canonical = validate_global_shortcut(raw).unwrap();
             assert_eq!(validate_global_shortcut(&canonical).as_ref(), Ok(&canonical));
             assert!(canonical.parse::<Shortcut>().is_ok(), "{canonical}");
         }
         assert!(mac("cmd+ctrl+shift+z").unwrap().parse::<Shortcut>().is_ok());
+    }
+
+    #[test]
+    fn default_quick_capture_shortcut_is_valid_and_degrades_gracefully() {
+        assert_eq!(win(DEFAULT_QUICK_CAPTURE_SHORTCUT).as_deref(), Ok(DEFAULT_QUICK_CAPTURE_SHORTCUT));
+        assert_eq!(mac(DEFAULT_QUICK_CAPTURE_SHORTCUT).as_deref(), Ok(DEFAULT_QUICK_CAPTURE_SHORTCUT));
+        assert!(try_register_quick_capture_with(|_| Ok(()), DEFAULT_QUICK_CAPTURE_SHORTCUT));
+        // A busy or unsupported hotkey must never panic or abort startup.
+        assert!(!try_register_quick_capture_with(
+            |_| Err(error(ERR_IN_USE, "already registered")),
+            DEFAULT_QUICK_CAPTURE_SHORTCUT
+        ));
     }
 
     #[test]

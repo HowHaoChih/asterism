@@ -399,6 +399,22 @@ async fn restore_state_backup(state: State<'_, AppState>, id: String) -> Result<
     state.store.restore_backup(&id).map_err(describe_backup_error)
 }
 
+/// Opens the app's own `backups/` folder in the system file manager. Takes no path from the
+/// webview and refuses symlinks, junctions, or non-directory targets.
+#[tauri::command]
+async fn open_backups_folder(state: State<'_, AppState>) -> Result<(), String> {
+    let backups_dir = state.store.root().join(storage::BACKUP_DIR);
+    let task = tauri::async_runtime::spawn_blocking(move || {
+        backup::open_backups_dir_with(&backups_dir, |dir| {
+            tauri_plugin_opener::open_path(dir, None::<&str>).map_err(std::io::Error::other)
+        })
+    });
+    match task.await {
+        Ok(result) => result.map_err(describe_backup_error),
+        Err(_) => Err(describe_backup_error(BackupError::Io("task failed".to_string()))),
+    }
+}
+
 #[tauri::command]
 async fn secret_get(state: State<'_, AppState>, key: String) -> Result<String, String> {
     track("secrets", "secret_read_failed", secrets::get_secret(state.secrets.as_ref(), &key))
@@ -501,6 +517,7 @@ pub fn run() {
             read_state_backup,
             create_state_backup,
             restore_state_backup,
+            open_backups_folder,
             compact_storage,
             diagnostics::get_storage_health,
             vault_export::export_markdown_vault,
@@ -667,7 +684,7 @@ mod tests {
             capability["permissions"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
         let mut expected: Vec<String> =
             declared_commands().iter().map(|name| format!("allow-{}", name.replace('_', "-"))).collect();
-        assert_eq!(expected.len(), 28, "update the command lists in the documentation too");
+        assert_eq!(expected.len(), 29, "update the command lists in the documentation too");
         expected.extend(["core:event:allow-listen", "core:event:allow-unlisten"].map(String::from));
         granted.sort_unstable();
         expected.sort_unstable();
@@ -682,7 +699,7 @@ mod tests {
             ("README.md", include_str!("../../README.md")),
         ];
         for (file, text) in docs {
-            assert!(text.contains("28 native commands"), "{file}");
+            assert!(text.contains("29 native commands"), "{file}");
             for name in declared_commands() {
                 assert!(text.contains(&format!("`{name}")), "{file} does not mention {name}");
             }

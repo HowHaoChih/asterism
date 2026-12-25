@@ -94,9 +94,9 @@ Two things this allowlist does not do:
   - The errors live in memory only. They are never written to disk and are gone when the app closes.
   - Each message is cleaned before it is stored: URLs, account names in home folder paths, known credential formats and long opaque values are replaced, control and invisible characters are removed, and the text is cut to 240 characters.
   - Failed HTTP requests, links and notifications are recorded with a fixed text only, because their errors can name a host, a repository or a person. Read a report before you post it: pattern matching cannot recognize every possible secret.
-- The webview can call only the 28 native commands granted in `capabilities/main.json`, plus subscribe to tray menu events. It has no Tauri filesystem, shell or window APIs. The commands are:
+- The webview can call only the 29 native commands granted in `capabilities/main.json`, plus subscribe to tray menu events. It has no Tauri filesystem, shell or window APIs. The commands are:
   - HTTP and startup: `desktop_bootstrap`, `desktop_ollama_models`, `desktop_http_request`, `desktop_http_cancel`
-  - Storage: `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache`, `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`, `compact_storage`, `get_storage_health`
+  - Storage: `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache`, `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`, `open_backups_folder`, `compact_storage`, `get_storage_health`
   - Notes vault: `export_markdown_vault`, `open_export_folder`
   - Secrets: `secret_get`, `secret_set`, `secret_clear`
   - Window and system: `desktop_set_window_badge`, `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_set_global_shortcut`, `desktop_notify_signals`, `desktop_open_external_url`, `desktop_open_data_dir`, `desktop_runtime_info`, `export_diagnostics_report`
