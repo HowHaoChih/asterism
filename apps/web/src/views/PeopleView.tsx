@@ -13,6 +13,7 @@ import {
   Path,
   UserPlus,
   Users,
+  UsersThree,
 } from "@phosphor-icons/react";
 import {
   computeTasteFingerprint,
@@ -30,7 +31,7 @@ import { useStableCallback } from "../hooks/useStableCallback";
 import { createTranslator } from "../i18n";
 import { localizeDemoNote } from "../store/demoLocale";
 import type { FollowSyncState } from "../store/githubFollowSync";
-import { ARTICLE_SCOUT_LABEL, RECAP_LABEL } from "../lib/curationLabels";
+import { ARTICLE_SCOUT_LABEL, RECAP_LABEL, STARTER_PACKS_LABEL } from "../lib/curationLabels";
 import { languageColor } from "../lib/format";
 import { lazyView } from "../lib/lazyView";
 import { completeOnboardingStep } from "../lib/onboarding";
@@ -235,6 +236,8 @@ export interface PeopleViewProps {
   onPassportOpened?: () => void;
   /** Opens the article scout. Without it the button is left out. */
   onOpenScout?: () => void;
+  /** Opens the Starter Packs browser. Without it the button is left out. */
+  onOpenStarterPacks?: () => void;
   /** Opens the observatory recap. Without it the button is left out. */
   onOpenRecap?: () => void;
   /** Shows one topic or language of the trends in Explore. */
@@ -279,6 +282,7 @@ function PeopleViewInner({
   passportRequested,
   onPassportOpened,
   onOpenScout,
+  onOpenStarterPacks,
   onOpenRecap,
   onSelectTopic,
   onNotify,
@@ -537,6 +541,16 @@ function PeopleViewInner({
                   followPackLabel={FOLLOW_PACK_LABEL[locale]}
                   followPackHint={FOLLOW_PACK_HINT[locale]}
                   onOpenFollowPack={() => setFollowPackOpen(true)}
+                />
+              )}
+              {/* The cold-start card already lists the packs while it is shown. */}
+              {subTab === "following" && !showColdStart && onOpenStarterPacks && (
+                <HeaderTool
+                  id="open-starter-packs"
+                  label={STARTER_PACKS_LABEL[locale]}
+                  icon={<UsersThree size={15} weight="regular" aria-hidden="true" />}
+                  wide
+                  onClick={onOpenStarterPacks}
                 />
               )}
               {subTab !== "taste" && onOpenScout && (

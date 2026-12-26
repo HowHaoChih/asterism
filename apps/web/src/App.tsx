@@ -133,6 +133,9 @@ const WeeklyReviewHost = lazyView(() =>
 const SinceLastVisitHost = lazyView(() =>
   import("./components/SinceLastVisitHost").then((m) => m.SinceLastVisitHost),
 );
+const StarterPacksHost = lazyView(() =>
+  import("./components/StarterPacksHost").then((m) => m.StarterPacksHost),
+);
 const RetrospectiveHost = lazyView(() =>
   import("./components/RetrospectiveHost").then((m) => m.RetrospectiveHost),
 );
@@ -556,6 +559,7 @@ function AppShell() {
     | "habit-studio"
     | "weekly-review"
     | "since-last-visit"
+    | "starter-packs"
     | null
   >(null);
   const readingQueue = useReadingQueue();
@@ -1113,6 +1117,7 @@ function AppShell() {
   const handleOpenQueue = useCallback(() => setTool("queue"), []);
   const handleOpenWatchlist = useCallback(() => setTool("watchlist"), []);
   const handleOpenRecap = useCallback(() => setTool("recap"), []);
+  const handleOpenStarterPacks = useCallback(() => setTool("starter-packs"), []);
   const handleCloseTool = useCallback(() => setTool(null), []);
   const captureRepos = (input: QuickCaptureInput) => {
     const { destination } = input;
@@ -1141,7 +1146,7 @@ function AppShell() {
     else if (id === "pack") setPack({});
     else if (id === "scout" || id === "queue" || id === "watchlist" || id === "recap") setTool(id);
     else if (id === "capture" || id === "notes" || id === "habit-studio") setTool(id);
-    else if (id === "weekly-review" || id === "since-last-visit") setTool(id);
+    else if (id === "weekly-review" || id === "since-last-visit" || id === "starter-packs") setTool(id);
     else if (id === "zen" || id === "passport") {
       setActiveTab(id === "zen" ? "explore" : "people");
       setRequested(id);
@@ -1488,6 +1493,7 @@ function AppShell() {
                   onPassportOpened={clearRequest}
                   onOpenScout={handleOpenScout}
                   onOpenRecap={handleOpenRecap}
+                  onOpenStarterPacks={handleOpenStarterPacks}
                   onSelectTopic={handleSelectTopic}
                   onNotify={app.showToast}
                   reflecting={app.reflecting}
@@ -1718,6 +1724,8 @@ function AppShell() {
                 }}
                 onClose={handleCloseTool}
               />
+            ) : tool === "starter-packs" ? (
+              <StarterPacksHost locale={locale} state={app.state} onClose={handleCloseTool} />
             ) : tool === "recap" ? (
               <RetrospectiveHost locale={locale} state={app.state} onClose={handleCloseTool} />
             ) : (

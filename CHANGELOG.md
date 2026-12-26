@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- People page and command palette: **Browse Starter Packs** at any time, preview what each pack
+  would add to your list, and apply it on top without changing the people you already track.
 - Desktop: an **Open backups folder** button beside the snapshot controls in Settings → Local
   snapshots, shown only in the desktop app.
 - Desktop documentation: the tray **Quick Capture** entry, the default

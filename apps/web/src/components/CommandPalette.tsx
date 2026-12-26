@@ -21,6 +21,7 @@ import {
   Star,
   Target,
   Users,
+  UsersThree,
   X,
 } from "@phosphor-icons/react";
 import {
@@ -46,6 +47,7 @@ import {
   RECAP_LABEL,
   SHORTCUT_STUDIO_LABEL,
   SIGNAL_WATCHLIST_LABEL,
+  STARTER_PACKS_LABEL,
   SINCE_LAST_VISIT_LABEL,
   WEEKLY_REVIEW_LABEL,
 } from "../lib/curationLabels";
@@ -78,7 +80,8 @@ export type PaletteActionId =
   | "recap"
   | "habit-studio"
   | "since-last-visit"
-  | "weekly-review";
+  | "weekly-review"
+  | "starter-packs";
 
 export interface PaletteAction {
   id: PaletteActionId;
@@ -450,6 +453,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     "habit-studio": CURATION_HABIT_STUDIO_LABEL.en,
     "since-last-visit": SINCE_LAST_VISIT_LABEL.en,
     "weekly-review": WEEKLY_REVIEW_LABEL.en,
+    "starter-packs": STARTER_PACKS_LABEL.en,
   },
   "zh-TW": {
     title: "命令面板",
@@ -481,6 +485,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     "habit-studio": CURATION_HABIT_STUDIO_LABEL["zh-TW"],
     "since-last-visit": SINCE_LAST_VISIT_LABEL["zh-TW"],
     "weekly-review": WEEKLY_REVIEW_LABEL["zh-TW"],
+    "starter-packs": STARTER_PACKS_LABEL["zh-TW"],
   },
   "zh-CN": {
     title: "命令面板",
@@ -512,6 +517,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     "habit-studio": CURATION_HABIT_STUDIO_LABEL["zh-CN"],
     "since-last-visit": SINCE_LAST_VISIT_LABEL["zh-CN"],
     "weekly-review": WEEKLY_REVIEW_LABEL["zh-CN"],
+    "starter-packs": STARTER_PACKS_LABEL["zh-CN"],
   },
   ja: {
     title: "コマンドパレット",
@@ -543,6 +549,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     "habit-studio": CURATION_HABIT_STUDIO_LABEL.ja,
     "since-last-visit": SINCE_LAST_VISIT_LABEL.ja,
     "weekly-review": WEEKLY_REVIEW_LABEL.ja,
+    "starter-packs": STARTER_PACKS_LABEL.ja,
   },
   ko: {
     title: "명령 팔레트",
@@ -574,6 +581,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     "habit-studio": CURATION_HABIT_STUDIO_LABEL.ko,
     "since-last-visit": SINCE_LAST_VISIT_LABEL.ko,
     "weekly-review": WEEKLY_REVIEW_LABEL.ko,
+    "starter-packs": STARTER_PACKS_LABEL.ko,
   },
 };
 
@@ -592,6 +600,7 @@ const ACTION_ICONS: Record<PaletteActionId, typeof Compass> = {
   scout: Article,
   queue: BookOpen,
   watchlist: Binoculars,
+  "starter-packs": UsersThree,
   notes: Note,
   recap: ClockCounterClockwise,
   "habit-studio": Target,
@@ -615,7 +624,7 @@ const READ_ACTIONS: ReadonlySet<PaletteActionId> = new Set([
   "since-last-visit",
   "weekly-review",
 ]);
-const DISCOVER_ACTIONS: ReadonlySet<PaletteActionId> = new Set(["passport", "pack", "scout", "watchlist"]);
+const DISCOVER_ACTIONS: ReadonlySet<PaletteActionId> = new Set(["passport", "pack", "scout", "watchlist", "starter-packs"]);
 
 const CAPTURE_KEYWORDS =
   "quick capture add new repo repository github url links paste import markdown list chat ssh +";
@@ -643,6 +652,8 @@ export function paletteActions(locale: SupportedLocale): PaletteAction[] {
                 ? "weekly review plan checklist wizard " + COPY.en[id]
                 : id === "since-last-visit"
                   ? "what changed new archived license release stars " + COPY.en[id]
+                  : id === "starter-packs"
+                    ? `curators tastemakers 精選包 策展人 精选包 スターターパック 스타터 팩 ${COPY.en[id]}`
                   : id === "shortcuts"
                     ? `show help ${SHORTCUT_STUDIO_LABEL.en} ${SHORTCUT_STUDIO_LABEL[locale] ?? ""}`
                     : COPY.en[id],
