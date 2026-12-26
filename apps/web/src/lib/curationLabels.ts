@@ -17,6 +17,15 @@ export const ARTICLE_SCOUT_LABEL: Record<SupportedLocale, string> = {
   ko: "아티클에서 찾기",
 };
 
+/** Browsing the curated packs: the People header, the command and the dialog. */
+export const STARTER_PACKS_LABEL: Record<SupportedLocale, string> = {
+  "zh-TW": "瀏覽 Starter Packs",
+  "zh-CN": "浏览 Starter Packs",
+  en: "Browse Starter Packs",
+  ja: "Starter Packs を見る",
+  ko: "Starter Packs 둘러보기",
+};
+
 export const SIGNAL_WATCHLIST_LABEL: Record<SupportedLocale, string> = {
   "zh-TW": "訊號守望",
   "zh-CN": "信号守望",
