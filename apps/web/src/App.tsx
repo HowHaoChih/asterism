@@ -520,6 +520,19 @@ function AppShell() {
   const app = useAsterism();
   const locale = app.uiLanguage;
   const [activeTab, setActiveTab] = useState<NavTab>("explore");
+  const [personTargetRequest, setPersonTargetRequest] = useState<{
+    login: string;
+    sequence: number;
+  } | null>(null);
+  const personTargetSequence = useRef(0);
+  const handlePersonTargetHandled = useCallback((sequence: number) => {
+    setPersonTargetRequest((request) =>
+      request?.sequence === sequence ? null : request,
+    );
+  }, []);
+  useEffect(() => {
+    if (activeTab !== "people") setPersonTargetRequest(null);
+  }, [activeTab]);
   // Lifted Explore controls so rows, tab counts and sidebar badges share the
   // exact same thresholds and one signal calculation.
   const [exploreSubTab, setExploreSubTab] = useState<ExploreSubTab>("consensus");
@@ -1589,6 +1602,8 @@ function AppShell() {
                   affinities={peopleAffinities}
                   passportRequested={requested === "passport"}
                   onPassportOpened={clearRequest}
+                  personTargetRequest={personTargetRequest}
+                  onPersonTargetHandled={handlePersonTargetHandled}
                   onOpenScout={handleOpenScout}
                   onOpenRecap={handleOpenRecap}
                   onOpenStarterPacks={handleOpenStarterPacks}
@@ -1734,7 +1749,11 @@ function AppShell() {
           onClose={handleClosePalette}
           onAction={handlePaletteAction}
           onOpenRepo={handlePaletteOpenRepo}
-          onSelectTastemaker={() => setActiveTab("people")}
+          onSelectTastemaker={(login) => {
+            personTargetSequence.current += 1;
+            setPersonTargetRequest({ login, sequence: personTargetSequence.current });
+            setActiveTab("people");
+          }}
         />
       )}
 
