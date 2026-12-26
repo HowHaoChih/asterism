@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { resolveLlmProtocol } from "@asterism/core";
 import { isTauriRuntime } from "../adapters/tauri";
+import { mobilePlatform } from "../lib/platform";
 import { createTranslator } from "../i18n";
 import { lazyView } from "../lib/lazyView";
 import { BackupSection, backupSectionTitle } from "./settings/BackupSection";
@@ -89,7 +90,8 @@ export function SettingsView({
   const reportAi = useCallback((h: SettingsHealth) => setHealth((s) => ({ ...s, ai: h })), []);
 
   const hasGist = Boolean(onPushGistSync && onPullGistSync);
-  const isDesktop = Boolean(desktopRuntimeInfo) || isTauriRuntime();
+  // Tray, global shortcut and local folders do not exist on a phone, inside a shell or not.
+  const isDesktop = !mobilePlatform() && (Boolean(desktopRuntimeInfo) || isTauriRuntime());
   const navItems: SettingsNavItem[] = [
     { id: "general", label: tr("settings.nav.general") },
     { id: "github", label: tr("settings.nav.github"), health: health.github ?? "off" },
@@ -252,7 +254,7 @@ export function SettingsView({
                   onAppearanceChange={onAppearanceChange}
                 />
               )}
-              {isTauriRuntime() && (
+              {isTauriRuntime() && !mobilePlatform() && (
                 <Suspense fallback={null}>
                   <SyncFolderSection locale={locale} />
                 </Suspense>

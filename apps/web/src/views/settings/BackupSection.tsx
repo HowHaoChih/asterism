@@ -13,6 +13,7 @@ import {
   type DesktopStateBackup,
   type DesktopStorageHealth,
 } from "../../adapters/tauri";
+import { mobilePlatform } from "../../lib/platform";
 import { AppErrorBoundary } from "../../components/AppErrorBoundary";
 import { openDesktopBackupsFolder } from "../../lib/desktopBackup";
 import { lazyView } from "../../lib/lazyView";
@@ -794,16 +795,18 @@ function DesktopBackups(props: BackupSectionProps) {
               <ClockCounterClockwise size={14} weight="regular" aria-hidden />
               {copy.manage}
             </button>
-            <button
-              type="button"
-              data-testid="backup-open-folder"
-              aria-disabled={busy !== null || undefined}
-              onClick={() => void handleOpenFolder()}
-              className="btn-secondary"
-            >
-              <FolderOpen size={14} weight="regular" aria-hidden />
-              {busy === "folder" ? copy.openingFolder : copy.openFolder}
-            </button>
+            {!mobilePlatform() && (
+              <button
+                type="button"
+                data-testid="backup-open-folder"
+                aria-disabled={busy !== null || undefined}
+                onClick={() => void handleOpenFolder()}
+                className="btn-secondary"
+              >
+                <FolderOpen size={14} weight="regular" aria-hidden />
+                {busy === "folder" ? copy.openingFolder : copy.openFolder}
+              </button>
+            )}
           </div>
           <StatusLine status={status} testId="backup-status" />
         </SettingsRow>

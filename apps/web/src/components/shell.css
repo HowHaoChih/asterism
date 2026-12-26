@@ -6,7 +6,7 @@
 
 /* What the tab bar takes from the bottom edge. The toast lives outside the canvas and reads it. */
 .app-frame {
-  --shell-tabbar-height: 57px;
+  --shell-tabbar-height: calc(57px + var(--safe-bottom, 0px));
   --shell-bottom: var(--shell-tabbar-height);
 }
 
@@ -46,6 +46,7 @@
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
   padding-inline: 4px;
+  padding-bottom: var(--safe-bottom, 0px);
   border-top: 1px solid var(--divider);
   background-color: var(--frame-bg);
 }

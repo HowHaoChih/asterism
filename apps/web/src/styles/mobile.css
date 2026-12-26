@@ -1,0 +1,176 @@
+/*
+ * Phones: safe areas (notch, rounded corners, gesture bar) and the on-screen keyboard.
+ * Unlayered, so these rules win over Tailwind utilities. Every inset is zero and no keyboard
+ * rule matches on a computer.
+ *
+ * The overlay rules select by shape (a fixed, full-screen frame around an `aria-modal`
+ * element), so a new dialog is covered without opting in.
+ */
+
+/* The only reader of env(); everything else uses the variables. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* The keyboard covers the gesture bar. */
+:root[data-keyboard="open"] {
+  --safe-bottom: 0px;
+}
+
+/* ---------------------------------------------------------------- Shell */
+
+:root .app-frame {
+  padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
+}
+
+/* From 768px on there is no tab bar to take the bottom inset. */
+@media (min-width: 48rem) {
+  :root .app-frame {
+    padding-bottom: var(--safe-bottom);
+  }
+
+  :root [data-testid="batch-action-bar"] {
+    bottom: calc(20px + var(--safe-bottom));
+  }
+}
+
+:root .skip-link {
+  top: calc(10px + var(--safe-top));
+  left: calc(10px + var(--safe-left));
+}
+
+/* Hidden means above the screen, and it now starts that much lower. */
+:root .skip-link:not(:focus) {
+  transform: translateY(calc(-100% - 20px - var(--safe-top)));
+}
+
+/* The toast lies outside the frame. From 768px on, and above a drawer's footer, nothing in its
+ * offset counts the gesture bar yet. */
+@media (min-width: 48rem) {
+  :root [data-testid="toast-region"] {
+    margin-bottom: var(--safe-bottom);
+  }
+}
+
+:root:has([data-testid="triage-drawer"]) [data-testid="toast-region"] {
+  margin-bottom: var(--safe-bottom);
+}
+
+/* ---------------------------------------------------------------- Overlays */
+
+/* A transparent border, not padding: the backdrop still reaches the edges of the screen. */
+.fixed.inset-0:is([aria-modal="true"], :has([aria-modal="true"])):not(:has(> .drawer-panel)) {
+  border-style: solid;
+  border-color: transparent;
+  border-width: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
+
+/* Drawers reach the edges; their content stays inside, and scrolls within these borders. */
+.fixed.inset-0 > .drawer-panel {
+  border-style: solid;
+  border-color: var(--surface-elevated);
+  border-width: var(--safe-top) var(--safe-right) var(--safe-bottom) 0;
+}
+
+/* A dialog never outgrows the frame the insets leave. */
+@media (max-width: 47.99rem), (pointer: coarse) {
+  .fixed.inset-0:is([aria-modal="true"], :has([aria-modal="true"])):not(
+      [data-testid="command-palette"]
+    )
+    > :is(.dialog-surface, [aria-modal="true"]):not(.drawer-panel) {
+    max-height: 100%;
+  }
+}
+
+/* ---------------------------------------------------------------- On-screen keyboard */
+
+/* The app and every overlay take exactly what the keyboard leaves visible. */
+:root[data-keyboard="open"] .app-frame {
+  --shell-tabbar-height: 0px;
+  --shell-bottom: 0px;
+  height: var(--vv-height);
+  margin-top: var(--vv-offset-top);
+}
+
+:root[data-keyboard="open"] .fixed.inset-0:is([aria-modal="true"], :has([aria-modal="true"])) {
+  top: var(--vv-offset-top);
+  bottom: auto;
+  height: var(--vv-height);
+}
+
+/* Bars that would float over the field being typed in. */
+:root[data-keyboard="open"] :is(.shell-tabbar, [data-testid="batch-action-bar"]) {
+  display: none;
+}
+
+:root[data-keyboard="open"] [role="toolbar"].sticky {
+  position: static;
+}
+
+:root[data-keyboard="open"] [data-testid="toast-region"] {
+  bottom: calc(var(--keyboard-inset) + 8px) !important;
+}
+
+/* What no longer fits scrolls, so the field and the send button can always be reached. */
+:root[data-keyboard="open"]
+  .fixed.inset-0:is([aria-modal="true"], :has([aria-modal="true"])):not(
+    [data-testid="command-palette"]
+  )
+  > :is(.dialog-surface, [aria-modal="true"]):not(.drawer-panel) {
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+:root[data-keyboard="open"] [data-testid="command-palette"] {
+  padding-block: 8px;
+}
+
+:root[data-keyboard="open"] [data-testid="command-palette"] > .dialog-surface {
+  max-height: min(520px, 100%);
+}
+
+/* ---------------------------------------------------------------- Touch targets */
+
+@media (pointer: coarse) {
+  /* The Library's pinned header is measured from its 36px tools: those only reach further. */
+  :root :is(.btn-primary, .btn-secondary, .btn-ghost):not(.library-tool, .library-search-button) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  :root .library-tool {
+    position: relative;
+  }
+
+  :root .library-tool::before {
+    content: "";
+    position: absolute;
+    inset: -4px;
+  }
+
+  :root :is(.library-chip, .library-rail-item, .settings-nav-item) {
+    min-height: 40px;
+  }
+
+  :root .settings-nav-item {
+    min-width: 44px;
+    justify-content: center;
+  }
+}
+
+/* Small boxes: a bigger box where it has room, a wider invisible target where it has not. */
+@media (pointer: coarse) {
+  :root .library-checkbox {
+    width: 22px;
+    height: 22px;
+  }
+
+  :root [data-testid="row-checkbox"]::before {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+}
