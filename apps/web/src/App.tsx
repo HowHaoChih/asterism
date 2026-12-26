@@ -1,4 +1,5 @@
 import {
+  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -99,6 +100,7 @@ import { useLibraryViewSlice, usePeopleViewSlice } from "./views/viewSlices";
 const LibraryView = lazyView(() => import("./views/LibraryView").then((m) => m.LibraryView));
 const PeopleView = lazyView(() => import("./views/PeopleView").then((m) => m.PeopleView));
 const SettingsView = lazyView(() => import("./views/SettingsView").then((m) => m.SettingsView));
+const SyncFolderRuntime = lazy(() => import("./store/SyncFolderRuntime"));
 const GistAutoSyncRuntime = lazyView(() => import("./store/GistAutoSyncRuntime").then((m) => m.GistAutoSyncRuntime));
 const TriageDrawer = lazyView(() =>
   import("./components/TriageDrawer").then((m) => m.TriageDrawer),
@@ -1392,6 +1394,18 @@ function AppShell() {
             />
           </Suspense>
         )}
+      {isTauriRuntime() && (
+        <Suspense fallback={null}>
+          <SyncFolderRuntime
+            state={app.state}
+            locale={locale}
+            appearance={appearance}
+            display={{ theme: themePreference, density, onThemeChange: changeTheme, onDensityChange: handleDensityChange }}
+            onAppearanceChange={changeAppearance}
+            onSetUiLanguage={(lang) => app.setUiLanguage(lang, { quiet: true })}
+          />
+        </Suspense>
+      )}
       <SkipLink locale={locale} target={mainRef} />
       <Sidebar
         active={activeTab}

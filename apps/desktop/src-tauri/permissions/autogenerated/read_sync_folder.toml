@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-sync-folder"
+description = "Enables the read_sync_folder command without any pre-configured scope."
+commands.allow = ["read_sync_folder"]
+
+[[permission]]
+identifier = "deny-read-sync-folder"
+description = "Denies the read_sync_folder command without any pre-configured scope."
+commands.deny = ["read_sync_folder"]

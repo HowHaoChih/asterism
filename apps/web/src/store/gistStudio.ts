@@ -142,7 +142,7 @@ interface LocalSide {
 }
 
 /** The payload this device would upload on its own. */
-function localPayload({ state, lists, preferences }: LocalSide, now: string): GistSyncPayload {
+export function localPayload({ state, lists, preferences }: LocalSide, now: string): GistSyncPayload {
   const { readingQueue, smartCollections, preferences: cleanPreferences } = buildGistSyncPayload(
     companionRows(lists, preferences),
     { now },
@@ -323,18 +323,19 @@ interface Plan {
   next: AsterismState;
 }
 
-function planSync(
+export function planSync(
   side: LocalSide, remote: GistSyncPayload, mode: GistStudioMode, now: string,
-  automatic?: { base?: GistSyncPayload },
+  automatic?: { base?: GistSyncPayload; folder?: true },
 ): Plan {
   const local = localPayload(side, now);
   const base = automatic?.base;
-  const isUnchanged = base ? compareGistSyncBase(local, remote, base) : sinceLastSync(side.state, local, remote);
+  const isUnchanged = base ? compareGistSyncBase(local, remote, base)
+    : automatic?.folder ? () => false : sinceLastSync(side.state, local, remote);
   const merged: GistSyncCompanions =
     mode === "push"
       ? local
       : mergeGistCompanions(local, remote, {
-          base: getGistSyncMeta(side.state).companions,
+          base: automatic?.folder ? base : getGistSyncMeta(side.state).companions,
           ...(mode === "pull" && { prefer: "gist" as const }),
         });
   const lists = fitMergedLists(side.lists, local, merged);
@@ -387,6 +388,18 @@ function planSync(
       leftOut: lists.leftOut.queue.length + lists.leftOut.smartCollections.length,
     },
   };
+}
+
+/** Detect notes whose device-only text the shared format redacts or truncates. */
+export function losesPrivateNotes(state: AsterismState, plan: Plan): boolean {
+  for (const rows of [state.decisions, state.decisionAnnotations ?? {}]) {
+    for (const [repo, row] of Object.entries(rows)) {
+      const original = row.note?.trim();
+      if (original && original !== payloadNote(plan.local, repo.toLowerCase()) &&
+          !rawNote(plan.next, repo.toLowerCase()).includes(original)) return true;
+    }
+  }
+  return false;
 }
 
 export interface GistAutoCache {
@@ -504,16 +517,7 @@ export async function syncGistAutomatically(
       previous,
     )) return { ok: false, code: "review" };
 
-    // Protect device-only text that the wire format redacts or truncates.
-    for (const rows of [side.state.decisions, side.state.decisionAnnotations ?? {}]) {
-      for (const [repo, row] of Object.entries(rows)) {
-        const original = row.note?.trim();
-        if (original && original !== payloadNote(plan.local, repo.toLowerCase()) &&
-            !rawNote(plan.next, repo.toLowerCase()).includes(original)) {
-          return { ok: false, code: "review" };
-        }
-      }
-    }
+    if (losesPrivateNotes(side.state, plan)) return { ok: false, code: "review" };
 
     const upload = push && needsUpload() ? plan.upload : null;
     if (!pulled.notModified || !sameGistSyncContent(plan.local, plan.after)) {

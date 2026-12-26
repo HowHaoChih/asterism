@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { resolveLlmProtocol } from "@asterism/core";
 import { isTauriRuntime } from "../adapters/tauri";
 import { createTranslator } from "../i18n";
@@ -27,6 +27,8 @@ import type { SettingsHealth, SettingsViewProps } from "./settings/types";
 import "./settings/settings.css";
 
 export type { SettingsViewProps } from "./settings/types";
+
+const SyncFolderSection = lazy(() => import("./settings/SyncFolderSection"));
 
 const AppearanceStudioPanel = lazyView(() =>
   import("../components/AppearanceStudioPanel").then((m) => m.AppearanceStudioPanel),
@@ -249,6 +251,11 @@ export function SettingsView({
                   onSetUiLanguage={onSetUiLanguage}
                   onAppearanceChange={onAppearanceChange}
                 />
+              )}
+              {isTauriRuntime() && (
+                <Suspense fallback={null}>
+                  <SyncFolderSection locale={locale} />
+                </Suspense>
               )}
               <DataSection
                 tr={tr}

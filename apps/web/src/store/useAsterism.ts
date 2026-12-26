@@ -669,19 +669,20 @@ export function useAsterism() {
     setUndoStack([]);
   }, []);
 
-  const flushPersist = useCallback(async () => {
-    if (!hydratedRef.current) return;
+  const flushPersist = useCallback(async (ensureDurable = false) => {
+    if (!hydratedRef.current) return false;
     if (persistTimerRef.current !== null) {
       window.clearTimeout(persistTimerRef.current);
       persistTimerRef.current = null;
     }
     // After a conflict nothing is written until the user reloads (no repeated toasts).
-    if (storageConflictRef.current) return;
-    if (!dirtyRef.current) return;
+    if (storageConflictRef.current) return false;
+    if (!dirtyRef.current && !(ensureDurable && pendingSavesRef.current > 0)) return true;
     dirtyRef.current = false;
     pendingSavesRef.current += 1;
     try {
       await storage.saveState(stateRef.current);
+      return true;
     } catch (err) {
       dirtyRef.current = true;
       const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
@@ -695,10 +696,11 @@ export function useAsterism() {
           reload: true,
           exportUnsaved: true,
         });
-        return;
+        return false;
       }
       const msg = err instanceof Error ? err.message : String(err);
       showErrorToast(formatPersistenceError(lang, msg));
+      return false;
     } finally {
       pendingSavesRef.current -= 1;
     }

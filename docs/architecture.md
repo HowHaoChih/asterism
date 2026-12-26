@@ -130,7 +130,7 @@ When running locally via Vite dev (`pnpm dev`) or preview (`pnpm start` / `pnpm 
 
 ## 4. Desktop Native (Tauri v2)
 
-[`apps/desktop`](../apps/desktop/README.md) wraps the same `apps/web` UI in a Tauri v2 shell. The desktop app does not depend on the Vite `local-bridge` dev server: `apps/web/src/adapters/tauri.ts` binds the three core ports to Rust commands registered in `apps/desktop/src-tauri/src/lib.rs` (29 native commands, declared in `build.rs` and granted to the `main` window in `capabilities/main.json`):
+[`apps/desktop`](../apps/desktop/README.md) wraps the same `apps/web` UI in a Tauri v2 shell. The desktop app does not depend on the Vite `local-bridge` dev server: `apps/web/src/adapters/tauri.ts` binds the three core ports to Rust commands registered in `apps/desktop/src-tauri/src/lib.rs` (33 native commands, declared in `build.rs` and granted to the `main` window in `capabilities/main.json`):
 
 | Command | Port / purpose | Module |
 | --- | --- | --- |
@@ -140,6 +140,7 @@ When running locally via Vite dev (`pnpm dev`) or preview (`pnpm start` / `pnpm 
 | `get_storage_health` | Read-only counts and sizes of the state (and its revision), snapshots, HTTP cache and leftover temp files, without paths, file names or content | `diagnostics.rs`, `storage.rs` |
 | `compact_storage` | Removes cached responses unused for 30 days (adjustable from 1 to 365), orphaned temp files and surplus snapshots, and returns counts and sizes only | `compaction.rs`, `storage.rs` |
 | `export_markdown_vault` | Writes a notes vault as Markdown files to a new folder in `<app_data_dir>/exports/`; relative paths, sizes and counts are checked before anything is written, and only the folder name, file count and size are returned | `vault_export.rs` |
+| `get_sync_folder_status`, `configure_sync_folder`, `read_sync_folder`, `write_sync_folder` | Local directory binding, file status, read and compare-before-replace for the Gist-format snapshot; conflict copies are marked locally | `sync_folder.rs` |
 | `open_export_folder` | Opens one exported vault in the system file manager; takes the folder name inside `<app_data_dir>/exports/`, refuses paths, files and links, and returns nothing | `export_folder.rs` |
 | `export_diagnostics_report` | Version, platform, storage health and the last 50 native errors as JSON for a public issue; the errors are redacted and kept in memory only | `diagnostics.rs` |
 | `secret_get`, `secret_set`, `secret_clear` | `SecretPort`: OS Keychain via `keyring` | `secrets.rs` |

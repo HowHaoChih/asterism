@@ -115,6 +115,7 @@ describe("privacy footprint in Settings", () => {
     const estimate = vi.fn(async () => ({ usage: 1024, quota: 4096 }));
     setStorageManager({ estimate });
     const toggle = await openSettings();
+    expect(screen.queryByTestId("sync-folder-section")).toBeNull();
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(estimate).not.toHaveBeenCalled();
 

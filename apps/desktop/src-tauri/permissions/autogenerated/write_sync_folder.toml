@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-write-sync-folder"
+description = "Enables the write_sync_folder command without any pre-configured scope."
+commands.allow = ["write_sync_folder"]
+
+[[permission]]
+identifier = "deny-write-sync-folder"
+description = "Denies the write_sync_folder command without any pre-configured scope."
+commands.deny = ["write_sync_folder"]
