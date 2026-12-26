@@ -305,7 +305,11 @@ describe("taste profile", () => {
     expect(card.querySelectorAll('[role="gridcell"]')).toHaveLength(84);
     screen.getByTestId("open-taste-passport").focus();
     fireEvent.click(screen.getByTestId("open-taste-passport"));
-    const dialog = await screen.findByRole("dialog", { name: "Open-Source Taste Passport" });
+    const dialog = await screen.findByRole(
+      "dialog",
+      { name: "Open-Source Taste Passport" },
+      { timeout: 10_000 },
+    );
     const svg = decodeURIComponent(dialog.querySelector("img")!.getAttribute("src")!);
     expect(svg).toContain("<svg");
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });

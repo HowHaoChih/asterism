@@ -2,7 +2,7 @@
 
 **別讓 GitHub 星標變成再也不會打開的墳場。追蹤你信得過眼光的開發者，看他們最近都收了什麼，再用本機優先的工具把收藏整理好。支援網頁版與桌面版（Tauri v2）。**
 
-[![版本 0.2.6](https://img.shields.io/badge/version-0.2.6-f59e0b)](CHANGELOG.md) [![MIT 授權](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
+[![版本 0.2.7](https://img.shields.io/badge/version-0.2.7-f59e0b)](CHANGELOG.md) [![MIT 授權](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
 
 [English](README.md) · **繁體中文** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 

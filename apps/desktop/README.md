@@ -250,7 +250,7 @@ Errors are strings of the form `<code>: <message>`:
 
 ```ts
 interface DesktopRuntimeInfo {
-  appVersion: string;            // "0.2.6"
+  appVersion: string;            // "0.2.7"
   runtime: "desktop-native" | "mobile-native";
   platform: "windows" | "macos" | "linux" | "android" | "ios";
   arch: string;                  // "x86_64" | "aarch64" | ...
@@ -389,7 +389,7 @@ nothing and sends nothing.
 ```ts
 interface DesktopDiagnosticsReport {
   generatedUnixMs: number;
-  appVersion: string;                         // "0.2.6"
+  appVersion: string;                         // "0.2.7"
   os: string;                                 // "windows" | "macos" | "linux"
   arch: string;                               // "x86_64" | "aarch64" | ...
   storageHealth: DesktopStorageHealth | null; // null when the files could not be measured
@@ -501,7 +501,7 @@ Ubuntu, macOS and Windows, and treats warnings as errors. The JS `verify` job st
 
 ## Packaging and version
 
-- Version is aligned across the repo at `0.2.6`: root `package.json`, `@asterism/core`,
+- Version is aligned across the repo at `0.2.7`: root `package.json`, `@asterism/core`,
   `@asterism/web`, `@asterism/desktop`, `apps/desktop/src-tauri/Cargo.toml`, and
   `apps/desktop/src-tauri/tauri.conf.json`.
 - `pnpm desktop:build` runs the web build, then `tauri build`. On Windows it produces an MSI and
