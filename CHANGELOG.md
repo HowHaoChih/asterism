@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-26
+
+### Added
+
+- Installable offline PWA with a web manifest, desktop and mobile icons, and a web-only, zero-credential service worker that caches static assets for offline use while strictly excluding API, GitHub, cross-origin, and authorization-header requests.
+- An optional personal Cloudflare Worker CORS proxy template in `examples/cloudflare-worker-proxy/` and a mobile deployment guide in `docs/pwa-and-mobile.md`.
+
+### Fixed
+
+- A race between lazy-loaded language dictionaries and immediate reload in the data-safety end-to-end test.
+
 ## [0.2.5] - 2026-12-26
 
 ### Added
@@ -324,7 +335,8 @@ First public release, for the web and the desktop (Tauri v2).
 - The static web version is subject to browser CORS rules and stores manually entered keys
   unencrypted in the browser.
 
-[Unreleased]: https://github.com/HowHaoChih/asterism/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/HowHaoChih/asterism/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/HowHaoChih/asterism/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/HowHaoChih/asterism/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/HowHaoChih/asterism/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/HowHaoChih/asterism/compare/v0.2.2...v0.2.3

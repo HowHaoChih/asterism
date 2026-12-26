@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
+// Route-based network controls must see requests before an offline cache can serve them.
+test.use({ serviceWorkers: "block" });
+
 /** The section index, the groups and the folding sections of the drawer, offline. */
 const LOCAL_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
 const GROUPS = ["overview", "context", "health", "decision", "practice", "sources"];
