@@ -153,7 +153,7 @@ function RepoRowImpl({
     "",
   );
   const reason = row.kind === "for_you" ? strongestReason(locale, row) : "";
-  const showConsensusBadge = row.kind === "consensus" && row.starredBy.length >= 2;
+  const consensusCount = row.kind === "consensus" ? row.starredBy.length : 0;
   const repoLabel = (label: string) => `${label}: ${row.repoFullName}`;
   const tabIndex = rowTabIndex(isSelected);
   const curatorCard = {
@@ -243,8 +243,8 @@ function RepoRowImpl({
         {newDot(5)}
       </span>
     );
-  } else if (isNew && amberGrowth) {
-    // One amber mark per row: next to amber growth, NEW steps down to a dot and plain text.
+  } else if (isNew && (amberGrowth || consensusCount >= 3)) {
+    // Next to an amber metric or consensus badge, NEW steps down to a dot and plain text.
     newBadge = (
       <span
         data-testid="new-badge"
@@ -353,7 +353,7 @@ function RepoRowImpl({
               aria-label={isLead ? row.repoFullName : undefined}
               className={`min-w-0 cursor-pointer truncate border-0 bg-transparent p-0 text-left hover:underline ${
                 isLead
-                  ? "text-[17px] font-semibold leading-[1.4] tracking-[-0.018em]"
+                  ? "text-[19px] font-semibold leading-6 tracking-[-0.024em]"
                   : "font-mono-code text-[14px] tracking-[-0.01em]"
               }`}
               style={{ color: "var(--ink)" }}
@@ -372,12 +372,15 @@ function RepoRowImpl({
 
             {newBadge}
 
-            {showConsensusBadge && (
+            {consensusCount >= 2 && (
               // For the pointer only: the pictures below open the same card from the keyboard.
               <CuratorPreviewTrigger {...curatorCard} tabIndex={-1}>
-                <span className="badge-signal" title={getCuratorPreview ? undefined : handleTitle}>
+                <span
+                  className={consensusCount >= 3 ? "badge-starlight" : "badge-subtle"}
+                  title={getCuratorPreview ? undefined : handleTitle}
+                >
                   {t(locale, "explore.consensusCount", {
-                    count: row.starredBy.length,
+                    count: consensusCount,
                   })}
                 </span>
               </CuratorPreviewTrigger>
@@ -429,7 +432,7 @@ function RepoRowImpl({
 
           <div
             data-testid="row-metrics"
-            className="tabular grid shrink-0 grid-cols-[52px_auto] items-center gap-2 text-right text-[12px] min-[640px]:grid-cols-[64px_72px] min-[640px]:gap-3 min-[1025px]:grid-cols-[88px_64px_72px]"
+            className="tabular grid shrink-0 grid-cols-[52px_auto] items-center gap-2 text-right text-[12px] min-[640px]:grid-cols-[64px_72px] min-[640px]:gap-3 min-[1025px]:grid-cols-[88px_64px_72px] min-[1680px]:grid-cols-[88px_64px_120px]"
             style={{ color: "var(--ink-secondary)" }}
           >
             <span

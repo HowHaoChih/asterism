@@ -64,10 +64,10 @@ function describeTrack(locale: SupportedLocale, placed: readonly PlacedStar[]): 
   });
 }
 
-const WIDTH = 72;
 const HEIGHT = 16;
-const INSET = 3;
+const INSET_PERCENT = (3 / 72) * 100;
 const AXIS_Y = 8.5;
+const percent = (value: number) => `${Number((value * 100).toFixed(2))}%`;
 
 /** One dot per star on a fixed time axis: closer dots agree more, dots further right are newer. */
 export function ResonanceTrack({
@@ -82,28 +82,42 @@ export function ResonanceTrack({
   const placed = placeStars(stars, days);
   if (placed.length === 0) return null;
   const label = describeTrack(locale, placed);
+  const positions = placed.map(({ at }) => INSET_PERCENT + at * (100 - 2 * INSET_PERCENT));
+  const arcs = positions
+    .slice(1)
+    .map((end, i) => {
+      const start = positions[i];
+      const gap = end - start;
+      if (gap === 0) return "";
+      const controlY = AXIS_Y - Math.min(8, gap / 2);
+      return `M${start} ${AXIS_Y}Q${start + gap / 2} ${controlY} ${end} ${AXIS_Y}`;
+    })
+    .join("");
   return (
     <svg
       role="img"
       aria-label={label}
       data-testid="resonance-track"
-      width={WIDTH}
+      width={72}
       height={HEIGHT}
-      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-      className="block shrink-0"
+      className="block shrink-0 min-[1680px]:w-[120px]"
     >
       <title>{label}</title>
-      <path
-        d={`M0.5 ${AXIS_Y}H${WIDTH - 0.5}M0.5 ${AXIS_Y - 1.5}v3M${WIDTH - 0.5} ${AXIS_Y - 1.5}v3`}
-        fill="none"
-        stroke="var(--border-strong)"
-      />
+      <svg viewBox="0 0 100 16" preserveAspectRatio="none" aria-hidden="true">
+        <path
+          d={`M0.7 ${AXIS_Y}H99.3M0.7 ${AXIS_Y - 1.5}v3M99.3 ${AXIS_Y - 1.5}v3${arcs}`}
+          fill="none"
+          stroke="var(--border-strong)"
+          strokeWidth={1}
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
       {placed.map((star, i) => {
         const newest = i === placed.length - 1;
         return (
           <circle
             key={star.login}
-            cx={Number((INSET + star.at * (WIDTH - INSET * 2)).toFixed(2))}
+            cx={`${positions[i]}%`}
             cy={AXIS_Y}
             r={newest ? 2.5 : 2}
             fill={newest ? "var(--starlight)" : "var(--ink-secondary)"}
@@ -116,7 +130,6 @@ export function ResonanceTrack({
 
 /** Closest that two 24px pictures may stand, as a share of the drawer's track width. */
 const PICTURE_GAP = 0.055;
-const percent = (value: number) => `${Number((value * 100).toFixed(2))}%`;
 
 /**
  * The same track at reading size, with pictures. Crowded pictures step aside, but a line

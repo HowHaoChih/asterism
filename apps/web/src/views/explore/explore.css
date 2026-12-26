@@ -324,8 +324,27 @@ ul[data-density="compact"] > [data-testid="repo-row"][data-lead="true"] [data-te
   top: 28px;
 }
 
+@media (min-width: 1680px) and (min-height: 1000px) {
+  ul:not([data-density="compact"]) > .explore-swipe-row > .explore-swipe-content {
+    padding-block: 16px;
+  }
+  ul:not([data-density="compact"]) > .explore-swipe-row[data-lead="true"] > .explore-swipe-content {
+    padding-block: 24px;
+  }
+  ul:not([data-density="compact"]) > .explore-swipe-row [data-testid="row-checkbox"] {
+    top: 15px;
+  }
+  ul:not([data-density="compact"]) > .explore-swipe-row[data-lead="true"] [data-testid="row-checkbox"] {
+    top: 42px;
+  }
+}
+
 .explore-swipe-row {
   touch-action: pan-y pinch-zoom;
+}
+
+.explore-swipe-row.row-selected {
+  box-shadow: var(--shadow-row-on, none);
 }
 
 .explore-swipe-row[data-swipe] {

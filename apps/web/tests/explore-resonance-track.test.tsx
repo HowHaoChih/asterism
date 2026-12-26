@@ -55,7 +55,38 @@ describe("resonance track", () => {
       "var(--ink-secondary)",
       "var(--starlight)",
     ]);
-    expect(Number(dots[1].getAttribute("cx"))).toBeGreaterThan(Number(dots[0].getAttribute("cx")));
+    const positions = dots.map((dot) => dot.getAttribute("cx")!);
+    expect(positions.every((position) => position.endsWith("%"))).toBe(true);
+    expect(parseFloat(positions[1])).toBeGreaterThan(parseFloat(positions[0]));
+  });
+
+  it("joins adjacent dates with fixed-weight arcs aligned to the dots", () => {
+    render(
+      <ResonanceTrack
+        locale="en"
+        days={90}
+        stars={[0, 45, 90].map((age) => ({ login: `curator-${age}`, starredAt: daysAgo(age) }))}
+      />,
+    );
+    const track = screen.getByRole("img");
+    const plot = track.querySelector("svg")!;
+    const line = plot.querySelector("path")!;
+    expect(plot.getAttribute("viewBox")).toBe("0 0 100 16");
+    expect(plot.getAttribute("preserveAspectRatio")).toBe("none");
+    expect(line.getAttribute("stroke")).toBe("var(--border-strong)");
+    expect(line.getAttribute("stroke-width")).toBe("1");
+    expect(line.getAttribute("vector-effect")).toBe("non-scaling-stroke");
+
+    const positions = [...track.querySelectorAll("circle")].map((dot) => parseFloat(dot.getAttribute("cx")!));
+    const curves = [...line.getAttribute("d")!.matchAll(/M([\d.]+) 8\.5Q[\d.]+ ([\d.]+) ([\d.]+) 8\.5/g)];
+    expect(curves.map(([, start, , end]) => [Number(start), Number(end)])).toEqual([
+      [positions[0], positions[1]],
+      [positions[1], positions[2]],
+    ]);
+    for (const [, , controlY] of curves) {
+      expect(Number(controlY)).toBeGreaterThanOrEqual(0.5);
+      expect(Number(controlY)).toBeLessThan(8.5);
+    }
   });
 
   it("renders nothing without a readable date", () => {
