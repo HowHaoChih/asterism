@@ -274,6 +274,7 @@ describe("measuring", () => {
       "asterism:tray-action", // An event.
       "asterism:pwa-update", // The service worker update event.
       "asterism:gist-auto-queue", // Events for the Gist scheduler.
+      "asterism:gist-auto-check",
       "asterism:gist-auto-retry",
       "asterism:gist-content-change",
       "asterism:backup-restored", // sessionStorage, as is the next one.

@@ -24,7 +24,7 @@ export function PullRefreshIndicator({ rootRef, blocked, locale, onRefresh }: Pr
 
   return (
     <>
-      <div className="sr-only" role="status">
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
         {pull.failed ? t(locale, "sidebar.syncFailed") : pull.refreshing || pull.ready ? label : ""}
       </div>
       {(pull.distance > 0 || pull.refreshing) && (
