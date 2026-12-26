@@ -7,7 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-26
+
+### Added
+
+- Private GitHub Gist sync automatically checks for remote changes on startup and foreground
+  using ETags and 304 responses, merges concurrent changes, pushes edits after an eight-second
+  debounce, and retries after offline periods. Sync status and controls remain available in the app.
+
 ### Fixed
+
+- Desktop saves are serialized so concurrent writes do not stop autosave; hot reload and page
+  reload retain fresh changes, and pending writes are flushed during teardown.
 
 - Discover People samples more curator networks, replaces missing accounts and empty lists,
   and uses smaller projects from your star library and curator activity to find co-starrers.
@@ -273,7 +284,8 @@ First public release, for the web and the desktop (Tauri v2).
 - The static web version is subject to browser CORS rules and stores manually entered keys
   unencrypted in the browser.
 
-[Unreleased]: https://github.com/HowHaoChih/asterism/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/HowHaoChih/asterism/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/HowHaoChih/asterism/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/HowHaoChih/asterism/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/HowHaoChih/asterism/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/HowHaoChih/asterism/releases/tag/v0.1.0
