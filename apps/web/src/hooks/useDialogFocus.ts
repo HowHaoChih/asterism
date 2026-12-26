@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { registerBackLayer } from "../lib/backNavigation";
 
 /**
  * Shared focus management for modal surfaces (slide-over drawer, shortcut sheet…).
@@ -177,7 +178,23 @@ export function useDialogFocus<T extends HTMLElement = HTMLElement>(
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("focusin", onFocusIn);
 
+    // "Back" is the Escape key sent to this dialog, so it takes the same steps: an open note or
+    // menu inside closes first, and a dialog that guards its closing still does.
+    const unregisterBack = registerBackLayer(() => {
+      const active = document.activeElement;
+      const target = active && panel.contains(active) ? active : panel;
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          code: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+
     return () => {
+      unregisterBack();
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("focusin", onFocusIn);
       const idx = dialogStack.findIndex((d) => d.id === entry.id);

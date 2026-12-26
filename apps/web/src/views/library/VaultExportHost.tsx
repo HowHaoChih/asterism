@@ -7,6 +7,7 @@ import {
   type VaultNoteRepoInput,
 } from "@asterism/core";
 import { exportMarkdownVault, isTauriRuntime, openExportFolder } from "../../adapters/tauri";
+import { mobilePlatform } from "../../lib/platform";
 import {
   NotesVaultExportModal,
   notesVaultFilename,
@@ -97,8 +98,8 @@ export function VaultExportHost({
           blob: new Blob([zipTextFiles(files, openedAt)], { type: "application/zip" }),
         })
       }
-      onSaveToFolder={isTauriRuntime() ? saveToFolder : undefined}
-      onOpenFolder={isTauriRuntime() ? openFolder : undefined}
+      onSaveToFolder={isTauriRuntime() && !mobilePlatform() ? saveToFolder : undefined}
+      onOpenFolder={isTauriRuntime() && !mobilePlatform() ? openFolder : undefined}
       onClose={onClose}
     />
   );

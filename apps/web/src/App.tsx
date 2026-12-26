@@ -41,6 +41,7 @@ import {
 import { SafetyConfirmDialog } from "./components/SafetyConfirmDialog";
 import { AppShellSkeleton, PageSkeleton } from "./components/ShellSkeleton";
 import { Sidebar, SkipLink, type NavTab } from "./components/Sidebar";
+import { useBackHistory, useBackLayer } from "./hooks/useBackNavigation";
 import { useDialogFocus } from "./hooks/useDialogFocus";
 import { useDesktopQuickCapture } from "./hooks/useDesktopQuickCapture";
 import { useCuratorPreview } from "./hooks/useCuratorPreview";
@@ -54,6 +55,7 @@ import { lazyView, preloadLazyViews } from "./lib/lazyView";
 import { ghostExit } from "./lib/motion";
 import { completeOnboardingStep, type OnboardingStepId } from "./lib/onboarding";
 import { isApplePlatform } from "./lib/platform";
+import { installVirtualKeyboardWatcher } from "./lib/virtualKeyboard";
 import {
   readThemePreference,
   writeThemePreference,
@@ -602,6 +604,11 @@ function AppShell() {
     focused: false,
   });
   const toastPaused = isToastPaused(toastPause);
+
+  // Back closes overlays first (see useDialogFocus), then returns to the home view.
+  useBackHistory();
+  useBackLayer(activeTab !== "explore", () => setActiveTab("explore"), "view");
+  useEffect(() => installVirtualKeyboardWatcher(window), []);
 
   // Before paint: a new view must never flash at the previous view's scroll offset.
   useLayoutEffect(() => {
