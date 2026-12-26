@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { isTauriRuntime } from "../adapters/tauri";
+import { mobilePlatform } from "../lib/platform";
 
 /** Event emitted by the desktop shell (tray menu or default global shortcut) to open Quick Capture. */
 export const DESKTOP_QUICK_CAPTURE_EVENT = "asterism://open-quick-capture";
@@ -10,7 +11,7 @@ export const DESKTOP_QUICK_CAPTURE_EVENT = "asterism://open-quick-capture";
  * Never rejects: any subscription failure is logged as a warning.
  */
 export async function listenDesktopQuickCapture(handler: () => void): Promise<() => void> {
-  if (!isTauriRuntime()) return () => undefined;
+  if (!isTauriRuntime() || mobilePlatform()) return () => undefined;
   try {
     const { listen } = await import("@tauri-apps/api/event");
     const unlisten = await listen<unknown>(DESKTOP_QUICK_CAPTURE_EVENT, () => {
@@ -37,7 +38,7 @@ export function useDesktopQuickCapture(onOpen: () => void): void {
   }, [onOpen]);
 
   useEffect(() => {
-    if (!isTauriRuntime()) return;
+    if (!isTauriRuntime() || mobilePlatform()) return;
     let active = true;
     let unlisten: (() => void) | undefined;
     void listenDesktopQuickCapture(() => {

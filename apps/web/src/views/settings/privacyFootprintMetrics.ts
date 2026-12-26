@@ -26,6 +26,7 @@ import {
 } from "../../adapters/browser";
 import { DESKTOP_UNLOAD_JOURNAL_KEY, UNLOAD_JOURNAL_KEY } from "../../adapters/unloadJournal";
 import { getDesktopStorageHealth, isTauriRuntime } from "../../adapters/tauri";
+import { mobilePlatform } from "../../lib/platform";
 import {
   CONTRIBUTION_BLUEPRINT_STORAGE_KEY,
   countContributionChecklists,
@@ -391,7 +392,10 @@ export function footprintFacts(
       hasStoredSecret() || (hasManualKey && !desktop)
         ? "browser"
         : hasManualKey
-          ? "keychain"
+          ? // The phone app has no keystore yet, see MobileFallbackSecretBackend.
+            mobilePlatform()
+            ? "memory"
+            : "keychain"
           : hasEnvironmentKey
             ? "environment"
             : "none",

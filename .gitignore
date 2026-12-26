@@ -25,6 +25,7 @@ coverage/
 *.key
 *.p12
 *.keystore
+*.jks
 *.tmp
 *.orig
 *.rej

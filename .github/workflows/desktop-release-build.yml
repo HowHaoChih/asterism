@@ -151,12 +151,158 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  android:
+    name: Build Android APK (arm64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      NDK_VERSION: 27.2.12479018
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "ndk;$NDK_VERSION" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # All four secrets give a signed release APK. Otherwise the job still succeeds with a
+      # debug-signed test APK, so that a dry run or a fork needs no key.
+      - name: Prepare the signing key
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
+            umask 077
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/asterism-release.jks"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            if [[ -n "$KEYSTORE_BASE64$KEYSTORE_PASSWORD$KEY_ALIAS$KEY_PASSWORD" ]]; then
+              echo "::warning::Only some of the four ANDROID_* signing secrets are set; building a debug APK."
+            fi
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build signed release APK
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/asterism-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: pnpm --filter @asterism/desktop android:build:apk
+
+      - name: Build debug APK
+        if: steps.signing.outputs.signed != 'true'
+        env:
+          # Debug symbols would make the APK several times larger.
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_PROFILE_DEV_STRIP: symbols
+        run: pnpm --filter @asterism/desktop android:build:apk --debug
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asterism-release.jks"
+
+      - name: Stage APK and checksum
+        shell: bash
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")
+          if [[ "$SIGNED" == true ]]; then
+            variant=release
+            name="Asterism_${version}_arm64-v8a.apk"
+          else
+            variant=debug
+            name="Asterism_${version}_arm64-v8a-debug.apk"
+          fi
+          shopt -s nullglob
+          apks=(apps/desktop/src-tauri/gen/android/app/build/outputs/apk/arm64/"$variant"/*.apk)
+          if [ ${#apks[@]} -ne 1 ]; then
+            echo "::error::Expected exactly one $variant APK, found ${#apks[@]}."
+            exit 1
+          fi
+          mkdir -p dist-android
+          cp "${apks[0]}" "dist-android/$name"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          "$tools/apksigner" verify "dist-android/$name"
+          permissions=$("$tools/aapt2" dump permissions "dist-android/$name")
+          echo "$permissions"
+          if grep "uses-permission" <<< "$permissions" |
+             grep -vE "'(android\.permission\.INTERNET|dev\.asterism\.desktop\.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION)'"; then
+            echo "::error::The APK asks for more than the INTERNET permission."
+            exit 1
+          fi
+          (cd dist-android && sha256sum -- *.apk > SHA256SUMS.txt)
+          cat dist-android/SHA256SUMS.txt
+          {
+            if [[ "$SIGNED" == true ]]; then
+              echo "### Signed Android release APK: \`$name\`"
+            else
+              echo "### Unsigned test package: \`$name\`"
+              echo "Debug-signed with a throwaway key, **not** a release. A later build cannot install over it."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: asterism-android-arm64
+          path: dist-android/*
+          if-no-files-found: error
+          retention-days: 14
+
   # Only runs on tag pushes (`v*`); manual `workflow_dispatch` runs stay dry-run
   # artifact builds and never create or modify a GitHub Release.
   release:
     name: Publish draft GitHub Release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [build]
+    needs: [build, android]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -190,7 +336,11 @@ jobs:
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" release-upload/* --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" release-upload/* \
+            prerelease=()
+            if [[ "$TAG" == *-* ]]; then
+              prerelease=(--prerelease)
+            fi
+            gh release create "$TAG" release-upload/* "${prerelease[@]}" \
               --repo "$GITHUB_REPOSITORY" \
               --title "$TAG" \
               --generate-notes \

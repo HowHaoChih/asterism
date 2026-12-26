@@ -18,6 +18,8 @@
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",
+    "android:init": "tauri android init --ci",
+    "android:build:apk": "tauri android build --apk --target aarch64 --split-per-abi",
     "check": "cargo check --locked --manifest-path src-tauri/Cargo.toml && cargo clippy --locked --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings && cargo test --locked --manifest-path src-tauri/Cargo.toml"
   },
   "devDependencies": {
