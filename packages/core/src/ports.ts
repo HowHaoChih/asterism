@@ -82,6 +82,11 @@ export interface StoragePort {
    */
   acknowledgeHydratedState?(state: AsterismState): void;
   /**
+   * Optional: keeps unsaved changes synchronously for the next load, for a page that is about to
+   * reload or close and cannot wait for `saveState`.
+   */
+  journalUnsaved?(state: AsterismState): void;
+  /**
    * Optional: recovery backups of unsaved changes that a refused (conflicting) save left behind.
    * They are never merged automatically; the user can export or discard them.
    */

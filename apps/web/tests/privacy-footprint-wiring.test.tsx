@@ -263,6 +263,8 @@ describe("measuring", () => {
     const elsewhere = [
       "asterism_v2", // The database.
       "asterism_v2_state_fallback", // Measured as a copy of the state.
+      "asterism_v2_unload_journal", // Measured with that copy, as is the next one.
+      "asterism_v2_unload_journal_desktop",
       "asterism_secret_", // Never measured.
       "asterism:tray-action", // An event.
       "asterism:backup-restored", // sessionStorage, as is the next one.

@@ -25,6 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   requests, and credential-like content refused during sync.
 - Split CI into a fast Ubuntu gate and a full three-platform release and nightly gate.
 
+### Fixed
+
+- Changes made just before a hot reload, page reload or window teardown are no longer lost: the
+  store no longer reads an older saved state over the screen, unsaved changes are kept
+  synchronously for the next load, and your own actions are saved at once.
+- Desktop: two saves close together no longer look like a write from another window, which used
+  to turn autosave off until a reload.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added

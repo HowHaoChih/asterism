@@ -15,6 +15,14 @@ import {
 } from "@asterism/core";
 import { BrowserSecretPort, BrowserStoragePort, isNewer, unwrapStoredState } from "./browser";
 import type { LocalBridgeState, LocalFollowConfig } from "./bridge";
+import {
+  applyJournal,
+  DESKTOP_UNLOAD_JOURNAL_KEY,
+  diffState,
+  readUnloadJournal,
+  removeUnloadJournal,
+  writeUnloadJournal,
+} from "./unloadJournal";
 
 /**
  * Tauri v2 desktop runtime adapter.
@@ -270,6 +278,17 @@ export class TauriStoragePort implements StoragePort {
    * that would overwrite a newer document written by another window.
    */
   private nativeBaseRevision = 0;
+  /**
+   * One save at a time: a second save started before the first returned would still expect the
+   * old revision, and Rust would refuse it as if another window had written.
+   */
+  private saveChain: Promise<void> = Promise.resolve();
+  private committedState: AsterismState | null = null;
+  private requestedState: AsterismState | null = null;
+  private loadedStoredState = false;
+  private pendingSaves = 0;
+  private journalSeq = 0;
+  private readonly writerId = `d${Date.now().toString(36)}`;
 
   constructor(source?: InvokeSource, fallback: StoragePort = new BrowserStoragePort()) {
     this.getInvoke = makeInvoker(source);
@@ -320,6 +339,7 @@ export class TauriStoragePort implements StoragePort {
   }
 
   async loadState(): Promise<AsterismState | null> {
+    await Promise.allSettled([...savesInFlight]);
     const native = await this.loadNative();
     const webview = await this.loadWebview();
     this.lastRevision = Math.max(
@@ -337,11 +357,54 @@ export class TauriStoragePort implements StoragePort {
     // The webview copy may be newer than the native one (e.g. the native data directory was
     // wiped or the app crashed between the two writes); the newer copy always wins.
     const selected = native && webview ? (isNewer(webview, native) ? webview : native) : (native ?? webview);
-    if (!selected) return null;
-    if (selected === webview) {
+    this.loadedStoredState = selected !== null;
+    if (selected && selected === webview) {
       await this.writeNative(selected, this.nativeBaseRevision);
     }
-    return selected.state;
+    return this.replayJournal(selected?.state ?? null, native ?? webview);
+  }
+
+  /** Applies what a reload or a closing window could not save in time. */
+  private async replayJournal(
+    stored: AsterismState | null,
+    newest: StateCandidate | null,
+  ): Promise<AsterismState | null> {
+    const journal = readUnloadJournal(DESKTOP_UNLOAD_JOURNAL_KEY);
+    if (!journal) return stored;
+    const state = applyJournal(stored, journal);
+    if (newest && (newest.revision > journal.revision || newest.savedAt > journal.savedAt)) {
+      // Something was stored after the journal: keep it recoverable instead of merging it.
+      await this.saveRecoveryBackup(
+        state,
+        new StorageConflictError(newest.revision, journal.baseRevision),
+      );
+      removeUnloadJournal(DESKTOP_UNLOAD_JOURNAL_KEY);
+      return stored;
+    }
+    if (stored) this.acknowledgeHydratedState(stored);
+    this.loadedStoredState = true;
+    try {
+      await this.saveState(state);
+      removeUnloadJournal(DESKTOP_UNLOAD_JOURNAL_KEY);
+    } catch (err) {
+      warn("unload journal replay", err);
+    }
+    return state;
+  }
+
+  /** Synchronous last resort for a webview that is going away. */
+  journalUnsaved(state: AsterismState): void {
+    const written = writeUnloadJournal(DESKTOP_UNLOAD_JOURNAL_KEY, {
+      writerId: this.writerId,
+      baseRevision: this.nativeBaseRevision,
+      revision: this.lastRevision,
+      savedAt: Math.max(Date.now(), this.lastSavedAt + 1),
+      ...diffState(
+        [this.committedState, this.pendingSaves > 0 ? this.requestedState : null],
+        state,
+      ),
+    });
+    if (written) this.journalSeq += 1;
   }
 
   listRecoveryBackups() {
@@ -361,21 +424,13 @@ export class TauriStoragePort implements StoragePort {
   }
 
   acknowledgeHydratedState(state: AsterismState): void {
+    if (this.loadedStoredState) this.committedState = state;
     this.fallback.acknowledgeHydratedState?.(state);
   }
 
   async saveState(state: AsterismState): Promise<void> {
     while (restoreInFlight) await restoreInFlight;
-    const save = this.commitState(state);
-    savesInFlight.add(save);
-    try {
-      await save;
-    } finally {
-      savesInFlight.delete(save);
-    }
-  }
-
-  private async commitState(state: AsterismState): Promise<void> {
+    const journalSeq = this.journalSeq;
     this.lastRevision += 1;
     this.lastSavedAt = Math.max(Date.now(), this.lastSavedAt + 1);
     const envelope = {
@@ -384,6 +439,32 @@ export class TauriStoragePort implements StoragePort {
       savedAt: this.lastSavedAt,
       state,
     };
+    this.pendingSaves += 1;
+    this.requestedState = state;
+    const save = this.saveChain.then(() => this.commitState(envelope));
+    this.saveChain = save.catch(() => undefined);
+    savesInFlight.add(save);
+    try {
+      await save;
+      this.committedState = state;
+      // This save was requested after the last journal was written, so it covers it.
+      if (journalSeq > 0 && journalSeq === this.journalSeq) {
+        removeUnloadJournal(DESKTOP_UNLOAD_JOURNAL_KEY);
+      }
+    } finally {
+      this.pendingSaves -= 1;
+      savesInFlight.delete(save);
+    }
+  }
+
+  private async commitState(envelope: {
+    __asterismEnvelope: number;
+    revision: number;
+    savedAt: number;
+    state: AsterismState;
+  }): Promise<void> {
+    const { state } = envelope;
+    let nativeError: unknown = null;
     try {
       const invoke = await this.getInvoke();
       await invoke("storage_save_state", {
@@ -408,6 +489,7 @@ export class TauriStoragePort implements StoragePort {
         }
         throw conflict;
       }
+      nativeError = err;
       warn("storage_save_state", err);
     }
     // Mirror into the webview store so a wiped native data directory never loses state.
@@ -415,7 +497,8 @@ export class TauriStoragePort implements StoragePort {
       await this.fallback.saveState(state);
     } catch (err) {
       // A conflict means another window holds newer webview data: surface it, never mask it.
-      if (isStorageConflictError(err)) throw err;
+      // Stored nowhere: the caller must know, so it keeps the change and tries again.
+      if (isStorageConflictError(err) || nativeError !== null) throw err;
       warn("state mirror", err);
     }
   }

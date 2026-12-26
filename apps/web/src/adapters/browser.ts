@@ -5,6 +5,14 @@ import type {
   StoragePort,
   StoredStateEnvelope,
 } from "@asterism/core";
+import {
+  applyJournal,
+  diffState,
+  readUnloadJournal,
+  removeUnloadJournal,
+  UNLOAD_JOURNAL_KEY,
+  writeUnloadJournal,
+} from "./unloadJournal";
 import { StorageConflictError, type RecoveryBackupInfo } from "@asterism/core";
 import { compactStateForQuota, type QuotaCompactionLevel } from "../store/stateMigrations";
 
@@ -369,6 +377,14 @@ export class BrowserStoragePort implements StoragePort {
   /** Keys known to live in the http_cache store (hydrated once, then kept in sync). */
   private cacheKeys = new Set<string>();
   private cacheHydrated = false;
+  /** Writer of the stored primary, as last read. */
+  private storedWriterId: string | null = null;
+  /** The last state known to be stored; the unload journal only keeps what differs from it. */
+  private committedState: AsterismState | null = null;
+  private requestedState: AsterismState | null = null;
+  private loadedStoredState = false;
+  private pendingSaves = 0;
+  private journalSeq = 0;
   private readonly compactState: StateCompactor;
 
   constructor(options: { compactState?: StateCompactor } = {}) {
@@ -490,6 +506,7 @@ export class BrowserStoragePort implements StoragePort {
       const db = await this.db();
       const raw = await readRecord<unknown>(db, STORE_STATE, STATE_KEY);
       const storedRevision = storedRevisionOf(raw);
+      this.storedWriterId = isSlicedStateMeta(raw) ? (raw.writerId ?? null) : null;
       if (isSlicedStateMeta(raw)) {
         const read = await this.readSlicedState(db, raw);
         return {
@@ -545,7 +562,7 @@ export class BrowserStoragePort implements StoragePort {
   }
 
   async loadState(): Promise<AsterismState | null> {
-    const selected = await this.selectStoredState();
+    const selected = await this.loadLatest();
     return selected ? selected.state : null;
   }
 
@@ -554,7 +571,7 @@ export class BrowserStoragePort implements StoragePort {
    * implementation (e.g. the desktop native store) can pick the newer of two copies.
    */
   async loadStateEnvelope(): Promise<StoredStateEnvelope | null> {
-    const selected = await this.selectStoredState();
+    const selected = await this.loadLatest();
     if (!selected) return null;
     return {
       state: selected.state,
@@ -562,6 +579,50 @@ export class BrowserStoragePort implements StoragePort {
       savedAt: selected.savedAt,
       enveloped: selected.enveloped,
     };
+  }
+
+  /** The stored state, after any save still running and with a pending unload journal replayed. */
+  private async loadLatest(): Promise<UnwrappedState | null> {
+    await this.saveChain;
+    const stored = await this.selectStoredState();
+    this.loadedStoredState = stored !== null;
+    const journal = readUnloadJournal(UNLOAD_JOURNAL_KEY);
+    if (!journal) return stored;
+    const revision = stored?.revision ?? 0;
+    const state = applyJournal(stored?.state ?? null, journal);
+    const ours = revision <= journal.baseRevision || this.storedWriterId === journal.writerId;
+    if (revision > journal.revision || !ours) {
+      // Another tab committed since: keep the changes recoverable instead of merging them.
+      const conflict = new StorageConflictError(revision, journal.baseRevision);
+      await this.writeRecoveryBackup(serializeSections(state), conflict, journal.savedAt);
+      removeUnloadJournal(UNLOAD_JOURNAL_KEY);
+      return stored;
+    }
+    if (stored) this.acknowledgeHydratedState(stored.state);
+    this.loadedStoredState = true;
+    try {
+      await this.saveState(state);
+      removeUnloadJournal(UNLOAD_JOURNAL_KEY);
+    } catch (err) {
+      console.warn("[asterism] could not save the replayed changes yet:", err);
+    }
+    return { state, revision: this.baseRevision, savedAt: this.lastSavedAt, enveloped: true };
+  }
+
+  /** Synchronous last resort for a page that is going away. */
+  journalUnsaved(state: AsterismState): void {
+    const written = writeUnloadJournal(UNLOAD_JOURNAL_KEY, {
+      writerId: this.writerId,
+      baseRevision: this.baseRevision,
+      revision: this.baseRevision + this.pendingSaves + 1,
+      savedAt: Math.max(Date.now(), this.lastSavedAt + 1),
+      // A save still running may have stored a value that was changed back since.
+      ...diffState(
+        [this.committedState, this.pendingSaves > 0 ? this.requestedState : null],
+        state,
+      ),
+    });
+    if (written) this.journalSeq += 1;
   }
 
   private async selectStoredState(): Promise<UnwrappedState | null> {
@@ -605,6 +666,8 @@ export class BrowserStoragePort implements StoragePort {
   }
 
   acknowledgeHydratedState(state: AsterismState): void {
+    // On a first run nothing is stored yet, so the journal would have to hold everything.
+    if (this.loadedStoredState) this.committedState = state;
     const record = state as unknown as Record<string, unknown>;
     for (const name of Object.keys(record)) {
       if (record[name] !== undefined) this.hydratedNames.add(name);
@@ -764,10 +827,21 @@ export class BrowserStoragePort implements StoragePort {
     // caller may mutate its state object before this save actually runs. The JSON
     // strings are the snapshot (no structuredClone of the whole state).
     const sections = serializeSections(state);
-    const run = this.saveChain.then(
-      () => this.persistState(sections),
-      () => this.persistState(sections),
-    );
+    const journalSeq = this.journalSeq;
+    this.pendingSaves += 1;
+    this.requestedState = state;
+    const run = this.saveChain
+      .then(() => this.persistState(sections))
+      .then(() => {
+        this.committedState = state;
+        // This save was requested after the last journal was written, so it covers it.
+        if (journalSeq > 0 && journalSeq === this.journalSeq) {
+          removeUnloadJournal(UNLOAD_JOURNAL_KEY);
+        }
+      })
+      .finally(() => {
+        this.pendingSaves -= 1;
+      });
     // Keep the queue alive after a failure; the caller still receives the rejection.
     this.saveChain = run.then(
       () => undefined,

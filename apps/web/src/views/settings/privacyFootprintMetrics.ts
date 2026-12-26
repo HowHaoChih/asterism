@@ -24,6 +24,7 @@ import {
   STORE_CACHE,
   STORE_STATE,
 } from "../../adapters/browser";
+import { DESKTOP_UNLOAD_JOURNAL_KEY, UNLOAD_JOURNAL_KEY } from "../../adapters/unloadJournal";
 import { getDesktopStorageHealth, isTauriRuntime } from "../../adapters/tauri";
 import {
   CONTRIBUTION_BLUEPRINT_STORAGE_KEY,
@@ -174,8 +175,9 @@ export function measureLocalStorage(storage: Storage | null = browserStorage()):
       if (!key || !/^asterism[:_]/.test(key) || key.startsWith(SECRET_PREFIX)) continue;
       const text = storage.getItem(key) ?? "";
       const bytes = utf8ByteLength(key) + utf8ByteLength(text);
-      if (key === LS_FALLBACK_KEY) {
-        fallbackBytes = bytes;
+      // The unload journal is part of the state copy until the next load replays it.
+      if ([LS_FALLBACK_KEY, UNLOAD_JOURNAL_KEY, DESKTOP_UNLOAD_JOURNAL_KEY].includes(key)) {
+        fallbackBytes = (fallbackBytes ?? 0) + bytes;
         continue;
       }
       hasWatchlist ||= key === SIGNAL_WATCHLIST_STORAGE_KEY;
