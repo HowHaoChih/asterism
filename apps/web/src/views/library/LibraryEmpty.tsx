@@ -1,20 +1,26 @@
 import type { ReactNode } from "react";
+import {
+  CelestialEmptyState,
+  type CelestialMarkName,
+} from "../../components/CelestialEmptyState";
 
 interface LibraryEmptyProps {
   title: string;
   body?: string;
   /** The way out, e.g. a button that takes the filters back. */
   action?: ReactNode;
+  /** Which line mark stands for this empty list. */
+  mark?: CelestialMarkName;
 }
 
-export function LibraryEmpty({ title, body, action }: LibraryEmptyProps) {
+export function LibraryEmpty({ title, body, action, mark = "archive" }: LibraryEmptyProps) {
   return (
-    <div className="library-empty">
-      <p className="m-0 text-[14.5px] font-medium text-[var(--ink)]">{title}</p>
-      {body && (
-        <p className="m-0 mt-1.5 max-w-[52ch] text-[13px] text-[var(--ink-muted)]">{body}</p>
-      )}
-      {action && <div className="mt-4">{action}</div>}
-    </div>
+    <CelestialEmptyState
+      mark={mark}
+      title={title}
+      description={body}
+      action={action}
+      className="library-empty"
+    />
   );
 }

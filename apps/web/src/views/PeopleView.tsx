@@ -56,6 +56,7 @@ import { TasteMemorySection } from "./people/TasteMemorySection";
 import { TasteTimeline } from "./people/TasteTimeline";
 import { buildTastePeriods, TasteTimelineChart } from "./people/TasteTimelineChart";
 import { listShortcutKey, useKeyboardList, useWindowKeydown } from "./library/useKeyboardList";
+import { CelestialEmptyState } from "../components/CelestialEmptyState";
 import { TopicTrendPanel } from "./people/TopicTrendPanel";
 import "./people/people.css";
 import "./people/peopleLayout.css";
@@ -764,10 +765,12 @@ function PeopleViewInner({
               {tastemakers.length === 0 ? (
                 <>
                   {syncNotice}
-                  <div className="people-empty" data-testid="people-empty-following">
-                    <Users size={20} weight="regular" aria-hidden="true" />
-                    <p>{tr("people.emptyFollowing")}</p>
-                  </div>
+                  <CelestialEmptyState
+                    mark="constellation"
+                    title={tr("people.emptyFollowing")}
+                    className="people-empty"
+                    data-testid="people-empty-following"
+                  />
                 </>
               ) : (
                 <RosterTable
@@ -841,26 +844,31 @@ function PeopleViewInner({
               />
 
               {visibleSuggestions.length === 0 ? (
-                <div className="people-empty" data-testid="people-empty-discover">
-                  <UserPlus size={20} weight="regular" aria-hidden="true" />
-                  <h2>{tr("people.discover.emptyTitle")}</h2>
-                  <p>{tr("people.discover.emptyBody")}</p>
-                  {onRefreshSuggestions && (
-                    <button
-                      type="button"
-                      disabled={isDiscovering}
-                      onClick={onRefreshSuggestions}
-                      className="btn-primary mt-3"
-                    >
-                      <ArrowsClockwise
-                        size={14}
-                        weight="regular"
-                        className={isDiscovering ? "animate-spin motion-reduce:animate-none" : ""}
-                      />
-                      {isDiscovering ? tr("people.discover.scanning") : tr("people.discover.refresh")}
-                    </button>
-                  )}
-                </div>
+                <CelestialEmptyState
+                  mark="signal"
+                  titleAs="h2"
+                  title={tr("people.discover.emptyTitle")}
+                  description={tr("people.discover.emptyBody")}
+                  className="people-empty"
+                  data-testid="people-empty-discover"
+                  action={
+                    onRefreshSuggestions && (
+                      <button
+                        type="button"
+                        disabled={isDiscovering}
+                        onClick={onRefreshSuggestions}
+                        className="btn-primary"
+                      >
+                        <ArrowsClockwise
+                          size={14}
+                          weight="regular"
+                          className={isDiscovering ? "animate-spin motion-reduce:animate-none" : ""}
+                        />
+                        {isDiscovering ? tr("people.discover.scanning") : tr("people.discover.refresh")}
+                      </button>
+                    )
+                  }
+                />
               ) : (
                 <div
                   className="grid auto-rows-auto grid-cols-1 gap-4 md:grid-cols-2"

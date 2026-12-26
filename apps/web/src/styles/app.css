@@ -981,6 +981,85 @@ body {
   }
 }
 
+/* Shimmer utility: a sweep that moves only its own layer (transform), so the block keeps its size.
+ * Under reduced motion it stays a static highlight. */
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--surface-active);
+  isolation: isolate;
+}
+
+.skeleton-shimmer::after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  content: "";
+  background-image: linear-gradient(100deg, transparent 30%, var(--shimmer) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: skeleton-sweep 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform;
+}
+
+@keyframes skeleton-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* Celestial empty state: a line mark, a title, copy and at most one action. Settles in 180ms. */
+.celestial-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  color: var(--ink-muted);
+  animation: celestial-settle 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.celestial-empty__mark {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--ink-faint);
+  overflow: visible;
+}
+
+.celestial-empty__mark [data-star="amber"] {
+  filter: drop-shadow(0 0 3px var(--starlight-soft));
+}
+
+/* Typography shared with StarChartEmpty; spacing belongs to each caller. */
+.celestial-empty__title {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.012em;
+}
+
+.celestial-empty__body {
+  max-width: 52ch;
+  color: var(--ink-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.celestial-empty__action {
+  margin-top: 10px;
+}
+
+/* Opacity only: a transform would move the box for 180ms and shift its measured position. */
+@keyframes celestial-settle {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /* Panels / landmarks that receive programmatic focus should not draw a ring */
 .drawer-panel:focus,
 main:focus,
@@ -1205,6 +1284,18 @@ main:focus,
   .sync-pop,
   .orbit-ring[data-indeterminate="true"],
   .skeleton-line {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer::after {
+    animation: none;
+    transform: none;
+    opacity: 0.5;
+  }
+
+  .celestial-empty {
     animation: none;
   }
 }
