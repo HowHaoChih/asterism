@@ -134,6 +134,7 @@ When running locally via Vite dev (`pnpm dev`) or preview (`pnpm start` / `pnpm 
 The native adapters invoke Rust directly. `build.rs` selects the app manifest for the Cargo target,
 and `capabilities/desktop.json` grants 33 native commands on desktop while
 `capabilities/mobile.json` grants the 21 shared commands on Android and iOS.
+The table identifies the 12 desktop-only commands.
 `capabilities/android-share.json` adds one Android-only command and share event subscriptions.
 
 | Command | Port / purpose | Module |
