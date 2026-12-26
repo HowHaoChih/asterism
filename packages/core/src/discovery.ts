@@ -940,6 +940,8 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
     const dropLogins = new Set<string>();
 
     for (const item of toEnrich) {
+      // Missing optional profile fields do not make the recommendations incomplete.
+      if (uncachedUsed() >= budget.maxRequests || totalCallsUsed() >= callLimit) break;
       if (!canMakeRequest()) break;
       emit({
         stage: "profiles",

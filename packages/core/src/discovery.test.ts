@@ -802,6 +802,24 @@ describe("discoverPeople signal quality", () => {
     expect(res.suggestions).toEqual([]);
   });
 
+  it("finishes without a budget warning when only optional profile enrichment is skipped", async () => {
+    const http = network(
+      { tm1: ["fresh"], tm2: ["fresh"] },
+      { fresh: starred(["x/new", recent]) },
+    );
+    const res = await discoverPeople({
+      client: new GitHubClient({ http, token: "ghp_test" }),
+      me: "",
+      tastemakers: [tm("tm1"), tm("tm2")],
+      budget: { maxRequests: 3 },
+      now,
+    });
+
+    expect(http.calls).toHaveLength(3);
+    expect(res.meta.degradedReason).toBeNull();
+    expect(res.suggestions.map((s) => s.login)).toEqual(["fresh"]);
+  });
+
   it("leaves unchecked activity undefined and ranks verified candidates first", async () => {
     const http = network(
       { tm1: ["aaa-popular", "zzz-leader"], tm2: ["aaa-popular", "zzz-leader"], tm3: ["zzz-leader"] },
