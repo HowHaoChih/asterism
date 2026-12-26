@@ -186,6 +186,7 @@ interface RadioChoiceGroupProps<T extends string> {
   /** The visible text is the accessible name, so a choice never needs an aria-label. */
   renderOption: (option: T) => ReactNode;
   gridClassName: string;
+  optionClassName?: (option: T, index: number) => string;
 }
 
 /** Arrow keys select and wrap, Home and End jump, and the group is a single tab stop. */
@@ -197,6 +198,7 @@ function RadioChoiceGroup<T extends string>({
   onSelect,
   renderOption,
   gridClassName,
+  optionClassName,
 }: RadioChoiceGroupProps<T>) {
   const id = useId();
   const refs = useRef(new Map<T, HTMLButtonElement>());
@@ -230,7 +232,7 @@ function RadioChoiceGroup<T extends string>({
         aria-describedby={hint ? `${id}-hint` : undefined}
         className={`mt-2 grid gap-2 ${gridClassName}`}
       >
-        {options.map((option) => {
+        {options.map((option, index) => {
           const checked = option === value;
           return (
             <button
@@ -246,7 +248,7 @@ function RadioChoiceGroup<T extends string>({
               data-option={option}
               onClick={() => select(option)}
               onKeyDown={(event) => onKeyDown(event, option)}
-              className={`btn-press flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] border px-2.5 py-2 text-start text-[13px] leading-[1.35] [line-break:strict] [overflow-wrap:anywhere] ${
+              className={`btn-press flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] border px-2.5 py-2 text-start text-[13px] leading-[1.35] [line-break:strict] [overflow-wrap:anywhere] ${optionClassName?.(option, index) ?? ""} ${
                 checked
                   ? "border-[var(--ink)] bg-[var(--surface-active)] font-medium text-[var(--ink)]"
                   : "border-[var(--border-strong)] bg-transparent text-[var(--ink-secondary)] hover:text-[var(--ink)]"
@@ -408,7 +410,10 @@ export function AppearanceStudioPanel({
           options={ACCENT_PALETTE_ORDER}
           value={current.accent}
           onSelect={(accent) => onChange({ ...current, accent })}
-          gridClassName="grid-cols-2 lg:grid-cols-3"
+          gridClassName="grid-cols-2 lg:grid-cols-6 min-[1680px]:!grid-cols-5"
+          optionClassName={(_, index) =>
+            `${index < 3 ? "lg:col-span-2" : "lg:col-span-3"} min-[1680px]:!col-span-1`
+          }
           renderOption={(accent) => (
             <>
               <AccentSwatch accent={accent} />

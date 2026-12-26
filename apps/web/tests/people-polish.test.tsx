@@ -466,6 +466,37 @@ describe("People taste profile wiring", () => {
   });
 });
 
+describe("People discovery card rows", () => {
+  it("marks only the final card when an even count leaves it alone", () => {
+    const state = liveState();
+    const sample = state.suggestions[0];
+    expect(sample).toBeDefined();
+    state.suggestions = Array.from({ length: 4 }, (_, index) => ({
+      ...sample!,
+      login: `candidate-${index}`,
+    }));
+    const { container } = renderPeople(state);
+    fireEvent.click(screen.getByRole("tab", { name: /Discover/ }));
+    const cards = [...container.querySelectorAll<HTMLElement>(".people-discover-grid > .sc-card")];
+    expect(cards).toHaveLength(4);
+    expect(cards[0]?.hasAttribute("data-lead")).toBe(true);
+    expect(cards.map((card) => card.hasAttribute("data-orphan"))).toEqual([false, false, false, true]);
+  });
+
+  it("does not mark a card when the final row is already full", () => {
+    const state = liveState();
+    const sample = state.suggestions[0];
+    expect(sample).toBeDefined();
+    state.suggestions = Array.from({ length: 5 }, (_, index) => ({
+      ...sample!,
+      login: `candidate-${index}`,
+    }));
+    const { container } = renderPeople(state);
+    fireEvent.click(screen.getByRole("tab", { name: /Discover/ }));
+    expect(container.querySelector(".people-discover-grid > .sc-card[data-orphan]")).toBeNull();
+  });
+});
+
 describe("people styles keep their tokens and motion", () => {
   const strip = (path: string) =>
     readFileSync(path, "utf8")
@@ -473,7 +504,7 @@ describe("people styles keep their tokens and motion", () => {
       // In a mask, black only means "opaque".
       .replace(/(?:-webkit-)?mask:[^;]+;/g, "");
 
-  it.each(["src/views/people/people.css", "src/views/people/peopleLayout.css"])(
+  it.each(["src/views/people/people.css", "src/views/people/peopleLayout.css", "src/components/tasteConstellationMap.css"])(
     "%s takes every colour from a token",
     (path) => {
       expect(strip(path).match(/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl|oklch|oklab|lab|lch)a?\(/gi)).toBeNull();
@@ -487,6 +518,16 @@ describe("people styles keep their tokens and motion", () => {
     expect(reduced).toContain(".people-index-link");
     expect(reduced).toContain("animation: none");
     expect(reduced).toContain("transition: none");
+  });
+
+  it("puts the taste constellation first and uses the chart token fallback", async () => {
+    const css = readFileSync("src/components/tasteConstellationMap.css", "utf8");
+    expect(css).toContain("--map-line: var(--chart-line, var(--border))");
+    const { container } = renderPeople();
+    fireEvent.click(screen.getByRole("tab", { name: /Taste/ }));
+    await screen.findByTestId("taste-constellation");
+    const firstGroup = container.querySelector('[data-taste-group="map"]')!;
+    expect(firstGroup.firstElementChild?.getAttribute("data-testid")).toBe("taste-constellation");
   });
 
   it("builds no HTML from text in the People components", () => {

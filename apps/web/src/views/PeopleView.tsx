@@ -876,7 +876,7 @@ function PeopleViewInner({
                 />
               ) : (
                 <div
-                  className="grid auto-rows-auto grid-cols-1 gap-4 md:grid-cols-2"
+                  className="people-discover-grid grid auto-rows-auto grid-cols-1 gap-4 md:grid-cols-2"
                   aria-busy={isDiscovering || undefined}
                 >
                   {visibleSuggestions.map((s, i) => (
@@ -886,6 +886,11 @@ function PeopleViewInner({
                       locale={locale}
                       person={s}
                       lead={i === 0}
+                      orphan={
+                        i === visibleSuggestions.length - 1 &&
+                        visibleSuggestions.length > 1 &&
+                        visibleSuggestions.length % 2 === 0
+                      }
                       onFollow={handleFollowCandidate}
                       onDismiss={onDismissSuggestion}
                     />
@@ -968,6 +973,9 @@ function PeopleViewInner({
                   onSelectTopic={onSelectTopic}
                 />
               </Suspense>
+            </TasteGroup>
+
+            <TasteGroup id="trajectory">
               <ConstellationGraph
                 locale={locale}
                 me={me}
@@ -977,9 +985,6 @@ function PeopleViewInner({
                 repos={repos}
                 onOpenRepo={onOpenRepo}
               />
-            </TasteGroup>
-
-            <TasteGroup id="trajectory">
               <div className="grid grid-cols-1 items-start gap-x-6 gap-y-3 max-lg:gap-y-8 lg:grid-cols-12">
                 <div className="min-w-0 lg:col-span-7">
                   <TasteTimeline

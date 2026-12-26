@@ -619,6 +619,24 @@
 
 /* ---------------------------------------------------------- Discover: phone */
 
+@media (min-width: 48rem) {
+  .people-discover-grid > .sc-card[data-orphan] {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    align-items: center;
+    gap: 12px 24px;
+  }
+
+  .people-discover-grid > .sc-card[data-orphan] > .sc-head {
+    grid-row: 1 / span 2;
+  }
+
+  .people-discover-grid > .sc-card[data-orphan] > .sc-evidence {
+    grid-column: 2;
+  }
+}
+
 /* The name gets the line; adding the person closes the card, where the thumb is. */
 @media (max-width: 479.98px) {
   .sc-card {

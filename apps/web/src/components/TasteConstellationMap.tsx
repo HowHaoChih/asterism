@@ -54,7 +54,7 @@ export function TasteConstellationMap({ locale, languages, topics, tastemakers, 
     <section className="taste-map" aria-labelledby="taste-map-title" data-testid="taste-constellation">
       <header className="taste-map__heading">
         <div>
-          <h2 id="taste-map-title">{copy.title}</h2>
+          <h2 className="heading-section" id="taste-map-title">{copy.title}</h2>
           <p>{copy.intro}</p>
         </div>
         {graph.nodes.length > 0 && <span className="taste-map__total">{totalProjects} {copy.picked}</span>}

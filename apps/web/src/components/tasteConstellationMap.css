@@ -1,19 +1,19 @@
 .taste-map {
-  --map-ink: #edf1f3;
-  --map-muted: #9eabb2;
-  --map-line: rgba(192, 211, 219, .24);
-  --map-paper: #101a20;
-  --map-accent: #a4d8e5;
-  --map-topic: #e5bf82;
-  --map-language: #92d2c5;
-  --map-curator: #c0b4ed;
+  --map-ink: var(--ink);
+  --map-muted: var(--ink-muted);
+  --map-line: var(--chart-line, var(--border));
+  --map-paper: var(--surface-canvas);
+  --map-accent: var(--accent);
+  --map-topic: var(--starlight);
+  --map-language: var(--status-ok);
+  --map-curator: var(--status-warn);
   min-width: 0;
   overflow: hidden;
   color: var(--map-ink);
-  border: 1px solid rgba(179, 201, 210, .2);
+  border: 1px solid var(--border);
   border-radius: 14px;
-  background: radial-gradient(ellipse at 50% 44%, rgba(56, 90, 101, .2), transparent 60%), var(--map-paper);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, .12);
+  background: radial-gradient(ellipse at 50% 44%, var(--surface-hover), transparent 60%), var(--map-paper);
+  box-shadow: var(--shadow-card);
 }
 .taste-map__heading { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; padding:20px 22px 8px; }
 .taste-map__heading h2 { margin:0; color:var(--map-ink); font-size:18px; font-weight:650; letter-spacing:-.025em; }
@@ -42,7 +42,7 @@
 .taste-map__node.is-active .taste-map__label { fill:var(--map-ink); font-weight:650; }
 .taste-map__heat { fill:var(--map-topic); opacity:.12; transform-origin:center; animation:taste-map-pulse 3.5s ease-in-out infinite; }
 .taste-map__help { margin:0; padding:0 22px 12px; color:var(--map-muted); font-size:11px; }
-.taste-map__detail { display:flex; align-items:center; flex-wrap:wrap; gap:9px 18px; min-height:68px; padding:13px 22px; border-top:1px solid var(--map-line); background:rgba(0,0,0,.12); }
+.taste-map__detail { display:flex; align-items:center; flex-wrap:wrap; gap:9px 18px; min-height:68px; padding:13px 22px; border-top:1px solid var(--map-line); background:var(--surface-subtle); }
 .taste-map__detail-main { display:grid; gap:2px; min-width:120px; margin-right:auto; }
 .taste-map__detail-main span,.taste-map__stat span,.taste-map__related span { color:var(--map-muted); font-size:10px; }
 .taste-map__detail-main strong { color:var(--map-ink); font-size:14px; }
@@ -57,16 +57,6 @@
 .taste-map__empty svg circle:nth-of-type(n+3) { fill:var(--map-topic); stroke:none; }
 .taste-map__empty h3 { margin:0; color:var(--map-ink); font-size:15px; }
 .taste-map__empty p { max-width:42ch; margin:0; color:var(--map-muted); font-size:12px; line-height:1.6; }
-
-[data-theme="light"] .taste-map {
-  --map-ink:#302d27; --map-muted:#6c665d; --map-line:rgba(75,68,57,.24);
-  --map-paper:#f4f0e7; --map-accent:#4e6a70; --map-topic:#9b6334;
-  --map-language:#47776b; --map-curator:#655d8a;
-  border-color:rgba(83,74,60,.25);
-  background:radial-gradient(ellipse at 50% 44%, rgba(215,205,181,.45), transparent 62%), var(--map-paper);
-  box-shadow:0 12px 28px rgba(82,70,49,.1);
-}
-[data-theme="light"] .taste-map__detail { background:rgba(255,255,255,.34); }
 
 @keyframes taste-map-pulse { 0%,100% { opacity:.08; } 50% { opacity:.2; } }
 @media (max-width:600px) {
