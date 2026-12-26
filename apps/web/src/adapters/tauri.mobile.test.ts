@@ -37,13 +37,13 @@ describe.each(["Mozilla/5.0 (Linux; Android 15)", "Mozilla/5.0 (iPhone; CPU iPho
       expect(invoke).not.toHaveBeenCalled();
     });
 
-    it("does not claim that a typed key is in the OS keychain", () => {
+    it("claims a keychain for a typed key only where there is one", () => {
       stubPhone(userAgent);
       const { credentials } = footprintFacts(
         { config: { llm: {} } as AsterismState["config"] },
         { hasManualKey: true, hasEnvironmentKey: false, hasGithubToken: true, llmEnabled: false },
       );
-      expect(credentials).toBe("memory");
+      expect(credentials).toBe(userAgent.includes("Android") ? "keychain" : "memory");
     });
 
     it("subscribes to no tray or quick capture event", async () => {

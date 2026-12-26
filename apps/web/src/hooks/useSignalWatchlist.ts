@@ -1,7 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { SignalWatchRule, SupportedLocale, TriggeredSignalAlert } from "@asterism/core";
 import { isTauriRuntime, notifyDesktopSignals } from "../adapters/tauri";
-import { mobilePlatform } from "../lib/platform";
 import {
   SIGNAL_WATCHLIST_STORAGE_KEY,
   addWatch,
@@ -104,7 +103,7 @@ export function useSignalWatchlist({
   );
 
   useEffect(() => {
-    if (!active || syncing || !stored.notifyDesktop || !isTauriRuntime() || mobilePlatform()) return;
+    if (!active || syncing || !stored.notifyDesktop || !isTauriRuntime()) return;
     const fresh = active.pendingNotifications(events, latest.current, locale);
     const notification = active.notificationFor(fresh, locale);
     if (!notification) return;

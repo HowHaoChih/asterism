@@ -273,9 +273,14 @@ jobs:
           "$tools/apksigner" verify "dist-android/$name"
           permissions=$("$tools/aapt2" dump permissions "dist-android/$name")
           echo "$permissions"
-          if grep "uses-permission" <<< "$permissions" |
-             grep -vE "'(android\.permission\.INTERNET|dev\.asterism\.desktop\.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION)'"; then
-            echo "::error::The APK asks for more than the INTERNET permission."
+          allowed='android\.permission\.INTERNET|android\.permission\.POST_NOTIFICATIONS'
+          allowed+='|dev\.asterism\.desktop\.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+          if [[ "$SIGNED" != true ]]; then
+            # Tauri's debug manifest adds this one for its dev server.
+            allowed+='|android\.permission\.ACCESS_LOCAL_NETWORK'
+          fi
+          if grep "uses-permission" <<< "$permissions" | grep -vE "'($allowed)'"; then
+            echo "::error::The APK asks for a permission that is not on the list."
             exit 1
           fi
           (cd dist-android && sha256sum -- *.apk > SHA256SUMS.txt)

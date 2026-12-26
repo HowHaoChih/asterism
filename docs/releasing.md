@@ -109,8 +109,8 @@ upgrade it can regenerate the template; review the diff and keep the changes to 
 
 ### Android limitations
 
-- Keys and tokens are held in memory only, so they must be entered again after the app is closed.
-  Android Keystore storage is planned for v0.3.0-beta.2.
+- The release APK asks for `INTERNET` and `POST_NOTIFICATIONS` only; the workflow checks this.
+  A debug APK also has `ACCESS_LOCAL_NETWORK`, which Tauri adds for its dev server.
 - Only `arm64-v8a` is built.
 
 ## Current limitations (v0.2.0)

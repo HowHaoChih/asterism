@@ -392,8 +392,8 @@ export function footprintFacts(
       hasStoredSecret() || (hasManualKey && !desktop)
         ? "browser"
         : hasManualKey
-          ? // The phone app has no keystore yet, see MobileFallbackSecretBackend.
-            mobilePlatform()
+          ? // iOS has no keystore yet, see MobileFallbackSecretBackend.
+            mobilePlatform() === "ios"
             ? "memory"
             : "keychain"
           : hasEnvironmentKey
