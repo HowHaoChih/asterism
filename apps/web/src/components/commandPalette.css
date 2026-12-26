@@ -1,3 +1,11 @@
+.dialog-surface.palette-surface {
+  animation: none;
+}
+
+.drawer-backdrop.palette-backdrop {
+  animation: fade-enter 100ms var(--ease-out) backwards;
+}
+
 /* Command palette rows. The selection arrives at once and only its trace fades, so holding an
  * arrow key never lags behind. "Reduce motion" in Settings is handled for every element in app.css. */
 @layer components {
@@ -21,6 +29,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .drawer-backdrop.palette-backdrop {
+    animation: none;
+  }
   .palette-option {
     transition: none;
   }

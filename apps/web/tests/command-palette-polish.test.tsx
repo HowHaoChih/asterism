@@ -282,8 +282,18 @@ describe("pointer", () => {
   });
 });
 
+const read = (file: string) => readFileSync(resolve(import.meta.dirname, "../src/components", file), "utf8");
+
+it("opens with focus in the input and no animation on the dialog surface", () => {
+  open();
+  const surface = screen.getByTestId("command-palette").querySelector(".dialog-surface")!;
+  expect(document.activeElement).toBe(input());
+  expect(surface.classList.contains("modal-enter")).toBe(false);
+  expect(surface.classList.contains("palette-surface")).toBe(true);
+  expect(read("commandPalette.css")).toMatch(/\.dialog-surface\.palette-surface\s*\{\s*animation: none;/);
+});
+
 it("builds no HTML from text and uses design tokens for colour", () => {
-  const read = (file: string) => readFileSync(resolve(import.meta.dirname, "../src/components", file), "utf8");
   const source = read("CommandPalette.tsx") + read("commandPalette.css");
   expect(source).not.toMatch(/dangerouslySetInnerHTML|innerHTML|insertAdjacentHTML/);
   expect(source).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch)\(/i);

@@ -5,8 +5,12 @@
  */
 
 /* Room for the sticky head and footer: what gets the focus never ends up underneath them */
-.triage-panel {
+.drawer-panel.triage-panel {
   scroll-padding-block: 112px calc(var(--drawer-footer-height, 60px) + 16px);
+  border-left: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: -14px 0 36px -12px color-mix(in srgb, var(--backdrop) 85%, transparent);
+  animation: drawer-enter 320ms var(--spring-glide, var(--ease-drawer)) backwards;
   transition: max-width 240ms var(--ease-drawer);
 }
 
@@ -88,6 +92,20 @@
   background-color: var(--surface-elevated);
 }
 
+/* Keep actions tappable and let scaled labels grow vertically when the drawer is narrow. */
+.triage-footer-bar button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.triage-footer-label {
+  min-width: 1.25em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  line-height: 1.2;
+}
+
 /* ---------------------------------------------------------------- Section index */
 
 .drawer-index {
@@ -148,6 +166,14 @@
 }
 
 /* ---------------------------------------------------------------- Groups */
+
+.drawer-group-heading {
+  margin: 0 0 10px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
 
 /* The ring of a group reached from the index stays inside the panel */
 .drawer-group {
@@ -290,7 +316,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .triage-panel,
+  .drawer-panel.triage-panel {
+    animation: none;
+  }
+  .drawer-panel.triage-panel,
   .triage-progress-bar {
     transition: none;
   }
@@ -306,7 +335,7 @@
   }
 }
 
-[data-motion="reduce"] .triage-panel,
+[data-motion="reduce"] .drawer-panel.triage-panel,
 [data-motion="reduce"] .triage-progress-bar {
   transition: none;
 }
