@@ -2,7 +2,7 @@
 
 **GitHub のスターを「あとで読む墓場」にしないための、ローカルファーストなシグナル観測所＆スター管理ツール。Web とデスクトップ（Tauri v2）に対応しています。**
 
-[![バージョン 0.2.5](https://img.shields.io/badge/version-0.2.5-f59e0b)](CHANGELOG.md) [![MIT ライセンス](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
+[![バージョン 0.2.6](https://img.shields.io/badge/version-0.2.6-f59e0b)](CHANGELOG.md) [![MIT ライセンス](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
 
 [English](README.md) · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md) · **日本語** · [한국어](README.ko.md)
 
