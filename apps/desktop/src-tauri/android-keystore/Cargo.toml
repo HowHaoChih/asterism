@@ -1,0 +1,13 @@
+[package]
+name = "tauri-plugin-asterism-keystore"
+version = "0.2.6"
+edition = "2021"
+rust-version = "1.92"
+links = "tauri-plugin-asterism-keystore"
+publish = false
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }
+
+[dependencies]
+tauri = "2"

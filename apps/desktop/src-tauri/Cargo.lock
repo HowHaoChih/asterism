@@ -83,6 +83,7 @@ dependencies = [
  "sha2",
  "tauri",
  "tauri-build",
+ "tauri-plugin-asterism-keystore",
  "tauri-plugin-global-shortcut",
  "tauri-plugin-notification",
  "tauri-plugin-opener",
@@ -3863,6 +3864,14 @@ dependencies = [
  "serde_json",
  "tauri-utils",
  "walkdir",
+]
+
+[[package]]
+name = "tauri-plugin-asterism-keystore"
+version = "0.2.6"
+dependencies = [
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]

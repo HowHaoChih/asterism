@@ -148,12 +148,12 @@ and `capabilities/desktop.json` grants 33 native commands on desktop while
 | `get_sync_folder_status`, `configure_sync_folder`, `read_sync_folder`, `write_sync_folder` | Desktop only. Local directory binding, file status, read and compare-before-replace for the Gist-format snapshot; conflict copies are marked locally | `sync_folder.rs` |
 | `open_export_folder` | Desktop only. Opens one exported vault in the system file manager; takes the folder name inside `<app_data_dir>/exports/`, refuses paths, files and links, and returns nothing | `export_folder.rs` |
 | `export_diagnostics_report` | Version, platform, storage health and the last 50 native errors as JSON for a public issue; the errors are redacted and kept in memory only | `diagnostics.rs` |
-| `secret_get`, `secret_set`, `secret_clear` | `SecretPort`: OS keychain on desktop and process memory on mobile | `secrets.rs` |
+| `secret_get`, `secret_set`, `secret_clear` | `SecretPort` uses the desktop OS keychain, Android Keystore or iOS process memory | `secrets.rs`, `android_secrets.rs` |
 | `desktop_bootstrap` | Local capability metadata, including the runtime, platform, tray, shortcut, available env var names, follow config and detected Ollama models. Mobile reports `mobile-native` and skips Ollama discovery | `lib.rs`, `follow_config.rs` |
 | `desktop_ollama_models` | Desktop only. Probes local Ollama models | `lib.rs` |
 | `desktop_set_window_badge` | Desktop only. Unread signal count in the native window title | `badge.rs` |
 | `desktop_open_external_url` | Opens validated `http`/`https` links to public hosts in the system browser through the Rust opener plugin | `opener.rs` |
-| `desktop_notify_signals` | Native OS notification for new high priority watchlist alerts, with sanitized text; off until turned on in the Signal watchlist | `notifications.rs` |
+| `desktop_notify_signals` | Native OS notification for opted-in watchlist alerts, with sanitized text and an Android permission check | `notifications.rs` |
 | `desktop_set_window_theme` | Desktop only. Keeps the native title bar in step with the light/dark theme | `theme.rs` |
 | `desktop_set_tray_summary` | Desktop only. Unread count and optional status in the tray tooltip, cleaned and cut to 120 UTF-16 units | `tray.rs` |
 | `desktop_open_data_dir` | Desktop only. Opens the app's own data folder in the system file manager; takes no path | `diagnostics.rs` |
@@ -184,7 +184,7 @@ Desktop security boundaries mirror and extend the Local Bridge rules:
 4. **No raw env secrets in the webview**: bootstrap exposes names/booleans only; a caller-supplied key (Settings manual mode) takes precedence and is never combined with env injection. Native policy rejections (SSRF, credential scope) surface as errors and never fall back to webview `fetch`.
 5. **Least-privilege IPC**. The target app manifest makes each command opt-in. Only the desktop capability grants tray event subscriptions. The opener and notification plugins are called by Rust, and the opener's script injection is disabled.
 6. **TLS**. Desktop verifies HTTPS with the OS trust store. Android and iOS configure rustls with ring and bundled WebPKI public roots, bypassing the platform verifier and AWS-LC. The HTTP adapter still validates and pins each redirect hop.
-7. **Mobile secrets**. `secret_*` uses process memory. The mobile adapter propagates storage errors without a webview storage fallback. Android Keystore integration is planned for v0.3.0-beta.2.
+7. **Mobile secrets**. The Android `SecretBackend` calls a Rust-only Tauri plugin that encrypts each allowlisted credential with Android Keystore AES-GCM. Ciphertext is atomically replaced in the private no-backup directory. iOS credentials live in process memory. The mobile adapter propagates storage errors without a webview storage fallback.
 6. **Strict endpoint write allowlist**: besides plain reads, exactly four kinds of GitHub request are accepted, all on `https://api.github.com`:
    - `PUT` / `DELETE` `/user/starred/{owner}/{repo}`: star on keep; unstar on undo or after confirmation.
    - `PUT` / `DELETE` `/user/following/{username}`: follow or unfollow tracked people.

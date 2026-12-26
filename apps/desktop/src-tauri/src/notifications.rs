@@ -39,27 +39,92 @@ pub fn sanitize_notification_payload(title: &str, body: &str) -> Result<(String,
     Ok((title, clean(body, MAX_BODY_CHARS)))
 }
 
-/// Shows a native notification. `true` means it was handed to the OS; the OS may still
-/// suppress it (Do Not Disturb, notifications turned off for the app).
+/// Shows a native notification. The OS may still suppress delivery.
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn desktop_notify_signals(app: AppHandle, title: String, body: String) -> Result<bool, String> {
     let (title, body) = sanitize_notification_payload(&title, &body)?;
+    show(&app, title, body)?;
+    Ok(true)
+}
+
+#[cfg(any(target_os = "android", test))]
+mod android_permission {
+    use tauri::plugin::PermissionState;
+
+    #[derive(Debug, PartialEq, Eq, serde::Serialize)]
+    #[serde(tag = "status", rename_all = "kebab-case")]
+    pub enum Status {
+        Sent,
+        PermissionDenied,
+        PermissionUnavailable,
+    }
+
+    pub(super) fn check<E>(
+        requested: &mut bool,
+        current: impl FnOnce() -> Result<PermissionState, E>,
+        request: impl FnOnce() -> Result<PermissionState, E>,
+    ) -> Result<(), Status> {
+        if current().map_err(|_| Status::PermissionUnavailable)? == PermissionState::Granted {
+            return Ok(());
+        }
+        // The plugin's Android check reports effective OS availability, so both a fresh
+        // install and a previous refusal can report Denied. Avoid retrying every signal.
+        if !*requested {
+            *requested = true;
+            if request().map_err(|_| Status::PermissionUnavailable)? == PermissionState::Granted {
+                return Ok(());
+            }
+        }
+        Err(Status::PermissionDenied)
+    }
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn desktop_notify_signals(
+    app: AppHandle,
+    title: String,
+    body: String,
+) -> Result<android_permission::Status, String> {
+    use android_permission::{check, Status};
+
+    static REQUESTED: tokio::sync::Mutex<bool> = tokio::sync::Mutex::const_new(false);
+    let (title, body) = sanitize_notification_payload(&title, &body)?;
+    let mut requested = REQUESTED.lock().await;
+    // The plugin waits synchronously for Android's permission callback.
+    tauri::async_runtime::spawn_blocking(move || {
+        let notification = app.notification();
+        let permission = check(
+            &mut requested,
+            || notification.permission_state(),
+            || notification.request_permission(),
+        );
+        drop(requested);
+        if let Err(status) = permission {
+            return Ok(status);
+        }
+        show(&app, title, body)?;
+        Ok(Status::Sent)
+    })
+    .await
+    .unwrap_or(Ok(Status::PermissionUnavailable))
+}
+
+fn show(app: &AppHandle, title: String, body: String) -> Result<(), String> {
     let mut notification = app.notification().builder().title(title);
     if !body.is_empty() {
         notification = notification.body(body);
     }
-    notification
-        .show()
-        .map_err(|e| {
-            // The error can quote the notification, so only the fact is recorded.
-            crate::diagnostics::record_error(
-                "notifications",
-                "notification_failed",
-                "The system refused a notification.",
-            );
-            format!("show notification failed: {e}")
-        })?;
-    Ok(true)
+    notification.show().map_err(|e| {
+        // The error can quote the notification, so only the fact is recorded.
+        crate::diagnostics::record_error(
+            "notifications",
+            "notification_failed",
+            "The system refused a notification.",
+        );
+        format!("show notification failed: {e}")
+    })
 }
 
 #[cfg(test)]
@@ -67,10 +132,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn android_requests_once_and_rechecks_current_permission_before_every_send() {
+        use android_permission::{check, Status};
+        use tauri::plugin::PermissionState::{Denied, Granted};
+
+        let mut requested = false;
+        let denied = || Ok::<_, ()>(Denied);
+        let granted = || Ok::<_, ()>(Granted);
+        let no_request = || panic!("unexpected notification permission request");
+        assert_eq!(check(&mut requested, granted, no_request), Ok(()));
+        assert_eq!(
+            check(&mut requested, denied, denied),
+            Err(Status::PermissionDenied)
+        );
+        assert_eq!(
+            check(&mut requested, denied, no_request),
+            Err(Status::PermissionDenied)
+        );
+        assert_eq!(check(&mut requested, granted, no_request), Ok(()));
+        assert_eq!(check(&mut false, denied, granted), Ok(()));
+        assert_eq!(
+            check(&mut false, || Err::<_, ()>(()), no_request),
+            Err(Status::PermissionUnavailable)
+        );
+        assert_eq!(
+            check(&mut false, denied, || Err(())),
+            Err(Status::PermissionUnavailable)
+        );
+        assert_eq!(
+            serde_json::to_value(Status::PermissionDenied).unwrap(),
+            serde_json::json!({ "status": "permission-denied" })
+        );
+        assert_eq!(
+            serde_json::to_value(Status::Sent).unwrap(),
+            serde_json::json!({ "status": "sent" })
+        );
+    }
+
+    #[test]
     fn keeps_ordinary_text() {
         assert_eq!(
             sanitize_notification_payload("3 new signals", "alice starred 星群/asterism"),
-            Ok(("3 new signals".to_string(), "alice starred 星群/asterism".to_string()))
+            Ok((
+                "3 new signals".to_string(),
+                "alice starred 星群/asterism".to_string()
+            ))
         );
         assert_eq!(
             sanitize_notification_payload("  padded  ", ""),
