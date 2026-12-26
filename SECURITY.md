@@ -94,15 +94,27 @@ Two things this allowlist does not do:
   - The errors live in memory only. They are never written to disk and are gone when the app closes.
   - Each message is cleaned before it is stored: URLs, account names in home folder paths, known credential formats and long opaque values are replaced, control and invisible characters are removed, and the text is cut to 240 characters.
   - Failed HTTP requests, links and notifications are recorded with a fixed text only, because their errors can name a host, a repository or a person. Read a report before you post it: pattern matching cannot recognize every possible secret.
-- The webview can call only the 33 native commands granted in `capabilities/main.json`, plus subscribe to tray menu events. It has no Tauri filesystem, shell or window APIs. The commands are:
-  - HTTP and startup: `desktop_bootstrap`, `desktop_ollama_models`, `desktop_http_request`, `desktop_http_cancel`
-  - Storage: `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache`, `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`, `open_backups_folder`, `compact_storage`, `get_storage_health`
-  - Sync folder: `get_sync_folder_status`, `configure_sync_folder`, `read_sync_folder`, `write_sync_folder`. Only the fixed snapshot can be replaced. Conflict copies are read-only and the binding stays in desktop-local storage.
-  - Notes vault: `export_markdown_vault`, `open_export_folder`
-  - Secrets: `secret_get`, `secret_set`, `secret_clear`
-  - Window and system: `desktop_set_window_badge`, `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_set_global_shortcut`, `desktop_notify_signals`, `desktop_open_external_url`, `desktop_open_data_dir`, `desktop_runtime_info`, `export_diagnostics_report`
+- The `main` window has 21 shared commands and 12 desktop-only commands.
+  - Shared on desktop and mobile — `desktop_bootstrap`, `desktop_runtime_info`, `desktop_http_request`, `desktop_http_cancel`,
+  `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache`,
+  `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`,
+  `compact_storage`, `get_storage_health`, `export_markdown_vault`, `export_diagnostics_report`,
+  `secret_get`, `secret_set`, `secret_clear`, `desktop_open_external_url`, `desktop_notify_signals`.
+  - Desktop only — `desktop_ollama_models`, `open_backups_folder`, `open_export_folder`, `get_sync_folder_status`,
+  `configure_sync_folder`, `read_sync_folder`, `write_sync_folder`, `desktop_set_window_badge`,
+  `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_open_data_dir`,
+  `desktop_set_global_shortcut`.
+
+  `capabilities/desktop.json` grants the 33 native commands and tray event subscriptions on
+  Windows, macOS and Linux. `capabilities/mobile.json` grants the shared commands on Android
+  and iOS. Neither capability grants Tauri filesystem, shell, window or plugin IPC.
 - `desktop_open_data_dir` takes no path and can open only the app's own data folder. `desktop_set_global_shortcut` registers nothing until a shortcut is chosen and refuses reserved combinations. `desktop_runtime_info` returns no environment variables, tokens or keys.
-- Manually entered secrets are stored in the OS keychain, with webview `localStorage` as the fallback if a keychain command fails.
+- Desktop stores manually entered secrets in the OS keychain and falls back to webview
+  `localStorage` if a keychain command fails. Mobile keeps secrets in process memory until
+  the planned v0.3.0-beta.2 Android Keystore integration.
+- Desktop HTTPS uses the operating system's certificate verification. Mobile uses ring with
+  bundled WebPKI public roots and explicit rustls configuration, which avoids the Android JNI
+  verifier and the AWS-LC build dependency. Both paths apply the same redirect and DNS checks.
 
 ### 5. Private Gist Backup
 

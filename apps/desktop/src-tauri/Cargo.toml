@@ -15,18 +15,27 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
+tauri = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 tempfile = "3"
 url = "2"
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "gzip", "brotli"] }
+reqwest = { version = "0.13", default-features = false, features = ["gzip", "brotli"] }
 tokio = { version = "1", features = ["time", "net", "rt", "macros", "sync"] }
 tauri-plugin-opener = "2"
 tauri-plugin-notification = "2"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 tauri-plugin-single-instance = "2.5"
 tauri-plugin-global-shortcut = "2"
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+webpki-roots = "1"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = "4"

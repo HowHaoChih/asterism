@@ -99,6 +99,7 @@ const UNAVAILABLE_STATE: LocalBridgeState = {
 export interface DesktopBootstrapPayload {
   available: boolean;
   runtime?: string;
+  platform?: string;
   version?: string;
   detectedEnvVars?: unknown[];
   hasGithubToken?: boolean;
@@ -109,12 +110,16 @@ export interface DesktopBootstrapPayload {
   secretStore?: string;
 }
 
-/** Desktop equivalent of `fetchLocalBootstrap()`; resolves to the same `LocalBridgeState` shape. */
-export async function fetchTauriBootstrap(source?: InvokeSource): Promise<LocalBridgeState> {
+/** Native equivalent of `fetchLocalBootstrap()`; resolves to the same `LocalBridgeState` shape. */
+export async function fetchTauriBootstrap(
+  source?: InvokeSource,
+  onMetadata?: (data: DesktopBootstrapPayload) => void,
+): Promise<LocalBridgeState> {
   try {
     const invoke = await makeInvoker(source)();
     const data = await invoke<DesktopBootstrapPayload>("desktop_bootstrap");
     if (!data || data.available !== true) return UNAVAILABLE_STATE;
+    onMetadata?.(data);
     return {
       checked: true,
       available: true,
@@ -525,12 +530,16 @@ export class TauriStoragePort implements StoragePort {
   }
 }
 
-/** OS keychain SecretPort, falling back to webview localStorage if the keychain is unavailable. */
+/** Native SecretPort, with a webview localStorage fallback on desktop only. */
 export class TauriSecretPort implements SecretPort {
   private readonly getInvoke: () => Promise<TauriInvoke>;
   private readonly fallback: SecretPort;
 
-  constructor(source?: InvokeSource, fallback: SecretPort = new BrowserSecretPort()) {
+  constructor(
+    source?: InvokeSource,
+    fallback: SecretPort = new BrowserSecretPort(),
+    private readonly useFallback: () => boolean = () => true,
+  ) {
     this.getInvoke = makeInvoker(source);
     this.fallback = fallback;
   }
@@ -541,6 +550,7 @@ export class TauriSecretPort implements SecretPort {
       const value = await invoke<string>("secret_get", { key });
       return typeof value === "string" ? value : "";
     } catch (err) {
+      if (!this.useFallback()) throw err;
       warn("secret_get", err);
       return this.fallback.getSecret(key);
     }
@@ -551,8 +561,9 @@ export class TauriSecretPort implements SecretPort {
       const invoke = await this.getInvoke();
       await invoke("secret_set", { key, value });
       // Never leave a stale plaintext copy behind once the keychain holds the value.
-      await this.fallback.clearSecret(key).catch(() => undefined);
+      if (this.useFallback()) await this.fallback.clearSecret(key).catch(() => undefined);
     } catch (err) {
+      if (!this.useFallback()) throw err;
       warn("secret_set", err);
       await this.fallback.setSecret(key, value);
     }
@@ -563,9 +574,10 @@ export class TauriSecretPort implements SecretPort {
       const invoke = await this.getInvoke();
       await invoke("secret_clear", { key });
     } catch (err) {
+      if (!this.useFallback()) throw err;
       warn("secret_clear", err);
     }
-    await this.fallback.clearSecret(key).catch(() => undefined);
+    if (this.useFallback()) await this.fallback.clearSecret(key).catch(() => undefined);
   }
 }
 
@@ -809,6 +821,7 @@ export async function restoreDesktopStateBackup(
 
 /** Mirrors `DesktopRuntimeInfo` in `diagnostics.rs`. Safe to paste into a public issue. */
 export interface DesktopRuntimeInfo {
+  runtime?: "desktop-native" | "mobile-native";
   appVersion: string;
   /** `windows`, `macos` or `linux`. */
   platform: string;

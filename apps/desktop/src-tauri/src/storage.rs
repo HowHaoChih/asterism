@@ -31,9 +31,9 @@ use serde_json::Value;
 
 use crate::backup::{self, BackupEntry, BackupError};
 use crate::compaction::{self, StorageCompactionReport};
-use crate::window_state::STATE_FILE as WINDOW_STATE_FILE;
 
 pub(crate) const STATE_FILE: &str = "state.json";
+pub(crate) const WINDOW_STATE_FILE: &str = "window-state.json";
 const CORRUPT_STATE_FILE: &str = "state.corrupt.json";
 pub(crate) const CACHE_DIR: &str = "cache";
 pub(crate) const BACKUP_DIR: &str = "backups";

@@ -1,24 +1,6 @@
-//! Asterism desktop shell (Tauri v2).
-//!
-//! Binds the platform ports declared in `packages/core/src/ports.ts` to native code:
-//! - `HttpPort`    → `desktop_http_request` (reqwest, SSRF guard, scoped env credential injection)
-//! - `StoragePort` → `storage_*` (atomic JSON documents in the OS app data dir)
-//! - `SecretPort`  → `secret_*` (OS keychain via `keyring`)
-//!
-//! Plus `desktop_bootstrap` / `desktop_ollama_models` for local environment discovery,
-//! `desktop_set_window_badge` for the unread count in the window title,
-//! `desktop_open_external_url` for web links in the system browser ([`opener`]),
-//! `desktop_notify_signals` for native notifications ([`notifications`]),
-//! `desktop_set_window_theme` for the title bar theme ([`theme`]), the system tray and its
-//! `desktop_set_tray_summary` tooltip ([`tray`]), the optional `desktop_set_global_shortcut`
-//! ([`shortcut`]), `desktop_open_data_dir`, `desktop_runtime_info`, `get_storage_health`
-//! and `export_diagnostics_report` for local diagnostics ([`diagnostics`]), and main window geometry
-//! persistence ([`window_state`]).
-//! `list_state_backups`, `read_state_backup`, `create_state_backup` and `restore_state_backup`
-//! manage the rotating state snapshots ([`backup`]), and `compact_storage` frees disk space
-//! ([`compaction`]). `export_markdown_vault` writes a notes vault as Markdown files
-//! ([`vault_export`]) and `open_export_folder` shows one of them in the file manager
-//! ([`export_folder`]). Only one instance runs at a time; a second launch shows the first one.
+//! Asterism's Tauri v2 shell. Native HTTP, storage, secrets, backups, diagnostics, notifications
+//! and link handling are shared by desktop and mobile. The desktop shell adds window geometry,
+//! theming, the tray, single-instance handling, global shortcuts and file manager integration.
 
 // Release builds abort on panic, so one unchecked shortcut would take down the whole app.
 #![cfg_attr(
@@ -37,10 +19,15 @@
 )]
 
 pub mod backup;
+#[cfg(desktop)]
 pub mod badge;
+#[cfg(test)]
+mod commands;
 pub mod compaction;
 pub mod diagnostics;
+#[cfg(desktop)]
 pub mod export_folder;
+#[cfg(desktop)]
 mod sync_folder;
 pub mod follow_config;
 pub mod graphql_allowlist;
@@ -49,16 +36,21 @@ pub mod notifications;
 pub mod opener;
 pub mod secrets;
 pub mod security;
+#[cfg(desktop)]
 pub mod shortcut;
 pub mod storage;
+#[cfg(desktop)]
 pub mod theme;
+#[cfg(desktop)]
 pub mod tray;
 pub mod vault_export;
+#[cfg(desktop)]
 pub mod window_state;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
+#[cfg(any(desktop, test))]
 use std::time::Duration;
 
 use serde::Serialize;
@@ -69,10 +61,16 @@ use backup::{BackupEntry, BackupError};
 use compaction::StorageCompactionReport;
 use diagnostics::track;
 use follow_config::{FollowConfigSummary, ParsedFollowConfig};
-use secrets::{KeyringBackend, SecretBackend};
+use secrets::SecretBackend;
 use storage::{JsonStore, RestoredState};
 
+#[cfg(desktop)]
 const OLLAMA_TAGS_TIMEOUT: Duration = Duration::from_millis(800);
+#[cfg(desktop)]
+const NATIVE_RUNTIME: &str = "desktop-native";
+#[cfg(mobile)]
+const NATIVE_RUNTIME: &str = "mobile-native";
+
 const MAX_REQUEST_ID_BYTES: usize = 128;
 const REQUEST_CANCELLED: &str = "Request cancelled.";
 
@@ -177,6 +175,7 @@ impl AppState {
 pub struct BootstrapPayload {
     available: bool,
     runtime: &'static str,
+    platform: &'static str,
     version: &'static str,
     detected_env_vars: Vec<String>,
     has_github_token: bool,
@@ -185,8 +184,11 @@ pub struct BootstrapPayload {
     ollama_models: Vec<String>,
     data_dir: String,
     secret_store: &'static str,
+    tray_available: bool,
+    global_shortcut: Option<String>,
 }
 
+#[cfg(desktop)]
 async fn discover_ollama_models(env: &security::EnvMap) -> Vec<String> {
     let base = security::ollama_base_url(env);
     let Ok(client) = reqwest::Client::builder()
@@ -229,7 +231,7 @@ async fn discover_ollama_models(env: &security::EnvMap) -> Vec<String> {
 }
 
 #[tauri::command]
-async fn desktop_bootstrap(state: State<'_, AppState>) -> Result<BootstrapPayload, String> {
+async fn desktop_bootstrap(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<BootstrapPayload, String> {
     let (parsed, path) = state.follow_config();
     let env = security::read_env_allowlist(&parsed.referenced_env_vars);
     let follow = parsed.summary;
@@ -238,11 +240,16 @@ async fn desktop_bootstrap(state: State<'_, AppState>) -> Result<BootstrapPayloa
         .filter(|name| !security::env_get(&env, name).is_empty())
         .collect();
     let has_github_token = !security::github_token(&env).is_empty();
+    #[cfg(desktop)]
     let ollama_models = discover_ollama_models(&env).await;
+    #[cfg(mobile)]
+    let ollama_models = Vec::new();
 
+    let (tray_available, global_shortcut) = native_controls(&app);
     Ok(BootstrapPayload {
         available: true,
-        runtime: "desktop-native",
+        runtime: NATIVE_RUNTIME,
+        platform: std::env::consts::OS,
         version: env!("CARGO_PKG_VERSION"),
         detected_env_vars,
         has_github_token,
@@ -250,10 +257,13 @@ async fn desktop_bootstrap(state: State<'_, AppState>) -> Result<BootstrapPayloa
         follow_config_path: path.map(|p| p.display().to_string()),
         ollama_models,
         data_dir: state.store.root().display().to_string(),
-        secret_store: "os-keychain",
+        secret_store: secrets::STORE_KIND,
+        tray_available,
+        global_shortcut,
     })
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 async fn desktop_ollama_models() -> Result<Vec<String>, String> {
     let env = security::read_env_allowlist(&[]);
@@ -402,6 +412,7 @@ async fn restore_state_backup(state: State<'_, AppState>, id: String) -> Result<
 
 /// Opens the app's own `backups/` folder in the system file manager. Takes no path from the
 /// webview and refuses symlinks, junctions, or non-directory targets.
+#[cfg(desktop)]
 #[tauri::command]
 async fn open_backups_folder(state: State<'_, AppState>) -> Result<(), String> {
     let backups_dir = state.store.root().join(storage::BACKUP_DIR);
@@ -431,6 +442,7 @@ async fn secret_clear(state: State<'_, AppState>, key: String) -> Result<(), Str
     track("secrets", "secret_clear_failed", secrets::clear_secret(state.secrets.as_ref(), &key))
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 async fn desktop_set_window_badge(window: tauri::WebviewWindow, count: u32) -> Result<(), String> {
     tray::set_unread(window.app_handle(), count);
@@ -442,8 +454,8 @@ async fn desktop_set_window_badge(window: tauri::WebviewWindow, count: u32) -> R
 
 /// Opens an `http`/`https` link in the default browser; every other input is refused.
 #[tauri::command]
-async fn desktop_open_external_url(url: String) -> Result<(), String> {
-    opener::open_external(&url)
+async fn desktop_open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    opener::open_external(&app, &url)
 }
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
@@ -451,11 +463,28 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(&data_dir)?;
     let config_dir = app.path().app_config_dir().ok();
     app.manage(AppState {
-        store: JsonStore::new(data_dir.clone()),
-        secrets: Box::new(KeyringBackend),
+        store: JsonStore::new(data_dir),
+        secrets: secrets::platform_backend(),
         config_dir,
         inflight: Mutex::new(HashMap::new()),
     });
+    #[cfg(desktop)]
+    setup_desktop(app);
+    Ok(())
+}
+
+#[cfg(desktop)]
+fn native_controls(app: &tauri::AppHandle) -> (bool, Option<String>) {
+    (tray::is_available(), shortcut::current(app))
+}
+
+#[cfg(mobile)]
+fn native_controls(_app: &tauri::AppHandle) -> (bool, Option<String>) {
+    (false, None)
+}
+
+#[cfg(desktop)]
+fn setup_desktop(app: &tauri::App) {
     if let Some(window) = app.get_webview_window(window_state::MAIN_WINDOW_LABEL) {
         if let Err(e) = window.set_theme(Some(theme::STARTUP_THEME)) {
             log_warning(
@@ -466,47 +495,47 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     // Restores the main window's size, position, and maximized state.
-    window_state::restore(app, data_dir);
+    window_state::restore(app, app.state::<AppState>().store.root().to_path_buf());
     tray::show_main_window(app.handle());
     // Tracks whether a real quit is under way, so closing the window can be
     // told apart from the user asking to quit.
     app.manage(tray::AppQuittingState::new());
     tray::init(app.handle());
     shortcut::init(app.handle());
-    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let mut context = tauri::generate_context!();
-    // The main window is created before `setup` runs, so its theme has to be in the config
-    // already for the very first frame to have a dark title bar. It also starts hidden: `setup`
-    // shows it once the saved geometry is applied, so it never jumps across the screen.
-    for window in &mut context.config_mut().app.windows {
-        window.theme = Some(theme::STARTUP_THEME);
-        window.visible = false;
-    }
+    let context = tauri::generate_context!();
+    #[cfg(desktop)]
+    let context = desktop_context(context);
 
-    tauri::Builder::default()
-        // Must be the first plugin: a second launch exits here, before it can open a window or
-        // touch the stored state, and the running instance comes back to the foreground.
-        // Rust-side only: the webview is granted no permission for it.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            tray::show_main_window(app);
-        }))
-        // Rust-side only: the webview is granted no notification plugin permission.
+    let builder = tauri::Builder::default();
+    // A second launch exits before creating a window or touching stored state.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        tray::show_main_window(app);
+    }));
+
+    let builder = builder
+        // The webview has no plugin grants. The validated Rust commands call these plugins.
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .setup(|app| {
             // Tauri panics when this hook returns an error.
             setup(app).unwrap_or_else(|e| fail_startup(&e));
             Ok(())
-        })
-        .on_window_event(|window, event| {
-            window_state::on_window_event(window, event);
-            tray::on_window_event(window, event);
-        })
+        });
+    #[cfg(desktop)]
+    let builder = builder.on_window_event(|window, event| {
+        window_state::on_window_event(window, event);
+        tray::on_window_event(window, event);
+    });
+
+    builder
         .invoke_handler(tauri::generate_handler![
             desktop_bootstrap,
+            #[cfg(desktop)]
             desktop_ollama_models,
             desktop_http_request,
             desktop_http_cancel,
@@ -518,52 +547,81 @@ pub fn run() {
             read_state_backup,
             create_state_backup,
             restore_state_backup,
+            #[cfg(desktop)]
             open_backups_folder,
             compact_storage,
             diagnostics::get_storage_health,
             vault_export::export_markdown_vault,
+            #[cfg(desktop)]
             export_folder::open_export_folder,
+            #[cfg(desktop)]
             sync_folder::get_sync_folder_status,
+            #[cfg(desktop)]
             sync_folder::configure_sync_folder,
+            #[cfg(desktop)]
             sync_folder::read_sync_folder,
+            #[cfg(desktop)]
             sync_folder::write_sync_folder,
             diagnostics::export_diagnostics_report,
             secret_get,
             secret_set,
             secret_clear,
+            #[cfg(desktop)]
             desktop_set_window_badge,
             desktop_open_external_url,
             notifications::desktop_notify_signals,
+            #[cfg(desktop)]
             theme::desktop_set_window_theme,
+            #[cfg(desktop)]
             tray::desktop_set_tray_summary,
+            #[cfg(desktop)]
             diagnostics::desktop_open_data_dir,
+            #[cfg(desktop)]
             shortcut::desktop_set_global_shortcut,
             diagnostics::desktop_runtime_info,
         ])
         .build(context)
         .unwrap_or_else(|e| fail_startup(&e))
-        .run(|app, event| {
-            // A window hidden from the tray comes back when the Dock icon is clicked.
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = event {
-                tray::show_main_window(app);
-            }
-            // An OS-level quit (Cmd+Q, the taskbar context menu) must not be absorbed
-            // by the close-to-tray behaviour.
-            if let tauri::RunEvent::ExitRequested { .. } = event {
-                if let Some(state) = app.try_state::<tray::AppQuittingState>() {
-                    state.begin_quit();
-                }
-                window_state::save_on_exit(app);
-            }
-            // Covers quit paths that never emit CloseRequested (for example Cmd+Q).
-            if let tauri::RunEvent::Exit = event {
-                if let Some(keeper) = app.try_state::<window_state::WindowStateKeeper>() {
-                    keeper.flush();
-                }
-            }
-        });
+        .run(on_run_event);
 }
+
+#[cfg(desktop)]
+fn desktop_context(mut context: tauri::Context<tauri::Wry>) -> tauri::Context<tauri::Wry> {
+    // The main window is created before `setup` runs, so its theme has to be in the config
+    // already for the very first frame to have a dark title bar. It also starts hidden: `setup`
+    // shows it once the saved geometry is applied, so it never jumps across the screen.
+    for window in &mut context.config_mut().app.windows {
+        window.theme = Some(theme::STARTUP_THEME);
+        window.visible = false;
+    }
+    context
+}
+
+#[cfg(desktop)]
+fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
+    // A window hidden from the tray comes back when the Dock icon is clicked.
+    #[cfg(target_os = "macos")]
+    if let tauri::RunEvent::Reopen { .. } = event {
+        tray::show_main_window(app);
+    }
+    // An OS-level quit (Cmd+Q, the taskbar context menu) must not be absorbed
+    // by the close-to-tray behaviour.
+    if let tauri::RunEvent::ExitRequested { .. } = event {
+        if let Some(state) = app.try_state::<tray::AppQuittingState>() {
+            state.begin_quit();
+        }
+        window_state::save_on_exit(app);
+    }
+    // Covers quit paths that never emit CloseRequested (for example Cmd+Q).
+    if let tauri::RunEvent::Exit = event {
+        if let Some(keeper) = app.try_state::<window_state::WindowStateKeeper>() {
+            keeper.flush();
+        }
+    }
+}
+
+#[cfg(mobile)]
+fn on_run_event(_app: &tauri::AppHandle, _event: tauri::RunEvent) {}
 
 #[cfg(test)]
 mod tests {
@@ -572,7 +630,7 @@ mod tests {
     fn test_state(dir: &std::path::Path) -> AppState {
         AppState {
             store: JsonStore::new(dir.to_path_buf()),
-            secrets: Box::new(KeyringBackend),
+            secrets: secrets::platform_backend(),
             config_dir: None,
             inflight: Mutex::new(HashMap::new()),
         }
@@ -676,24 +734,42 @@ mod tests {
     }
 
     /// The quoted names in the `COMMANDS` list of `build.rs`.
-    fn declared_commands() -> Vec<&'static str> {
-        let (_, rest) = include_str!("../build.rs").split_once("&[&str] = &[").unwrap();
-        let (list, _) = rest.split_once("];").unwrap();
-        list.split('"').skip(1).step_by(2).collect()
-    }
-
     #[test]
     fn every_declared_command_is_granted_and_nothing_else() {
-        let capability: Value = serde_json::from_str(include_str!("../capabilities/main.json")).unwrap();
-        let mut granted: Vec<&str> =
-            capability["permissions"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
-        let mut expected: Vec<String> =
-            declared_commands().iter().map(|name| format!("allow-{}", name.replace('_', "-"))).collect();
-        assert_eq!(expected.len(), 33, "update the command lists in the documentation too");
-        expected.extend(["core:event:allow-listen", "core:event:allow-unlisten"].map(String::from));
-        granted.sort_unstable();
-        expected.sort_unstable();
-        assert_eq!(granted, expected);
+        for (targets, config, platforms, desktop) in [
+            (
+                &["linux", "windows", "macos"][..],
+                include_str!("../capabilities/desktop.json"),
+                serde_json::json!(["linux", "windows", "macOS"]),
+                true,
+            ),
+            (
+                &["android", "ios"][..],
+                include_str!("../capabilities/mobile.json"),
+                serde_json::json!(["android", "iOS"]),
+                false,
+            ),
+        ] {
+            let capability: Value = serde_json::from_str(config).unwrap();
+            assert_eq!(capability["platforms"], platforms);
+            assert_eq!(capability["windows"], serde_json::json!(["main"]));
+            let mut granted: Vec<_> =
+                capability["permissions"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
+            granted.sort_unstable();
+
+            for target in targets {
+                let mut expected: Vec<_> = commands::commands_for(target)
+                    .iter()
+                    .map(|name| format!("allow-{}", name.replace('_', "-")))
+                    .collect();
+                assert_eq!(expected.len(), if desktop { 33 } else { 21 });
+                if desktop {
+                    expected.extend(["core:event:allow-listen", "core:event:allow-unlisten"].map(String::from));
+                }
+                expected.sort_unstable();
+                assert_eq!(granted, expected, "{target}");
+            }
+        }
     }
 
     #[test]
@@ -704,9 +780,9 @@ mod tests {
             ("README.md", include_str!("../../README.md")),
         ];
         for (file, text) in docs {
-            assert!(text.contains("33 native commands"), "{file}");
-            for name in declared_commands() {
-                assert!(text.contains(&format!("`{name}")), "{file} does not mention {name}");
+            assert!(text.contains("21 shared commands") && text.contains("12 desktop-only commands"), "{file}");
+            for name in commands::commands_for("windows") {
+                assert!(text.contains(&format!("`{name}`")), "{file} does not mention {name}");
             }
         }
     }

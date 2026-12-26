@@ -20,10 +20,9 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, PhysicalPosition, PhysicalSize, WindowEvent};
 
-use crate::storage::atomic_write;
+use crate::storage::{atomic_write, WINDOW_STATE_FILE as STATE_FILE};
 
 pub const MAIN_WINDOW_LABEL: &str = "main";
-pub(crate) const STATE_FILE: &str = "window-state.json";
 /// Minimum size in logical pixels; mirrors `minWidth` / `minHeight` in `tauri.conf.json`.
 const MIN_WIDTH: u32 = 960;
 const MIN_HEIGHT: u32 = 640;

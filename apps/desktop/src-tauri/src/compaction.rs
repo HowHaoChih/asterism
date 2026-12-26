@@ -19,9 +19,8 @@ use serde::{Deserialize, Serialize};
 use crate::backup::{self, BackupError};
 use crate::storage::{
     epoch_ms, is_cache_file_name, is_plain_dir, temp_target, CacheIndex, BACKUP_DIR, CACHE_DIR,
-    STALE_TEMP_AGE, STATE_FILE,
+    STALE_TEMP_AGE, STATE_FILE, WINDOW_STATE_FILE,
 };
-use crate::window_state::STATE_FILE as WINDOW_STATE_FILE;
 
 pub const DEFAULT_MAX_AGE_DAYS: u32 = 30;
 /// Zero would remove responses that are still in use.

@@ -343,18 +343,31 @@ pub fn prepare(
 /// `addresses` are the ones the SSRF check accepted for the host of `url`. The connection is
 /// pinned to them, because a second lookup could return a private address (DNS rebinding).
 /// Port 0 stands for the port of the URL.
-fn hop_client(url: &url::Url, addresses: &[IpAddr]) -> reqwest::ClientBuilder {
+fn hop_client(url: &url::Url, addresses: &[IpAddr]) -> Result<reqwest::ClientBuilder, String> {
     let builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .user_agent(concat!("Asterism-Desktop/", env!("CARGO_PKG_VERSION")));
-    match url.host_str() {
+    #[cfg(mobile)]
+    let builder = builder.tls_backend_preconfigured(mobile_tls_config()?);
+    Ok(match url.host_str() {
         Some(host) if !addresses.is_empty() => {
             let pinned: Vec<SocketAddr> =
                 addresses.iter().map(|ip| SocketAddr::new(*ip, 0)).collect();
             builder.resolve_to_addrs(host, &pinned)
         }
         _ => builder,
-    }
+    })
+}
+
+#[cfg(mobile)]
+fn mobile_tls_config() -> Result<rustls::ClientConfig, String> {
+    // The default reqwest verifier needs Android JNI initialization. Use WebPKI validation
+    // with the bundled public roots and an explicit provider instead.
+    let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+    rustls::ClientConfig::builder_with_provider(rustls::crypto::ring::default_provider().into())
+        .with_safe_default_protocol_versions()
+        .map(|builder| builder.with_root_certificates(roots).with_no_client_auth())
+        .map_err(|e| format!("Native upstream error: TLS configuration failed: {e}"))
 }
 
 /// Decides whether a redirect hop may be followed.
@@ -449,7 +462,7 @@ pub async fn execute(
             .await
             .map_err(|e| security::redact_secrets(&format!("Native upstream error: {e}"), &secrets))?;
 
-        let client = hop_client(&current_url, &addresses)
+        let client = hop_client(&current_url, &addresses)?
             .build()
             .map_err(|e| format!("http client init failed: {e}"))?;
         let mut builder = client
@@ -1685,7 +1698,7 @@ mod tests {
                 let _ = socket.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
             }
         });
-        let client = |addresses: &[IpAddr]| hop_client(&target, addresses).no_proxy().build().unwrap();
+        let client = |addresses: &[IpAddr]| hop_client(&target, addresses).unwrap().no_proxy().build().unwrap();
         assert!(client(&[]).get(target.clone()).send().await.is_err());
         let res = client(&[IpAddr::from([127, 0, 0, 1])]).get(target.clone()).send().await.unwrap();
         assert_eq!(res.status().as_u16(), 204);
