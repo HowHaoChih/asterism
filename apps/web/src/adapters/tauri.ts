@@ -51,6 +51,10 @@ export function isTauriRuntime(target: unknown = typeof window === "undefined" ?
   );
 }
 
+export function signalNotificationsAvailable(): boolean {
+  return isTauriRuntime() && mobilePlatform() !== "ios";
+}
+
 let defaultInvokePromise: Promise<TauriInvoke> | null = null;
 
 /** Lazily resolves `invoke` from `@tauri-apps/api/core` (mockable with `vi.mock`). */

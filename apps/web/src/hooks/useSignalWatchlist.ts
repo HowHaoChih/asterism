@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { SignalWatchRule, SupportedLocale, TriggeredSignalAlert } from "@asterism/core";
-import { isTauriRuntime, notifyDesktopSignals } from "../adapters/tauri";
+import { notifyDesktopSignals, signalNotificationsAvailable } from "../adapters/tauri";
 import {
   SIGNAL_WATCHLIST_STORAGE_KEY,
   addWatch,
@@ -40,7 +40,7 @@ export interface SignalWatchlist {
 
 /**
  * The watch rules and their unread alerts, saved in this browser on every change and kept in
- * step with other tabs. In the desktop app it also sends the notifications, when turned on.
+ * step with other tabs. It sends notifications on supported native platforms when turned on.
  */
 export function useSignalWatchlist({
   ready,
@@ -103,7 +103,7 @@ export function useSignalWatchlist({
   );
 
   useEffect(() => {
-    if (!active || syncing || !stored.notifyDesktop || !isTauriRuntime()) return;
+    if (!active || syncing || !stored.notifyDesktop || !signalNotificationsAvailable()) return;
     const fresh = active.pendingNotifications(events, latest.current, locale);
     const notification = active.notificationFor(fresh, locale);
     if (!notification) return;

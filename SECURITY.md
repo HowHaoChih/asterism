@@ -104,10 +104,14 @@ Two things this allowlist does not do:
   `configure_sync_folder`, `read_sync_folder`, `write_sync_folder`, `desktop_set_window_badge`,
   `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_open_data_dir`,
   `desktop_set_global_shortcut`.
+  - Android only — `take_pending_share_intent` returns and clears the latest pending text share.
 
   `capabilities/desktop.json` grants the 33 native commands and tray event subscriptions on
   Windows, macOS and Linux. `capabilities/mobile.json` grants the shared commands on Android
-  and iOS. Neither capability grants Tauri filesystem, shell, window or plugin IPC.
+  and iOS. `capabilities/android-share.json` grants the share command and event subscriptions
+  to the Android main webview. The capabilities grant no Tauri filesystem, shell or window IPC.
+- Android treats the subject and text from `ACTION_SEND` as untrusted. Rust caps and sanitizes
+  the payload before keeping it in memory. Quick Capture presents it as a draft for review.
 - `desktop_open_data_dir` takes no path and can open only the app's own data folder. `desktop_set_global_shortcut` registers nothing until a shortcut is chosen and refuses reserved combinations. `desktop_runtime_info` returns no environment variables, tokens or keys.
 - Desktop stores manually entered secrets in the OS keychain and falls back to webview
   `localStorage` if a keychain command fails. iOS keeps entered credentials in process memory.

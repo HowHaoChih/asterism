@@ -536,6 +536,8 @@ pub fn run() {
         .setup(|app| {
             // Tauri panics when this hook returns an error.
             setup(app).unwrap_or_else(|e| fail_startup(&e));
+            #[cfg(target_os = "android")]
+            share_intent::android::init(app.handle());
             Ok(())
         });
     #[cfg(desktop)]
@@ -582,6 +584,8 @@ pub fn run() {
             desktop_set_window_badge,
             desktop_open_external_url,
             notifications::desktop_notify_signals,
+            #[cfg(target_os = "android")]
+            share_intent::android::take_pending_share_intent,
             #[cfg(desktop)]
             theme::desktop_set_window_theme,
             #[cfg(desktop)]
@@ -765,22 +769,30 @@ mod tests {
                 false,
             ),
         ] {
+            let share: Value = serde_json::from_str(include_str!("../capabilities/android-share.json")).unwrap();
+            assert_eq!(share["platforms"], serde_json::json!(["android"]));
+            assert_eq!(share["windows"], serde_json::json!(["main"]));
             let capability: Value = serde_json::from_str(config).unwrap();
             assert_eq!(capability["platforms"], platforms);
             assert_eq!(capability["windows"], serde_json::json!(["main"]));
-            let mut granted: Vec<_> =
+            let granted: Vec<_> =
                 capability["permissions"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
-            granted.sort_unstable();
 
             for target in targets {
+                let mut granted = granted.clone();
+                let android = *target == "android";
+                if android {
+                    granted.extend(share["permissions"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()));
+                }
                 let mut expected: Vec<_> = commands::commands_for(target)
                     .iter()
                     .map(|name| format!("allow-{}", name.replace('_', "-")))
                     .collect();
-                assert_eq!(expected.len(), if desktop { 33 } else { 21 });
-                if desktop {
+                assert_eq!(expected.len(), 21 + usize::from(android) + 12 * usize::from(desktop));
+                if desktop || android {
                     expected.extend(["core:event:allow-listen", "core:event:allow-unlisten"].map(String::from));
                 }
+                granted.sort_unstable();
                 expected.sort_unstable();
                 assert_eq!(granted, expected, "{target}");
             }
@@ -796,7 +808,7 @@ mod tests {
         ];
         for (file, text) in docs {
             assert!(text.contains("21 shared commands") && text.contains("12 desktop-only commands"), "{file}");
-            for name in commands::commands_for("windows") {
+            for name in commands::commands_for("windows").into_iter().chain(["take_pending_share_intent"]) {
                 assert!(text.contains(&format!("`{name}`")), "{file} does not mention {name}");
             }
         }

@@ -41,8 +41,10 @@ pub const DESKTOP_COMMANDS: &[&str] = &[
 
 pub fn commands_for(target_os: &str) -> Vec<&'static str> {
     let mut commands = SHARED_COMMANDS.to_vec();
-    if !matches!(target_os, "android" | "ios") {
-        commands.extend_from_slice(DESKTOP_COMMANDS);
+    match target_os {
+        "android" => commands.push("take_pending_share_intent"),
+        "ios" => {}
+        _ => commands.extend_from_slice(DESKTOP_COMMANDS),
     }
     commands
 }

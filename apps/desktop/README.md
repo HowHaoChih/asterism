@@ -58,10 +58,12 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   `configure_sync_folder`, `read_sync_folder`, `write_sync_folder`, `desktop_set_window_badge`,
   `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_open_data_dir`,
   `desktop_set_global_shortcut`.
+  - Android only — `take_pending_share_intent` consumes the latest pending text share.
 
   `capabilities/desktop.json` grants the 33 native commands and `core:event:allow-listen` /
   `core:event:allow-unlisten` for tray actions. `capabilities/mobile.json` grants the shared commands
-  to Android and iOS. The `main` window has no Tauri filesystem, shell, window or plugin grants.
+  to Android and iOS. `capabilities/android-share.json` adds the share command and event
+  subscriptions on Android. The `main` window has no Tauri filesystem, shell or window grants.
 - **TLS.** Desktop uses the operating system's certificate verification. Android and iOS
   use rustls with ring and bundled WebPKI public roots, with the same per-hop SSRF checks,
   DNS pinning, request timeout and cancellation. Mobile bootstrap skips local Ollama discovery
@@ -535,3 +537,9 @@ after uninstalling the app or clearing its data.
 plugin's merged `POST_NOTIFICATIONS` manifest declaration and Android 13+ permission request.
 On Android it returns a `status` of `sent`, `permission-denied`, or `permission-unavailable`.
 The desktop return value is still `true` when the OS accepts the notification.
+Enable system notifications in the Signal watchlist dialog. Android checks permission the next
+time a scan produces a new high-priority alert.
+
+Android's system share sheet can send `text/plain` to Asterism. Quick Capture opens with the
+shared subject and text, including when the share starts the app. The latest valid share is held
+in memory until Quick Capture's frontend claims it.

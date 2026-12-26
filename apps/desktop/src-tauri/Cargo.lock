@@ -73,6 +73,7 @@ dependencies = [
 name = "asterism-desktop"
 version = "0.2.7"
 dependencies = [
+ "jni 0.21.1",
  "keyring",
  "libloading",
  "reqwest",
