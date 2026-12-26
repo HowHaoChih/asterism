@@ -243,10 +243,10 @@ test.describe("reduced motion", () => {
 
     await drawer.getByTestId("drawer-details").locator("summary").click();
     await drawer.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
-    const scale = await bar.evaluate(
-      (el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a,
-    );
-    expect(scale).toBeGreaterThan(0.98);
+    // The scroll event repaints the bar on the next frame, so wait for it instead of racing it.
+    await expect
+      .poll(() => bar.evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a))
+      .toBeGreaterThan(0.98);
 
     const toggle = drawer.getByTestId("drawer-focus-reading-toggle");
     await toggle.click();
