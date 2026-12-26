@@ -81,7 +81,7 @@ describe("groups", () => {
     expect(groups()).toEqual({
       Actions: ["sync", "capture", "theme", "shortcuts"],
       "Go to": ["view:explore", "view:library", "view:people", "view:settings"],
-      "Read and review": ["zen", "queue", "notes", "recap", "habit-studio", "since-last-visit", "weekly-review"],
+      "Read and review": ["zen", "queue", "notes", "recap", "habit-studio", "since-last-visit", "focus-reading", "weekly-review"],
       "Discover and share": ["passport", "pack", "scout", "watchlist", "starter-packs"],
       "Recently popular": ["repo:acme/quartz"],
     });

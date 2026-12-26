@@ -7,6 +7,76 @@
 /* Room for the sticky head and footer: what gets the focus never ends up underneath them */
 .triage-panel {
   scroll-padding-block: 112px calc(var(--drawer-footer-height, 60px) + 16px);
+  transition: max-width 240ms var(--ease-drawer);
+}
+
+/* ---------------------------------------------------------------- Reading progress */
+
+/* A 2px hairline pinned to the top edge of the scroll container. It takes no layout room,
+ * and progress is written as scaleX so scrolling never reflows the brief. */
+.triage-progress {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  height: 2px;
+  margin-bottom: -2px;
+  overflow: hidden;
+  pointer-events: none;
+  background-color: color-mix(in srgb, var(--starlight) 8%, transparent);
+}
+
+.triage-progress-bar {
+  width: 100%;
+  height: 100%;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--starlight) 55%, transparent),
+    var(--starlight)
+  );
+  box-shadow: 0 0 6px color-mix(in srgb, var(--starlight) 35%, transparent);
+  transition: transform var(--dur-ui) var(--ease-out);
+  will-change: transform;
+}
+
+/* ---------------------------------------------------------------- Focus reading mode */
+
+/* A spacious reading sheet on wide screens; the body column keeps a comfortable measure. */
+.triage-panel[data-reading-mode="focus"] {
+  max-width: min(1040px, 92vw);
+}
+
+.triage-measure {
+  width: 100%;
+}
+
+.triage-panel[data-reading-mode="focus"] .triage-body {
+  padding-top: 32px;
+  padding-bottom: 48px;
+}
+
+.triage-panel[data-reading-mode="focus"] .triage-measure {
+  max-width: 72ch;
+  margin-inline: auto;
+}
+
+.triage-panel[data-reading-mode="focus"] .drawer-head > *,
+.triage-panel[data-reading-mode="focus"] .triage-footer > * {
+  width: 100%;
+  max-width: 880px;
+  margin-inline: auto;
+}
+
+.triage-focus-toggle[aria-pressed="true"] {
+  background-color: var(--accent-soft);
+  color: var(--ink);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .triage-focus-toggle[aria-pressed="true"]:hover:not(:disabled) {
+    background-color: var(--accent-soft);
+  }
 }
 
 .drawer-head {
@@ -220,6 +290,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .triage-panel,
+  .triage-progress-bar {
+    transition: none;
+  }
   .drawer-index-link,
   .drawer-index-link::after,
   .drawer-section-toggle::after,
@@ -230,4 +304,9 @@
   .drawer-section-body {
     animation: none;
   }
+}
+
+[data-motion="reduce"] .triage-panel,
+[data-motion="reduce"] .triage-progress-bar {
+  transition: none;
 }

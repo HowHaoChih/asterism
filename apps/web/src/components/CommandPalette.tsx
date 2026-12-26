@@ -81,7 +81,8 @@ export type PaletteActionId =
   | "habit-studio"
   | "since-last-visit"
   | "weekly-review"
-  | "starter-packs";
+  | "starter-packs"
+  | "focus-reading";
 
 export interface PaletteAction {
   id: PaletteActionId;
@@ -454,6 +455,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     "since-last-visit": SINCE_LAST_VISIT_LABEL.en,
     "weekly-review": WEEKLY_REVIEW_LABEL.en,
     "starter-packs": STARTER_PACKS_LABEL.en,
+    "focus-reading": "Toggle focus reading mode",
   },
   "zh-TW": {
     title: "命令面板",
@@ -486,6 +488,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     "since-last-visit": SINCE_LAST_VISIT_LABEL["zh-TW"],
     "weekly-review": WEEKLY_REVIEW_LABEL["zh-TW"],
     "starter-packs": STARTER_PACKS_LABEL["zh-TW"],
+    "focus-reading": "切換專注閱讀模式",
   },
   "zh-CN": {
     title: "命令面板",
@@ -518,6 +521,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     "since-last-visit": SINCE_LAST_VISIT_LABEL["zh-CN"],
     "weekly-review": WEEKLY_REVIEW_LABEL["zh-CN"],
     "starter-packs": STARTER_PACKS_LABEL["zh-CN"],
+    "focus-reading": "切换专注阅读模式",
   },
   ja: {
     title: "コマンドパレット",
@@ -550,6 +554,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     "since-last-visit": SINCE_LAST_VISIT_LABEL.ja,
     "weekly-review": WEEKLY_REVIEW_LABEL.ja,
     "starter-packs": STARTER_PACKS_LABEL.ja,
+    "focus-reading": "集中読書モードを切り替え",
   },
   ko: {
     title: "명령 팔레트",
@@ -582,6 +587,7 @@ const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
     "since-last-visit": SINCE_LAST_VISIT_LABEL.ko,
     "weekly-review": WEEKLY_REVIEW_LABEL.ko,
     "starter-packs": STARTER_PACKS_LABEL.ko,
+    "focus-reading": "집중 읽기 모드 전환",
   },
 };
 
@@ -605,6 +611,7 @@ const ACTION_ICONS: Record<PaletteActionId, typeof Compass> = {
   recap: ClockCounterClockwise,
   "habit-studio": Target,
   "since-last-visit": Footprints,
+  "focus-reading": BookOpen,
   "weekly-review": ListChecks,
 };
 
@@ -623,6 +630,7 @@ const READ_ACTIONS: ReadonlySet<PaletteActionId> = new Set([
   "habit-studio",
   "since-last-visit",
   "weekly-review",
+  "focus-reading",
 ]);
 const DISCOVER_ACTIONS: ReadonlySet<PaletteActionId> = new Set(["passport", "pack", "scout", "watchlist", "starter-packs"]);
 
@@ -652,7 +660,9 @@ export function paletteActions(locale: SupportedLocale): PaletteAction[] {
                 ? "weekly review plan checklist wizard " + COPY.en[id]
                 : id === "since-last-visit"
                   ? "what changed new archived license release stars " + COPY.en[id]
-                  : id === "starter-packs"
+                  : id === "focus-reading"
+                    ? `focus reading mode reading progress wide drawer width zen 專注閱讀 专注阅读 阅读进度 集中読書 집중 읽기 ${COPY.en[id]}`
+                    : id === "starter-packs"
                     ? `curators tastemakers 精選包 策展人 精选包 スターターパック 스타터 팩 ${COPY.en[id]}`
                   : id === "shortcuts"
                     ? `show help ${SHORTCUT_STUDIO_LABEL.en} ${SHORTCUT_STUDIO_LABEL[locale] ?? ""}`

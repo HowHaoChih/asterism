@@ -13,6 +13,7 @@ import {
 import {
   ArrowLeft,
   ArrowsClockwise,
+  BookOpen,
   BookmarkSimple,
   CaretDown,
   CaretUp,
@@ -161,6 +162,9 @@ interface TriageDrawerProps {
   starHistory?: StarHistoryMap;
   /** Reads a README on demand over the GitHub connection; without it the preview stays local. */
   onLoadReadme?: (repoFullName: string) => Promise<string | null>;
+  /** Controlled focus-reading mode. Omit to let the drawer keep its own state. */
+  focusReading?: boolean;
+  onFocusReadingChange?: (next: boolean) => void;
 }
 
 const NO_EVENTS: readonly StarEvent[] = [];
@@ -364,11 +368,21 @@ function IconButton({
   label,
   onClick,
   disabled,
+  pressed,
+  title,
+  keyshortcuts,
+  testId,
+  className,
   children,
 }: {
   label: string;
   onClick: () => void;
   disabled?: boolean;
+  pressed?: boolean;
+  title?: string;
+  keyshortcuts?: string;
+  testId?: string;
+  className?: string;
   children: ReactNode;
 }) {
   return (
@@ -376,10 +390,13 @@ function IconButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={ICON_BUTTON_CLASS}
+      className={`${ICON_BUTTON_CLASS}${className ? ` ${className}` : ""}`}
       style={{ padding: 0 }}
       aria-label={label}
-      title={label}
+      aria-pressed={pressed}
+      aria-keyshortcuts={keyshortcuts}
+      data-testid={testId}
+      title={title ?? label}
     >
       {children}
     </button>
@@ -618,8 +635,18 @@ export function TriageDrawer({
   events = NO_EVENTS,
   starHistory,
   onLoadReadme,
+  focusReading,
+  onFocusReadingChange,
 }: TriageDrawerProps) {
   const [showSkipMenu, setShowSkipMenu] = useState(false);
+  // Uncontrolled fallback for callers that do not own the reading preference.
+  const [localFocusReading, setLocalFocusReading] = useState(false);
+  const readingMode = focusReading ?? localFocusReading;
+  const setReadingMode = (next: boolean) => {
+    if (focusReading === undefined) setLocalFocusReading(next);
+    onFocusReadingChange?.(next);
+  };
+  const toggleReadingMode = () => setReadingMode(!readingMode);
   // Keyed by repo so a remark typed for one repo can never be saved on another.
   const [remark, setRemark] = useState({ repo: "", text: "" });
   const [remarkOpen, setRemarkOpen] = useState(false);
@@ -638,6 +665,8 @@ export function TriageDrawer({
   const remarkRef = useRef<HTMLInputElement | null>(null);
   const skipMenuRef = useRef<HTMLDivElement | null>(null);
   const footerRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
   const activeRepoRef = useRef<string | null>(null);
   const anchorParentRef = useRef<HTMLElement | null>(null);
   const anchorIndexRef = useRef(-1);
@@ -740,6 +769,12 @@ export function TriageDrawer({
 
   const remarkText = remark.repo === repoName ? remark.text : "";
 
+  // A drawer that closes comes back at the standard width; the reader's mode is per visit.
+  useEffect(() => {
+    if (repo) return;
+    setLocalFocusReading(false);
+  }, [repo]);
+
   const keep = () => {
     const reason = remarkText.trim();
     if (reason) onDecide("keep", reason);
@@ -812,6 +847,31 @@ export function TriageDrawer({
     }
   }, [repoName, panelRef]);
 
+  // Reading progress hairline: measured from the scroll container and written straight to
+  // the GPU-composited transform, so scrolling never triggers a React render or a layout pass.
+  useEffect(() => {
+    const panel = panelRef.current;
+    const bar = progressBarRef.current;
+    if (!panel || !bar) return;
+    const paint = () => {
+      const max = panel.scrollHeight - panel.clientHeight;
+      const ratio = max > 0 ? Math.min(1, Math.max(0, panel.scrollTop / max)) : 0;
+      bar.style.transform = `scaleX(${ratio})`;
+    };
+    paint();
+    panel.addEventListener("scroll", paint, { passive: true });
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(paint);
+      observer.observe(panel);
+      if (contentRef.current) observer.observe(contentRef.current);
+    }
+    return () => {
+      panel.removeEventListener("scroll", paint);
+      observer?.disconnect();
+    };
+  }, [repoName, panelRef]);
+
   // Keyboard triage inside the drawer. Capture phase so Esc can close the skip menu first.
   useEffect(() => {
     if (!repoName) return;
@@ -847,6 +907,12 @@ export function TriageDrawer({
         if (!onNavigate) return;
         ev.preventDefault();
         onNavigate(-1);
+        return;
+      }
+      if (key === "f" || key === "F") {
+        if (ev.repeat) return;
+        ev.preventDefault();
+        toggleReadingMode();
         return;
       }
       if (key === "n" || key === "N" || key === "t" || key === "T") {
@@ -885,7 +951,18 @@ export function TriageDrawer({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [repoName, decision, locale, onDecide, onNavigate, panelRef, showSkipMenu, remarkText]);
+  }, [
+    repoName,
+    decision,
+    locale,
+    onDecide,
+    onNavigate,
+    panelRef,
+    showSkipMenu,
+    remarkText,
+    readingMode,
+    onFocusReadingChange,
+  ]);
 
   if (!repo) return <ExitWatcher open={false} onExit={playExit} />;
 
@@ -1006,6 +1083,7 @@ export function TriageDrawer({
           role="dialog"
           data-testid="triage-drawer"
           data-repo={repo.fullName}
+          data-reading-mode={readingMode ? "focus" : "standard"}
           aria-modal="true"
           tabIndex={-1}
           aria-label={t(locale, "drawer.ariaLabel", { repo: repo.fullName })}
@@ -1015,7 +1093,20 @@ export function TriageDrawer({
             boxShadow: "var(--shadow-drawer)",
           }}
         >
-          <div className="flex min-h-full flex-col">
+          {/* 2px reading progress hairline; decoration only, painted without reflow */}
+          <div
+            className="triage-progress"
+            data-testid="drawer-reading-progress"
+            aria-hidden="true"
+          >
+            <div
+              ref={progressBarRef}
+              className="triage-progress-bar"
+              data-testid="drawer-reading-progress-bar"
+              aria-hidden="true"
+            />
+          </div>
+          <div ref={contentRef} className="flex min-h-full flex-col">
             <div className="drawer-head">
               <div
                 data-testid="drawer-header"
@@ -1084,6 +1175,20 @@ export function TriageDrawer({
                   <IconButton label={SHARE_CARD_LABELS[locale]} onClick={() => setSharing(true)}>
                     <ImageSquare size={16} weight="regular" />
                   </IconButton>
+                  <IconButton
+                    label={t(locale, "drawer.focusReading.toggle")}
+                    onClick={toggleReadingMode}
+                    pressed={readingMode}
+                    title={t(
+                      locale,
+                      readingMode ? "drawer.focusReading.exit" : "drawer.focusReading.enter",
+                    )}
+                    keyshortcuts="F"
+                    testId="drawer-focus-reading-toggle"
+                    className="triage-focus-toggle"
+                  >
+                    <BookOpen size={16} weight={readingMode ? "fill" : "regular"} />
+                  </IconButton>
                   <IconButton label={t(locale, "drawer.closeAria")} onClick={onClose}>
                     <X size={16} weight="regular" />
                   </IconButton>
@@ -1100,7 +1205,11 @@ export function TriageDrawer({
             <span className="sr-only" role="status" aria-live="polite">
               {loading ? t(locale, "drawer.loading") : ""}
             </span>
-            <div className="flex flex-1 flex-col gap-10 px-4 pb-10 pt-6 sm:px-6" aria-busy={loading}>
+            <div
+              className="triage-body flex flex-1 flex-col px-4 pb-10 pt-6 sm:px-6"
+              aria-busy={loading}
+            >
+              <div className="triage-measure flex flex-1 flex-col gap-10">
               <DrawerGroup id="overview" locale={locale}>
                 {/* Identity: 28px above the conclusion, a little closer than the other sections */}
                 <div className="-mb-1">
@@ -1711,12 +1820,13 @@ export function TriageDrawer({
                   </details>
                 )}
               </DrawerGroup>
+              </div>
             </div>
 
             <div
               ref={footerRef}
               data-testid="drawer-footer"
-              className="sticky bottom-0 z-10 shrink-0 border-t"
+              className="triage-footer sticky bottom-0 z-10 shrink-0 border-t"
               style={{ background: "var(--surface-elevated)", borderColor: "var(--divider)" }}
             >
               {!decision && remarkOpen && (
