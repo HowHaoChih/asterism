@@ -826,6 +826,7 @@ export function StarsPanel({
             <LibraryEmpty
               title={tr("library.saved.emptyTitle")}
               body={tr("library.saved.emptyBody")}
+              mark="constellation"
               action={
                 onImport && (
                   <button
@@ -846,6 +847,7 @@ export function StarsPanel({
             <LibraryEmpty
               title={tr("library.saved.emptyQueryTitle")}
               body={tr("library.saved.emptyQueryBody")}
+              mark="telescope"
               action={
                 <button
                   type="button"
@@ -862,6 +864,7 @@ export function StarsPanel({
             <LibraryEmpty
               title={tr("library.list.emptyTitle")}
               body={smartCollection ? smartLabels.emptyBody : tr("library.list.emptyBody")}
+              mark={smartCollection ? "signal" : "archive"}
             />
           )
         ) : (

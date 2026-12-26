@@ -125,7 +125,7 @@ export function StarChartEmpty({
 }: StarChartEmptyProps) {
   const Chart = CHARTS[variant];
   return (
-    <div className={`mx-auto flex max-w-[360px] flex-col items-center py-12 text-center ${className}`}>
+    <div className={`celestial-empty mx-auto max-w-[360px] py-12 ${className}`}>
       <svg
         aria-hidden="true"
         focusable="false"
@@ -137,10 +137,10 @@ export function StarChartEmpty({
       >
         <Chart />
       </svg>
-      <p className="m-0 mt-5 text-[15px] leading-[1.4] font-semibold tracking-[-0.012em] text-balance text-[var(--ink)]">
+      <p className="celestial-empty__title m-0 mt-5 text-balance">
         {title}
       </p>
-      <p className="m-0 mt-1.5 text-[13px] leading-[1.6] text-pretty text-[var(--ink-muted)]">
+      <p className="celestial-empty__body m-0 mt-1.5 text-pretty">
         {description}
       </p>
       {stats && stats.length > 0 && (
