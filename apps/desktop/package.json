@@ -1,7 +1,7 @@
 {
   "name": "@asterism/desktop",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Asterism desktop shell (Tauri v2) — native storage, HTTP, and OS keychain ports",
   "license": "MIT",
   "author": "HowHaoChih",
