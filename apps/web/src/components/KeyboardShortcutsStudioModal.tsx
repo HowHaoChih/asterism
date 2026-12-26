@@ -474,6 +474,19 @@ const SEEDS: readonly ShortcutSeed[] = [
     },
   },
   {
+    id: "drawer-focus-reading",
+    category: "triage",
+    keysMac: ["F"],
+    keysOther: ["F"],
+    copy: {
+      "zh-TW": { label: "專注閱讀模式", description: "在深度解讀抽屜中展開寬版置中的閱讀版面" },
+      "zh-CN": { label: "专注阅读模式", description: "在深度解读抽屉中展开宽版居中的阅读版面" },
+      en: { label: "Focus reading mode", description: "Expand the brief drawer into a centred wide reading column" },
+      ja: { label: "集中読書モード", description: "詳細ドロワーを中央揃えのワイドな読書欄に展開" },
+      ko: { label: "집중 읽기 모드", description: "심층 브리프 서랍을 가운데 정렬된 넓은 읽기 단으로 펼치기" },
+    },
+  },
+  {
     id: "triage-batch-select",
     category: "triage",
     keysMac: ["V"],

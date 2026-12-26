@@ -51,6 +51,10 @@ describe("Web message dictionaries", () => {
       "shortcuts.drawerHeading",
       "shortcuts.drawerDecide",
       "shortcuts.drawerReason",
+      "shortcuts.drawerFocusReading",
+      "drawer.focusReading.toggle",
+      "drawer.focusReading.enter",
+      "drawer.focusReading.exit",
     ] as const;
 
     for (const locale of SUPPORTED_LOCALES) {
@@ -198,6 +202,41 @@ describe("Web message dictionaries", () => {
     for (const locale of SUPPORTED_LOCALES) {
       expect(t(locale, "toast.trendingUpdated", { count: 7 })).toBe(expected[locale].done);
       expect(t(locale, "toast.trendingFailed", { error: "timeout" })).toBe(expected[locale].error);
+    }
+  });
+
+  it("localizes the focus reading toggle for all 5 locales", () => {
+    const expected: Record<SupportedLocale, { toggle: string; enter: string; exit: string }> = {
+      "zh-TW": {
+        toggle: "專注閱讀模式",
+        enter: "展開為專注閱讀模式 (F)",
+        exit: "回到標準抽屜寬度 (F)",
+      },
+      "zh-CN": {
+        toggle: "专注阅读模式",
+        enter: "展开为专注阅读模式 (F)",
+        exit: "回到标准抽屉宽度 (F)",
+      },
+      en: {
+        toggle: "Focus reading mode",
+        enter: "Expand into focus reading mode (F)",
+        exit: "Return to the standard drawer width (F)",
+      },
+      ja: {
+        toggle: "集中読書モード",
+        enter: "集中読書モードに展開 (F)",
+        exit: "標準のドロワー幅に戻す (F)",
+      },
+      ko: {
+        toggle: "집중 읽기 모드",
+        enter: "집중 읽기 모드로 펼치기 (F)",
+        exit: "표준 서랍 너비로 되돌리기 (F)",
+      },
+    };
+    for (const locale of SUPPORTED_LOCALES) {
+      expect(t(locale, "drawer.focusReading.toggle")).toBe(expected[locale].toggle);
+      expect(t(locale, "drawer.focusReading.enter")).toBe(expected[locale].enter);
+      expect(t(locale, "drawer.focusReading.exit")).toBe(expected[locale].exit);
     }
   });
 

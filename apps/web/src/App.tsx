@@ -248,6 +248,7 @@ const SHORTCUT_GROUPS: Array<{
       { keys: ["S", "X"], desc: "shortcuts.drawerDecide" },
       { keys: ["Shift+X"], desc: "shortcuts.drawerReason" },
       { keys: ["N", "T"], desc: "shortcuts.drawerNotes" },
+      { keys: ["F"], desc: "shortcuts.drawerFocusReading" },
     ],
   },
   {
@@ -547,6 +548,13 @@ function AppShell() {
   // Mounted on first use, then kept: its exit animation and focus return need the closed drawer.
   const [drawerMounted, setDrawerMounted] = useState(false);
   if (drawerState && !drawerMounted) setDrawerMounted(true);
+  /** The drawer's wide reading layout. Toggled by its header button, F, or the palette. */
+  const [focusReading, setFocusReading] = useState(false);
+  // A closing drawer returns to the standard width; a palette toggle beforehand still
+  // applies to the next drawer that opens.
+  useEffect(() => {
+    if (!drawerState) setFocusReading(false);
+  }, [drawerState]);
   const [drawerNav, setDrawerNav] = useState<DrawerNavigator | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
@@ -1161,6 +1169,7 @@ function AppShell() {
   const handlePaletteAction = (id: PaletteActionId) => {
     if (id === "sync") void app.syncStars();
     else if (id === "theme") handleToggleTheme();
+    else if (id === "focus-reading") setFocusReading((open) => !open);
     else if (id === "shortcuts") setShowShortcuts(true);
     else if (id === "pack") setPack({});
     else if (id === "scout" || id === "queue" || id === "watchlist" || id === "recap") setTool(id);
@@ -1645,6 +1654,8 @@ function AppShell() {
                 if (drawerState) app.undoDecision(drawerState.repoFullName);
               }}
               onNavigate={listNav ? (delta) => listNav.navigate(delta) : undefined}
+              focusReading={focusReading}
+              onFocusReadingChange={setFocusReading}
               onUpdateNote={app.updateDecisionNote}
               starSyncStatus={starSyncStatus}
               onRetryStarSync={stableRetryStarSync}
