@@ -7,7 +7,7 @@ export function useShareIngress(onShare: (draft: string) => void): void {
   callback.current = onShare;
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (url.searchParams.has("asterism_share")) {
+    if (["asterism_share", "share_title", "share_text", "share_url"].some((key) => url.searchParams.has(key))) {
       const draft = normalizeSharePayload({ title: url.searchParams.get("share_title") ?? undefined, text: url.searchParams.get("share_text") ?? undefined, url: url.searchParams.get("share_url") ?? undefined });
       for (const key of ["asterism_share", "share_title", "share_text", "share_url"]) url.searchParams.delete(key);
       window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
