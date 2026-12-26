@@ -8,6 +8,7 @@ import {
   STATE_STORAGE_FORMAT_SLICED,
   unwrapStoredState,
 } from "../src/adapters/browser";
+import { UNLOAD_JOURNAL_KEY } from "../src/adapters/unloadJournal";
 
 type StoreMap = Map<string, Map<string, unknown>>;
 
@@ -985,5 +986,55 @@ describe("BrowserStoragePort data-safety", () => {
     await port.saveState(realisticState("ls-only"));
     fakeIdb.control.failStateWrites = false;
     expect(fakeLs.localStorage.getItem(LS_FALLBACK_KEY)).not.toBeNull();
+  });
+});
+
+describe("BrowserStoragePort changes journaled by a page that is going away", () => {
+  it("replays them on the next load and stores them", async () => {
+    const port = new BrowserStoragePort();
+    await port.saveState(sampleState("before"));
+    const stored = (await port.loadState())!;
+    port.acknowledgeHydratedState(stored);
+
+    // The page unloads: the asynchronous save never gets to run.
+    port.journalUnsaved({ ...stored, config: { ...stored.config, me: "typed-just-now" } });
+
+    expect((await new BrowserStoragePort().loadState())?.config.me).toBe("typed-just-now");
+    expect(fakeLs.localStorage.getItem(UNLOAD_JOURNAL_KEY)).toBeNull();
+    expect((await new BrowserStoragePort().loadState())?.config.me).toBe("typed-just-now");
+  });
+
+  it("outlives a save that was still running when the page went away", async () => {
+    const port = new BrowserStoragePort();
+    await port.saveState(sampleState("before"));
+    const running = port.saveState(sampleState("older"));
+    port.journalUnsaved(sampleState("newest"));
+    await running;
+
+    expect((await new BrowserStoragePort().loadState())?.config.me).toBe("newest");
+  });
+
+  it("is dropped by a later save of a page that stayed open", async () => {
+    const port = new BrowserStoragePort();
+    await port.saveState(sampleState("before"));
+    port.journalUnsaved(sampleState("journaled"));
+    await port.saveState(sampleState("after"));
+
+    expect(fakeLs.localStorage.getItem(UNLOAD_JOURNAL_KEY)).toBeNull();
+    expect((await new BrowserStoragePort().loadState())?.config.me).toBe("after");
+  });
+
+  it("keeps them as a recovery backup when another tab saved since", async () => {
+    const closing = new BrowserStoragePort();
+    await closing.saveState(sampleState("before"));
+    const other = new BrowserStoragePort();
+    await other.loadState();
+    await other.saveState(sampleState("other-tab"));
+    closing.journalUnsaved(sampleState("closing-tab"));
+
+    const next = new BrowserStoragePort();
+    expect((await next.loadState())?.config.me).toBe("other-tab");
+    const [backup] = await next.listRecoveryBackups();
+    expect((await next.readRecoveryBackup(backup!.id))?.config.me).toBe("closing-tab");
   });
 });

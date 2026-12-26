@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import {
   buildHeuristicBrief,
   computeConsensus,
@@ -39,7 +39,7 @@ import {
   type TriageBrief,
 } from "@asterism/core";
 import { INITIAL_LOCAL_BRIDGE_STATE, type LocalBridgeState } from "../adapters/bridge";
-import { createRuntimeAdapters } from "../adapters";
+import { createRuntimeAdapters, type RuntimeAdapters } from "../adapters";
 import { notifyDesktopSignals } from "../adapters/tauri";
 import { detectBrowserLocale, ensureLocaleLoaded, isLocaleLoaded, t } from "../i18n";
 import { downloadTextFile } from "../lib/download";
@@ -57,7 +57,12 @@ import {
   resolveSyncTastemakers,
 } from "./discovery";
 import { hasMatchingLocalEnvKey, pickBestLocalLlmConfig } from "./localLlm";
-import { formatBackupRestored, registerAutosave, takeRestoredFlag } from "./backupRestoreFlow";
+import {
+  flushAutosave,
+  formatBackupRestored,
+  registerAutosave,
+  takeRestoredFlag,
+} from "./backupRestoreFlow";
 import { planResetToDemo } from "./dataSafety";
 import { requestSafetyConfirm } from "./safetyDialog";
 import {
@@ -358,7 +363,12 @@ function formatPreImportRestored(locale: SupportedLocale): string {
 }
 
 // Browser + Vite local bridge, or native Tauri v2 ports when running in the desktop shell.
-const runtime = createRuntimeAdapters();
+// Kept across hot reloads of this module: the storage port holds the revision it last read, and
+// a fresh one would have its next save refused as outdated.
+const runtime: RuntimeAdapters =
+  (import.meta.hot?.data.runtime as RuntimeAdapters | undefined) ?? createRuntimeAdapters();
+if (import.meta.hot) import.meta.hot.data.runtime = runtime;
+import.meta.hot?.dispose(() => void flushAutosave());
 const { storage, secrets, http } = runtime;
 
 const IDLE_SYNC: SyncProgress = {
@@ -516,6 +526,13 @@ export function useAsterism() {
   hydratedRef.current = hydrated;
   const persistTimerRef = useRef<number | null>(null);
   const dirtyRef = useRef(false);
+  const pendingSavesRef = useRef(0);
+  /** Set by a user action whose result must not wait for the debounce. */
+  const saveNowRef = useRef(false);
+  const setStateNow = useCallback((next: SetStateAction<AsterismState>) => {
+    saveNowRef.current = true;
+    setState(next);
+  }, []);
 
   const uiLanguage: SupportedLocale = useMemo(
     () => normalizeLocale(state.config.uiLanguage, "zh-TW"),
@@ -662,6 +679,7 @@ export function useAsterism() {
     if (storageConflictRef.current) return;
     if (!dirtyRef.current) return;
     dirtyRef.current = false;
+    pendingSavesRef.current += 1;
     try {
       await storage.saveState(stateRef.current);
     } catch (err) {
@@ -681,8 +699,23 @@ export function useAsterism() {
       }
       const msg = err instanceof Error ? err.message : String(err);
       showErrorToast(formatPersistenceError(lang, msg));
+    } finally {
+      pendingSavesRef.current -= 1;
     }
   }, [showErrorToast, showToast]);
+
+  /**
+   * For a page or component that is going away: an asynchronous save may not finish, so unsaved
+   * changes are also journaled synchronously.
+   */
+  const saveBeforeLeaving = useCallback(() => {
+    if (!hydratedRef.current || storageConflictRef.current) return;
+    if (!dirtyRef.current && pendingSavesRef.current === 0) return;
+    storage.journalUnsaved?.(stateRef.current);
+    void flushPersist();
+  }, [flushPersist]);
+
+  useEffect(() => saveBeforeLeaving, [saveBeforeLeaving]);
 
   useEffect(
     () =>
@@ -698,6 +731,9 @@ export function useAsterism() {
 
   // Hydrate persisted state, local secrets, and probe Local Bridge on mount
   useEffect(() => {
+    // Fast Refresh runs effects again but keeps the state: reading storage now would put an
+    // older snapshot over what is on screen.
+    if (hydratedRef.current) return;
     let active = true;
     const epoch = generationRef.current;
     (async () => {
@@ -855,10 +891,12 @@ export function useAsterism() {
     if (persistTimerRef.current !== null) {
       window.clearTimeout(persistTimerRef.current);
     }
+    const delay = saveNowRef.current ? 0 : 500;
+    saveNowRef.current = false;
     persistTimerRef.current = window.setTimeout(() => {
       persistTimerRef.current = null;
       void flushPersist();
-    }, 500);
+    }, delay);
     return () => {
       if (persistTimerRef.current !== null) {
         window.clearTimeout(persistTimerRef.current);
@@ -875,16 +913,15 @@ export function useAsterism() {
         void flushPersist();
       }
     };
-    const onPageHide = () => {
-      void flushPersist();
-    };
     document.addEventListener("visibilitychange", onVisibilityChange);
-    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pagehide", saveBeforeLeaving);
+    window.addEventListener("beforeunload", saveBeforeLeaving);
     return () => {
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pagehide", saveBeforeLeaving);
+      window.removeEventListener("beforeunload", saveBeforeLeaving);
     };
-  }, [hydrated, flushPersist]);
+  }, [hydrated, flushPersist, saveBeforeLeaving]);
 
   const setGithubToken = useCallback(
     async (val: string) => {
@@ -911,11 +948,11 @@ export function useAsterism() {
   }, []);
 
   const updateConfig = useCallback((updater: (cfg: AppConfig) => AppConfig) => {
-    setState((prev) => applyConfigUpdate(prev, updater));
+    setStateNow((prev) => applyConfigUpdate(prev, updater));
   }, []);
 
   const setSyncKeepToGithub = useCallback((enabled: boolean) => {
-    setState((prev) => applySyncKeepToGithub(prev, enabled));
+    setStateNow((prev) => applySyncKeepToGithub(prev, enabled));
   }, []);
 
   // Read live by the star sync queue: demo mode, a disabled setting or a removed token
@@ -1075,7 +1112,7 @@ export function useAsterism() {
       const nextStack = appendUndoEntry(undoStackRef.current, entry, MAX_UNDO_STACK);
       undoStackRef.current = nextStack;
       setUndoStack(nextStack);
-      setState((prev) => applyDecision(prev, repo, decision, reason, decidedAt, actionId, reasonCode));
+      setStateNow((prev) => applyDecision(prev, repo, decision, reason, decidedAt, actionId, reasonCode));
       showToast(
         decision === "keep"
           ? t(lang, "toast.keptRepo", { repo })
@@ -1094,7 +1131,7 @@ export function useAsterism() {
       const nextStack = removeRepoFromUndoStack(undoStackRef.current, repo);
       undoStackRef.current = nextStack;
       setUndoStack(nextStack);
-      setState((prev) => applyUndoDecision(prev, repo));
+      setStateNow((prev) => applyUndoDecision(prev, repo));
       void starSyncRef.current?.undoKeep(repo);
       showToast(t(lang, "toast.restoredRepo", { repo }));
     },
@@ -1112,7 +1149,7 @@ export function useAsterism() {
     const keptAnnotation =
       Boolean((current?.note ?? "").trim()) ||
       Boolean((current?.tags ?? []).some((tag) => tag.trim()));
-    setState((prev) => applyRestoreDecision(prev, entry.repo, entry.previous));
+    setStateNow((prev) => applyRestoreDecision(prev, entry.repo, entry.previous));
     // Undoing a re-keep or a later skip lands on Keep again: the star stays.
     if (entry.previous?.decision !== "keep") void starSyncRef.current?.undoKeep(entry.repo);
     const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
@@ -1125,7 +1162,7 @@ export function useAsterism() {
   }, [showToast]);
 
   const updateDecisionNote = useCallback((repo: string, note: string, tags: string[]) => {
-    setState((prev) => applyDecisionNote(prev, repo, note, tags));
+    setStateNow((prev) => applyDecisionNote(prev, repo, note, tags));
   }, []);
 
   /** Set by a successful star sync, consumed once its result has been rendered. */
@@ -1206,7 +1243,7 @@ export function useAsterism() {
             res.updatedRepos,
           );
           const diff = next.syncDiffSummary ?? null;
-          setState(next);
+          setStateNow(next);
           setSyncProgress(res.progress);
           if (hasNotifiableSignals(diff, res.newEvents, me)) {
             // Fire and forget: a no-op in the browser, and it never rejects.
@@ -1441,7 +1478,7 @@ export function useAsterism() {
       bumpGeneration();
       clearUndoStack();
       resetFollowSync();
-      setState((prev) => applyFollowConfig(prev, fc));
+      setStateNow((prev) => applyFollowConfig(prev, fc));
 
       if (syncAfter) {
         showToast(t(lang, "toast.followAppliedAndSync", { count: nextTastemakers.length }));
@@ -1463,7 +1500,7 @@ export function useAsterism() {
       const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
       const prof = localBridge.followConfig?.llmProfiles[profileName];
       if (!prof) return;
-      setState((prev) => applyLocalLlmProfileState(prev, prof));
+      setStateNow((prev) => applyLocalLlmProfileState(prev, prof));
       showToast(t(lang, "toast.profileSwitched", { name: prof.name, model: prof.model }));
     },
     [localBridge.followConfig, showToast],
@@ -1489,7 +1526,7 @@ export function useAsterism() {
     http,
     storage,
     stateRef,
-    setState,
+    setState: setStateNow,
     generationRef,
     githubToken,
     hasInjectedGithubAuth: localBridge.available && localBridge.hasGithubToken,
@@ -1853,7 +1890,7 @@ export function useAsterism() {
         ),
       });
       if (generationRef.current !== epoch) return;
-      setState((prev) => ({ ...prev, tasteMemory: next }));
+      setStateNow((prev) => ({ ...prev, tasteMemory: next }));
       showToast(
         next.source === "agent"
           ? t(uiLang, "toast.tasteUpdatedAgent")
@@ -1865,21 +1902,21 @@ export function useAsterism() {
   }, [llmClient, reflecting, showToast]);
 
   const togglePreferenceAction = useCallback((id: string) => {
-    setState((prev) => togglePreference(prev, id));
+    setStateNow((prev) => togglePreference(prev, id));
   }, []);
 
   const addPreferenceAction = useCallback(
     (pref: Omit<TastePreference, "id" | "origin" | "enabled">) => {
       const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
       const id = `manual-${Date.now()}`;
-      setState((prev) => addPreference(prev, pref, id));
+      setStateNow((prev) => addPreference(prev, pref, id));
       showToast(t(lang, "toast.prefAdded", { label: pref.label }));
     },
     [showToast],
   );
 
   const removePreferenceAction = useCallback((id: string) => {
-    setState((prev) => removePreference(prev, id));
+    setStateNow((prev) => removePreference(prev, id));
   }, []);
 
   const addTastemaker = useCallback(
@@ -1894,7 +1931,7 @@ export function useAsterism() {
         showToast(t(lang, "toast.tastemakerExists", { login: result.login }));
         return false;
       }
-      setState((prev) => {
+      setStateNow((prev) => {
         const next = addTastemakerState(prev, rawLogin, note, weight);
         return next.status === "added" ? next.state : prev;
       });
@@ -1911,7 +1948,7 @@ export function useAsterism() {
       const lang = normalizeLocale(rawLang, "zh-TW");
       const key = followSyncKey(login);
       const wasTracked = tastemakers.some((tm) => followSyncKey(tm.login) === key);
-      setState((prev) => removeTastemakerState(prev, login));
+      setStateNow((prev) => removeTastemakerState(prev, login));
       showToast(t(lang, "toast.tastemakerRemoved", { login }));
       if (wasTracked) mirrorFollow(login, "unfollow");
     },
@@ -1919,13 +1956,13 @@ export function useAsterism() {
   );
 
   const updateTastemakerWeight = useCallback((login: string, weight: number) => {
-    setState((prev) => updateTastemakerWeightState(prev, login, weight));
+    setStateNow((prev) => updateTastemakerWeightState(prev, login, weight));
   }, []);
 
   const dismissSuggestion = useCallback(
     (login: string, reason = "Dismissed") => {
       const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
-      setState((prev) => dismissSuggestionPersistentState(prev, login, reason));
+      setStateNow((prev) => dismissSuggestionPersistentState(prev, login, reason));
       showToast(t(lang, "toast.suggestionDismissed", { login }));
     },
     [showToast],
@@ -1944,7 +1981,7 @@ export function useAsterism() {
         showToast(t(lang, "toast.tastemakerExists", { login: check.login }));
         return false;
       }
-      setState((prev) => {
+      setStateNow((prev) => {
         const next = followSuggestionState(prev, login, finalNote, weight);
         return next.status === "added" ? next.state : prev;
       });
@@ -2010,7 +2047,7 @@ export function useAsterism() {
   const restoreExcludedPerson = useCallback(
     (login: string) => {
       const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
-      setState((prev) => restoreExcludedPersonState(prev, login));
+      setStateNow((prev) => restoreExcludedPersonState(prev, login));
       showToast(t(lang, "toast.excludedRestored", { login }));
     },
     [showToast],
@@ -2102,7 +2139,7 @@ export function useAsterism() {
       setCanRestorePreImport(true);
 
       if (classified.kind === "backup") {
-        setState(
+        setStateNow(
           migrateAndNormalizeState(
             classified.state,
             demoTrendingSeed ? { demoTrendingSeed } : undefined,
@@ -2111,7 +2148,7 @@ export function useAsterism() {
         showToast(t(lang, "toast.backupImported"));
         return { ok: true, kind: "backup" };
       }
-      setState((prev) => applyLegacyFollowImport(prev, classified.parsed));
+      setStateNow((prev) => applyLegacyFollowImport(prev, classified.parsed));
       showToast(t(lang, "toast.legacyFollowImported"));
       return { ok: true, kind: "legacy" };
     },
@@ -2125,7 +2162,7 @@ export function useAsterism() {
     bumpGeneration();
     clearUndoStack();
     resetFollowSync();
-    setState(restorePreImportSnapshotState(snapshot));
+    setStateNow(restorePreImportSnapshotState(snapshot));
     preImportSnapshotRef.current = null;
     setCanRestorePreImport(false);
     showToast(formatPreImportRestored(lang));
@@ -2149,7 +2186,7 @@ export function useAsterism() {
         pendingFollowingRef.current = null;
         bumpGeneration();
         clearUndoStack();
-        setState((prev) => applyStarterPackState(prev, pack, applyLang));
+        setStateNow((prev) => applyStarterPackState(prev, pack, applyLang));
         if (opts.syncToGithub === true) {
           // Not rendered yet, but the follow queue must already see the switch to live mode.
           stateRef.current = applyStarterPackState(baseState, pack, applyLang);
@@ -2287,7 +2324,7 @@ export function useAsterism() {
       try {
         bumpGeneration();
         clearUndoStack();
-        setState((prev) =>
+        setStateNow((prev) =>
           applyFollowingImportState(prev, pending.username, pending.logins, {
             limit: MAX_FOLLOWING_IMPORT,
           }),
@@ -2384,7 +2421,7 @@ export function useAsterism() {
     preImportSnapshotRef.current = null;
     setCanRestorePreImport(false);
     const localizedDemo = applyUiLanguage(demo, curUiLang);
-    setState(
+    setStateNow(
       autoLlm
         ? { ...localizedDemo, config: { ...localizedDemo.config, llm: autoLlm } }
         : localizedDemo,
