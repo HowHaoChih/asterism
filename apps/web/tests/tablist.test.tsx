@@ -200,9 +200,12 @@ describe("page headers", () => {
     press("End");
     expectActive(2);
     expectPanelOfActiveTab();
-    const names = [...document.querySelectorAll("section, aside")].map((el) =>
-      el.getAttribute("aria-label"),
-    );
+    const names = [...document.querySelectorAll("section, aside")].map((el) => {
+      const labelledBy = el.getAttribute("aria-labelledby");
+      return labelledBy
+        ? labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent).join(" ").trim()
+        : el.getAttribute("aria-label");
+    });
     expect(names.length).toBeGreaterThanOrEqual(4);
     expect(names.every(Boolean)).toBe(true);
     expect(new Set(names).size).toBe(names.length);

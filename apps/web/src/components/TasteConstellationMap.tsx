@@ -46,9 +46,8 @@ export function TasteConstellationMap({ locale, languages, topics, tastemakers, 
   const choose = (node: TasteMapNode) => {
     if (node.kind === "topic") onSelectTopic?.(node.label);
   };
-  const shareText = active?.kind === "curator"
-    ? `${Math.min(100, Math.round(active.ratio * 100))}%`
-    : `${Math.round(active.ratio * 100)}%`;
+  const activeShare = Math.round((active?.ratio ?? 0) * 100);
+  const share = active?.kind === "curator" ? Math.min(100, activeShare) : activeShare;
 
   return (
     <section className="taste-map" aria-labelledby="taste-map-title" data-testid="taste-constellation">
@@ -103,16 +102,16 @@ export function TasteConstellationMap({ locale, languages, topics, tastemakers, 
             })}
           </svg>
           <p className="taste-map__help" id="taste-map-help">{copy.help}</p>
-          <aside className="taste-map__detail" aria-live="polite" aria-atomic="true">
+          <div className="taste-map__detail" aria-live="polite" aria-atomic="true">
             {active && <>
               <div className="taste-map__detail-main"><span>{kindName(active, copy)}</span><strong>{active.label}</strong></div>
               <div className="taste-map__stat"><span>{copy.count}</span><strong>{active.count}</strong></div>
-              <div className="taste-map__stat"><span>{copy.share}</span><strong>{shareText}</strong></div>
+              <div className="taste-map__stat"><span>{copy.share}</span><strong>{share}%</strong></div>
               {active.kind === "topic" && <div className="taste-map__stat"><span>{copy.heat}</span><strong>{Math.round(active.heat * 100)}%</strong></div>}
               {active.related.length > 0 && <div className="taste-map__related"><span>{copy.related}</span><strong>{active.related.join(" · ")}</strong></div>}
               {active.kind === "topic" && onSelectTopic && <button type="button" className="taste-map__action" onClick={() => choose(active)}>{copy.open} →</button>}
             </>}
-          </aside>
+          </div>
         </>
       )}
     </section>

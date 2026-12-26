@@ -262,6 +262,7 @@ describe("Taste observatory", () => {
     const state = { ...liveState({ tastemakers: [] }), events: [], decisions: {} };
     renderPeople(state);
     openTab(/Taste/);
+    expect(screen.getByTestId("taste-map-empty")).toBeTruthy();
     expect(screen.getByTestId("constellation-empty")).toBeTruthy();
     expect(screen.getByTestId("taste-timeline-empty")).toBeTruthy();
   });
