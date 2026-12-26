@@ -413,22 +413,40 @@ export function ExploreView({
     },
     [focusListQuietly],
   );
+  /**
+   * External navigations (a trend or a person chosen in the drawer) state the whole filter at
+   * once: an old query, language or only-new filter must not hide what was asked for. Any
+   * pending topic retry belongs to the previous request and is dropped; the list keeps focus
+   * without a ring.
+   */
+  const applyNavigationFilters = useCallback(
+    (next: { language: string; query: string; onlyNew: boolean; curator: string }) => {
+      setLanguage(next.language);
+      setQuery(next.query);
+      setOnlyNew(next.onlyNew);
+      setCurator(next.curator);
+      topicSearchRef.current = null;
+      focusListQuietly();
+    },
+    [focusListQuietly],
+  );
   useEffect(() => {
     if (!curatorRequest) return;
-    filterByCurator(curatorRequest);
+    applyNavigationFilters({ language: "", query: "", onlyNew: false, curator: curatorRequest });
     onCuratorRequestHandled?.();
-  }, [curatorRequest, filterByCurator, onCuratorRequestHandled]);
+  }, [curatorRequest, applyNavigationFilters, onCuratorRequestHandled]);
   useEffect(() => {
     if (!topicRequest) return;
     // Any other filter would hide part of what the trend counted.
-    setLanguage(topicRequest.language);
-    setQuery(topicRequest.query);
-    setOnlyNew(false);
-    setCurator("");
+    applyNavigationFilters({
+      language: topicRequest.language,
+      query: topicRequest.query,
+      onlyNew: false,
+      curator: "",
+    });
     topicSearchRef.current = { ...topicRequest, from: subTab, retried: false };
-    focusListQuietly();
     onTopicRequestHandled?.();
-  }, [topicRequest, subTab, focusListQuietly, onTopicRequestHandled]);
+  }, [topicRequest, subTab, applyNavigationFilters, onTopicRequestHandled]);
 
   // A trend counts every curator, so its repositories may all be on the other curator tab: look
   // there before showing an empty list, and come back when both are empty.
