@@ -471,10 +471,21 @@ test.describe("data safety journeys", () => {
     const revisionBefore = await readPersistedRevision(page);
     expect(revisionBefore).not.toBeNull();
 
+    // The app applies the new language to its state only once the lazy dictionary chunk
+    // (build) or module (dev server) has arrived, and saving that change is a legitimate
+    // write. Hold the request until the reload, so the old page cannot win that race.
+    let holdDictionary = true;
+    let dictionaryRequested = false;
+    await page.route(/\/(assets\/ko-[^/]+\.js|locales\/ko\.ts)(\?.*)?$/, (route) => {
+      if (!holdDictionary) return route.fallback();
+      dictionaryRequested = true;
+    });
+
     const select = page.locator("aside select").first();
     await select.selectOption("ko");
-    // Reload immediately (well inside the 500ms state-save debounce and without
-    // waiting for the lazy dictionary chunk to finish).
+    await expect.poll(() => dictionaryRequested).toBe(true);
+    // Reload immediately, without the dictionary having reached the old page.
+    holdDictionary = false;
     await page.reload();
     await expect(page.getByTestId("nav-explore")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "ko");
