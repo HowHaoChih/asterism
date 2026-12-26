@@ -272,6 +272,7 @@ describe("measuring", () => {
       "asterism_v2_unload_journal_desktop",
       "asterism_secret_", // Never measured.
       "asterism:tray-action", // An event.
+      "asterism:pwa-update", // The service worker update event.
       "asterism:gist-auto-queue", // Events for the Gist scheduler.
       "asterism:gist-auto-retry",
       "asterism:gist-content-change",
