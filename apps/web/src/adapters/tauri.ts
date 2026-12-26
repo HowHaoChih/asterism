@@ -400,7 +400,8 @@ export class TauriStoragePort implements StoragePort {
       revision: this.lastRevision,
       savedAt: Math.max(Date.now(), this.lastSavedAt + 1),
       ...diffState(
-        [this.committedState, this.pendingSaves > 0 ? this.requestedState : null],
+        this.committedState,
+        this.pendingSaves > 0 ? this.requestedState : null,
         state,
       ),
     });

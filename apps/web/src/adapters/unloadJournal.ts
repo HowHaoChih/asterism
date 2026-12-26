@@ -22,16 +22,22 @@ export interface UnloadJournal {
 
 type Fields = Record<string, unknown>;
 
-/** `state` is immutable in the store, so an unchanged field keeps its reference. */
+/**
+ * `state` is immutable in the store, so an unchanged field keeps its reference.
+ *
+ * `committed` is null while nothing is known to be stored (first run): then every field is
+ * unsaved, even while a save that holds them is still running, because it may never finish.
+ */
 export function diffState(
-  baselines: ReadonlyArray<AsterismState | null>,
+  committed: AsterismState | null,
+  inFlight: AsterismState | null,
   state: AsterismState,
 ): Pick<UnloadJournal, "set" | "removed"> {
   const next = state as unknown as Fields;
-  const known = baselines.filter(Boolean) as unknown as Fields[];
+  const known = [committed, inFlight].filter(Boolean) as unknown as Fields[];
   const set: Fields = {};
   for (const [name, value] of Object.entries(next)) {
-    if (known.length === 0 || known.some((base) => base[name] !== value)) set[name] = value;
+    if (!committed || known.some((base) => base[name] !== value)) set[name] = value;
   }
   const removed = new Set<string>();
   for (const base of known) {

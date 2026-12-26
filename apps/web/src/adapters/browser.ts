@@ -618,7 +618,8 @@ export class BrowserStoragePort implements StoragePort {
       savedAt: Math.max(Date.now(), this.lastSavedAt + 1),
       // A save still running may have stored a value that was changed back since.
       ...diffState(
-        [this.committedState, this.pendingSaves > 0 ? this.requestedState : null],
+        this.committedState,
+        this.pendingSaves > 0 ? this.requestedState : null,
         state,
       ),
     });

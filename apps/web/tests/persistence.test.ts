@@ -1014,6 +1014,18 @@ describe("BrowserStoragePort changes journaled by a page that is going away", ()
     expect((await new BrowserStoragePort().loadState())?.config.me).toBe("newest");
   });
 
+  it("keeps the whole state when the page goes away during the very first save", async () => {
+    const port = new BrowserStoragePort();
+    expect(await port.loadState()).toBeNull();
+    const first = sampleState("first-run");
+    const running = port.saveState(first);
+    port.journalUnsaved(first);
+    await running;
+    fakeIdb.control.stores.get("state")!.clear(); // the unload aborted the transaction: nothing was stored
+
+    expect(await new BrowserStoragePort().loadState()).toEqual(first);
+  });
+
   it("is dropped by a later save of a page that stayed open", async () => {
     const port = new BrowserStoragePort();
     await port.saveState(sampleState("before"));
