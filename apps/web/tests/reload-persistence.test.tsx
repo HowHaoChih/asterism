@@ -186,6 +186,28 @@ describe("TauriStoragePort across reloads", () => {
     expect((await reloaded.loadState())?.config.me).toBe("typed-just-now");
   });
 
+  it("keeps the whole state when the window closes during the very first save", async () => {
+    // The test above leaves a save hanging in the module, which a load would wait for.
+    vi.resetModules();
+    const { TauriStoragePort: FirstRun } = await import("../src/adapters/tauri");
+    const native = fakeNative();
+    const port = new FirstRun(native.invoke, new MemoryStoragePort());
+    expect(await port.loadState()).toBeNull();
+    native.hangSaves();
+    const first = createDemoState();
+    void port.saveState(first);
+    port.journalUnsaved(first);
+
+    const fresh = fakeNative();
+    vi.resetModules();
+    const { TauriStoragePort: Reloaded } = await import("../src/adapters/tauri");
+    const reloaded = new Reloaded(fresh.invoke, new MemoryStoragePort());
+
+    const restored = await reloaded.loadState();
+    expect(Object.keys(restored ?? {}).sort()).toEqual(Object.keys(first).sort());
+    expect(restored?.config.uiLanguage).toBe(first.config.uiLanguage);
+  });
+
   it("reports a save that reached neither the native file nor the webview copy", async () => {
     const mirror = new MemoryStoragePort();
     vi.spyOn(mirror, "saveState").mockRejectedValue(new Error("quota"));
