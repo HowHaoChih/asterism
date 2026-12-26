@@ -1850,7 +1850,7 @@ export function TriageDrawer({
 
               <div
                 data-testid="drawer-footer-bar"
-                className="triage-footer-bar flex min-h-[59px] items-center gap-2 px-4 py-1.5 max-sm:gap-1 sm:px-6"
+                className="triage-footer-bar flex min-h-[59px] items-center gap-2 px-3 py-1.5 max-sm:gap-1 sm:px-6"
               >
                 {onNavigate && (
                   <div className="-ml-2 flex shrink-0 items-center">
@@ -1922,7 +1922,7 @@ export function TriageDrawer({
                       </button>
                     )}
 
-                    <div ref={skipMenuRef} className="relative ml-auto flex shrink-0">
+                    <div ref={skipMenuRef} className="relative ml-auto flex">
                       <button
                         type="button"
                         onClick={() => {
@@ -1933,7 +1933,7 @@ export function TriageDrawer({
                         className="btn-secondary max-sm:px-2.5!"
                         style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
                       >
-                        {t(locale, "drawer.skip")}
+                        <span className="triage-footer-label">{t(locale, "drawer.skip")}</span>
                         <span className="hidden sm:inline">
                           <Kbd>X</Kbd>
                         </span>
@@ -1945,7 +1945,7 @@ export function TriageDrawer({
                         aria-keyshortcuts="Shift+X"
                         aria-label={t(locale, "drawer.skipChooseReason")}
                         title={`${t(locale, "drawer.skipChooseReason")} (Shift+X)`}
-                        className="btn-secondary -ml-px"
+                        className="btn-secondary -ml-px shrink-0"
                         style={{ padding: 0, borderTopLeftRadius: 0, borderBottomLeftRadius: 0 }}
                       >
                         <CaretDown size={12} weight="regular" aria-hidden="true" />

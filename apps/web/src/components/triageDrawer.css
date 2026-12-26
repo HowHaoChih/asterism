@@ -99,7 +99,7 @@
 }
 
 .triage-footer-label {
-  min-width: 0;
+  min-width: 1.25em;
   white-space: normal;
   overflow-wrap: anywhere;
   text-wrap: balance;
