@@ -143,8 +143,8 @@
     background-color: var(--accent);
     pointer-events: none;
     transition:
-      top 200ms var(--ease-out),
-      left 200ms var(--ease-out);
+      top 280ms var(--spring-settle),
+      left 280ms var(--spring-settle);
   }
 
   .shell-rail .shell-nav::after {
