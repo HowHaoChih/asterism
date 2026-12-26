@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { sameGistSyncContent, type AsterismState, type GistSyncPayload, type SupportedLocale } from "@asterism/core";
+import {
+  compareGistSyncPayloads, sameGistSyncContent,
+  type AsterismState, type GistSyncPayload, type SupportedLocale,
+} from "@asterism/core";
 import { LIST_DENSITY_STORAGE_KEY } from "../components/ListDensityToggle";
 import { APPEARANCE_STORAGE_KEY, type AppearancePreferences } from "../lib/appearancePreferences";
 import { CURATION_HABIT_GOALS_STORAGE_KEY } from "../lib/curationHabitStorage";
@@ -15,6 +18,7 @@ import {
 import { createGistAutoScheduler } from "./gistAutoScheduler";
 import { readGistAutoContent, syncGistAutomatically, type GistPreferenceAccess } from "./gistStudio";
 import { getGistStudioAccess } from "./gistStudioAccess";
+import { noteGistPending, noteGistRetry, readGistSyncJournal } from "./gistSyncJournal";
 import { readStoredUiLanguage, UI_LANGUAGE_STORAGE_KEY } from "./uiLanguageStorage";
 
 const COMPANION_KEYS: ReadonlySet<string> = new Set([
@@ -54,6 +58,8 @@ export function GistAutoSyncRuntime(props: Props) {
       initialError: gistAutoNeedsHistoryReview(gistId) ? "concurrent_write" : undefined,
       remember: (dirty) => rememberGistAutoPending(dirty ? gistId : undefined),
       publish: publishGistAutoStatus,
+      attempts: readGistSyncJournal().queue?.attempts,
+      retrying: noteGistRetry,
       sync: (attempt) => syncGistAutomatically({
         ...attempt,
         gistId,
@@ -68,6 +74,7 @@ export function GistAutoSyncRuntime(props: Props) {
     function observeNow() {
       const current = read();
       if (sameGistSyncContent(seen, current)) return;
+      noteGistPending(gistId, compareGistSyncPayloads(seen, current).differences);
       seen = current;
       scheduler.edit();
     }
@@ -84,7 +91,7 @@ export function GistAutoSyncRuntime(props: Props) {
         scheduler.wake();
       }
     };
-    const online = () => scheduler.wake(true);
+    const online = () => scheduler.wake(true, "offline");
     const retry = () => {
       rememberGistAutoHistoryReview();
       scheduler.retry();
@@ -101,7 +108,7 @@ export function GistAutoSyncRuntime(props: Props) {
     window.addEventListener(GIST_AUTO_QUEUE, scheduler.edit);
     window.addEventListener(GIST_AUTO_RETRY, retry);
     const unsubscribeOnboarding = subscribeOnboarding(changed);
-    scheduler.wake(true);
+    scheduler.wake(true, "startup");
     return () => {
       scheduler.stop();
       clearTimeout(observeTimer);

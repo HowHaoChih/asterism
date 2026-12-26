@@ -21,8 +21,10 @@ import {
   parseGistReference,
   PREFERENCE_KEYS,
   preferenceLabel,
+  type GistConflictChoice,
   type GistSyncChange,
   type GistSyncComparison,
+  type GistSyncEvent,
   type GistSyncDifference,
   type PreferenceKey,
   type SupportedLocale,
@@ -37,6 +39,9 @@ import type {
   GistStudioPreview,
   GistSyncRequest,
 } from "../store/gistStudio";
+import { GistConflictList } from "./GistConflictList";
+import { GistSyncHistory } from "./GistSyncHistory";
+import { GIST_JOURNAL_STRINGS } from "./gistJournalStrings";
 import { GIST_SYNC_STRINGS, type GistSyncStrings } from "./gistSyncStrings";
 
 /** Sentences the Settings page already has. */
@@ -56,6 +61,9 @@ export interface GistSyncDialogProps {
   linkedId?: string;
   hasAuth: boolean;
   autoSync?: ReactNode;
+  history?: readonly GistSyncEvent[];
+  /** Opens the dialog on the sync log. */
+  showHistory?: boolean;
   verifyWrite?: boolean;
   /** What a new gist would hold; every row counts as only here. */
   content: GistSyncComparison;
@@ -97,6 +105,8 @@ export function GistSyncDialog({
   linkedId,
   hasAuth,
   autoSync,
+  history = [],
+  showHistory,
   verifyWrite,
   content,
   onPreview,
@@ -114,6 +124,7 @@ export function GistSyncDialog({
   const [outdated, setOutdated] = useState(false);
   const [mode, setMode] = useState<GistStudioMode>("merge");
   const [acknowledged, setAcknowledged] = useState(false);
+  const [choices, setChoices] = useState<Record<string, GistConflictChoice>>({});
   const [done, setDone] = useState<GistStudioDone | null>(null);
   const [reference, setReference] = useState("");
   const [badReference, setBadReference] = useState(false);
@@ -141,6 +152,7 @@ export function GistSyncDialog({
     setOutdated(isOutdated);
     setMode("merge");
     setAcknowledged(false);
+    setChoices({});
   }, []);
 
   /** One task at a time; a result that comes after the dialog was closed is dropped. */
@@ -229,6 +241,10 @@ export function GistSyncDialog({
     </h3>
   );
 
+  const log = (linkedId || history.length > 0) && (
+    <GistSyncHistory locale={locale} history={history} initiallyOpen={showHistory} errorText={shared.error} />
+  );
+
   let body: ReactNode;
   let footer: ReactNode;
   if (done) {
@@ -247,6 +263,7 @@ export function GistSyncDialog({
         )}
         <LinkedGist t={t} shared={shared} gistId={done.gistId} />
         {autoSync}
+        {log}
         {done.mode === "create" && <p className={HINT}>{t.nextDevice}</p>}
       </div>
     );
@@ -279,6 +296,11 @@ export function GistSyncDialog({
       const chosen = verify ? "merge" : comparison.identical ? "pull" : mode;
       const outcome = preview.outcomes[chosen];
       const atRisk = outcome.atRisk;
+      const conflicts = chosen === "merge" ? preview.conflicts : [];
+      const oneSided = conflicts.filter((row) => {
+        const choice = choices[`${row.section}\n${row.key}`];
+        return choice !== undefined && choice !== "both";
+      }).length;
       body = (
         <div className={BODY} data-testid="gist-sync-preview" aria-busy={busy !== null}>
           {linkedPanel}
@@ -362,9 +384,25 @@ export function GistSyncDialog({
                   ))}
                 </div>
               </fieldset>
+              {conflicts.length > 0 && (
+                <GistConflictList
+                  locale={locale}
+                  conflicts={conflicts}
+                  choices={choices}
+                  disabled={busy !== null}
+                  onChange={setChoices}
+                />
+              )}
               <section>
                 <h3 className={`${TITLE} mb-2`}>{t.result}</h3>
-                <Effects t={t} device={outcome.device} gist={outcome.gist} />
+                {oneSided > 0 ? (
+                  // The counts were worked out for keeping both.
+                  <p data-testid="gist-sync-chosen" className={HINT}>
+                    {GIST_JOURNAL_STRINGS[locale].chosen(oneSided)}
+                  </p>
+                ) : (
+                  <Effects t={t} device={outcome.device} gist={outcome.gist} />
+                )}
                 {outcome.leftOut > 0 && (
                   <p data-testid="gist-sync-left-out" className={`${HINT} mt-2`}>
                     {t.leftOut(outcome.leftOut)}
@@ -402,6 +440,7 @@ export function GistSyncDialog({
             </Notice>
           )}
           {problem}
+          {log}
         </div>
       );
       footer =
@@ -429,7 +468,7 @@ export function GistSyncDialog({
               type="button"
               data-testid="gist-sync-confirm"
               disabled={busy !== null || (atRisk.length > 0 && !acknowledged)}
-              onClick={() => sync({ preview, mode: chosen, acknowledged })}
+              onClick={() => sync({ preview, mode: chosen, acknowledged, choices })}
               className={`btn-primary ${BUTTON}`}
             >
               {linkOnly ? t.link : t.modes[chosen].confirm}
@@ -578,6 +617,7 @@ export function GistSyncDialog({
               </div>
             </section>
           )}
+          {log}
         </div>
       );
       footer = null;

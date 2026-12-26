@@ -50,6 +50,7 @@ function previewOf(
     comparison: compareGistSyncPayloads(payload(mine), payload(theirs)),
     outcomes: { merge: outcome, push: { ...outcome, atRisk: [LOST] }, pull: { ...outcome, atRisk: [LOST] } },
     remoteText: "",
+    conflicts: [],
     ...over,
   };
 }

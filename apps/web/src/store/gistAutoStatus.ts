@@ -1,4 +1,5 @@
 import type { GistAutoFailureCode } from "./gistStudio";
+import { clearGistPendingQueue } from "./gistSyncJournal";
 
 export type GistAutoPhase = "idle" | "checking" | "syncing" | "synced" | "paused_attention" | "offline_pending";
 
@@ -56,5 +57,8 @@ function saveGistFlag(key: string, gistId?: string): void {
 
 export const gistAutoPending = (gistId: string) => hasGistFlag(GIST_AUTO_PENDING_KEY, gistId);
 export const gistAutoNeedsHistoryReview = (gistId: string) => hasGistFlag(GIST_AUTO_HISTORY_REVIEW_KEY, gistId);
-export const rememberGistAutoPending = (gistId?: string) => saveGistFlag(GIST_AUTO_PENDING_KEY, gistId);
+export function rememberGistAutoPending(gistId?: string): void {
+  saveGistFlag(GIST_AUTO_PENDING_KEY, gistId);
+  if (!gistId) clearGistPendingQueue();
+}
 export const rememberGistAutoHistoryReview = (gistId?: string) => saveGistFlag(GIST_AUTO_HISTORY_REVIEW_KEY, gistId);

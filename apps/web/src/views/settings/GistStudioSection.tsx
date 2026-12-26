@@ -7,6 +7,7 @@ import { lazyView } from "../../lib/lazyView";
 import { SettingsGroup, SettingsRow } from "./controls";
 import { GIST_ERROR_KEYS } from "./GistSyncSection";
 import { GistAutoSyncControl } from "./GistAutoSyncControl";
+import { GistSyncHealth } from "./GistSyncHealth";
 import type { PreferenceHandlers } from "./preferencesPackAccess";
 import { sectionAnchorId } from "./SettingsNav";
 import type { Translator } from "./types";
@@ -78,7 +79,7 @@ export interface GistStudioSectionProps extends PreferenceHandlers {
 export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
   const { state, locale } = props;
   const copy = GIST_STUDIO_SECTION_COPY[locale];
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<false | "compare" | "history">(false);
   const close = () => setOpen(false);
   const openGithub = () => {
     close();
@@ -123,7 +124,7 @@ export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
             type="button"
             data-testid="gist-studio-open"
             aria-haspopup="dialog"
-            onClick={() => setOpen(true)}
+            onClick={() => setOpen("compare")}
             className="btn-secondary"
           >
             <ArrowsLeftRight size={14} weight="regular" aria-hidden />
@@ -146,12 +147,22 @@ export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
                 autoSync={autoSync}
                 onOpenGithubSettings={openGithub}
                 onClose={close}
+                showHistory={open === "history"}
               />
             </Suspense>
           </AppErrorBoundary>
         )}
       </SettingsRow>
-      <GistAutoSyncControl {...autoSync} onReview={() => setOpen(true)} />
+      <GistAutoSyncControl {...autoSync} onReview={() => setOpen("compare")} />
+      {gistId && (
+        <GistSyncHealth
+          locale={locale}
+          gistId={gistId}
+          lastSyncedAt={lastSyncedAt}
+          autoEnabled={enabled}
+          onShowHistory={() => setOpen("history")}
+        />
+      )}
     </SettingsGroup>
   );
 }
