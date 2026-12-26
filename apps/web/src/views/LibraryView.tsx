@@ -52,6 +52,12 @@ import { CLEANUP_TITLE, CURATION_TITLE } from "./library/organizeLabels";
 import { ReleaseRadarPanel, type ScanReport } from "./library/ReleaseRadarPanel";
 import { reuseEntries } from "./library/reuseEntries";
 import { canSaveQuery, NO_VIEWS } from "./library/savedViews";
+import {
+  restoreLibrarySession,
+  saveLibrarySession,
+  type LibrarySessionIdentity,
+  type LibrarySessionSnapshot,
+} from "./library/librarySession";
 import { SkippedPanel } from "./library/SkippedPanel";
 import {
   matchSmartCollections,
@@ -65,6 +71,15 @@ import "./library/library.css";
 
 /** Memoized, so typing re-renders the search field and not the rows. */
 const StarsPanel = memo(StarsPanelImpl);
+
+const initialLibrarySession = (): LibrarySessionSnapshot => ({
+  subTab: "saved",
+  scope: ALL_SCOPE,
+  queryInput: "",
+  tag: null,
+  skippedTag: null,
+  sort: "recent",
+});
 
 const CurationRulesDialog = lazyView(() =>
   import("./library/CurationRulesDialog").then((m) => m.CurationRulesDialog),
@@ -210,14 +225,48 @@ function LibraryViewInner({
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
-  const [subTab, setSubTab] = useState<LibrarySubTab>("saved");
-  const [scopeChoice, setScope] = useState<LibraryScope>(ALL_SCOPE);
-  const [queryInput, setQuery] = useState("");
+  const sessionIdentity: LibrarySessionIdentity | null = (() => {
+    const config = slice.getConfig?.();
+    return config?.mode === "demo" || config?.mode === "live"
+      ? { me, mode: config.mode }
+      : null;
+  })();
+  const sessionKey = sessionIdentity
+    ? `${sessionIdentity.mode}\u0000${sessionIdentity.me.trim().toLocaleLowerCase("en-US")}`
+    : "unknown";
+  const [storedSession, setStoredSession] = useState(() => ({
+    identity: sessionKey,
+    snapshot: restoreLibrarySession(sessionIdentity) ?? initialLibrarySession(),
+  }));
+  // React may render this view with a new account or mode before it commits. Replace the
+  // whole filter snapshot during render so the previous identity is never shown for a frame.
+  let activeSession = storedSession;
+  if (storedSession.identity !== sessionKey) {
+    activeSession = {
+      identity: sessionKey,
+      snapshot: restoreLibrarySession(sessionIdentity) ?? initialLibrarySession(),
+    };
+    setStoredSession(activeSession);
+  }
+  const sessionRef = useRef(activeSession);
+  sessionRef.current = activeSession;
+  const updateSession = (patch: Partial<LibrarySessionSnapshot>) => {
+    const next = { ...sessionRef.current.snapshot, ...patch };
+    const nextSession = { identity: sessionKey, snapshot: next };
+    sessionRef.current = nextSession;
+    setStoredSession(nextSession);
+    saveLibrarySession(sessionIdentity, next);
+  };
+  const { subTab, scope: scopeChoice, queryInput, tag: tagChoice, skippedTag: skippedTagChoice, sort } =
+    activeSession.snapshot;
+  const setSubTab = (value: LibrarySubTab) => updateSession({ subTab: value });
+  const setScope = (value: LibraryScope) => updateSession({ scope: value });
+  const setQuery = (value: string) => updateSession({ queryInput: value });
+  const setTag = (value: string | null) => updateSession({ tag: value });
+  const setSkippedTag = (value: string | null) => updateSession({ skippedTag: value });
+  const setSort = (value: LibrarySortKey) => updateSession({ sort: value });
   // Typing stays responsive while a large library is filtered.
   const query = useDeferredValue(queryInput);
-  const [tagChoice, setTag] = useState<string | null>(null);
-  const [skippedTagChoice, setSkippedTag] = useState<string | null>(null);
-  const [sort, setSort] = useState<LibrarySortKey>("recent");
   const [importing, setImporting] = useState(false);
   const [importingBookmarks, setImportingBookmarks] = useState(false);
   const [importingAwesomeList, setImportingAwesomeList] = useState(false);
