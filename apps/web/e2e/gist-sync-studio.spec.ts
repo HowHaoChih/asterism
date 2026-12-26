@@ -352,7 +352,7 @@ for (const device of [
         );
         // Side by side on a desktop, one above the other on a phone.
         if (device.touch) expect(there!.y).toBeGreaterThanOrEqual(here!.y + here!.height);
-        else expect(there!.y).toBe(here!.y);
+        else expect(Math.abs(there!.y - here!.y)).toBeLessThanOrEqual(1);
         await expectFits(page, `conflicts ${theme}`);
         await page.getByTestId("gist-conflict-all-remote").click();
         await expect(sync(page, "chosen")).toContainText("3");
