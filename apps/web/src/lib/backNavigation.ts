@@ -28,6 +28,15 @@ const TRAVERSAL_TIMEOUT_MS = 1000;
 
 const layers: BackLayer[] = [];
 const listeners = new Set<() => void>();
+let held = false;
+
+/**
+ * Call right before the app loads the page again. A dialog that closes on the way out would
+ * otherwise step back in history, and that traversal cancels the pending reload.
+ */
+export function holdBackHistory(): void {
+  held = true;
+}
 
 function changed(): void {
   listeners.forEach((listener) => listener());
@@ -82,6 +91,7 @@ export function connectBackHistory(win: Window): () => void {
   let timer: number | undefined;
   let queued = false;
   let connected = true;
+  held = false;
 
   // A reload keeps `history.state`; nothing is open yet, so the current entry is the base.
   if (markerDepth(history.state) > 0) {
@@ -94,7 +104,7 @@ export function connectBackHistory(win: Window): () => void {
   };
 
   function sync(): void {
-    if (traversing) return;
+    if (held || traversing) return;
     const target = layers.length;
     while (depth < target) {
       depth += 1;

@@ -9,6 +9,7 @@ import {
   backLayerCount,
   connectBackHistory,
   dispatchBackNavigation,
+  holdBackHistory,
   registerBackLayer,
 } from "./backNavigation";
 
@@ -123,6 +124,17 @@ describe("history markers", () => {
     layer(log, "capture");
     await settle();
     expect(browser.history.pushState).not.toHaveBeenCalled();
+    expect(browser.history.go).not.toHaveBeenCalled();
+  });
+
+  it("leaves history alone once a reload is on its way", async () => {
+    const browser = fakeWindow();
+    cleanups.push(connectBackHistory(browser.win));
+    const close = layer([], "restore dialog");
+    await settle();
+    holdBackHistory();
+    close();
+    await settle();
     expect(browser.history.go).not.toHaveBeenCalled();
   });
 

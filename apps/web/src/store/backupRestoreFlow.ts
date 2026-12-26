@@ -4,6 +4,7 @@
  * saving and loads again.
  */
 import type { SupportedLocale } from "@asterism/core";
+import { holdBackHistory } from "../lib/backNavigation";
 
 interface Autosave {
   /** Writes pending changes now. */
@@ -37,6 +38,7 @@ export function reloadAfterRestore(): void {
   } catch {
     // Only the confirmation is lost.
   }
+  holdBackHistory();
   window.location.reload();
 }
 
