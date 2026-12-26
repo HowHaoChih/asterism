@@ -244,6 +244,8 @@ describe("measuring", () => {
     ["asterism:palette-history", "settings"],
     ["asterism:gist-auto-pending", "settings"],
     ["asterism:gist-auto-review-history", "settings"],
+    ["asterism:gist-sync-queue", "settings"],
+    ["asterism:gist-sync-history", "settings"],
     ["asterism_theme", "settings"],
     ["asterism_ui_language", "settings"],
   ] as const)("counts %s once, as %s, even when it is broken", (key, category) => {

@@ -12,7 +12,11 @@ import {
   buildGistSyncPayload,
   compareGistSyncBase,
   compareGistSyncPayloads,
+  adoptGistRows,
+  describeGistRow,
   findLostNotes,
+  gistConflictId,
+  listGistConflicts,
   GIST_ID_RE,
   GIST_SYNC_ERROR_CODES,
   isSafeGistAutoMerge,
@@ -23,6 +27,8 @@ import {
   sameGistSyncContent,
   summarizeGistSyncEffect,
   type AsterismState,
+  type GistConflict,
+  type GistConflictChoice,
   type GistSyncComparison,
   type GistSyncCompanions,
   type GistSyncEffect,
@@ -30,6 +36,7 @@ import {
   type GistSyncLostNote,
   type GistSyncPayload,
   type GistSyncTombstone,
+  type GistSyncTrigger,
   type IsUnchangedSinceSync,
   type PreferenceSnapshot,
 } from "@asterism/core";
@@ -43,7 +50,9 @@ import {
   type FittedLists,
   type LocalLists,
 } from "./gistCompanions";
+import { applyConflictChoices } from "./gistConflicts";
 import { getGistStudioAccess, type GistStudioAccess } from "./gistStudioAccess";
+import { clearGistPendingQueue, clearGistSyncJournal, recordGistSyncEvent } from "./gistSyncJournal";
 import { hasVerifiedGistWrite, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
 import {
   forgetOtherGist,
@@ -98,6 +107,8 @@ export interface GistStudioPreview {
   outcomes: Record<GistStudioMode, GistStudioOutcome>;
   /** The exact content that was compared. */
   remoteText: string;
+  /** Rows both sides changed; `merged` is what keeping both leaves in place. */
+  conflicts: Array<GistConflict & { merged: string }>;
 }
 
 export interface GistStudioDone {
@@ -390,6 +401,7 @@ interface GistAutoRequest {
   gistId: string;
   cache?: GistAutoCache;
   push: boolean;
+  trigger: GistSyncTrigger;
   isCurrent: () => boolean;
   canPush: () => boolean;
   onCheck: () => void;
@@ -412,13 +424,22 @@ export function readGistAutoContent(
   );
 }
 
+const total = ({ added, updated, removed }: GistSyncEffect) => added + updated + removed;
+/** Pauses that wait for the reader; every other failure is one of the request. */
+const ATTENTION_CODES: ReadonlySet<GistAutoFailureCode> = new Set([
+  "review", "remote_changed", "concurrent_write", "storage",
+  GIST_SYNC_ERROR_CODES.unauthorized, GIST_SYNC_ERROR_CODES.missingScope,
+  GIST_SYNC_ERROR_CODES.publicGist, "gist_sync.not_writable",
+]);
+
 /** An automatic check uses the same lock as every manual Gist action. */
-export function syncGistAutomatically(
+export async function syncGistAutomatically(
   request: GistAutoRequest,
   preferences: GistPreferenceAccess,
 ): Promise<GistAutoResult> {
-  const { gistId } = request;
-  return run<GistAutoResult>("pull", async (access, isStale) => {
+  const { gistId, trigger } = request;
+  const changes = { device: 0, gist: 0 };
+  const result = await run<GistAutoResult>("pull", async (access, isStale) => {
     const current = () => {
       const { gistSync, autoGistSync } = access.getState().config;
       return !isStale() && request.isCurrent() && gistSync?.gistId === gistId &&
@@ -508,6 +529,7 @@ export function syncGistAutomatically(
         if (Object.keys(plan.preferences).length > 0) stored = preferences.apply(plan.preferences) && stored;
       });
       request.onApply(plan.after);
+      changes.device = total(summarizeGistSyncEffect(plan.local, plan.after));
       if (!stored) return { ok: false, code: "storage" };
       access.setState((prev) => recordGistSync(settle(prev, remote, plan.lists), gistId, "pull", now, cache.etag));
     }
@@ -526,10 +548,27 @@ export function syncGistAutomatically(
       rememberGistAutoHistoryReview(gistId);
       return { ok: false, code: "concurrent_write" };
     }
+    changes.gist = total(summarizeGistSyncEffect(remote, upload));
     access.setState((prev) => recordGistSync(settle(prev, upload, plan.lists), gistId, "push", now));
     // The GET validator described the representation before the write.
     return done(true, true, { payload: upload });
   });
+  // A request that never ran says nothing worth keeping.
+  if (result.ok) {
+    recordGistSyncEvent({
+      trigger,
+      outcome: result.pushed ? "pushed" : changes.device > 0 ? "merged" : "unchanged",
+      ...changes,
+    });
+  } else if (result.code !== "gist_sync.busy" && result.code !== "gist_sync.superseded") {
+    recordGistSyncEvent({
+      trigger,
+      outcome: ATTENTION_CODES.has(result.code) ? "attention" : "failed",
+      ...changes,
+      reason: result.code,
+    });
+  }
+  return result;
 }
 
 function buildPreview(side: LocalSide, remote: GistSyncPayload, gistId: string, linked: boolean): GistStudioPreview {
@@ -537,11 +576,17 @@ function buildPreview(side: LocalSide, remote: GistSyncPayload, gistId: string, 
   const local = localPayload(side, now);
   const outcomes = {} as Record<GistStudioMode, GistStudioOutcome>;
   for (const mode of GIST_STUDIO_MODES) outcomes[mode] = planSync(side, remote, mode, now).outcome;
+  const unchanged = sinceLastSync(side.state, local, remote);
+  const { after } = planSync(side, remote, "merge", now);
   return {
     gistId,
     linked,
     remoteUpdatedAt: remote.updatedAt,
-    comparison: compareGistSyncPayloads(local, remote, sinceLastSync(side.state, local, remote)),
+    comparison: compareGistSyncPayloads(local, remote, unchanged),
+    conflicts: listGistConflicts(local, remote, unchanged).map((conflict) => ({
+      ...conflict,
+      merged: describeGistRow(after, conflict),
+    })),
     outcomes,
     remoteText: JSON.stringify(remote),
   };
@@ -618,7 +663,7 @@ function settle(
 
 /** Creates a private gist with the data of this device and links it. */
 export function createGist(preferences?: GistPreferenceAccess): Promise<GistStudioDone | GistStudioFailure> {
-  return run("push", async (access, isStale) => {
+  return run<GistStudioDone>("push", async (access, isStale) => {
     if (linkedId(access)) return fail("gist_sync.superseded");
     const now = new Date().toISOString();
     const side = sideOf(access, "", preferences);
@@ -644,7 +689,7 @@ export function createGist(preferences?: GistPreferenceAccess): Promise<GistStud
       gist: summarizeGistSyncEffect(buildGistSyncPayload({}, { now }), upload),
       stored: true,
     };
-  });
+  }).then(recordManualSync);
 }
 
 export interface GistSyncRequest {
@@ -653,6 +698,8 @@ export interface GistSyncRequest {
   mode: GistStudioMode;
   /** The reader agreed to replace the notes listed for this mode. */
   acknowledged: boolean;
+  /** For a merge: the side to take per conflict. A missing one keeps both. */
+  choices?: Record<string, GistConflictChoice>;
 }
 
 /** The gist or this device changed since the comparison; nothing was done. */
@@ -666,11 +713,11 @@ const riskKey = ({ section, key }: GistSyncLostNote) => `${section}\n${key}`;
 
 /** Carries out the choice made for a comparison, and links the gist. */
 export function syncGist(
-  { preview, mode, acknowledged }: GistSyncRequest,
+  { preview, mode, acknowledged, choices = {} }: GistSyncRequest,
   preferences?: GistPreferenceAccess,
 ): Promise<GistStudioDone | GistStudioFailure | GistStudioOutdated> {
   const { gistId } = preview;
-  return run<GistStudioDone | GistStudioOutdated>(mode === "pull" ? "pull" : "push", async (access, isStale) => {
+  const result = run<GistStudioDone | GistStudioOutdated>(mode === "pull" ? "pull" : "push", async (access, isStale) => {
     // Linked to another gist in the meantime.
     if ((linkedId(access) ?? gistId) !== gistId) return fail("gist_sync.superseded");
     const pulled = await pullFromPrivateGist(access.http, { gistId, token: access.token });
@@ -678,15 +725,35 @@ export function syncGist(
     if (isStale()) return fail("gist_sync.superseded");
     const remote = pulled.payload;
     const now = new Date().toISOString();
-    const side = sideOf(access, gistId, preferences);
-    const plan = planSync(side, remote, mode, now);
+    const current = sideOf(access, gistId, preferences);
+    const picked = mode === "merge"
+      ? preview.conflicts.filter((row) => (choices[gistConflictId(row)] ?? "both") !== "both")
+      : [];
+    // A row decided one by one has to read as it did when it was decided.
+    const mine = localPayload(current, now);
+    const moved = picked.some((row) => describeGistRow(mine, row) !== row.local);
+    const resolve = applyConflictChoices(picked, choices, remote, now);
+    const side: LocalSide = {
+      state: resolve.state(current.state),
+      lists: resolve.lists(current.lists),
+      preferences: current.preferences && resolve.preferences(current.preferences),
+    };
+    const target = picked.length > 0 ? adoptGistRows(remote, localPayload(side, now), picked) : remote;
+    const plan = planSync(side, target, mode, now);
+    const chosenPreferences = Object.fromEntries(
+      Object.entries(side.preferences ?? {}).filter(
+        ([key, value]) => current.preferences?.[key as keyof PreferenceSnapshot] !== value,
+      ),
+    );
+    const applied = { ...plan.preferences, ...chosenPreferences };
     const agreed = new Set(acknowledged ? preview.outcomes[mode].atRisk.map(riskKey) : []);
     if (
       JSON.stringify(remote) !== preview.remoteText ||
+      moved ||
       !plan.outcome.atRisk.every((note) => agreed.has(riskKey(note)))
     ) {
       const linked = linkedId(access) === gistId;
-      return { ok: false, code: "outdated", preview: buildPreview(side, remote, gistId, linked) };
+      return { ok: false, code: "outdated", preview: buildPreview(current, remote, gistId, linked) };
     }
 
     let stored = true;
@@ -697,11 +764,11 @@ export function syncGist(
     if (mode !== "push") {
       stored = writeLocalLists(plan.lists);
       access.setState((prev) => {
-        const next = plan.state(forgetOtherGist(prev, gistId));
+        const next = plan.state(resolve.state(forgetOtherGist(prev, gistId)));
         return recordGistSync(settle(next, remote, stored ? plan.lists : null), gistId, "pull", now);
       });
-      if (preferences && Object.keys(plan.preferences).length > 0) {
-        stored = preferences.apply(plan.preferences) && stored;
+      if (preferences && Object.keys(applied).length > 0) {
+        stored = preferences.apply(applied) && stored;
       }
     }
 
@@ -741,6 +808,26 @@ export function syncGist(
       stored,
     };
   });
+  return result.then(recordManualSync);
+}
+
+/** Logs a manual write. A comparison that changed nothing is not an entry. */
+function recordManualSync<T extends GistStudioDone | GistStudioFailure | GistStudioOutdated>(result: T): T {
+  if (result.ok) {
+    const device = total(result.device);
+    const gist = total(result.gist);
+    // Everything waiting went up with a merge or an overwrite.
+    if (result.mode !== "pull") clearGistPendingQueue();
+    recordGistSyncEvent({
+      trigger: "manual",
+      outcome: gist > 0 ? "pushed" : device > 0 ? "merged" : "unchanged",
+      device,
+      gist,
+    });
+  } else if (result.code !== "outdated" && result.code !== "gist_sync.superseded") {
+    recordGistSyncEvent({ trigger: "manual", outcome: "failed", device: 0, gist: 0, reason: result.code });
+  }
+  return result;
 }
 
 /** The state without its gist link. */
@@ -764,6 +851,7 @@ export async function unlinkGist(): Promise<{ ok: true } | GistStudioFailure> {
   return access.runExclusive("push", async () => {
     rememberGistAutoPending();
     rememberGistAutoHistoryReview();
+    clearGistSyncJournal();
     access.setState(withoutGist);
     return { ok: true as const };
   });

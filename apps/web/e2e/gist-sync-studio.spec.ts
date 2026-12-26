@@ -329,6 +329,102 @@ for (const device of [
       });
     }
 
+    for (const theme of ["light", "dark"] as const) {
+      test(`resolves conflicts one by one and logs the sync in ${theme} theme`, async ({ page }, testInfo) => {
+        const gists = new FakeGists();
+        const row = (repo: string, note: string, tags: string[]) =>
+          ({ repo, status: "keep", decidedAt: T1, note, tags });
+        gists.put({
+          decisions: [row("acme/engine", "Engine from the Gist", ["remote-tag"]), row(LONG, "R".repeat(200), [])],
+        });
+        await openSettings(page, gists, {
+          gistId: GIST_ID,
+          decisions: { ...kept("acme/engine", "Engine here", ["local-tag"]), ...kept(LONG, "L".repeat(200)) },
+          locale: "en",
+          theme,
+        });
+        await openDialog(page);
+        const conflicts = sync(page, "conflicts").getByTestId("gist-conflict");
+        await expect(conflicts).toHaveCount(3);
+        const notes = conflicts.and(page.locator('[data-section="notes"]')).filter({ hasText: "acme/engine" });
+        const [here, there] = await Promise.all(
+          ["local", "remote"].map((side) => notes.locator(`[data-side="${side}"]`).boundingBox()),
+        );
+        // Side by side on a desktop, one above the other on a phone.
+        if (device.touch) expect(there!.y).toBeGreaterThanOrEqual(here!.y + here!.height);
+        else expect(there!.y).toBe(here!.y);
+        await expectFits(page, `conflicts ${theme}`);
+        await page.getByTestId("gist-conflict-all-remote").click();
+        await expect(sync(page, "chosen")).toContainText("3");
+        await page.getByTestId("gist-conflict-all-both").click();
+        await expect(sync(page, "effects")).toBeVisible();
+        await notes.getByTestId("gist-conflict-local").click();
+        await sync(page, "dialog").screenshot({ path: testInfo.outputPath("conflicts.png"), animations: "disabled" });
+        await sync(page, "confirm").click();
+        await expect(sync(page, "done")).toBeVisible();
+        const engine = gists.payload.decisions.find((d: { repo: string }) => d.repo === "acme/engine");
+        expect(engine).toMatchObject({ note: "Engine here", tags: ["local-tag", "remote-tag"] });
+        await sync(page, "history").locator("summary").click();
+        await expect(sync(page, "history").locator('li[data-trigger="manual"]')).toHaveCount(1);
+        await expectFits(page, `history ${theme}`);
+        await sync(page, "finish").click();
+        await expect(page.getByTestId("gist-health-pending")).toHaveText("Nothing waiting to upload");
+        await page.getByTestId("gist-health-history").click();
+        await expect(sync(page, "history").locator("li").first()).toBeVisible();
+      });
+
+      test(`keeps offline edits across a reload and uploads them in ${theme} theme`, async ({ page, context }, testInfo) => {
+        const gists = new FakeGists();
+        gists.put({ decisions: [{ repo: "acme/engine", status: "keep", decidedAt: T1, note: "Start", tags: [] }] });
+        await page.clock.install({ time: new Date("2026-07-01T12:00:00Z") });
+        await openSettings(page, gists, {
+          gistId: GIST_ID, decisions: kept("acme/engine", "Start"), locale: "en", theme, llmKey: "",
+        });
+        await page.getByTestId("gist-auto-sync-switch").check();
+        const status = page.getByTestId("gist-auto-status");
+        await expect(status).toHaveAttribute("data-phase", "synced");
+
+        await context.setOffline(true);
+        await page.getByTestId(device.touch ? "nav-library-mobile" : "nav-library").click();
+        await page.locator('.library-row[data-repo="acme/engine"] .library-row-name').click();
+        const drawer = page.getByTestId("triage-drawer");
+        await drawer.getByTestId("drawer-notes").locator("textarea").fill("Written offline");
+        await page.keyboard.press("Escape");
+        await expect(drawer).toHaveCount(0);
+        const settings = device.touch ? "nav-settings-mobile" : "nav-settings";
+        await page.getByTestId(settings).click();
+        const pending = page.getByTestId("gist-health-pending");
+        await expect(pending).toHaveText("Changes waiting: 1");
+        await expect(status).toHaveAttribute("data-phase", "offline_pending");
+        const stored = await page.evaluate(() => localStorage.getItem("asterism:gist-sync-queue"));
+        expect(stored).not.toContain("Written offline");
+        expect(stored).not.toContain("acme/engine");
+
+        // Back online, but GitHub is failing: the app is closed before anything got through.
+        gists.refuse = () => 503;
+        await context.setOffline(false);
+        await page.clock.runFor(10_000);
+        await page.reload();
+        await page.getByTestId(settings).click();
+        await expect(pending).toHaveText("Changes waiting: 1");
+        const health = page.getByTestId("gist-health");
+        await health.scrollIntoViewIfNeeded();
+        expect(await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        )).toBe(0);
+        await health.screenshot({ path: testInfo.outputPath("health.png"), animations: "disabled" });
+
+        gists.refuse = null;
+        await page.getByTestId("gist-health-retry").click();
+        await page.clock.runFor(10_000);
+        await expect.poll(() => gists.payload.decisions[0].note).toBe("Written offline");
+        await expect(pending).toHaveText("Nothing waiting to upload");
+        await page.getByTestId("gist-health-history").click();
+        await expect(sync(page, "history").locator('li[data-outcome="pushed"]')).not.toHaveCount(0);
+        await expectFits(page, `catch-up history ${theme}`);
+      });
+    }
+
     test("creates a private gist here and merges it on a second device", async ({
       page,
       browser,

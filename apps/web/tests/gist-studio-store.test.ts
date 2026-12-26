@@ -60,6 +60,7 @@ const { readReadingQueue, writeReadingQueue, MAX_READING_QUEUE_ITEMS } = await i
   "../src/lib/readingQueue"
 );
 const { readSmartCollections, writeSmartCollections } = await import("../src/lib/smartCollectionStorage");
+const { noteGistPending, readGistSyncJournal } = await import("../src/store/gistSyncJournal");
 type Preview = Extract<Awaited<ReturnType<typeof previewGist>>, { gistId: string }>;
 type Mode = "merge" | "push" | "pull";
 
@@ -190,6 +191,7 @@ async function on<T>(device: Device, work: (tools: Tools) => Promise<T>): Promis
     auto: (options) => during(() => syncGistAutomatically({
       gistId: GIST_ID,
       push: false,
+      trigger: "foreground",
       isCurrent: () => true,
       canPush: () => true,
       onCheck: () => {},
@@ -719,5 +721,124 @@ describe("unlink", () => {
       expect(readReadingQueue()).toHaveLength(1);
     });
     expect(noteOf(a, "a/a")).toBe("mine");
+  });
+});
+
+describe("conflicts decided one by one", () => {
+  /** Both devices edit the note, tags, list name and a preference after their last sync. */
+  async function diverged() {
+    const list = (name: string) => [{ id: "c1", name, repoFullNames: ["a/a"], createdAt: T1, updatedAt: T1 }];
+    const { a, b } = await pair(live({ decisions: kept("a/a", "base", T1, ["base"]), starCollections: list("Base") }), {
+      preferences: { "appearance.accent": "ink" },
+    });
+    const edit = (
+      device: Device, note: string, tag: string, name: string, accent: "rose" | "cobalt", at: string,
+    ) => {
+      device.state = { ...device.state, decisions: kept("a/a", note, at, [tag]), starCollections: list(name) };
+      device.preferences = { "appearance.accent": accent };
+    };
+    edit(a, "from A", "tag-a", "List A", "rose", T2);
+    await on(a, async (t) => {
+      expect(await t.sync("push", true)).toMatchObject({ ok: true });
+    });
+    edit(b, "from B", "tag-b", "List B", "cobalt", "2026-01-03T00:00:00.000Z");
+    return { a, b };
+  }
+  const run = async (device: Device, choice: "both" | "local" | "remote") =>
+    on(device, async (t) => {
+      const shown = await t.preview();
+      expect(shown.conflicts.map((row) => row.section)).toEqual(["notes", "tags", "collections", "preferences"]);
+      const choices = Object.fromEntries(shown.conflicts.map((row) => [`${row.section}\n${row.key}`, choice]));
+      const access = {
+        read: () => device.preferences,
+        apply: (changes: PreferenceSnapshot) => ((device.preferences = { ...device.preferences, ...changes }), true),
+      };
+      let result;
+      await act(async () => {
+        result = await syncGist({ preview: shown, mode: "merge", acknowledged: true, choices }, access);
+      });
+      return result;
+    });
+  const look = () => ({
+    note: remote().decisions[0].note,
+    tags: remote().decisions[0].tags,
+    list: remote().collections[0].name,
+    accent: remote().preferences?.["appearance.accent"],
+  });
+
+  it("keeps both by default", async () => {
+    const { b } = await diverged();
+    expect(await run(b, "both")).toMatchObject({ ok: true });
+    expect(look().note).toContain("from A");
+    expect(look().note).toContain("from B");
+    expect(look().tags).toEqual(["tag-a", "tag-b"]);
+  });
+
+  it.each([
+    ["local", { note: "from B", tags: ["tag-b"], list: "List B", accent: "cobalt" }],
+    ["remote", { note: "from A", tags: ["tag-a"], list: "List A", accent: "rose" }],
+  ] as const)("keeps the %s side only, here, in the gist and on the other device", async (choice, expected) => {
+    const { a, b } = await diverged();
+    expect(await run(b, choice)).toMatchObject({ ok: true });
+    expect(look()).toEqual(expected);
+    expect(noteOf(b, "a/a")).toBe(expected.note);
+    expect(b.state.decisions["a/a"].tags).toEqual(expected.tags);
+    expect(b.state.starCollections![0].name).toBe(expected.list);
+    expect(b.preferences["appearance.accent"]).toBe(expected.accent);
+    await on(a, async (t) => {
+      expect(await t.sync("merge", true)).toMatchObject({ ok: true });
+    });
+    // The tag that was not kept does not come back from the device that still had it.
+    expect(look().tags).toEqual(expected.tags);
+  });
+
+  it("does nothing when the gist changed after the choice", async () => {
+    const { a, b } = await diverged();
+    const before = b.state.decisions;
+    await on(b, async (t) => {
+      const shown = await t.preview();
+      gist.content = JSON.stringify({ ...remote(), updatedAt: T2, device: "other" , decisions: [] });
+      requests = [];
+      const choices = { "notes\na/a": "remote" as const };
+      expect(await syncGist({ preview: shown, mode: "merge", acknowledged: true, choices }))
+        .toMatchObject({ ok: false, code: "outdated" });
+    });
+    expect(gistCalls()).toEqual(["GET"]);
+    expect(b.state.decisions).toEqual(before);
+    expect(noteOf(a, "a/a")).toBe("from A");
+  });
+});
+
+describe("sync journal", () => {
+  it("keeps the queue across a restart, logs manual syncs and forgets all on unlink", async () => {
+    const { a } = await pair(live({ decisions: kept("a/a", "x") }));
+    await on(a, async (t) => {
+      noteGistPending(GIST_ID, [{ section: "notes", key: "a/a" }]);
+      rememberGistAutoPending(GIST_ID);
+      expect(t.app().state.config.gistSync?.gistId).toBe(GIST_ID);
+    });
+    await on(a, async (t) => {
+      expect(readGistSyncJournal().queue?.keys).toHaveLength(1);
+      expect(await t.sync("merge", true)).toMatchObject({ ok: true });
+      expect(readGistSyncJournal().queue).toBeNull();
+      expect(readGistSyncJournal().history[0]).toMatchObject({ trigger: "manual" });
+      await t.unlink();
+      expect(readGistSyncJournal()).toEqual({ queue: null, history: [] });
+    });
+  });
+
+  it("logs a refused automatic check without the token", async () => {
+    const { a } = await pair(live());
+    a.state = { ...a.state, config: { ...a.state.config, autoGistSync: true, gistSync: {
+      ...a.state.config.gistSync!, writeVerified: true,
+    } } };
+    respond = (req) => (req.url.includes("/gists") ? reply(401, { message: TOKEN }) : reply(200, []));
+    await on(a, async (t) => {
+      expect(await t.auto()).toEqual({ ok: false, code: "gist_sync.unauthorized" });
+      expect(readGistSyncJournal().history[0]).toMatchObject({
+        trigger: "foreground", outcome: "attention", reason: "gist_sync.unauthorized",
+      });
+    });
+    expect(a.storage["asterism:gist-sync-history"]).not.toContain(TOKEN);
   });
 });

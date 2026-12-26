@@ -96,31 +96,68 @@ describe("automatic Gist scheduling", () => {
     expect(sync.mock.calls[1][0].isCurrent()).toBe(false);
   });
 
-  it("backs off transient failures, then pauses until an explicit retry", async () => {
+  it("backs off transient failures on a timer, then pauses until it is woken or retried", async () => {
     const { scheduler, sync, publish } = harness();
     sync.mockImplementation(async (attempt) => {
       attempt.onCheck();
       return { ok: false, code: "gist_sync.network_error" };
     });
     scheduler.wake(true);
-    await advance(60_000);
-    expect(sync).toHaveBeenCalledTimes(1);
+    await advance(1);
     expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ phase: "offline_pending" }));
-    for (let attempt = 0; attempt < 2; attempt++) {
-      scheduler.wake();
-      await advance(30_001);
+    // 30 s, 1 min, 2 min, 4 min, 8 min and 15 min, each no earlier than that.
+    for (const [index, delay] of [30_000, 60_000, 120_000, 240_000, 480_000, 900_000].entries()) {
+      await advance(delay - 10);
+      expect(sync).toHaveBeenCalledTimes(index + 1);
+      await advance(10);
+      expect(sync).toHaveBeenCalledTimes(index + 2);
+      expect(sync.mock.calls[index + 1][0].trigger).toBe("offline");
     }
     expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({
       phase: "paused_attention", error: "gist_sync.network_error",
     }));
-    scheduler.wake(true);
     scheduler.edit();
-    await advance(60_000);
-    expect(sync).toHaveBeenCalledTimes(3);
+    await advance(3_600_000);
+    expect(sync).toHaveBeenCalledTimes(7);
     sync.mockImplementation(async (attempt) => success(attempt));
-    scheduler.retry();
+    scheduler.wake(true, "offline");
     await advance(1);
-    expect(sync).toHaveBeenCalledTimes(4);
+    expect(sync).toHaveBeenCalledTimes(8);
     expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ phase: "synced" }));
+  });
+
+  it.each(["gist_sync.unauthorized", "gist_sync.missing_scope", "gist_sync.public_gist"] as const)(
+    "never retries %s by itself, on reconnect or on return",
+    async (code) => {
+      const { scheduler, sync } = harness(true, true);
+      sync.mockImplementation(async (attempt) => {
+        attempt.onCheck();
+        return { ok: false, code };
+      });
+      scheduler.wake(true, "startup");
+      await advance(1);
+      await advance(3_600_000);
+      scheduler.wake(true, "offline");
+      scheduler.wake();
+      await advance(3_600_000);
+      expect(sync).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("replays work left from before a restart, and reports each failed retry", async () => {
+    const retrying = vi.fn();
+    const sync = vi.fn<Options["sync"]>(async (attempt) => success(attempt));
+    sync.mockImplementationOnce(async () => ({ ok: false, code: "gist_sync.network_error" }));
+    const remember = vi.fn<Options["remember"]>();
+    const scheduler = createGistAutoScheduler({
+      sync, remember, retrying, publish: () => {}, online: () => true, dirty: true, attempts: 2,
+    });
+    scheduler.wake(true, "startup");
+    await advance(8_001);
+    expect(retrying).toHaveBeenCalledWith(3, "gist_sync.network_error");
+    await advance(120_000);
+    expect(sync.mock.calls.at(-1)![0]).toMatchObject({ push: true, trigger: "offline" });
+    expect(remember).toHaveBeenLastCalledWith(false);
+    scheduler.stop();
   });
 });

@@ -195,6 +195,14 @@ const READERS: Record<GistSyncSection, (payload: GistSyncPayload) => Rows> = {
     tableOf(Object.entries(payload.preferences ?? {}), ([key, value]) => ({ key, label: key, value })),
 };
 
+/** Keys, labels and content versions of one section, as the comparison reads them. */
+export function gistSyncRowVersions(
+  payload: GistSyncPayload,
+  section: GistSyncSection,
+): ReadonlyMap<string, { label: string; version: string }> {
+  return READERS[section](payload);
+}
+
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
