@@ -364,7 +364,7 @@ const SENSITIVE_CREDENTIAL_KEYS: &[&str] = &[
     "webhooksecret",
 ];
 
-fn is_sensitive_key(key: &str) -> bool {
+pub(crate) fn is_sensitive_key(key: &str) -> bool {
     let normalized: String = key
         .chars()
         .filter(|c| *c != '_' && *c != '-')

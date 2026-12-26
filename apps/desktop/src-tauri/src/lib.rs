@@ -41,6 +41,7 @@ pub mod badge;
 pub mod compaction;
 pub mod diagnostics;
 pub mod export_folder;
+mod sync_folder;
 pub mod follow_config;
 pub mod graphql_allowlist;
 pub mod http;
@@ -522,6 +523,10 @@ pub fn run() {
             diagnostics::get_storage_health,
             vault_export::export_markdown_vault,
             export_folder::open_export_folder,
+            sync_folder::get_sync_folder_status,
+            sync_folder::configure_sync_folder,
+            sync_folder::read_sync_folder,
+            sync_folder::write_sync_folder,
             diagnostics::export_diagnostics_report,
             secret_get,
             secret_set,
@@ -684,7 +689,7 @@ mod tests {
             capability["permissions"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
         let mut expected: Vec<String> =
             declared_commands().iter().map(|name| format!("allow-{}", name.replace('_', "-"))).collect();
-        assert_eq!(expected.len(), 29, "update the command lists in the documentation too");
+        assert_eq!(expected.len(), 33, "update the command lists in the documentation too");
         expected.extend(["core:event:allow-listen", "core:event:allow-unlisten"].map(String::from));
         granted.sort_unstable();
         expected.sort_unstable();
@@ -699,7 +704,7 @@ mod tests {
             ("README.md", include_str!("../../README.md")),
         ];
         for (file, text) in docs {
-            assert!(text.contains("29 native commands"), "{file}");
+            assert!(text.contains("33 native commands"), "{file}");
             for name in declared_commands() {
                 assert!(text.contains(&format!("`{name}")), "{file} does not mention {name}");
             }

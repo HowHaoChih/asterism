@@ -1,0 +1,145 @@
+import { sameGistSyncContent, scanForSecrets, validateGistSyncPayload, type GistSyncPayload } from "@asterism/core";
+import { flushSync } from "react-dom";
+import { isTauriRuntime, loadTauriInvoke } from "../adapters/tauri";
+import type { SyncFolderCopy } from "../views/settings/SyncFolderSection";
+import { flushAutosave } from "../store/backupRestoreFlow";
+import { getGistStudioAccess } from "../store/gistStudioAccess";
+import type { GistPreferenceAccess } from "../store/gistStudio";
+
+export interface SyncFolderStatus {
+  path: string | null;
+  automatic: boolean;
+  exists: boolean;
+  file: { bytes: number; modifiedAt: number | null } | null;
+  conflicts: number;
+  pendingConflicts: number;
+  syncedAt: number | null;
+  problem: string | null;
+}
+
+type Change = { action: "bind"; path: string } | { action: "clear" } | { action: "automatic"; enabled: boolean };
+
+interface Snapshot {
+  revision: string;
+  main: string | null;
+  conflicts: string[];
+  base: unknown;
+}
+
+interface FolderView {
+  status?: SyncFolderStatus;
+  busy: boolean;
+  error?: keyof SyncFolderCopy;
+  synced?: number;
+}
+
+const ERROR_COPY = new Map<string, keyof SyncFolderCopy>([
+  ["sync_folder_invalid_path", "invalidPath"],
+  ["sync_folder_missing", "missing"],
+  ["sync_folder_invalid_file", "invalidFile"],
+  ["sync_folder_sensitive", "sensitive"],
+  ["sync_folder_too_large", "tooLarge"],
+  ["sync_folder_changed", "changed"],
+  ["sync_folder_review", "review"],
+]);
+
+export function syncFolderError(error: unknown): keyof SyncFolderCopy {
+  return ERROR_COPY.get(error instanceof Error ? error.message : String(error)) ?? "error";
+}
+
+let view: FolderView = { busy: false };
+let preferences: GistPreferenceAccess | undefined;
+let active: Promise<void> | undefined;
+const listeners = new Set<() => void>();
+
+export const readSyncFolderView = () => view;
+export function subscribeSyncFolder(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+function publish(patch: Partial<FolderView>): void {
+  view = { ...view, ...patch };
+  for (const listener of listeners) listener();
+}
+
+export function connectSyncFolder(access: GistPreferenceAccess): () => void {
+  preferences = access;
+  return () => { if (preferences === access) preferences = undefined; };
+}
+
+function run(task: () => Promise<void>): Promise<void> {
+  if (!isTauriRuntime()) return Promise.resolve();
+  if (active) return active;
+  active = Promise.resolve().then(task).catch((error: unknown) => {
+    publish({ error: syncFolderError(error) });
+  }).finally(() => {
+    active = undefined;
+    publish({ busy: false });
+  });
+  publish({ busy: true, error: undefined, synced: undefined });
+  return active;
+}
+
+export function refreshSyncFolder(): Promise<void> {
+  return run(async () => {
+    const invoke = await loadTauriInvoke();
+    publish({ status: await invoke<SyncFolderStatus>("get_sync_folder_status") });
+  });
+}
+
+export function configureSyncFolder(change: Change): Promise<void> {
+  return run(async () => {
+    const invoke = await loadTauriInvoke();
+    publish({ status: await invoke<SyncFolderStatus>("configure_sync_folder", { change }) });
+  });
+}
+
+function validate(raw: unknown): GistSyncPayload {
+  if (scanForSecrets(raw).length > 0) throw new Error("sync_folder_sensitive");
+  const clean = validateGistSyncPayload(raw);
+  if (!clean.ok || !clean.payload) throw new Error("sync_folder_invalid_file");
+  return clean.payload;
+}
+
+export function syncFolder(automatic = false): Promise<void> {
+  return run(async () => {
+    const access = getGistStudioAccess();
+    const prefs = preferences;
+    if (!access || !prefs || !view.status?.path) throw new Error("sync_folder_missing");
+    const generation = access.getGeneration();
+    const current = () => access === getGistStudioAccess() && generation === access.getGeneration() && prefs === preferences;
+    const [invoke, { planSyncFolder }, { writeLocalLists }] = await Promise.all([
+      loadTauriInvoke(), import("./syncFolderMerge"), import("../store/gistCompanions"),
+    ]);
+    const snapshot = await invoke<Snapshot>("read_sync_folder", { includeConflicts: true });
+    if (!current()) return;
+    const main = snapshot.main === null ? undefined : validate(JSON.parse(snapshot.main));
+    const copies = snapshot.conflicts.map((content) => validate(JSON.parse(content)));
+    const base = snapshot.base == null ? undefined : validate(snapshot.base);
+    const files = main ? [main, ...copies] : copies;
+    const state = access.getState();
+    const plan = planSyncFolder(state, files, base, prefs.read(), automatic, new Date().toISOString());
+    if (!plan) throw new Error("sync_folder_review");
+    if (scanForSecrets(plan.upload).length > 0) throw new Error("sync_folder_sensitive");
+    // Store the merge locally first, so a failed/stale file write cannot take away imported edits.
+    if (plan.next !== state) {
+      flushSync(() => access.setState((previous) => previous === state ? plan.next : previous));
+      if (access.getState() !== plan.next) throw new Error("sync_folder_changed");
+    }
+    let stored = true;
+    flushSync(() => {
+      stored = writeLocalLists(plan.lists);
+      if (Object.keys(plan.preferences).length > 0) stored = prefs.apply(plan.preferences) && stored;
+    });
+    if (!stored) throw new Error("sync_folder_io");
+    if (!await flushAutosave(true)) throw new Error("sync_folder_io");
+    if (!current()) return;
+    const keepMain = main !== undefined && sameGistSyncContent(main, plan.upload) &&
+      JSON.stringify(main.smartLists) === JSON.stringify(plan.upload.smartLists);
+    const status = await invoke<SyncFolderStatus>("write_sync_folder", {
+      expected: snapshot.revision, content: JSON.stringify(plan.upload), keepMain, mergeConflicts: true,
+    });
+    publish({ status, synced: copies.length });
+  });
+}

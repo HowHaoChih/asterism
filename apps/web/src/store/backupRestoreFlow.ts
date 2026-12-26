@@ -7,7 +7,7 @@ import type { SupportedLocale } from "@asterism/core";
 
 interface Autosave {
   /** Writes pending changes now. */
-  flush: () => Promise<void>;
+  flush: (ensureDurable?: boolean) => Promise<boolean | void>;
   /** Saves nothing more until the page is loaded again. */
   stop: () => void;
 }
@@ -25,8 +25,8 @@ export function registerAutosave(next: Autosave): () => void {
 }
 
 /** Writes pending changes, so that a snapshot holds what the reader sees. */
-export async function flushAutosave(): Promise<void> {
-  await autosave?.flush();
+export async function flushAutosave(ensureDurable = false): Promise<boolean> {
+  return (await autosave?.flush(ensureDurable)) ?? false;
 }
 
 /** Loads the restored state. The page confirms the restore once it is back. */

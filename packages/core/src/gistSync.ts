@@ -1201,6 +1201,11 @@ const repoKeyOf = (row: { repo: string }) => row.repo.toLowerCase();
 const loginKeyOf = (row: { login: string }) => row.login.toLowerCase();
 const idOf = (row: { id: string }) => row.id;
 
+/** Preserves legacy smart lists when merging replicas, including clients with no smart-list UI. */
+export function mergeGistSmartLists(local: GistSyncSmartList[], remote: GistSyncSmartList[]): GistSyncSmartList[] {
+  return [...mergeRows(local, remote, idOf, newestRow).values()].sort(byId);
+}
+
 function countAdded<T>(
   local: readonly T[] | undefined,
   merged: ReadonlyMap<string, T>,
@@ -1580,12 +1585,8 @@ export function mergeGistSyncPayload(
     repoKeyOf,
     newestRow,
   );
-  const smartLists = mergeRows(
-    localPayload.smartLists,
-    remotePayload.smartLists,
-    idOf,
-    newestRow,
-  );
+  const smartLists = mergeGistSmartLists(localPayload.smartLists, remotePayload.smartLists);
+  const knownSmartLists = new Set((localPayload.smartLists ?? []).map(idOf));
 
   const savedViewRows = mergeRows(
     localPayload.savedViews,
@@ -1641,7 +1642,7 @@ export function mergeGistSyncPayload(
     },
     collections: [...collections.values()].sort(byId),
     usageStatus: [...usageStatus.values()].sort(byRepoName),
-    smartLists: [...smartLists.values()].sort(byId),
+    smartLists,
   };
   if (localPayload.savedViews || remotePayload.savedViews) payload.savedViews = savedViews;
   if (localPayload.starHistory || remotePayload.starHistory) {
@@ -1679,7 +1680,7 @@ export function mergeGistSyncPayload(
       addedTastemakers: countAdded(localPayload.tastemakers, tastemakers, loginKeyOf),
       updatedDecisions,
       addedCollections: countAdded(localPayload.collections, collections, idOf),
-      addedSmartLists: countAdded(localPayload.smartLists, smartLists, idOf),
+      addedSmartLists: smartLists.filter((list) => !knownSmartLists.has(idOf(list))).length,
       addedAnnotations: countAdded(localPayload.decisionAnnotations, annotations, repoKeyOf),
       addedSavedViews: savedViews.filter((view) => !knownViews.has(view.id)).length,
     },

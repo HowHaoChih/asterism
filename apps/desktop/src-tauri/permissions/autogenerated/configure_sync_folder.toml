@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-configure-sync-folder"
+description = "Enables the configure_sync_folder command without any pre-configured scope."
+commands.allow = ["configure_sync_folder"]
+
+[[permission]]
+identifier = "deny-configure-sync-folder"
+description = "Denies the configure_sync_folder command without any pre-configured scope."
+commands.deny = ["configure_sync_folder"]
