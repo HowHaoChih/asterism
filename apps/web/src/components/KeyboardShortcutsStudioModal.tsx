@@ -409,6 +409,19 @@ const SEEDS: readonly ShortcutSeed[] = [
     },
   },
   {
+    id: "a11y-font-size",
+    category: "accessibility",
+    keysMac: ["⌥", "= / - / 0"],
+    keysOther: ["Alt", "= / - / 0"],
+    copy: {
+      "zh-TW": { label: "調整字體大小", description: "放大、縮小或重設全站字體大小" },
+      "zh-CN": { label: "调整字体大小", description: "放大、缩小或重置全站字体大小" },
+      en: { label: "Font size", description: "Make text larger or smaller, or reset it" },
+      ja: { label: "文字サイズ", description: "文字を大きく・小さくする、またはリセット" },
+      ko: { label: "글자 크기", description: "글자를 키우거나 줄이거나 초기화" },
+    },
+  },
+  {
     id: "triage-keep",
     category: "triage",
     keysMac: ["S"],

@@ -16,6 +16,7 @@ export const MESSAGES_EN: MessageDict = {
   "app.undo": "Undo",
   "app.dismissNotification": "Dismiss notification",
   "app.switchViewShortcut": "Switch between Explore, Library, People and Settings",
+  "app.fontSizeShortcut": "Font size: larger, smaller, reset",
 
   "shortcuts.title": "Keyboard Shortcuts",
   "shortcuts.openDrawer": "Open deep brief drawer",

@@ -206,7 +206,7 @@ describe("applyAppearancePreferences", () => {
   it.each(THEMES)("writes attributes and the %s accent variables", (theme) => {
     const root = document.createElement("div");
     applyAppearancePreferences(CUSTOM, root, theme);
-    expect(root.dataset).toMatchObject({ accent: "rose", fontScale: "comfortable", motion: "reduce" });
+    expect(root.dataset).toMatchObject({ accent: "rose", fontSize: "comfortable", motion: "reduce" });
     const tokens = ACCENT_PALETTES.rose[theme];
     const read = (name: string) => root.style.getPropertyValue(name);
     expect(read("--accent")).toBe(tokens.accent);
@@ -226,7 +226,7 @@ describe("applyAppearancePreferences", () => {
       expect(html.getAttribute("data-accent")).toBe("rose");
       expect(html.style.getPropertyValue("--accent")).toBe(ACCENT_PALETTES.rose.light.accent);
     } finally {
-      for (const name of ["data-theme", "data-accent", "data-font-scale", "data-motion", "style"]) {
+      for (const name of ["data-theme", "data-accent", "data-font-size", "data-motion", "style"]) {
         html.removeAttribute(name);
       }
     }
@@ -270,7 +270,7 @@ describe("applyAppearancePreferences", () => {
     const root = document.createElement("div");
     const hostile = { accent: "__proto__", fontScale: "9;color:red", motion: "x" };
     applyAppearancePreferences(hostile as unknown as AppearancePreferences, root, "dark");
-    expect(root.dataset).toMatchObject({ accent: "ink", fontScale: "default", motion: "system" });
+    expect(root.dataset).toMatchObject({ accent: "ink", fontSize: "default", motion: "system" });
     expect(root.style.getPropertyValue("--accent")).toBe("");
   });
 
@@ -305,7 +305,7 @@ const radio = (name: string) => screen.getByRole("radio", { name });
 describe("AppearanceStudioPanel", () => {
   it("has three named groups, each with one checked radio and one tab stop", () => {
     setup();
-    for (const [name, count] of [[EN.accent, 5], [EN.fontScale, 3], [EN.motion, 2]] as const) {
+    for (const [name, count] of [[EN.accent, 5], [EN.fontScale, 4], [EN.motion, 2]] as const) {
       const radios = within(screen.getByRole("radiogroup", { name })).getAllByRole("radio");
       expect(radios).toHaveLength(count);
       expect(radios.filter((el) => el.getAttribute("aria-checked") === "true")).toHaveLength(1);
@@ -353,7 +353,7 @@ describe("AppearanceStudioPanel", () => {
       "comfortable",
       "default",
       "compact",
-      "comfortable",
+      "large",
     ]);
   });
 

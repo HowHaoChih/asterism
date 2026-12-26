@@ -139,7 +139,7 @@ export function SimilarStarredList({
                   <span className="shrink-0">{t(locale, "drawer.similar.weak")}</span>
                 )}
                 {/* A concept that does not fit wraps out of sight instead of being cut in half. */}
-                <span className="flex h-[18px] min-w-0 flex-1 flex-wrap gap-x-1.5 overflow-hidden">
+                <span className="flex h-[calc(18px*var(--font-scale,1))] min-w-0 flex-1 flex-wrap gap-x-1.5 overflow-hidden">
                   {sharedConcepts.slice(0, MAX_SHARED_CONCEPTS).map((concept) => (
                     <span
                       key={concept}

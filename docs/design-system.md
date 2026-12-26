@@ -195,7 +195,7 @@ Each tab strip draws one `2px` underline, tied to the selected tab with CSS anch
   - `.count-flash`, `.count-tick` and `.sync-pop` play once per mount. Change the element's `key` to play one again.
   - Overlays enter with keyframes: drawer `320ms`, dialog `200ms`, toast `240ms`. The drawer settles without overshoot, since a bounce would open a gap at the screen edge.
   - `prefers-reduced-motion` and `prefers-reduced-transparency` are both honoured. "Reduce motion" in Settings sets `data-motion="reduce"` on the root and does the same for CSS and `prefersReducedMotion()`.
-- **Appearance preferences (`lib/appearancePreferences.ts`):** ink is the default and adds no inline style, so `app.css` stays in charge. Amber, cobalt, emerald and rose replace only the `--accent` family. Reading size sets `--font-scale`; the build multiplies every pixel `font-size` in the CSS by it (`src/build/fontScale.ts`), while inline sizes on compact controls and all spacing keep theirs.
+- **Appearance preferences (`lib/appearancePreferences.ts`):** ink is the default and adds no inline style, so `app.css` stays in charge. Amber, cobalt, emerald and rose replace only the `--accent` family. Font size (four steps, `data-font-size` on `<html>`, set by `index.html` before the first paint) sets `--font-scale`; the build multiplies every pixel `font-size` and Tailwind text size in the CSS and every literal inline `fontSize` by it (`src/build/fontScale.ts`), while SVG chart labels and all spacing keep theirs. Line heights are unitless, so they grow with the text.
 
 ### 5.3 Section indexes, folding and touch
 

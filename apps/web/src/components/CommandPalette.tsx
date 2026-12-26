@@ -20,6 +20,7 @@ import {
   Plus,
   Star,
   Target,
+  TextAa,
   Users,
   UsersThree,
   X,
@@ -51,6 +52,7 @@ import {
   SINCE_LAST_VISIT_LABEL,
   WEEKLY_REVIEW_LABEL,
 } from "../lib/curationLabels";
+import { FONT_SIZE_COPY, fontScalePercent, type FontScalePreset } from "../lib/appearancePreferences";
 import { formatStars, languageColor } from "../lib/format";
 import { ghostExit } from "../lib/motion";
 import { highlightRanges, rankByAbbreviation } from "../lib/paletteFuzzy";
@@ -82,7 +84,10 @@ export type PaletteActionId =
   | "since-last-visit"
   | "weekly-review"
   | "starter-packs"
-  | "focus-reading";
+  | "focus-reading"
+  | FontActionId;
+
+export type FontActionId = `font:${"larger" | "smaller" | "reset" | FontScalePreset}`;
 
 export interface PaletteAction {
   id: PaletteActionId;
@@ -389,6 +394,8 @@ export function viewShortcutAction(
 }
 
 function actionShortcutLabel(id: PaletteActionId): string | null {
+  const key = FONT_SHORTCUT_KEYS[id];
+  if (key) return isApplePlatform() ? `⌥${key}` : `Alt ${key}`;
   const position = (VIEW_ACTIONS as readonly string[]).indexOf(id) + 1;
   return position === 0 ? null : viewShortcutLabel(position);
 }
@@ -421,7 +428,7 @@ type CopyKey =
   | "skipped"
   | "move"
   | "run"
-  | Exclude<PaletteActionId, `view:${string}`>;
+  | Exclude<PaletteActionId, `view:${string}` | FontActionId>;
 
 const COPY: Record<SupportedLocale, Record<CopyKey, string>> = {
   en: {
@@ -600,6 +607,13 @@ const ACTION_ICONS: Record<PaletteActionId, typeof Compass> = {
   "view:settings": GearSix,
   theme: Moon,
   shortcuts: Keyboard,
+  "font:larger": TextAa,
+  "font:smaller": TextAa,
+  "font:reset": TextAa,
+  "font:compact": TextAa,
+  "font:default": TextAa,
+  "font:comfortable": TextAa,
+  "font:large": TextAa,
   zen: CardsThree,
   passport: IdentificationCard,
   pack: Package,
@@ -616,6 +630,23 @@ const ACTION_ICONS: Record<PaletteActionId, typeof Compass> = {
 };
 
 const ACTION_IDS = Object.keys(ACTION_ICONS) as PaletteActionId[];
+
+function isFontAction(id: PaletteActionId): id is FontActionId {
+  return id.startsWith("font:");
+}
+
+function fontActionLabel(id: FontActionId, locale: SupportedLocale): string {
+  const copy = FONT_SIZE_COPY[locale] ?? FONT_SIZE_COPY.en;
+  const what = id.slice("font:".length) as "larger" | "smaller" | "reset" | FontScalePreset;
+  if (what === "larger" || what === "smaller" || what === "reset") return copy[what];
+  return `${copy.title}: ${copy.names[what]} (${fontScalePercent(what)})`;
+}
+
+const FONT_SHORTCUT_KEYS: Partial<Record<PaletteActionId, string>> = {
+  "font:larger": "=",
+  "font:smaller": "-",
+  "font:reset": "0",
+};
 
 function isViewAction(id: PaletteActionId): id is (typeof VIEW_ACTIONS)[number] {
   return id.startsWith("view:");
@@ -647,6 +678,13 @@ const VIEW_ALIASES: Partial<Record<PaletteActionId, string>> = {
 export function paletteActions(locale: SupportedLocale): PaletteAction[] {
   const copy = COPY[locale] ?? COPY.en;
   return ACTION_IDS.map((id) => {
+    if (isFontAction(id)) {
+      return {
+        id,
+        label: fontActionLabel(id, locale),
+        keywords: `font text size zoom 字體 字体 字級 文字 글자 ${fontActionLabel(id, "en")}`,
+      };
+    }
     if (!isViewAction(id)) {
       return {
         id,
@@ -924,6 +962,8 @@ export function CommandPalette({
       ? "actions"
       : isViewAction(id)
         ? "views"
+        : isFontAction(id)
+          ? "font"
         : READ_ACTIONS.has(id)
           ? "read"
           : DISCOVER_ACTIONS.has(id)
@@ -947,6 +987,7 @@ export function CommandPalette({
     actionGroup("views", copy.views),
     actionGroup("read", strings.read),
     actionGroup("discover", strings.discover),
+    actionGroup("font", (FONT_SIZE_COPY[locale] ?? FONT_SIZE_COPY.en).title),
     {
       id: "repos",
       label: searching ? copy.repos : copy.popular,

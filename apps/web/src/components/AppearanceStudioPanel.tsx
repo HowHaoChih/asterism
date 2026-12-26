@@ -7,6 +7,7 @@ import {
   DEFAULT_APPEARANCE_PREFERENCES,
   FONT_SCALE_ORDER,
   FONT_SCALE_VALUES,
+  FONT_SIZE_COPY,
   MOTION_ORDER,
   accentCssVariables,
   normalizeAppearancePreferences,
@@ -59,11 +60,11 @@ export interface AppearanceStudioCopy {
 export const APPEARANCE_STUDIO_COPY: Record<SupportedLocale, AppearanceStudioCopy> = {
   "zh-TW": {
     title: "外觀",
-    description: "選擇強調色、閱讀字級與動態效果。",
+    description: "選擇強調色、字體大小與動態效果。",
     accent: "強調色",
     accents: { ink: "靜謐墨色", amber: "琥珀天文台", cobalt: "深空鈷藍", emerald: "森系翠綠", rose: "編輯部玫瑰" },
-    fontScale: "閱讀字級",
-    fontScales: { compact: "緊湊", default: "標準", comfortable: "舒適" },
+    fontScale: FONT_SIZE_COPY["zh-TW"].title,
+    fontScales: FONT_SIZE_COPY["zh-TW"].names,
     motion: "動態效果",
     motions: { system: "跟隨系統", reduce: "降低動態" },
     motionHint: "「降低動態」會關閉介面的轉場效果。",
@@ -78,11 +79,11 @@ export const APPEARANCE_STUDIO_COPY: Record<SupportedLocale, AppearanceStudioCop
   },
   "zh-CN": {
     title: "外观",
-    description: "选择强调色、阅读字号与动态效果。",
+    description: "选择强调色、字体大小与动态效果。",
     accent: "强调色",
     accents: { ink: "静谧墨色", amber: "琥珀天文台", cobalt: "深空钴蓝", emerald: "森系翠绿", rose: "编辑部玫瑰" },
-    fontScale: "阅读字号",
-    fontScales: { compact: "紧凑", default: "标准", comfortable: "舒适" },
+    fontScale: FONT_SIZE_COPY["zh-CN"].title,
+    fontScales: FONT_SIZE_COPY["zh-CN"].names,
     motion: "动态效果",
     motions: { system: "跟随系统", reduce: "减少动态" },
     motionHint: "“减少动态”会关闭界面的过渡效果。",
@@ -97,7 +98,7 @@ export const APPEARANCE_STUDIO_COPY: Record<SupportedLocale, AppearanceStudioCop
   },
   en: {
     title: "Appearance",
-    description: "Choose an accent colour, a reading size and how much moves.",
+    description: "Choose an accent colour, a font size and how much moves.",
     accent: "Accent colour",
     accents: {
       ink: "Quiet ink",
@@ -106,8 +107,8 @@ export const APPEARANCE_STUDIO_COPY: Record<SupportedLocale, AppearanceStudioCop
       emerald: "Forest emerald",
       rose: "Editorial rose",
     },
-    fontScale: "Reading size",
-    fontScales: { compact: "Compact", default: "Default", comfortable: "Comfortable" },
+    fontScale: FONT_SIZE_COPY["en"].title,
+    fontScales: FONT_SIZE_COPY["en"].names,
     motion: "Motion",
     motions: { system: "Match system", reduce: "Reduce motion" },
     motionHint: "Reduce motion turns off interface transitions.",
@@ -131,8 +132,8 @@ export const APPEARANCE_STUDIO_COPY: Record<SupportedLocale, AppearanceStudioCop
       emerald: "森のエメラルド",
       rose: "編集部ローズ",
     },
-    fontScale: "文字サイズ",
-    fontScales: { compact: "小さめ", default: "標準", comfortable: "大きめ" },
+    fontScale: FONT_SIZE_COPY["ja"].title,
+    fontScales: FONT_SIZE_COPY["ja"].names,
     motion: "動き",
     motions: { system: "システムに合わせる", reduce: "動きを減らす" },
     motionHint: "「動きを減らす」を選ぶと、画面の切り替え効果がオフになります。",
@@ -156,8 +157,8 @@ export const APPEARANCE_STUDIO_COPY: Record<SupportedLocale, AppearanceStudioCop
       emerald: "숲속 에메랄드",
       rose: "편집부 로즈",
     },
-    fontScale: "글자 크기",
-    fontScales: { compact: "작게", default: "기본", comfortable: "크게" },
+    fontScale: FONT_SIZE_COPY["ko"].title,
+    fontScales: FONT_SIZE_COPY["ko"].names,
     motion: "움직임",
     motions: { system: "시스템 설정 따르기", reduce: "움직임 줄이기" },
     motionHint: "‘움직임 줄이기’를 선택하면 화면 전환 효과가 꺼집니다.",
@@ -420,7 +421,7 @@ export function AppearanceStudioPanel({
           options={FONT_SCALE_ORDER}
           value={current.fontScale}
           onSelect={(fontScale) => onChange({ ...current, fontScale })}
-          gridClassName="grid-cols-1 sm:grid-cols-3"
+          gridClassName="grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4"
           renderOption={(fontScale) => (
             <span className="min-w-0" style={{ fontSize: `${13 * FONT_SCALE_VALUES[fontScale]}px` }}>
               {copy.fontScales[fontScale]}

@@ -31,6 +31,7 @@ import {
   CommandPalette,
   isPaletteShortcut,
   viewShortcutAction,
+  type FontActionId,
   type PaletteActionId,
 } from "./components/CommandPalette";
 import {
@@ -48,6 +49,13 @@ import { useDesktopQuickCapture } from "./hooks/useDesktopQuickCapture";
 import { useCuratorPreview } from "./hooks/useCuratorPreview";
 import { useStableCallback } from "./hooks/useStableCallback";
 import { useAppearance } from "./hooks/useAppearance";
+import {
+  FONT_SIZE_COPY,
+  fontScalePercent,
+  fontSizeShortcut,
+  stepFontScale,
+  type FontScalePreset,
+} from "./lib/appearancePreferences";
 import { useReadingQueue } from "./hooks/useReadingQueue";
 import { useSignalWatchlist } from "./hooks/useSignalWatchlist";
 import { createTranslator, t, type MessageKey } from "./i18n";
@@ -257,6 +265,7 @@ const SHORTCUT_GROUPS: Array<{
     items: [
       { keys: [isApplePlatform() ? "⌘+K" : "Ctrl+K"], desc: "shortcuts.commandPalette" },
       { keys: [isApplePlatform() ? "⌥+1–4" : "Alt+1–4"], desc: "app.switchViewShortcut" },
+      { keys: [isApplePlatform() ? "⌥+= / - / 0" : "Alt+= / - / 0"], desc: "app.fontSizeShortcut" },
       { keys: ["Esc"], desc: "shortcuts.close" },
     ],
   },
@@ -686,6 +695,29 @@ function AppShell() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // Font size: from the palette and from Alt with =, - or 0. The toast names the new size.
+  const changeFontSize = useStableCallback((what: "larger" | "smaller" | "reset" | FontScalePreset) => {
+    const fontScale =
+      what === "larger" || what === "smaller"
+        ? stepFontScale(appearance.fontScale, what === "larger" ? 1 : -1)
+        : what === "reset"
+          ? "default"
+          : what;
+    changeAppearance({ ...appearance, fontScale });
+    const copy = FONT_SIZE_COPY[locale] ?? FONT_SIZE_COPY.en;
+    app.showToast(`${copy.title}: ${copy.names[fontScale]} (${fontScalePercent(fontScale)})`);
+  });
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      const what = fontSizeShortcut(ev);
+      if (!what || ev.defaultPrevented || ev.repeat || isFormField(ev.target)) return;
+      ev.preventDefault();
+      changeFontSize(what);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [changeFontSize]);
 
   // Global Alt+1–4: the four views. The open palette handles the same keys itself.
   useEffect(() => {
@@ -1170,6 +1202,7 @@ function AppShell() {
     if (id === "sync") void app.syncStars();
     else if (id === "theme") handleToggleTheme();
     else if (id === "focus-reading") setFocusReading((open) => !open);
+    else if (id.startsWith("font:")) changeFontSize((id as FontActionId).slice(5) as FontScalePreset);
     else if (id === "shortcuts") setShowShortcuts(true);
     else if (id === "pack") setPack({});
     else if (id === "scout" || id === "queue" || id === "watchlist" || id === "recap") setTool(id);

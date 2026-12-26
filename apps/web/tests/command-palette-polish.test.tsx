@@ -83,6 +83,9 @@ describe("groups", () => {
       "Go to": ["view:explore", "view:library", "view:people", "view:settings"],
       "Read and review": ["zen", "queue", "notes", "recap", "habit-studio", "since-last-visit", "focus-reading", "weekly-review"],
       "Discover and share": ["passport", "pack", "scout", "watchlist", "starter-packs"],
+      "Font size": ["larger", "smaller", "reset", "compact", "default", "comfortable", "large"].map(
+        (size) => `font:${size}`,
+      ),
       "Recently popular": ["repo:acme/quartz"],
     });
     expect(Object.values(groups()).flat()).toEqual(

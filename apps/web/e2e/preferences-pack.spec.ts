@@ -194,7 +194,7 @@ for (const device of [
       // Everything shows at once, without a reload.
       await expect(html).toHaveAttribute("data-theme", "dark");
       await expect(html).toHaveAttribute("data-accent", "cobalt");
-      await expect(html).toHaveAttribute("data-font-scale", "comfortable");
+      await expect(html).toHaveAttribute("data-font-size", "comfortable");
       await expectFits(page, "done");
       await pack(page, "finish").click();
       await expect(pack(page, "applied")).toHaveText("已套用 5 項偏好設定。");

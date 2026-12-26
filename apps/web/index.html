@@ -32,6 +32,22 @@
       })();
     </script>
     <script>
+      // Same rule as applyAppearancePreferences() in src/lib/appearancePreferences.ts, so a chosen
+      // font size is there at the first paint. "default" writes nothing but the attribute.
+      (function () {
+        var sizes = { compact: 0.925, default: 1, comfortable: 1.125, large: 1.25 };
+        var size = "default";
+        try {
+          var stored = JSON.parse(localStorage.getItem("asterism:appearance-preferences"));
+          if (Object.prototype.hasOwnProperty.call(sizes, stored.fontScale)) size = stored.fontScale;
+        } catch (_) {}
+        document.documentElement.setAttribute("data-font-size", size);
+        if (size !== "default") {
+          document.documentElement.style.setProperty("--font-scale", String(sizes[size]));
+        }
+      })();
+    </script>
+    <script>
       // Same rule as detectBrowserLocale() in src/i18n/index.ts, before the first paint.
       (function () {
         var lang = null;

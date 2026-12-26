@@ -16,6 +16,7 @@ export const MESSAGES_KO: MessageDict = {
   "app.undo": "실행 취소",
   "app.dismissNotification": "알림 닫기",
   "app.switchViewShortcut": "네 개의 주요 화면 전환",
+  "app.fontSizeShortcut": "글자 크기: 크게, 작게, 초기화",
 
   "shortcuts.title": "키보드 단축키",
   "shortcuts.openDrawer": "오른쪽 심층 브리프 열기",
