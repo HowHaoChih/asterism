@@ -59,7 +59,7 @@ describe("Android back key", () => {
   it("is asked of the function the page actually installs", () => {
     const activity = readFileSync(
       new URL(
-        "../../../desktop/src-tauri/gen/android/app/src/main/java/dev/asterism/desktop/MainActivity.kt",
+        "../../../desktop/src-tauri/gen/android/app/src/main/java/dev/asterism/app/MainActivity.kt",
         import.meta.url,
       ),
       "utf8",
