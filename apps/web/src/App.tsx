@@ -43,6 +43,7 @@ import { AppShellSkeleton, PageSkeleton } from "./components/ShellSkeleton";
 import { Sidebar, SkipLink, type NavTab } from "./components/Sidebar";
 import { useBackHistory, useBackLayer } from "./hooks/useBackNavigation";
 import { useDialogFocus } from "./hooks/useDialogFocus";
+import { useShareIngress } from "./hooks/useShareIngress";
 import { useDesktopQuickCapture } from "./hooks/useDesktopQuickCapture";
 import { useCuratorPreview } from "./hooks/useCuratorPreview";
 import { useStableCallback } from "./hooks/useStableCallback";
@@ -1121,7 +1122,14 @@ function AppShell() {
     setTool("shortcut-studio");
   }, []);
   const handleClosePalette = useCallback(() => setShowPalette(false), []);
+  const [shareDraft, setShareDraft] = useState({ text: "", serial: 0 });
   const handleOpenCapture = useCallback(() => setTool("capture"), []);
+  useShareIngress((text) => {
+    setShareDraft((previous) => ({ text, serial: previous.serial + 1 }));
+    setShowPalette(false);
+    setShowShortcuts(false);
+    setTool("capture");
+  });
   const handleOpenPack = useCallback((fullNames: string[]) => setPack({ fullNames }), []);
   const handleClosePack = useCallback(() => setPack(null), []);
   const handleOpenScout = useCallback(() => setTool("scout"), []);
@@ -1129,7 +1137,7 @@ function AppShell() {
   const handleOpenWatchlist = useCallback(() => setTool("watchlist"), []);
   const handleOpenRecap = useCallback(() => setTool("recap"), []);
   const handleOpenStarterPacks = useCallback(() => setTool("starter-packs"), []);
-  const handleCloseTool = useCallback(() => setTool(null), []);
+  const handleCloseTool = useCallback(() => { setTool(null); setShareDraft((previous) => ({ ...previous, text: "" })); }, []);
   const captureRepos = (input: QuickCaptureInput) => {
     const { destination } = input;
     const { added } = app.quickCapture(input);
@@ -1731,6 +1739,8 @@ function AppShell() {
               <KeyboardShortcutsStudioHost locale={locale} onClose={handleCloseTool} />
             ) : tool === "capture" ? (
               <QuickCaptureHost
+                key={shareDraft.serial}
+                initialDraft={shareDraft.text}
                 locale={locale}
                 state={app.state}
                 queue={readingQueue.items}

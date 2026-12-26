@@ -48,6 +48,7 @@ export interface QuickCaptureItem {
 }
 
 export interface QuickCaptureModalProps {
+  initialDraft?: string;
   /** Unknown languages fall back to English. */
   locale: SupportedLocale | (string & {});
   /** Lower-case `owner/repo` of everything in the library. */
@@ -307,6 +308,7 @@ function RepoRow({ row, destination, open, copy, format, onEdit, onToggleOpen }:
 }
 
 export function QuickCaptureModal({
+  initialDraft = "",
   locale,
   libraryKeys,
   exploreKeys,
@@ -332,7 +334,7 @@ export function QuickCaptureModal({
   const sharedTagsRef = useRef<HTMLInputElement>(null);
   const pressedBackdrop = useRef(false);
 
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialDraft);
   const [destination, setDestination] = useState<QuickCaptureDestination>("library");
   const [sharedTags, setSharedTags] = useState("");
   const [sharedNote, setSharedNote] = useState("");
