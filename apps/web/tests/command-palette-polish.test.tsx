@@ -196,21 +196,21 @@ describe("frequently used commands", () => {
 });
 
 describe("keyboard", () => {
-  it("jumps between groups with Page Up and Page Down", () => {
+  it("jumps between searched groups with Page Up and Page Down and wraps at the ends", () => {
     open();
     press("PageDown");
-    expect(selected().dataset.key).toBe("view:explore");
-    press("PageDown");
-    expect(selected().dataset.key).toBe("zen");
-    press("ArrowDown");
-    press("PageUp");
-    expect(selected().dataset.key).toBe("zen");
-    press("PageUp");
-    expect(selected().dataset.key).toBe("view:explore");
-    for (let i = 0; i < 9; i++) press("PageUp");
     expect(selected().dataset.key).toBe("sync");
-    for (let i = 0; i < 9; i++) press("PageDown");
-    expect(selected().dataset.key).toBe("repo:acme/quartz");
+    type("a");
+    const firstInEachGroup = screen.getAllByRole("group").map((group) => within(group).getAllByRole("option")[0]);
+    expect(firstInEachGroup.length).toBeGreaterThan(1);
+    press("PageDown");
+    expect(selected().id).toBe(firstInEachGroup[1].id);
+    press("PageUp");
+    expect(selected().id).toBe(firstInEachGroup[0].id);
+    press("PageUp");
+    expect(selected().id).toBe(firstInEachGroup.at(-1)?.id);
+    press("PageDown");
+    expect(selected().id).toBe(firstInEachGroup[0].id);
     expect(input().getAttribute("aria-activedescendant")).toBe(selected().id);
   });
 

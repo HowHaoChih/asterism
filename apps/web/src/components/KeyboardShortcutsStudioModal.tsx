@@ -14,6 +14,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle, MagnifyingGlass, X } from "@phosphor-icons/react";
 import { useDialogFocus } from "../hooks/useDialogFocus";
+import { PALETTE_NAVIGATION_KEYS } from "../lib/paletteNavigationKeys";
 
 /* -------------------------------------------------------------------------- */
 /* View shapes                                                                */
@@ -630,6 +631,62 @@ const SEEDS: readonly ShortcutSeed[] = [
       },
       ja: { label: "クイック追加", description: "クイック追加でチェックしたプロジェクトを追加" },
       ko: { label: "빠른 추가", description: "빠른 추가에서 선택한 저장소를 추가" },
+    },
+  },
+  {
+    id: "studio-palette-next-previous",
+    category: "studios",
+    keysMac: PALETTE_NAVIGATION_KEYS.next.keys,
+    keysOther: PALETTE_NAVIGATION_KEYS.next.keys,
+    copy: {
+      "zh-TW": {
+        label: "命令面板前後項",
+        description: "只在命令面板內有效：Ctrl+N 前往下一項，Ctrl+P 回到上一項；Mac 也使用 Control。",
+      },
+      "zh-CN": {
+        label: "命令面板前后项",
+        description: "只在命令面板内有效：Ctrl+N 前往下一项，Ctrl+P 返回上一项；Mac 也使用 Control。",
+      },
+      en: {
+        label: "Next or previous palette item",
+        description: "Only in the command palette: Ctrl+N moves forward and Ctrl+P moves back. Mac also uses Control.",
+      },
+      ja: {
+        label: "パレット項目を前後に移動",
+        description: "コマンドパレット内のみ有効：Ctrl+N で次へ、Ctrl+P で前へ。Mac でも Control を使います。",
+      },
+      ko: {
+        label: "명령 팔레트 항목 앞뒤로 이동",
+        description: "명령 팔레트 안에서만 사용: Ctrl+N은 다음 항목, Ctrl+P는 이전 항목입니다. Mac에서도 Control을 사용합니다.",
+      },
+    },
+  },
+  {
+    id: "studio-palette-group-jump",
+    category: "studios",
+    keysMac: PALETTE_NAVIGATION_KEYS.nextGroup.keys,
+    keysOther: PALETTE_NAVIGATION_KEYS.nextGroup.keys,
+    copy: {
+      "zh-TW": {
+        label: "命令面板上下跳組",
+        description: "只在命令面板內且搜尋有結果時有效：PageDown 跳到下一組，PageUp 跳回上一組。",
+      },
+      "zh-CN": {
+        label: "命令面板上下跳组",
+        description: "只在命令面板内且搜索有结果时有效：PageDown 跳到下一组，PageUp 跳回上一组。",
+      },
+      en: {
+        label: "Jump between palette groups",
+        description: "Only in the command palette with search results: PageDown jumps to the next group and PageUp to the previous group.",
+      },
+      ja: {
+        label: "パレットのグループ間を移動",
+        description: "検索結果があるコマンドパレット内のみ有効：PageDown で次のグループ、PageUp で前のグループへ。",
+      },
+      ko: {
+        label: "명령 팔레트 그룹 이동",
+        description: "검색 결과가 있는 명령 팔레트 안에서만 사용: PageDown은 다음 그룹, PageUp은 이전 그룹으로 이동합니다.",
+      },
     },
   },
   {
