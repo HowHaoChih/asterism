@@ -17,7 +17,6 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckSquare, MagnifyingGlass, Note, X } from "@phosphor-icons/react";
 import { useDialogFocus } from "../hooks/useDialogFocus";
-import type { NoteJournalEntryInput } from "@asterism/core";
 
 /* -------------------------------------------------------------------------- */
 /* View shapes                                                                */
@@ -87,7 +86,7 @@ export interface NotesJournalSearchModalProps {
   availableLanguages?: readonly string[];
   /** The tags present in the library; the tag filter appears when this is not empty. */
   availableTags?: readonly string[];
-  entryByRepo?: ReadonlyMap<string, NoteJournalEntryInput>;
+  entryByRepo?: ReadonlyMap<string, { note?: string | null; readingGoal?: string | null }>;
   /** The report the engine produced for the current query. */
   report: NotesJournalSearchReportView;
   /** Called whenever the user changes the query or one of the filters. */
@@ -480,7 +479,8 @@ function NotesJournalSearchPanel({
         aria-labelledby={`${id}-title`}
         data-testid="notes-journal-search-modal"
         tabIndex={-1}
-        className="dialog-surface relative flex max-h-full w-full max-w-[680px] flex-col overflow-hidden min-[1280px]:max-w-[min(96vw,1800px)]"
+        className="dialog-surface relative flex max-h-full w-full max-w-[680px] flex-col overflow-hidden"
+        style={{ maxWidth: typeof window !== "undefined" && window.innerWidth >= 1280 ? "min(96vw, 1800px)" : undefined }}
       >
         <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-0 border-b border-solid border-[var(--divider)] px-4 py-2 sm:px-6">
           <h2
@@ -717,7 +717,7 @@ function NotesJournalSearchPanel({
 
                     <div className="flex flex-wrap gap-2">
                       <button type="button" data-testid={`notes-journal-search-preview-${index}`} aria-pressed={selectedKey === repoKeyForView(hit.fullName)} onClick={() => setSelectedRepoKey(repoKeyForView(hit.fullName))} className="btn-secondary h-8 [@media(hover:none)]:h-11">{t.preview}</button>
-                      {safeName ? <button type="button" data-testid={`notes-journal-search-open-repo-${index}`} onClick={() => onOpenRepo?.(hit.fullName)} aria-label={t.openRepo(hit.fullName)} className="btn-ghost h-8 max-w-full [@media(hover:none)]:h-11">{t.openRepo(hit.fullName)}</button> : null}
+                      {safeName ? <button type="button" data-testid={`notes-journal-search-open-repo-${index}`} onClick={() => onOpenRepo?.(hit.fullName)} aria-label={t.openRepo(hit.fullName)} className="btn-ghost h-8 max-w-full [@media(hover:none)]:h-11">{hit.fullName}</button> : null}
                     </div>
 
                     <p
