@@ -23,6 +23,7 @@ import {
   removeUnloadJournal,
   writeUnloadJournal,
 } from "./unloadJournal";
+import { mobilePlatform } from "../lib/platform";
 
 /**
  * Tauri v2 desktop runtime adapter.
@@ -586,13 +587,16 @@ function toU32(count: number): number {
   return Number.isFinite(count) ? Math.min(Math.max(Math.trunc(count), 0), 0xffff_ffff) : 0;
 }
 
-/** Runs a cosmetic native command: a no-op outside the shell, and a failure is only logged. */
+/**
+ * Runs a cosmetic desktop command (title, theme, tray): a no-op outside the shell and on phones,
+ * which register none of them, and a failure is only logged.
+ */
 async function runShellCommand(
   cmd: string,
   args: Record<string, unknown>,
   source?: InvokeSource,
 ): Promise<boolean> {
-  if (!source && !isTauriRuntime()) return false;
+  if (mobilePlatform() || (!source && !isTauriRuntime())) return false;
   try {
     const invoke = await makeInvoker(source)();
     await invoke(cmd, args);
@@ -1051,7 +1055,7 @@ function parseTrayAction(payload: unknown): DesktopTrayAction | null {
 export async function listenDesktopTrayActions(
   handler: (action: DesktopTrayAction) => void,
 ): Promise<() => void> {
-  if (!isTauriRuntime()) return () => undefined;
+  if (!isTauriRuntime() || mobilePlatform()) return () => undefined;
   try {
     const { listen } = await import("@tauri-apps/api/event");
     const unlisten = await listen<unknown>(TRAY_ACTION_EVENT, ({ payload }) => {

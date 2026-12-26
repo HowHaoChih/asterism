@@ -49,6 +49,70 @@ Get-Content SHA256SUMS.txt
 
 In Git Bash or on Linux, `sha256sum -c SHA256SUMS.txt` does the comparison for you.
 
+## Android APK
+
+The `Build Android APK (arm64)` job of the same workflow builds the phone app from the project in
+`apps/desktop/src-tauri/gen/android` and adds the APK and its SHA-256 to the draft release. A tag
+with a `-` in it, such as `v0.3.0-beta.1`, makes a new release a pre-release.
+
+| Signing secrets | Output |
+| --- | --- |
+| all four set | `Asterism_<version>_arm64-v8a.apk`, a signed release build |
+| any missing | `Asterism_<version>_arm64-v8a-debug.apk`, a test build signed with a throwaway key |
+
+Delete a `-debug.apk` from a draft release before you publish it. Every run signs it with a new key,
+so a later build cannot install over it without an uninstall, which deletes the app's data.
+
+### Create the signing key (once)
+
+A self-signed key is free and is all that sideloading needs. `keytool` ships with the JDK. It asks
+for the passwords; in a PKCS12 keystore the key password is the keystore password.
+
+```sh
+keytool -genkeypair -v -storetype PKCS12 -keystore asterism-release.jks \
+  -alias asterism -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Asterism"
+```
+
+Add these repository secrets under **Settings → Secrets and variables → Actions**:
+
+| Secret | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | the keystore file in Base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | the keystore password |
+| `ANDROID_KEY_ALIAS` | `asterism` |
+| `ANDROID_KEY_PASSWORD` | the key password |
+
+`base64 -w0 asterism-release.jks` prints the value in Git Bash or on Linux
+(`base64 -i asterism-release.jks` on macOS).
+
+**Never commit the `.jks` file, and keep your own backup of it and its passwords.** Android installs
+an update only if the same key signed it. If the key is lost, users must uninstall the app, and
+lose its data, before they can install a newer one.
+
+### Build locally
+
+Install JDK 17, the Android SDK and NDK 27, set `ANDROID_HOME` and `NDK_HOME`, and add the Rust
+target with `rustup target add aarch64-linux-android`. On Windows, turn on Developer Mode, which the
+Tauri CLI needs to link the native library. Then:
+
+```sh
+pnpm --filter @asterism/desktop android:build:apk --debug
+```
+
+Without `--debug`, set `ANDROID_KEYSTORE_PATH` (absolute), `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`; without them the release APK is unsigned and cannot
+be installed. The APK is written under `gen/android/app/build/outputs/apk/arm64/`.
+
+The Android project is committed, so do not run `android:init` for a normal build. After a Tauri CLI
+upgrade it can regenerate the template; review the diff and keep the changes to `MainActivity.kt`,
+`AndroidManifest.xml` and `app/build.gradle.kts`.
+
+### Android limitations
+
+- The release APK asks for `INTERNET` and `POST_NOTIFICATIONS` only; the workflow checks this.
+  A debug APK also has `ACCESS_LOCAL_NETWORK`, which Tauri adds for its dev server.
+- Only `arm64-v8a` is built.
+
 ## Current limitations (v0.2.0)
 
 - **Unsigned builds.** No Authenticode certificate or macOS notarization is configured.

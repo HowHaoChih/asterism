@@ -10,6 +10,7 @@ import type { LocalBridgeState } from "../../adapters/bridge";
 import { resolveLiveLogin } from "../../store/demoCleanup";
 import { isSyncKeepToGithubEnabled, type StarSyncConfig } from "../../store/githubStarSync";
 import { useDraftField, useUnsavedDraftsWarning } from "./drafts";
+import { mobilePlatform } from "../../lib/platform";
 import { isDesktopNativeRuntime, normalizeLoginDraft, resolveVerifiedLogin } from "./helpers";
 import { SecretInput } from "./SecretInput";
 import { FollowingImportPanel } from "../coldstart/FollowingImportPanel";
@@ -260,7 +261,8 @@ export function GitHubSection({
         ]
           .filter(Boolean)
           .join(" · ");
-  const desktopNative = isDesktopNativeRuntime();
+  // The badge and its text speak of the computer app and its OS keychain.
+  const desktopNative = !mobilePlatform() && isDesktopNativeRuntime();
   // The button writes to GitHub, so it obeys the switch next to it.
   const listsSyncEnabled = config.syncListsToGithub === true;
   const listsSyncDisabled = !listsSyncEnabled || Boolean(syncingStarLists);

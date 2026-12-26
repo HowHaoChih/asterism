@@ -55,7 +55,7 @@ import { SHORTCUT_STUDIO_LABEL } from "./lib/curationLabels";
 import { lazyView, preloadLazyViews } from "./lib/lazyView";
 import { ghostExit } from "./lib/motion";
 import { completeOnboardingStep, type OnboardingStepId } from "./lib/onboarding";
-import { isApplePlatform } from "./lib/platform";
+import { isApplePlatform, mobilePlatform } from "./lib/platform";
 import { installVirtualKeyboardWatcher } from "./lib/virtualKeyboard";
 import {
   readThemePreference,
@@ -722,7 +722,8 @@ function AppShell() {
   storedShortcutRef.current = app.state.config.desktopGlobalShortcut;
   useEffect(() => {
     const shortcut = storedShortcutRef.current;
-    if (!app.hydrated || !shortcut || !isTauriRuntime()) return;
+    // A shortcut can arrive with a state synced or restored from a computer.
+    if (!app.hydrated || !shortcut || !isTauriRuntime() || mobilePlatform()) return;
     void setDesktopGlobalShortcut(shortcut).then((result) => {
       if (!result.ok) console.warn(`[asterism] global shortcut not registered: ${result.code}`);
     });
@@ -1418,7 +1419,7 @@ function AppShell() {
             />
           </Suspense>
         )}
-      {isTauriRuntime() && (
+      {isTauriRuntime() && !mobilePlatform() && (
         <Suspense fallback={null}>
           <SyncFolderRuntime
             state={app.state}

@@ -48,7 +48,7 @@ export interface FootprintStorageInput {
 }
 
 /** Where keys and tokens are kept; the least protected place counts. */
-export type FootprintCredentialStore = "none" | "environment" | "keychain" | "browser";
+export type FootprintCredentialStore = "none" | "environment" | "keychain" | "browser" | "memory";
 
 export interface FootprintFacts {
   platform?: "browser" | "desktop" | null;
@@ -233,6 +233,7 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
         none: "目前沒有儲存任何金鑰或權杖。",
         environment: "金鑰來自環境變數，不會存進瀏覽器。",
         keychain: "金鑰存放在作業系統的鑰匙圈。",
+        memory: "你輸入的金鑰只留在記憶體中，關閉應用程式後就會消失。",
         browser: "你輸入的金鑰以未加密的形式存在這個瀏覽器。改用環境變數或桌面版的系統鑰匙圈會更安全。",
         unknown: "無法確認金鑰存放在哪裡。",
       },
@@ -307,6 +308,7 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
         none: "目前没有存储任何密钥或令牌。",
         environment: "密钥来自环境变量，不会存进浏览器。",
         keychain: "密钥存放在操作系统的钥匙串。",
+        memory: "你输入的密钥只保留在内存中，关闭应用后就会消失。",
         browser: "你输入的密钥以未加密的形式存在这个浏览器。改用环境变量或桌面版的系统钥匙串会更安全。",
         unknown: "无法确认密钥存放在哪里。",
       },
@@ -392,6 +394,7 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
         none: "No key or token is stored.",
         environment: "Keys come from environment variables and are not stored in the browser.",
         keychain: "Keys are stored in the keychain of the operating system.",
+        memory: "A key you entered is kept in memory only and is gone once the app closes.",
         browser:
           "A key you entered is stored in this browser without encryption. Environment variables, or the system keychain of the desktop app, are safer.",
         unknown: "It could not be determined where keys are stored.",
@@ -475,6 +478,7 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
         none: "キーやトークンは保存されていません。",
         environment: "キーは環境変数から読み取られ、ブラウザには保存されません。",
         keychain: "キーは OS のキーチェーンに保存されています。",
+        memory: "入力したキーはメモリ内にのみ保持され、アプリを終了すると消えます。",
         browser:
           "入力したキーは、暗号化されずにこのブラウザに保存されています。環境変数か、デスクトップ版のシステムキーチェーンのほうが安全です。",
         unknown: "キーの保存場所を確認できませんでした。",
@@ -552,6 +556,7 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
         none: "저장된 키나 토큰이 없습니다.",
         environment: "키는 환경 변수에서 읽으며 브라우저에 저장하지 않습니다.",
         keychain: "키는 운영체제의 키체인에 저장됩니다.",
+        memory: "입력한 키는 메모리에만 있으며 앱을 종료하면 사라집니다.",
         browser:
           "입력한 키가 암호화되지 않은 채 이 브라우저에 저장되어 있습니다. 환경 변수나 데스크톱 앱의 시스템 키체인이 더 안전합니다.",
         unknown: "키가 저장된 위치를 확인할 수 없습니다.",
@@ -658,7 +663,7 @@ function readStorage(input: FootprintStorageInput | null | undefined): Footprint
 function readFacts(input: FootprintFacts | null | undefined): FootprintReport["facts"] {
   return {
     platform: input?.platform === "desktop" ? "desktop" : "browser",
-    credentials: oneOf(input?.credentials, ["none", "environment", "keychain", "browser"]),
+    credentials: oneOf(input?.credentials, ["none", "environment", "keychain", "browser", "memory"]),
     githubSync: typeof input?.githubSync === "boolean" ? input.githubSync : null,
     gistBackup: oneOf(input?.gistBackup, ["off", "manual", "automatic"]),
     aiProvider: oneOf(input?.aiProvider, ["off", "local", "remote"]),
