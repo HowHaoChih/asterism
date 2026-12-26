@@ -779,6 +779,9 @@ test.describe("Asterism web smoke", () => {
     await page.keyboard.press("Escape");
 
     await page.getByTestId("nav-library").click();
+    const releasesTab = page.getByRole("tab", { name: /^版本雷達/ });
+    await expect(releasesTab).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("tab", { name: /^全部星標/ }).click();
     await expect(page.getByRole("button", { name: /^E2E 清單/ })).toBeVisible();
     expect(tracker.pageErrors).toEqual([]);
   });
