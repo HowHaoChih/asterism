@@ -38,6 +38,7 @@ pub mod notifications;
 pub mod opener;
 pub mod secrets;
 pub mod security;
+pub mod share_intent;
 #[cfg(desktop)]
 pub mod shortcut;
 pub mod storage;

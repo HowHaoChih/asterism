@@ -25,6 +25,7 @@ describe("PWA", () => {
   });
   it("ships the manifest and real PNG icons at the declared dimensions", () => {
     const manifest = JSON.parse(readFileSync(new URL("manifest.webmanifest", publicDir), "utf8").replace(/^\uFEFF/, ""));
+    expect(manifest.share_target).toEqual({ action: "./?asterism_share=1", method: "GET", params: { title: "share_title", text: "share_text", url: "share_url" } });
     expect(manifest).toMatchObject({ name: "Asterism", short_name: "Asterism", display: "standalone", start_url: "./", scope: "./", theme_color: "#08090c", background_color: "#08090c" });
     expect(manifest.icons.some((icon: { purpose: string }) => icon.purpose === "maskable")).toBe(true);
     expect(manifest.icons.map((icon: { sizes: string }) => icon.sizes)).toEqual(expect.arrayContaining(["192x192", "512x512"]));
@@ -47,6 +48,7 @@ describe("PWA", () => {
     };
     expect(intercepts("https://site.example/repo/assets/app-123.js")).toBe(true);
     expect(intercepts("https://site.example/repo/", { mode: "navigate" })).toBe(true);
+    expect(intercepts("https://site.example/repo/?asterism_share=1&share_text=private", { mode: "navigate" })).toBe(false);
     for (const url of ["https://api.github.com/user", "https://api.openai.com/v1/models", "https://site.example/api/test", "https://site.example/repo/api/test", "https://site.example/repo/assets/secret.js", "https://site.example/repo/assets/app-123.js?token=x"]) expect(intercepts(url)).toBe(false);
     expect(intercepts("https://site.example/repo/assets/app-123.js", { headers: { Authorization: "Bearer secret" } })).toBe(false);
     expect(intercepts("https://site.example/repo/", { mode: "navigate", headers: { Authorization: "Bearer secret" } })).toBe(false);

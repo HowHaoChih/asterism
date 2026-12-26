@@ -271,6 +271,7 @@ describe("measuring", () => {
       "asterism_v2_unload_journal", // Measured with that copy, as is the next one.
       "asterism_v2_unload_journal_desktop",
       "asterism_secret_", // Never measured.
+      "asterism_share", // A transient URL query parameter, not local storage.
       "asterism:tray-action", // An event.
       "asterism:pwa-update", // The service worker update event.
       "asterism:gist-auto-queue", // Events for the Gist scheduler.

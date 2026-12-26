@@ -19,6 +19,7 @@ import {
 import { QUICK_CAPTURE_STRINGS } from "./quickCaptureStrings";
 
 export interface QuickCaptureHostProps {
+  initialDraft?: string;
   locale: SupportedLocale;
   state: AsterismState;
   queue: readonly ReadingQueueEntry[];
@@ -55,6 +56,7 @@ export function addCapturedToQueue(
 
 /** Connects Quick Capture to the library, Explore and the reading queue. */
 export function QuickCaptureHost({
+  initialDraft,
   locale,
   state,
   queue,
@@ -129,6 +131,7 @@ export function QuickCaptureHost({
 
   return (
     <QuickCaptureModal
+      initialDraft={initialDraft}
       locale={locale}
       libraryKeys={libraryKeys}
       exploreKeys={exploreKeys}

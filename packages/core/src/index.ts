@@ -100,3 +100,4 @@ export * from "./releaseNotesReader.ts";
 export * from "./smartCollectionRules.ts";
 export * from "./preferencesPack.ts";
 export * from "./quickCapture.ts";
+export * from "./shareIngress.ts";
