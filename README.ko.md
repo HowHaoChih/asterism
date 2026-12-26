@@ -2,7 +2,7 @@
 
 **GitHub 스타가 다시 열어 보지 않는 무덤이 되지 않도록. 안목을 믿는 개발자들을 따라가며 주목할 프로젝트를 포착하고, 내 기기에서 깔끔하게 관리하세요. 웹과 데스크톱(Tauri v2)을 지원합니다.**
 
-[![버전 0.2.0](https://img.shields.io/badge/version-0.2.0-f59e0b)](CHANGELOG.md) [![MIT 라이선스](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
+[![버전 0.2.1](https://img.shields.io/badge/version-0.2.1-f59e0b)](CHANGELOG.md) [![MIT 라이선스](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
 
 [English](README.md) · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · **한국어**
 
