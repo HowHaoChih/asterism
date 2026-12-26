@@ -187,14 +187,14 @@ export function CompareDialog({
   ];
 
   const headCell =
-    "sticky left-0 z-[1] w-[104px] bg-[var(--surface-elevated)] py-2.5 pr-3 text-left align-top text-[12px] font-medium text-[var(--ink-muted)]";
+    "sticky left-0 w-[104px] bg-[var(--surface-elevated)] py-2.5 pr-3 text-left align-top text-[12px] font-medium text-[var(--ink-muted)]";
 
   return (
     <LibraryDialog
       tr={tr}
       title={tr("library.compare.title", { name: title })}
       testId="library-compare-dialog"
-      maxWidth={Math.max(560, 200 + rows.length * 160)}
+      maxWidth={Math.min(Math.max(560, 216 + rows.length * 232), window.innerWidth * 0.9)}
       onClose={onClose}
     >
       <TabList
@@ -229,20 +229,23 @@ export function CompareDialog({
           tabIndex={0}
           role="region"
           aria-label={tr("library.compare.title", { name: title })}
-          className="overflow-x-auto"
+          className="max-h-[min(24dvh,240px)] overflow-auto overscroll-contain"
         >
           <table
-            className="w-full table-fixed border-collapse text-[12.5px]"
-            style={{ minWidth: 104 + rows.length * 140 }}
+            className="w-full table-fixed border-separate border-spacing-0 text-[12.5px]"
+            style={{ minWidth: 160 + rows.length * 232 }}
           >
             <thead>
               <tr>
-                <td className={headCell} />
+                <td
+                  aria-hidden="true"
+                  className={`${headCell} sticky top-0 z-30`}
+                />
                 {rows.map((row) => (
                   <th
                     key={row.fullName}
                     scope="col"
-                    className="break-words py-2.5 pr-4 text-left align-top font-mono-code font-medium"
+                    className="sticky top-0 z-20 break-words bg-[var(--surface-elevated)] py-2.5 pr-4 text-left align-top font-mono-code font-medium"
                   >
                     <span className="block text-[11.5px] font-normal text-[var(--ink-muted)]">
                       {row.fullName.split("/")[0]}/
@@ -261,7 +264,7 @@ export function CompareDialog({
                     data-testid={`compare-${key}`}
                     className="border-0 border-t border-solid border-[var(--divider)]"
                   >
-                    <th scope="row" className={headCell}>
+                    <th scope="row" className={`${headCell} z-20`}>
                       {tr(`library.compare.dim.${key}`)}
                     </th>
                     {rows.map((row) => (
