@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-26
+
+### Added
+
+- Persisted offline sync queue with bounded exponential backoff retry (30 seconds to 15 minutes,
+  up to six retries for network and 5xx errors; no retries for 401/403 or public Gist errors),
+  and automatic catch-up after reconnect or reload.
+- Per-item conflict resolution in the Gist sync studio: keep both, keep local, or keep remote,
+  with batch apply-all.
+- A bounded local sync history of 20 entries and a Settings sync health summary; no tokens or
+  secrets are stored in the history.
+
 ## [0.2.2] - 2026-12-26
 
 ### Added
@@ -284,7 +296,8 @@ First public release, for the web and the desktop (Tauri v2).
 - The static web version is subject to browser CORS rules and stores manually entered keys
   unencrypted in the browser.
 
-[Unreleased]: https://github.com/HowHaoChih/asterism/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/HowHaoChih/asterism/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/HowHaoChih/asterism/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/HowHaoChih/asterism/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/HowHaoChih/asterism/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/HowHaoChih/asterism/compare/v0.1.0...v0.2.0
