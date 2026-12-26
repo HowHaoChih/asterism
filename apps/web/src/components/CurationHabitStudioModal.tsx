@@ -27,7 +27,11 @@ import {
   type CurationHabitMetric,
 } from "@asterism/core";
 import { useDialogFocus } from "../hooks/useDialogFocus";
-import { readCurationHabitTargets, writeCurationHabitTargets } from "../lib/curationHabitStorage";
+import {
+  readCurationHabitTargets,
+  subscribeCurationHabitTargets,
+  writeCurationHabitTargets,
+} from "../lib/curationHabitStorage";
 import { downloadTextFile } from "../lib/download";
 
 export interface CurationHabitStudioModalProps {
@@ -76,6 +80,8 @@ interface CurationHabitStudioCopy {
   subtitle: string;
   close: string;
   privacyNote: string;
+  saveFailed: string;
+  retrySave: string;
   overallHeading: string;
   overallProgress: string;
   weeklyStreak: string;
@@ -116,6 +122,8 @@ const COPY: Record<CurationHabitLocale, CurationHabitStudioCopy> = {
       "把每週想維持的策展節奏變成三個小目標：新增星標、撰寫筆記與完成研讀。所有計算都在本機完成。",
     close: "關閉策展習慣工作室",
     privacyNote: "目標只會以三個數字儲存在這台裝置；摘要不含專案名稱或筆記內容。",
+    saveFailed: "本次有效，尚未儲存",
+    retrySave: "重試儲存",
     overallHeading: "本週進度",
     overallProgress: "整體完成度",
     weeklyStreak: "每週連續達標",
@@ -150,6 +158,8 @@ const COPY: Record<CurationHabitLocale, CurationHabitStudioCopy> = {
       "把每周想维持的策展节奏变成三个小目标：新增星标、撰写笔记与完成研读。所有计算都在本机完成。",
     close: "关闭策展习惯工作室",
     privacyNote: "目标只会以三个数字保存在这台设备；摘要不含项目名称或笔记内容。",
+    saveFailed: "本次有效，尚未保存",
+    retrySave: "重试保存",
     overallHeading: "本周进度",
     overallProgress: "整体完成度",
     weeklyStreak: "每周连续达标",
@@ -185,6 +195,8 @@ const COPY: Record<CurationHabitLocale, CurationHabitStudioCopy> = {
     close: "Close the curation habit studio",
     privacyNote:
       "Targets are saved as three numbers on this device; the summary never includes project names or note text.",
+    saveFailed: "Active for now, not saved yet",
+    retrySave: "Retry saving",
     overallHeading: "This week",
     overallProgress: "Overall completion",
     weeklyStreak: "Weekly streak",
@@ -221,6 +233,8 @@ const COPY: Record<CurationHabitLocale, CurationHabitStudioCopy> = {
     close: "キュレーション習慣スタジオを閉じる",
     privacyNote:
       "目標は 3 つの数値としてこの端末に保存されます。要約にプロジェクト名やメモの内容は含まれません。",
+    saveFailed: "今回は有効ですが、まだ保存されていません",
+    retrySave: "保存を再試行",
     overallHeading: "今週の進捗",
     overallProgress: "全体の達成率",
     weeklyStreak: "週間連続達成",
@@ -257,6 +271,8 @@ const COPY: Record<CurationHabitLocale, CurationHabitStudioCopy> = {
     close: "큐레이션 습관 스튜디오 닫기",
     privacyNote:
       "목표는 세 개의 숫자로만 이 기기에 저장됩니다. 요약에는 프로젝트 이름이나 메모 내용이 포함되지 않습니다.",
+    saveFailed: "이번에는 적용되지만 아직 저장되지 않았습니다",
+    retrySave: "저장 다시 시도",
     overallHeading: "이번 주 진행 상황",
     overallProgress: "전체 달성률",
     weeklyStreak: "주간 연속 달성",
@@ -342,6 +358,9 @@ function CurationHabitStudioPanel({
       ? normalizeCurationHabitTargets(initialTargets)
       : readCurationHabitTargets(),
   );
+  const targetsRef = useRef(targets);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const saveFailedRef = useRef(false);
   const [copyState, setCopyState] = useState<CopyState>("idle");
   const [downloadState, setDownloadState] = useState<DownloadState>("idle");
 
@@ -363,17 +382,43 @@ function CurationHabitStudioPanel({
     [],
   );
 
+  useEffect(
+    () =>
+      subscribeCurationHabitTargets((next) => {
+        targetsRef.current = next;
+        setTargets(next);
+        saveFailedRef.current = false;
+        setSaveFailed(false);
+      }),
+    [],
+  );
+
   const updateTarget = (metric: CurationHabitMetric, delta: number) => {
-    const current = targets[metric];
+    // Start from the saved targets when there is no injected test baseline or pending unsaved
+    // change, so a change from another tab is not overwritten by an older render.
+    const base =
+      initialTargets || saveFailedRef.current
+        ? targetsRef.current
+        : readCurationHabitTargets();
+    const current = base[metric];
     const nextValue = Math.min(
       MAX_CURATION_HABIT_TARGET,
       Math.max(MIN_CURATION_HABIT_TARGET, current + delta),
     );
     if (nextValue === current) return;
-    const next = normalizeCurationHabitTargets({ ...targets, [metric]: nextValue });
+    const next = normalizeCurationHabitTargets({ ...base, [metric]: nextValue });
+    targetsRef.current = next;
     setTargets(next);
-    writeCurationHabitTargets(next);
+    const saved = writeCurationHabitTargets(next);
+    saveFailedRef.current = !saved;
+    setSaveFailed(!saved);
     onTargetsChange?.(next);
+  };
+
+  const retrySave = () => {
+    const saved = writeCurationHabitTargets(targetsRef.current);
+    saveFailedRef.current = !saved;
+    setSaveFailed(!saved);
   };
 
   const copySummary = async () => {
@@ -587,6 +632,29 @@ function CurationHabitStudioPanel({
             >
               {copy.goalsHeading}
             </h3>
+            {saveFailed ? (
+              <div
+                role="alert"
+                data-testid="curation-habit-studio-save-warning"
+                className="card-surface mt-2 flex flex-wrap items-center justify-between gap-2 p-3"
+              >
+                <p
+                  className="m-0 min-w-0 text-[12.5px] leading-[1.5] [overflow-wrap:anywhere]"
+                  style={{ color: "var(--status-danger)" }}
+                >
+                  {copy.saveFailed}
+                </p>
+                <button
+                  type="button"
+                  onClick={retrySave}
+                  data-testid="curation-habit-studio-save-retry"
+                  className="btn-secondary h-8 shrink-0 [@media(hover:none)]:h-11"
+                  style={{ padding: "0 10px", fontSize: 12 }}
+                >
+                  {copy.retrySave}
+                </button>
+              </div>
+            ) : null}
             <ul className="m-0 mt-2 flex list-none flex-col gap-2 p-0">
               {report.metrics.map((metric) => {
                 const testId = "curation-habit-studio-metric-" + metric.metric;
