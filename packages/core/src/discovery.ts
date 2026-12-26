@@ -88,7 +88,7 @@ export interface DiscoveryBudget {
   maxRequests: number;
   /** Stop issuing requests once client.remaining drops to or below this reserve */
   minRemainingReserve: number;
-  /** Max high-weight tastemakers to sample for 2-hop following */
+  /** Max tastemakers with a usable following list to sample for 2-hop following */
   maxTastemakers: number;
   /** Pages of /following per tastemaker */
   tastemakerFollowingPages: number;
@@ -114,23 +114,23 @@ export function resolveDiscoveryBudget(opts: {
   const hasAuth = Boolean(opts.hasAuth);
   const base: DiscoveryBudget = hasAuth
     ? {
-        maxRequests: 40,
+        maxRequests: 42,
         minRemainingReserve: 25,
-        maxTastemakers: 8,
+        maxTastemakers: 22,
         tastemakerFollowingPages: 1,
-        userFollowingPages: 2,
+        userFollowingPages: 10,
         maxSampledRepos: 4,
         stargazersPerRepo: 50,
-        maxProfileEnrichments: 6,
-        maxResults: 24,
-        maxActivityChecks: 15,
+        maxProfileEnrichments: 2,
+        maxResults: 30,
+        maxActivityChecks: 11,
       }
     : {
         maxRequests: 8,
         minRemainingReserve: 5,
         maxTastemakers: 4,
         tastemakerFollowingPages: 1,
-        userFollowingPages: 1,
+        userFollowingPages: 3,
         maxSampledRepos: 1,
         stargazersPerRepo: 30,
         maxProfileEnrichments: 0,
@@ -173,24 +173,27 @@ export function selectSeedTastemakers(
   limit: number,
 ): Tastemaker[] {
   if (limit <= 0 || tastemakers.length === 0) return [];
-  const counts = new Map<string, number>();
+  const reposByLogin = new Map<string, Set<string>>();
   for (const ev of events) {
     if (!hasEventKeys(ev)) continue;
-    const key = ev.login.toLowerCase();
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    const key = loginKeyOf(ev.login);
+    let seenRepos = reposByLogin.get(key);
+    if (!seenRepos) reposByLogin.set(key, (seenRepos = new Set()));
+    seenRepos.add(ev.repo.toLowerCase());
   }
   const seen = new Set<string>();
   const unique: Tastemaker[] = [];
   for (const tm of tastemakers) {
     const key = loginKeyOf(tm.login);
-    if (!key || seen.has(key)) continue;
+    if (!LOGIN_RE.test(key) || isBotAccount(key) || seen.has(key)) continue;
     seen.add(key);
     unique.push({ ...tm, login: tm.login.trim() });
   }
   unique.sort((a, b) => {
     const wDiff = tastemakerWeight(b) - tastemakerWeight(a);
     if (wDiff !== 0) return wDiff;
-    const cDiff = (counts.get(b.login.toLowerCase()) ?? 0) - (counts.get(a.login.toLowerCase()) ?? 0);
+    const cDiff = (reposByLogin.get(loginKeyOf(b.login))?.size ?? 0) -
+      (reposByLogin.get(loginKeyOf(a.login))?.size ?? 0);
     if (cDiff !== 0) return cDiff;
     return a.login.toLowerCase().localeCompare(b.login.toLowerCase());
   });
@@ -207,6 +210,7 @@ export function selectSeedReposForCostarrers(opts: {
   events: StarEvent[];
   repos: Record<string, Repo>;
   decisions: Record<string, Decision>;
+  tastemakerLogins?: ReadonlySet<string>;
   excludeCuratedLists?: boolean;
   limit: number;
 }): string[] {
@@ -216,28 +220,39 @@ export function selectSeedReposForCostarrers(opts: {
 
   const candidateScore = new Map<string, number>();
   const tmCountByRepo = new Map<string, Set<string>>();
+  const latestStarByRepo = new Map<string, number>();
+  const observedStarsByRepo = new Map<string, number>();
 
   for (const ev of opts.events) {
     if (!hasEventKeys(ev)) continue;
     const r = opts.repos[ev.repo];
     if (r?.archived) continue;
     if (excludeCurated && isCuratedListRepo(ev.repo, r)) continue;
-    if (meLower && ev.login.toLowerCase() === meLower) {
+    const login = loginKeyOf(ev.login);
+    if (meLower && login === meLower) {
       candidateScore.set(ev.repo, Math.max(candidateScore.get(ev.repo) ?? 0, 2.0));
-    } else {
+    } else if (login && (!opts.tastemakerLogins || opts.tastemakerLogins.has(login))) {
       let set = tmCountByRepo.get(ev.repo);
       if (!set) {
         set = new Set<string>();
         tmCountByRepo.set(ev.repo, set);
       }
-      set.add(ev.login.toLowerCase());
+      set.add(login);
+    } else {
+      continue;
+    }
+    const starredAt = Date.parse(ev.starredAt);
+    if (Number.isFinite(starredAt)) {
+      latestStarByRepo.set(ev.repo, Math.max(latestStarByRepo.get(ev.repo) ?? 0, starredAt));
+    }
+    if (typeof ev.starsWhenSeen === "number" && Number.isFinite(ev.starsWhenSeen)) {
+      observedStarsByRepo.set(ev.repo, Math.max(observedStarsByRepo.get(ev.repo) ?? 0, ev.starsWhenSeen));
     }
   }
 
   for (const [repoName, voters] of tmCountByRepo.entries()) {
-    if (voters.size >= 2) {
-      candidateScore.set(repoName, (candidateScore.get(repoName) ?? 0) + 2.5 + voters.size * 0.6);
-    }
+    const curatorScore = voters.size === 1 ? 1 : 2.5 + Math.min(voters.size, 5) * 0.6;
+    candidateScore.set(repoName, (candidateScore.get(repoName) ?? 0) + curatorScore);
   }
 
   const keptList = keptDecisions(opts.decisions).sort(
@@ -253,17 +268,14 @@ export function selectSeedReposForCostarrers(opts: {
     candidateScore.set(d.repo, (candidateScore.get(d.repo) ?? 0) + recencyBoost);
   });
 
-  // Adjust by repository star band: mid-size repos yield much higher signal co-starrers than mega-repos
-  const ranked = Array.from(candidateScore.entries()).map(([repoName, base]) => {
-    const stars = opts.repos[repoName]?.stars ?? 0;
-    let sizeFactor = 1.0;
-    if (stars >= 30 && stars <= 12_000) sizeFactor = 1.25;
-    else if (stars > 12_000 && stars <= 40_000) sizeFactor = 0.85;
-    else if (stars > 40_000) sizeFactor = 0.5;
-    return { repoName, score: base * sizeFactor };
+  const ranked = Array.from(candidateScore.entries()).flatMap(([repoName, base]) => {
+    const stars = opts.repos[repoName]?.stars ?? observedStarsByRepo.get(repoName) ?? 0;
+    if (stars >= 20_000) return [];
+    const sizeFactor = stars >= 30 && stars <= 3_000 ? 1.25 : stars > 8_000 ? 0.75 : 1;
+    return [{ repoName, score: base * sizeFactor, latestStar: latestStarByRepo.get(repoName) ?? 0 }];
   });
 
-  ranked.sort((a, b) => b.score - a.score || a.repoName.localeCompare(b.repoName));
+  ranked.sort((a, b) => b.score - a.score || b.latestStar - a.latestStar || a.repoName.localeCompare(b.repoName));
   return ranked.slice(0, opts.limit).map((x) => x.repoName);
 }
 
@@ -570,19 +582,28 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
   }
 
   // Select targets for live read-only GitHub API sampling
-  const seedTastemakers = selectSeedTastemakers(opts.tastemakers, events, budget.maxTastemakers);
-  const seedRepos = selectSeedReposForCostarrers({
+  const seedTastemakers = selectSeedTastemakers(
+    opts.tastemakers.filter((tm) => loginKeyOf(tm.login) !== meLower),
+    events,
+    // Leave room to replace missing accounts and empty networks without scanning the whole list.
+    budget.maxTastemakers > 0 ? budget.maxTastemakers + (hasAuth ? 5 : 1) : 0,
+  );
+  const tasteRepos = selectSeedReposForCostarrers({
     me: meClean,
     events,
     repos,
     decisions,
+    tastemakerLogins: tastemakerKeys,
     excludeCuratedLists: excludeCurated,
-    limit: budget.maxSampledRepos,
+    limit: budget.maxSampledRepos * (hasAuth ? 3 : 1),
   });
+  const seedRepos = tasteRepos.slice(0, Math.max(0, budget.maxSampledRepos));
 
   const willFetchUserFollowing = Boolean(meClean && budget.userFollowingPages > 0);
   const plannedSteps =
-    (willFetchUserFollowing ? 1 : 0) + seedTastemakers.length + seedRepos.length;
+    (willFetchUserFollowing ? 1 : 0) +
+    Math.min(seedTastemakers.length, budget.maxTastemakers) +
+    Math.min(seedRepos.length, budget.maxSampledRepos);
 
   const startRequests = opts.client.requests;
   const startCacheHits = opts.client.cacheHits;
@@ -591,18 +612,23 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
 
   let completedSteps = 0;
   let sampledTastemakers = 0;
-  let sampledRepos = 0;
+  const sampledRepoNames = new Set<string>();
+  const fallbackTasteRepos = new Map<string, string>();
   let rateLimited = false;
   let budgetCapped = false;
   let partialErrors = false;
+  let networkStopped = false;
+  let followingIncomplete = false;
   let anyApiSuccess = false;
 
   const uncachedUsed = () =>
     (opts.client.requests - startRequests) - (opts.client.cacheHits - startCacheHits);
   const totalCallsUsed = () => opts.client.requests - startRequests;
 
+  // Bound conditional requests too. The default client may retry the last request twice.
+  const callLimit = Math.max(budget.maxRequests, Math.min(43, budget.maxRequests * 2 + 4));
   const canMakeRequest = (): boolean => {
-    if (rateLimited) return false;
+    if (rateLimited || networkStopped) return false;
     if (
       opts.client.remaining !== null &&
       opts.client.remaining <= budget.minRemainingReserve
@@ -614,8 +640,7 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
       budgetCapped = true;
       return false;
     }
-    // Hard safety guard even when all responses are 304 cache hits
-    if (totalCallsUsed() >= Math.max(budget.maxRequests * 2, budget.maxRequests + 12)) {
+    if (totalCallsUsed() >= callLimit) {
       budgetCapped = true;
       return false;
     }
@@ -627,13 +652,15 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
       phase: partial.phase ?? "running",
       stage: partial.stage,
       currentTarget: partial.currentTarget,
-      completed: partial.completed ?? completedSteps,
+      completed: partial.completed ?? Math.min(completedSteps, plannedSteps),
       total: Math.max(1, plannedSteps),
       candidatesFound: candidates.size,
       requests: opts.client.requests - startRequests,
       cacheHits: opts.client.cacheHits - startCacheHits,
       remaining: opts.client.remaining,
-      degraded: rateLimited || budgetCapped || partialErrors || (!hasAuth && opts.tastemakers.length > budget.maxTastemakers),
+      degraded: partial.degraded ?? (
+        rateLimited || budgetCapped || partialErrors || (!hasAuth && opts.tastemakers.length > budget.maxTastemakers)
+      ),
       message: partial.message ?? "",
       messageCode: partial.messageCode,
       messageParams: partial.messageParams,
@@ -644,14 +671,14 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
 
   type ApiErrorOutcome =
     | { action: "stop_fatal"; error: GitHubApiError }
-    | { action: "stop_rate_limit" }
+    | { action: "stop_requests" }
     | { action: "skip" };
 
   const handleApiError = (err: unknown): ApiErrorOutcome => {
     if (err instanceof GitHubApiError) {
       if (err.kind === "rate_limit") {
         rateLimited = true;
-        return { action: "stop_rate_limit" };
+        return { action: "stop_requests" };
       }
       if (err.kind === "auth") {
         return { action: "stop_fatal", error: err };
@@ -661,7 +688,8 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
           return { action: "stop_fatal", error: err };
         }
         partialErrors = true;
-        return { action: "stop_rate_limit" };
+        networkStopped = true;
+        return { action: "stop_requests" };
       }
       partialErrors = true;
       return { action: "skip" };
@@ -670,8 +698,11 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
     return { action: "skip" };
   };
 
+  const isMissing = (err: unknown): boolean =>
+    err instanceof GitHubApiError && err.kind === "not_found";
+
   const buildFatalResult = (
-    stage: "user_following" | "two_hop" | "repo_overlap",
+    stage: "user_following" | "two_hop" | "repo_overlap" | "profiles",
     currentTarget: string,
     error: GitHubApiError,
   ) => {
@@ -679,6 +710,7 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
       phase: "error",
       stage,
       currentTarget,
+      degraded: true,
       message: error.message,
       messageCode: error.code,
       messageParams: error.params,
@@ -695,7 +727,7 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
         degradedReason: "partial_errors" as const,
         sourcesUsed: Array.from(sourcesUsed),
         sampledTastemakers,
-        sampledRepos,
+        sampledRepos: sampledRepoNames.size,
       },
     };
   };
@@ -708,9 +740,14 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
       message: `Checking @${meClean}'s GitHub following…`,
     });
     try {
-      const users = await opts.client.fetchFollowingUsers(meClean, budget.userFollowingPages);
+      const users = await opts.client.fetchFollowingUsers(meClean, budget.userFollowingPages, {
+        canFetchPage: canMakeRequest,
+        onIncomplete: () => {
+          followingIncomplete = true;
+          budgetCapped = true;
+        },
+      });
       anyApiSuccess = true;
-      sourcesUsed.add("user_following");
       for (const u of users) {
         if (!opts.includeFollowed) {
           // Discover is for new people: drop anyone already followed on GitHub.
@@ -722,9 +759,11 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
         if (!isEligible(u.login, u.type)) continue;
         const acc = getOrCreate(u.login, u);
         acc.followed = true;
+        sourcesUsed.add("user_following");
       }
       completedSteps++;
     } catch (err) {
+      followingIncomplete = true;
       const outcome = handleApiError(err);
       if (outcome.action === "stop_fatal") {
         return buildFatalResult("user_following", meClean, outcome.error);
@@ -733,9 +772,14 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
     }
   }
 
+  // A failed or truncated exclusion scan can't safely identify new people.
+  const canRecommend = !followingIncomplete || opts.includeFollowed;
+  if (!canRecommend) candidates.clear();
+
   // Stage 2: 2-Hop tastemaker following
   for (const tm of seedTastemakers) {
-    if (rateLimited) break;
+    if (!canRecommend) break;
+    if (sampledTastemakers >= budget.maxTastemakers) break;
     if (!canMakeRequest()) break;
     emit({
       stage: "two_hop",
@@ -746,29 +790,34 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
       const users = await opts.client.fetchFollowingUsers(
         tm.login,
         budget.tastemakerFollowingPages,
+        { canFetchPage: canMakeRequest },
       );
       anyApiSuccess = true;
+      completedSteps++;
+      // GitHub can return an empty list for organizations and inactive accounts.
+      if (!users.some((u) => LOGIN_RE.test(loginKeyOf(u.login)) &&
+        !isBotAccount(loginKeyOf(u.login), typeof u.type === "string" ? u.type : undefined))) continue;
       sampledTastemakers++;
-      sourcesUsed.add("two_hop");
       for (const u of users) {
         if (!isEligible(u.login, u.type)) continue;
         const acc = getOrCreate(u.login, u);
         acc.vouchedBy.set(tm.login, tastemakerWeight(tm));
+        sourcesUsed.add("two_hop");
       }
-      completedSteps++;
     } catch (err) {
+      completedSteps++;
+      if (isMissing(err)) continue;
       const outcome = handleApiError(err);
       if (outcome.action === "stop_fatal") {
         return buildFatalResult("two_hop", tm.login, outcome.error);
       }
-      if (outcome.action === "stop_rate_limit") break;
-      completedSteps++;
+      if (outcome.action === "stop_requests") break;
     }
   }
 
   // Stage 3: Repo co-starrers (budget-capped)
   for (const repoName of seedRepos) {
-    if (rateLimited) break;
+    if (!canRecommend) break;
     if (!canMakeRequest()) break;
     emit({
       stage: "repo_overlap",
@@ -781,21 +830,34 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
         maxPages: 1,
       });
       anyApiSuccess = true;
-      sampledRepos++;
-      sourcesUsed.add("repo_costarrer");
+      sampledRepoNames.add(repoName);
+      if (stargazers.length === 0) fallbackTasteRepos.set(repoName.toLowerCase(), repoName);
       for (const u of stargazers) {
         if (!isEligible(u.login, u.type)) continue;
         const acc = getOrCreate(u.login, u);
         acc.costarRepos.add(repoName);
+        sourcesUsed.add("repo_costarrer");
       }
       completedSteps++;
     } catch (err) {
+      completedSteps++;
+      // GitHub only exposes the stargazer list to accounts with repository access.
+      // Public stars of individual candidates still provide a taste check.
+      if (err instanceof GitHubApiError && (err.kind === "not_found" || err.kind === "forbidden")) {
+        fallbackTasteRepos.set(repoName.toLowerCase(), repoName);
+        continue;
+      }
       const outcome = handleApiError(err);
       if (outcome.action === "stop_fatal") {
         return buildFatalResult("repo_overlap", repoName, outcome.error);
       }
-      if (outcome.action === "stop_rate_limit") break;
-      completedSteps++;
+      if (outcome.action === "stop_requests") break;
+    }
+  }
+  if (fallbackTasteRepos.size > 0) {
+    // These extra comparisons reuse the same candidate star pages.
+    for (const repoName of tasteRepos.slice(seedRepos.length)) {
+      fallbackTasteRepos.set(repoName.toLowerCase(), repoName);
     }
   }
 
@@ -812,18 +874,19 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
     acc.recentStars = localRecentByLogin.get(key) ?? 0;
   }
 
-  // Gate out single-hop noise, then do a preliminary deterministic ranking
+  // Strong signals earn activity checks first. If repo lists are unavailable,
+  // a single vouch can also earn a check, but still needs proven taste overlap.
   const preliminary = Array.from(candidates.values())
-    .filter(hasMinimumSignal)
-    .map((acc) => ({ acc, person: finalizeCandidate(acc, updatedAt) }))
-    .sort((a, b) => compareSuggestions(a.person, b.person));
+    .filter((acc) => hasMinimumSignal(acc) || (fallbackTasteRepos.size > 0 && acc.vouchedBy.size > 0))
+    .map((acc) => ({ acc, strongSignal: hasMinimumSignal(acc), person: finalizeCandidate(acc, updatedAt) }))
+    .sort((a, b) => Number(b.strongSignal) - Number(a.strongSignal) || compareSuggestions(a.person, b.person));
 
   // Verify real starring activity of the leading candidates. Unchecked ones keep
   // recent90dStars undefined rather than a misleading zero.
   const userSignalLower = new Map<string, string>(
     Array.from(userSignalRepos, (name) => [name.toLowerCase(), name]),
   );
-  for (const { acc } of preliminary.slice(0, budget.maxActivityChecks)) {
+  for (const { acc, strongSignal } of preliminary.slice(0, budget.maxActivityChecks)) {
     if (rateLimited || !canMakeRequest()) break;
     emit({
       stage: "profiles",
@@ -832,11 +895,19 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
     });
     try {
       const stars = await opts.client.fetchStarred(acc.login, { maxPages: 1 });
+      for (const repoName of fallbackTasteRepos.values()) sampledRepoNames.add(repoName);
       let recent = 0;
       for (const { event, repo } of stars) {
         if (isStarredSince(event.starredAt, since90d)) recent++;
-        const shared = userSignalLower.get(event.repo.toLowerCase());
-        if (shared && !(excludeCurated && isCuratedListRepo(shared, repo))) {
+        if (repo.archived || (excludeCurated && isCuratedListRepo(event.repo, repo))) continue;
+        const key = event.repo.toLowerCase();
+        const tasteRepo = fallbackTasteRepos.get(key);
+        if (tasteRepo) {
+          acc.costarRepos.add(tasteRepo);
+          sourcesUsed.add("repo_costarrer");
+        }
+        const shared = userSignalLower.get(key);
+        if (strongSignal && shared && !tasteRepo) {
           acc.localSharedRepos.add(shared);
           sourcesUsed.add("repo_overlap");
         }
@@ -844,13 +915,20 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
       acc.recent90dStars = recent;
       acc.recentStars = recent;
     } catch (err) {
+      if (isMissing(err)) {
+        candidates.delete(loginKeyOf(acc.login));
+        continue;
+      }
       const outcome = handleApiError(err);
-      if (outcome.action === "stop_rate_limit" || outcome.action === "stop_fatal") break;
+      if (outcome.action === "stop_fatal") return buildFatalResult("profiles", acc.login, outcome.error);
+      if (outcome.action === "stop_requests") break;
     }
   }
 
   let ranked = preliminary
-    .filter(({ acc }) => acc.recent90dStars !== 0)
+    .filter(({ acc }) =>
+      hasMinimumSignal(acc) && acc.recent90dStars !== 0 && candidates.has(loginKeyOf(acc.login)),
+    )
     .map(({ acc }) => finalizeCandidate(acc, updatedAt))
     .sort(compareSuggestions)
     .slice(0, budget.maxResults);
@@ -886,7 +964,8 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
         });
       } catch (err) {
         const outcome = handleApiError(err);
-        if (outcome.action === "stop_rate_limit" || outcome.action === "stop_fatal") break;
+        if (outcome.action === "stop_fatal") return buildFatalResult("profiles", item.login, outcome.error);
+        if (outcome.action === "stop_requests") break;
       }
     }
 
@@ -933,12 +1012,13 @@ export async function discoverPeople(opts: DiscoverPeopleOptions): Promise<Disco
     degradedReason,
     sourcesUsed: Array.from(sourcesUsed),
     sampledTastemakers,
-    sampledRepos,
+    sampledRepos: sampledRepoNames.size,
   };
 
   const finalProgress = emit({
     phase: "done",
-    completed: Math.max(completedSteps, plannedSteps),
+    completed: plannedSteps,
+    degraded,
     message: `Discovered ${ranked.length} candidates (${requests} requests, ${cacheHits} cache hits).`,
   });
 

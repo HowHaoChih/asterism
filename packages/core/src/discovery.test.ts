@@ -161,7 +161,7 @@ describe("resolveDiscoveryBudget & seed selection", () => {
       excludeCuratedLists: true,
       limit: 3,
     });
-    expect(picked).toEqual(["acme/kept-cli", "acme/consensus-db", "acme/mega-framework"]);
+    expect(picked).toEqual(["acme/kept-cli", "acme/consensus-db"]);
     expect(picked).not.toContain("acme/awesome-ai");
     expect(picked).not.toContain("acme/old-tool");
   });
@@ -638,7 +638,7 @@ describe("discoverPeople live pipeline", () => {
     expect(res.suggestions.map((s) => s.login)).toEqual(["good-candidate"]);
   });
 
-  it("skips non-rate-limit 403 errors in repo_overlap and keeps scanning remaining repos", async () => {
+  it("uses candidate stars when a repo's stargazer list is forbidden and keeps scanning remaining repos", async () => {
     const http = new FakeHttpPort((req) => {
       if (req.url.includes("/repos/org/blocked-repo/stargazers")) {
         return jsonRes(
@@ -649,6 +649,9 @@ describe("discoverPeople live pipeline", () => {
       }
       if (req.url.includes("/repos/org/good-repo/stargazers")) {
         return jsonRes(200, [ghUser("co-star")], { "x-ratelimit-remaining": "4899" });
+      }
+      if (req.url.includes("/users/co-star/starred")) {
+        return jsonRes(200, freshStar());
       }
       throw new Error(`Unexpected request ${req.url}`);
     });
@@ -678,9 +681,9 @@ describe("discoverPeople live pipeline", () => {
     });
 
     expect(res.progress.phase).toBe("done");
-    expect(res.meta.degraded).toBe(true);
-    expect(res.meta.degradedReason).toBe("partial_errors");
-    expect(res.meta.sampledRepos).toBe(1);
+    expect(res.meta.degraded).toBe(false);
+    expect(res.meta.degradedReason).toBeNull();
+    expect(res.meta.sampledRepos).toBe(2);
     expect(res.suggestions.map((s) => s.login)).toEqual(["co-star"]);
   });
 
@@ -705,8 +708,8 @@ describe("discoverPeople live pipeline", () => {
     });
 
     expect(res.progress.phase).toBe("done");
-    expect(res.meta.degraded).toBe(true);
-    expect(res.meta.degradedReason).toBe("partial_errors");
+    expect(res.meta.degraded).toBe(false);
+    expect(res.meta.degradedReason).toBeNull();
     expect(res.suggestions.map((s) => s.login)).toEqual(["good-candidate"]);
   });
 });
@@ -776,6 +779,27 @@ describe("discoverPeople signal quality", () => {
       now,
     });
     expect(res.suggestions.map((s) => s.login)).toEqual(["fresh"]);
+  });
+
+  it("stops paging at the request budget and withholds results when following is incomplete", async () => {
+    const http = new FakeHttpPort((req) => {
+      expect(req.url).toContain("/users/me-user/following");
+      return jsonRes(200, [], {
+        link: '<https://api.github.com/users/me-user/following?per_page=100&page=2>; rel="next"',
+        "x-ratelimit-remaining": "4900",
+      });
+    });
+    const res = await discoverPeople({
+      client: new GitHubClient({ http, token: "ghp_test" }),
+      me: "me-user",
+      tastemakers: [tm("tm1"), tm("tm2")],
+      budget: { maxRequests: 1, userFollowingPages: 10 },
+      now,
+    });
+
+    expect(http.calls).toHaveLength(1);
+    expect(res.meta.degradedReason).toBe("budget_cap");
+    expect(res.suggestions).toEqual([]);
   });
 
   it("leaves unchecked activity undefined and ranks verified candidates first", async () => {
