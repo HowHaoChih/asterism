@@ -88,6 +88,7 @@ export function SuggestionCard({
   locale,
   person: s,
   lead = false,
+  orphan = false,
   onFollow,
   onDismiss,
 }: {
@@ -96,6 +97,8 @@ export function SuggestionCard({
   person: SuggestedPerson;
   /** The strongest suggestion: spans both columns and introduces the person. */
   lead?: boolean;
+  /** The final card on a row of its own. */
+  orphan?: boolean;
   onFollow: (login: string) => void;
   onDismiss: (login: string) => void;
 }) {
@@ -116,6 +119,7 @@ export function SuggestionCard({
     <article
       className={`sc-card card-surface flex min-w-0 flex-col gap-3 p-4 sm:p-5 ${lead ? "md:col-span-2" : ""}`}
       data-lead={lead ? "" : undefined}
+      data-orphan={orphan ? "" : undefined}
     >
       <div className="sc-head flex items-center gap-3" title={score}>
         <UserAvatar login={s.login} avatarUrl={s.avatarUrl} size={36} />

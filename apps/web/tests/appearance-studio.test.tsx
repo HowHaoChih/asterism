@@ -313,6 +313,21 @@ describe("AppearanceStudioPanel", () => {
     }
   });
 
+  it("fills the accent and four size grids at their wide breakpoints", () => {
+    setup();
+    const accents = screen.getByRole("radiogroup", { name: EN.accent });
+    expect(accents.className).toContain("lg:grid-cols-6");
+    expect(accents.className).toContain("min-[1680px]:!grid-cols-5");
+    const accentOptions = within(accents).getAllByRole("radio");
+    expect(accentOptions.slice(0, 3).every((option) => option.className.includes("lg:col-span-2"))).toBe(true);
+    expect(accentOptions.slice(3).every((option) => option.className.includes("lg:col-span-3"))).toBe(true);
+    expect(accentOptions.every((option) => option.className.includes("min-[1680px]:!col-span-1"))).toBe(true);
+
+    const sizes = screen.getByRole("radiogroup", { name: EN.fontScale });
+    expect(within(sizes).getAllByRole("radio")).toHaveLength(4);
+    expect(sizes.className).toContain("lg:grid-cols-4");
+  });
+
   it("changes only the clicked preference", () => {
     const { onChange } = setup();
     fireEvent.click(radio(EN.accents.cobalt));

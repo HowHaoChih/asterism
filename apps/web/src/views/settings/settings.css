@@ -51,6 +51,10 @@
   padding-top: 20px;
 }
 
+.settings-sections p {
+  max-width: 68ch;
+}
+
 .settings-anchor {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -271,6 +275,13 @@
 @media (hover: hover) and (pointer: fine) {
   .settings-nav-item:hover {
     color: var(--ink);
+  }
+}
+
+@media (min-width: 105rem) {
+  .settings-layout {
+    grid-template-columns: 200px minmax(0, 1fr);
+    column-gap: 56px;
   }
 }
 
