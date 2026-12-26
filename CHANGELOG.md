@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-26
+
+### Changed
+
+- Decoupled the Tauri v2 Rust cross-platform core from desktop-only tray, global shortcuts, window state, local keyring, backup, export, and sync-folder modules and commands with `#[cfg(desktop)]`. Split least-privilege capabilities into `desktop.json` (33 commands) and `mobile.json` (21 shared commands).
+- Kept native OS certificate trust on desktop while switching mobile `reqwest` to `rustls-no-provider` with `ring` and built-in WebPKI roots, avoiding Android JNI verifier and AWS-LC NDK dependencies. Per-hop SSRF checks, DNS pinning, timeouts, cancellation, gzip, and Brotli remain supported.
+- Routed external links through the cross-platform `OpenerExt` and verified Android `aarch64-linux-android` compilation and Clippy.
+
 ## [0.2.6] - 2026-12-26
 
 ### Added
@@ -335,7 +343,8 @@ First public release, for the web and the desktop (Tauri v2).
 - The static web version is subject to browser CORS rules and stores manually entered keys
   unencrypted in the browser.
 
-[Unreleased]: https://github.com/HowHaoChih/asterism/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/HowHaoChih/asterism/compare/v0.2.7...HEAD
+[0.2.7]: https://github.com/HowHaoChih/asterism/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/HowHaoChih/asterism/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/HowHaoChih/asterism/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/HowHaoChih/asterism/compare/v0.2.3...v0.2.4

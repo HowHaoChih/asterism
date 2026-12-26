@@ -1,6 +1,6 @@
 [package]
 name = "asterism-desktop"
-version = "0.2.6"
+version = "0.2.7"
 description = "Asterism desktop shell (Tauri v2) with native storage, HTTP, and secret ports"
 license = "MIT"
 edition = "2021"
