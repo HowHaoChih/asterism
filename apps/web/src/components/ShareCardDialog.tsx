@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { Check, CircleNotch, Copy, DownloadSimple, X } from "@phosphor-icons/react";
+import { Check, CircleNotch, Copy, DownloadSimple, ShareNetwork, X } from "@phosphor-icons/react";
 import type { Repo, SupportedLocale, TriageBrief } from "@asterism/core";
 import { useDialogFocus } from "../hooks/useDialogFocus";
+import { t } from "../i18n";
 import { downloadTextFile } from "../lib/download";
+import { canShareFileOnMobile, canShareOnMobile, shareOrCopyText, shareOrDownloadFile } from "../lib/mobileShare";
 import { ghostExit } from "../lib/motion";
 import { formatRepoShareMarkdown } from "../views/explore/shareCard";
 import {
@@ -137,7 +139,6 @@ const SWATCHES: Record<ShareCardTheme, { background: string; star: string }> = {
 };
 
 const PNG_SCALE = 2;
-const URL_REVOKE_DELAY_MS = 1000;
 
 /** Draws an SVG made at `PNG_SCALE` on a canvas of the same size; nothing leaves the browser. */
 async function renderPng(svg: string): Promise<Blob> {
@@ -163,23 +164,7 @@ async function renderPng(svg: string): Promise<Blob> {
   }
 }
 
-function downloadBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.rel = "noopener";
-  link.style.display = "none";
-  document.body.appendChild(link);
-  link.click();
-  // The browser needs a moment to pick up the blob.
-  setTimeout(() => {
-    URL.revokeObjectURL(url);
-    link.remove();
-  }, URL_REVOKE_DELAY_MS);
-}
-
-type Status = "pngBusy" | "pngDone" | "pngFailed" | "svgDone" | "copied" | "copyFailed";
+type Status = "pngBusy" | "pngDone" | "pngFailed" | "svgDone" | "copied" | "copyFailed" | "shared";
 
 const ARROW_STEPS: Record<string, -1 | 1> = {
   ArrowLeft: -1,
@@ -192,6 +177,8 @@ const ACTION_CLASS = "h-9 max-sm:w-full [@media(hover:none)]:h-11";
 
 export function ShareCardDialog({ repo, brief, starredBy, locale, onClose }: ShareCardDialogProps) {
   const copy = COPY[locale];
+  const nativeShare = canShareOnMobile();
+  const nativeFileShare = canShareFileOnMobile();
   const [theme, setTheme] = useState<ShareCardTheme>("observatory");
   const [status, setStatus] = useState<Status | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
@@ -255,7 +242,15 @@ export function ShareCardDialog({ repo, brief, starredBy, locale, onClose }: Sha
       const png = await renderPng(buildShareCardSvg(card, { theme, scale: PNG_SCALE }));
       // Closing the dialog cancels a download that has not started yet.
       if (!mountedRef.current) return;
-      downloadBlob(png, shareCardFilename(repo.fullName, theme, "png"));
+      const exportResult = await shareOrDownloadFile({
+        blob: png,
+        filename: shareCardFilename(repo.fullName, theme, "png"),
+      });
+      if (exportResult === "shared") result = "shared";
+      if (exportResult === "cancelled") {
+        if (mountedRef.current) setStatus(null);
+        return;
+      }
     } catch {
       result = "pngFailed";
     }
@@ -284,7 +279,9 @@ export function ShareCardDialog({ repo, brief, starredBy, locale, onClose }: Sha
     });
     let result: Status = "copied";
     try {
-      await navigator.clipboard.writeText(markdown);
+      const shared = await shareOrCopyText(markdown);
+      if (shared === "cancelled") return;
+      if (shared === "shared") result = "shared";
     } catch {
       result = "copyFailed";
     }
@@ -405,7 +402,7 @@ export function ShareCardDialog({ repo, brief, starredBy, locale, onClose }: Sha
               ) : (
                 <DownloadSimple size={15} aria-hidden="true" />
               )}
-              {copy.png}
+              {nativeFileShare ? t(locale, "mobile.share.png") : copy.png}
             </button>
             <button type="button" onClick={downloadSvg} className={`btn-secondary ${ACTION_CLASS}`}>
               <DownloadSimple size={15} aria-hidden="true" />
@@ -416,12 +413,14 @@ export function ShareCardDialog({ repo, brief, starredBy, locale, onClose }: Sha
               onClick={() => void copyMarkdown()}
               className={`btn-secondary ${ACTION_CLASS} sm:ml-auto`}
             >
-              {status === "copied" ? (
+              {status === "copied" || status === "shared" ? (
                 <Check size={15} weight="bold" aria-hidden="true" />
+              ) : nativeShare ? (
+                <ShareNetwork size={15} aria-hidden="true" />
               ) : (
                 <Copy size={15} aria-hidden="true" />
               )}
-              {copy.markdown}
+              {nativeShare ? t(locale, "mobile.share.markdown") : copy.markdown}
             </button>
           </div>
           {/* Always takes its line, so a message never moves the buttons */}
@@ -430,7 +429,7 @@ export function ShareCardDialog({ repo, brief, starredBy, locale, onClose }: Sha
             className="m-0 mt-1.5 min-h-[18px] text-[12px] leading-[1.5]"
             style={{ color: failed ? "var(--status-danger)" : "var(--ink-muted)" }}
           >
-            {status ? copy[status] : ""}
+            {status === "shared" ? t(locale, "mobile.share.done") : status ? copy[status] : ""}
           </p>
         </div>
       </div>

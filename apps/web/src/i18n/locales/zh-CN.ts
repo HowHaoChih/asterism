@@ -1,6 +1,16 @@
 import type { MessageDict } from "../types";
 
 export const MESSAGES_ZH_CN: MessageDict = {
+  "mobile.share.png": "分享或下载 PNG",
+  "mobile.swipe.keep": "收录",
+  "mobile.swipe.skip": "略过",
+  "mobile.pull.hint": "下拉同步",
+  "mobile.pull.release": "松开即可同步",
+  "mobile.pull.syncing": "正在同步…",
+  "mobile.share.markdown": "分享 Markdown",
+  "mobile.share.done": "已分享",
+  "mobile.share.backup": "分享或导出 JSON 备份",
+  "mobile.share.backupFailed": "无法导出备份，请重试。",
   "app.title": "Asterism · GitHub 品味信号观测台",
   "app.close": "关闭",
   "app.undo": "撤销",

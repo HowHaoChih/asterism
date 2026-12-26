@@ -1,6 +1,16 @@
 import type { MessageDict } from "../types";
 
 export const MESSAGES_EN: MessageDict = {
+  "mobile.share.png": "Share or download PNG",
+  "mobile.swipe.keep": "Keep",
+  "mobile.swipe.skip": "Skip",
+  "mobile.pull.hint": "Pull to sync",
+  "mobile.pull.release": "Release to sync",
+  "mobile.pull.syncing": "Syncing…",
+  "mobile.share.markdown": "Share Markdown",
+  "mobile.share.done": "Shared",
+  "mobile.share.backup": "Share or export JSON backup",
+  "mobile.share.backupFailed": "Could not export the backup. Try again.",
   "app.title": "Asterism · GitHub Signal Observatory",
   "app.close": "Close",
   "app.undo": "Undo",

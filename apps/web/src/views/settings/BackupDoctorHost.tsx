@@ -7,6 +7,7 @@ import {
 } from "@asterism/core";
 import { BackupDoctorModal, type BackupDoctorReportView } from "../../components/BackupDoctorModal";
 import { downloadTextFile } from "../../lib/download";
+import { canShareFileOnMobile, shareOrDownloadTextFile } from "../../lib/mobileShare";
 import { isEmptyArchive, repairedImportText } from "../../store/backupDoctorImport";
 import type { ImportJson } from "./types";
 
@@ -57,11 +58,13 @@ export function BackupDoctorHost({
 
   const handleDownload = (jsonText: string, filename: string) => {
     const full = reportRef.current?.repairedState;
-    downloadTextFile({
+    const options = {
       filename,
       content: full ? JSON.stringify(full, null, 2) : jsonText,
       mimeType: "application/json",
-    });
+    };
+    if (canShareFileOnMobile()) return shareOrDownloadTextFile(options);
+    downloadTextFile(options);
   };
 
   const handleImport = async () => {

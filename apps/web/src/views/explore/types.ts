@@ -108,6 +108,7 @@ export interface ExploreViewProps {
   onRefreshTrending: () => void;
   onGoSettings: () => void;
   onSync: () => void;
+  onPullRefresh?: () => Promise<void> | void;
   /** True when a GitHub token is available (manual or via Local Bridge). */
   hasGithubToken?: boolean;
   /** Last sync failure (kept until dismissed or superseded) — rendered as a persistent alert banner. */

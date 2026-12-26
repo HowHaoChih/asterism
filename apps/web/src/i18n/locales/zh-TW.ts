@@ -1,4 +1,14 @@
 export const MESSAGES_ZH_TW = {
+  "mobile.share.png": "分享或下載 PNG",
+  "mobile.swipe.keep": "收錄",
+  "mobile.swipe.skip": "略過",
+  "mobile.pull.hint": "下拉同步",
+  "mobile.pull.release": "放開即可同步",
+  "mobile.pull.syncing": "正在同步…",
+  "mobile.share.markdown": "分享 Markdown",
+  "mobile.share.done": "已分享",
+  "mobile.share.backup": "分享或匯出 JSON 備份",
+  "mobile.share.backupFailed": "無法匯出備份，請再試一次。",
   // App & Global
   "app.title": "Asterism · GitHub 品味訊號觀測台",
   "app.close": "關閉",

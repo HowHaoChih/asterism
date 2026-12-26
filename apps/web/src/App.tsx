@@ -65,7 +65,7 @@ import { resolveTopicFilter, type TopicFilter } from "./lib/topicFilter";
 import type { QuickCaptureInput } from "./store/quickCapture";
 import { buildUnifiedStarLibrary, repoKey } from "./store/starCollections";
 import { useAsterism, type ToastMessage } from "./store/useAsterism";
-import { hasVerifiedGistWrite } from "./store/gistAutoStatus";
+import { GIST_AUTO_CHECK, hasVerifiedGistWrite } from "./store/gistAutoStatus";
 import {
   isErrorToast,
   isToastPaused,
@@ -1476,6 +1476,10 @@ function AppShell() {
                   onRefreshTrending={() => void app.refreshTrending()}
                   onGoSettings={() => setActiveTab("settings")}
                   onSync={() => void app.syncStars()}
+                  onPullRefresh={async () => {
+                    await app.syncStars();
+                    window.dispatchEvent(new Event(GIST_AUTO_CHECK));
+                  }}
                   hasGithubToken={githubConnected}
                   syncError={app.lastSyncError}
                   syncErrorRateLimited={app.lastSyncErrorRateLimited}

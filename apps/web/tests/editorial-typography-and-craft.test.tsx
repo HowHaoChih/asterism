@@ -478,8 +478,8 @@ describe("constellation keyboard", () => {
   });
 });
 
-it("all locales keep their 1,037 keys", () => {
+it("all locales keep their 1,047 keys", () => {
   for (const locale of SUPPORTED_LOCALES) {
-    expect(Object.keys(MESSAGES[locale]), locale).toHaveLength(1037);
+    expect(Object.keys(MESSAGES[locale]), locale).toHaveLength(1047);
   }
 });

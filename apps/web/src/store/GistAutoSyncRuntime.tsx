@@ -12,7 +12,7 @@ import { SMART_COLLECTIONS_STORAGE_KEY } from "../lib/smartCollectionStorage";
 import { THEME_STORAGE_KEY } from "../lib/themePreference";
 import { applyPreferences, readPreferences, type PreferenceHandlers } from "../views/settings/preferencesPackAccess";
 import {
-  GIST_AUTO_QUEUE, GIST_AUTO_RETRY, GIST_CONTENT_CHANGE, gistAutoNeedsHistoryReview, gistAutoPending,
+  GIST_AUTO_CHECK, GIST_AUTO_QUEUE, GIST_AUTO_RETRY, GIST_CONTENT_CHANGE, gistAutoNeedsHistoryReview, gistAutoPending,
   publishGistAutoStatus, rememberGistAutoHistoryReview, rememberGistAutoPending,
 } from "./gistAutoStatus";
 import { createGistAutoScheduler } from "./gistAutoScheduler";
@@ -92,6 +92,10 @@ export function GistAutoSyncRuntime(props: Props) {
       }
     };
     const online = () => scheduler.wake(true, "offline");
+    const check = () => {
+      changed();
+      scheduler.wake(true, "manual");
+    };
     const retry = () => {
       rememberGistAutoHistoryReview();
       scheduler.retry();
@@ -107,6 +111,7 @@ export function GistAutoSyncRuntime(props: Props) {
     window.addEventListener(GIST_CONTENT_CHANGE, changed);
     window.addEventListener(GIST_AUTO_QUEUE, scheduler.edit);
     window.addEventListener(GIST_AUTO_RETRY, retry);
+    window.addEventListener(GIST_AUTO_CHECK, check);
     const unsubscribeOnboarding = subscribeOnboarding(changed);
     scheduler.wake(true, "startup");
     return () => {
@@ -121,6 +126,7 @@ export function GistAutoSyncRuntime(props: Props) {
       window.removeEventListener(GIST_CONTENT_CHANGE, changed);
       window.removeEventListener(GIST_AUTO_QUEUE, scheduler.edit);
       window.removeEventListener(GIST_AUTO_RETRY, retry);
+      window.removeEventListener(GIST_AUTO_CHECK, check);
       unsubscribeOnboarding();
       publishGistAutoStatus();
     };

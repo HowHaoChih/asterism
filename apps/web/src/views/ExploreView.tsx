@@ -46,6 +46,7 @@ import { ExploreFilterPresets, type ExploreFilters } from "./explore/ExploreFilt
 import { ExploreHeader } from "./explore/ExploreHeader";
 import { ExploreSyncBanner } from "./explore/ExploreSyncBanner";
 import { ExploreThresholds } from "./explore/ExploreThresholds";
+import { PullRefreshIndicator } from "./explore/PullRefreshIndicator";
 import { RepoRow } from "./explore/RepoRow";
 import {
   ROW_PAGE_SIZE,
@@ -121,6 +122,7 @@ export function ExploreView({
   onRefreshTrending,
   onGoSettings,
   onSync,
+  onPullRefresh = onSync,
   hasGithubToken = true,
   syncError = null,
   syncErrorRateLimited = false,
@@ -794,8 +796,7 @@ export function ExploreView({
   };
 
   return (
-    <div ref={rootRef} className="min-h-full">
-      {/* First element of the view, so the title sits where it does on every other page */}
+    <div ref={rootRef} className="explore-gesture-root relative min-h-full">
       <ExploreHeader
         locale={locale}
         subTab={subTab}
@@ -888,6 +889,13 @@ export function ExploreView({
           title={syncErrorTitle}
         />
       )}
+
+      <PullRefreshIndicator
+        rootRef={rootRef}
+        blocked={Boolean(drawerOpen || digestOpen || zenOpen || syncRetrying || refreshingTrending)}
+        locale={locale}
+        onRefresh={onPullRefresh}
+      />
 
       {/* Quiet Demo Mode Notice Strip (scrolls away below the sticky header) */}
       {state.config.mode === "demo" && !dismissedBanner && (
