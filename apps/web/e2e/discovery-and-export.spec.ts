@@ -395,6 +395,7 @@ test.describe("People: taste timeline chart", () => {
       .locator("[data-month]")
       .evaluateAll((groups) => groups.map((group) => group.getAttribute("data-month") ?? ""));
     const last = months.length;
+    await page.evaluate(() => document.fonts.ready);
     await slider.scrollIntoViewIfNeeded();
     await slider.focus();
 
