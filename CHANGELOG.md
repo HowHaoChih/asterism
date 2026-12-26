@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-26
+
+### Added
+
+- Desktop custom sync folders (Tauri v2) synchronize the credential-free curation file
+  `asterism-sync-v1.json` through iCloud Drive, OneDrive, Dropbox, or Syncthing using four
+  least-privilege native commands: `get_sync_folder_status`, `configure_sync_folder`,
+  `read_sync_folder`, and `write_sync_folder`.
+- Desktop-only Settings controls in five languages offer optional startup, focus, and
+  edit-debounced automatic sync; the controls are hidden on web.
+- Security and durability safeguards include a fixed filename, path traversal and
+  symlink/junction rejection, sensitive credential refusal before writing, pre-write re-read
+  verification, atomic `fsync` and rename replacement, and non-destructive three-way merging
+  of cloud-drive conflict copies.
+
 ## [0.2.3] - 2026-12-26
 
 ### Added
@@ -296,7 +311,8 @@ First public release, for the web and the desktop (Tauri v2).
 - The static web version is subject to browser CORS rules and stores manually entered keys
   unencrypted in the browser.
 
-[Unreleased]: https://github.com/HowHaoChih/asterism/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/HowHaoChih/asterism/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/HowHaoChih/asterism/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/HowHaoChih/asterism/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/HowHaoChih/asterism/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/HowHaoChih/asterism/compare/v0.2.0...v0.2.1
