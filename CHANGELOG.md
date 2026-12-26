@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Desktop: an **Open backups folder** button beside the snapshot controls in Settings → Local
+  snapshots, shown only in the desktop app.
+- Desktop documentation: the tray **Quick Capture** entry, the default
+  `CommandOrControl+Alt+Shift+A` global shortcut, the `asterism://open-quick-capture` event and
+  its silent fallback when the shortcut is unavailable.
+
+### Changed
+
+- Backup and Gist sync errors in all five languages now say what happened and what to do next for
+  credential fields stopped during backup, unreadable or linked backup folders, oversized or
+  unsupported snapshots, missing Gist permissions (403/404), public Gists, offline or rate-limited
+  requests, and credential-like content refused during sync.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added

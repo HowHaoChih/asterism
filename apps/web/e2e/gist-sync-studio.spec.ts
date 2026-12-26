@@ -391,7 +391,8 @@ for (const device of [
 
       gists.refuse = (method) => (method === "POST" ? 404 : null);
       await sync(page, "create").click();
-      await expect(sync(page, "problem")).toContainText("Token 缺少 Gist 權限");
+      await expect(sync(page, "problem")).toContainText("Token 沒有 Gist 權限");
+      await expect(sync(page, "problem")).toContainText("GitHub 拒絕了這次同步（403）");
       await expect(sync(page, "dialog")).not.toContainText(TOKEN);
       expect(gists.calls.map((call) => call.method)).toEqual(["GET", "POST"]);
 

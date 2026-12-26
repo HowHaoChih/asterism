@@ -198,7 +198,10 @@ export function GistSyncDialog({
   const failureText =
     failure && (failure.code === "gist_sync.not_writable" ? t.notWritable : shared.error(failure.code));
   const needsToken =
-    failure?.code === "gist_sync.unauthorized" || failure?.code === "gist_sync.missing_scope";
+    failure?.code === "gist_sync.unauthorized" ||
+    failure?.code === "gist_sync.missing_scope" ||
+    failure?.code === "gist_sync.not_found" ||
+    failure?.code === "gist_sync.not_writable";
   const problem = failureText && (
     <Notice tone="danger" testId="gist-sync-problem">
       <p className="m-0">{failureText}</p>
