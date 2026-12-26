@@ -1,4 +1,5 @@
 import { memo, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { groupVisibleAlerts } from "../views/watchlist/groupVisibleAlerts";
 
 /* =========================================================================== */
 /* Types                                                                       */
@@ -92,7 +93,10 @@ export interface SignalWatchlistCopy {
   filterLabel: string;
   filters: Record<"all" | AlertPriority, string>;
   acknowledgeAll: string;
+  acknowledgeAllHint: string;
   acknowledgeOne: string;
+  visibleRuleCount: (count: number) => string;
+  collapseRules: string;
   alertsLabel: string;
   digestLabel: string;
   emptyAlerts: string;
@@ -135,7 +139,10 @@ export const SIGNAL_WATCHLIST_COPY: Record<SignalWatchlistLocale, SignalWatchlis
     filterLabel: "依優先級篩選",
     filters: { all: "全部", high: "高", medium: "中", low: "低" },
     acknowledgeAll: "全部標記已讀",
+    acknowledgeAllHint: "會標記所有優先級與篩選結果的警報。",
     acknowledgeOne: "標記已讀",
+    visibleRuleCount: (count) => `目前顯示的 ${count} 條規則`,
+    collapseRules: "收合規則",
     alertsLabel: "訊號警報",
     digestLabel: "本期摘要",
     emptyAlerts: "目前沒有未讀高優先訊號。",
@@ -181,7 +188,10 @@ export const SIGNAL_WATCHLIST_COPY: Record<SignalWatchlistLocale, SignalWatchlis
     filterLabel: "按优先级筛选",
     filters: { all: "全部", high: "高", medium: "中", low: "低" },
     acknowledgeAll: "全部标记已读",
+    acknowledgeAllHint: "会标记所有优先级和筛选结果中的警报。",
     acknowledgeOne: "标记已读",
+    visibleRuleCount: (count) => `当前显示的 ${count} 条规则`,
+    collapseRules: "收起规则",
     alertsLabel: "信号警报",
     digestLabel: "本期摘要",
     emptyAlerts: "目前没有未读高优先信号。",
@@ -228,7 +238,10 @@ export const SIGNAL_WATCHLIST_COPY: Record<SignalWatchlistLocale, SignalWatchlis
     filterLabel: "Filter by priority",
     filters: { all: "All", high: "High", medium: "Medium", low: "Low" },
     acknowledgeAll: "Mark all as read",
+    acknowledgeAllHint: "Marks alerts across every priority filter.",
     acknowledgeOne: "Mark as read",
+    visibleRuleCount: (count) => `${count} rules currently shown`,
+    collapseRules: "Collapse rules",
     alertsLabel: "Signal alerts",
     digestLabel: "Digest",
     emptyAlerts: "No unread high-priority signals right now.",
@@ -275,7 +288,10 @@ export const SIGNAL_WATCHLIST_COPY: Record<SignalWatchlistLocale, SignalWatchlis
     filterLabel: "優先度で絞り込む",
     filters: { all: "すべて", high: "高", medium: "中", low: "低" },
     acknowledgeAll: "すべて既読にする",
+    acknowledgeAllHint: "優先度の絞り込みに関係なく、すべてのアラートを既読にします。",
     acknowledgeOne: "既読にする",
+    visibleRuleCount: (count) => `現在表示中のルール ${count} 件`,
+    collapseRules: "ルールを折りたたむ",
     alertsLabel: "シグナルアラート",
     digestLabel: "ダイジェスト",
     emptyAlerts: "未読の高優先度シグナルはありません。",
@@ -323,7 +339,10 @@ export const SIGNAL_WATCHLIST_COPY: Record<SignalWatchlistLocale, SignalWatchlis
     filterLabel: "우선순위로 필터",
     filters: { all: "전체", high: "높음", medium: "중간", low: "낮음" },
     acknowledgeAll: "모두 읽음 처리",
+    acknowledgeAllHint: "우선순위 필터와 관계없이 모든 알림을 읽음 처리합니다.",
     acknowledgeOne: "읽음 처리",
+    visibleRuleCount: (count) => `현재 표시되는 규칙 ${count}개`,
+    collapseRules: "규칙 접기",
     alertsLabel: "시그널 알림",
     digestLabel: "요약",
     emptyAlerts: "읽지 않은 고우선순위 시그널이 없습니다.",
@@ -492,6 +511,7 @@ function SignalWatchlistPanelInner({
   const copy = signalWatchlistCopy(locale);
   const [tab, setTab] = useState<SignalWatchlistTab>("alerts");
   const [filter, setFilter] = useState<AlertPriorityFilter>("all");
+  const [expandedEventIds, setExpandedEventIds] = useState<ReadonlySet<string>>(() => new Set());
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const tablistRef = useRef<HTMLDivElement>(null);
   const rawId = useId();
@@ -519,6 +539,20 @@ function SignalWatchlistPanelInner({
     () => (filter === "all" ? safeAlerts : safeAlerts.filter((a) => a.priority === filter)),
     [safeAlerts, filter],
   );
+  const visibleAlertGroups = useMemo(() => groupVisibleAlerts(visibleAlerts), [visibleAlerts]);
+
+  const acknowledgeAlert = (alert: TriggeredSignalAlertView, button: HTMLButtonElement) => {
+    const group = button.closest<HTMLElement>("[data-testid='signal-watchlist-alert-group']");
+    const groupToggle = group?.querySelector<HTMLButtonElement>("[data-testid='signal-watchlist-group-toggle']");
+    const groupAlertCount = group?.querySelectorAll("[data-testid='signal-watchlist-alert']").length ?? 0;
+    const persistentTarget = groupToggle && groupAlertCount > 2
+      ? groupToggle
+      : button.closest("[data-testid='signal-watchlist-panel']")?.querySelector<HTMLButtonElement>(
+          "[data-testid='signal-watchlist-acknowledge-all']",
+        );
+    persistentTarget?.focus();
+    onAcknowledgeAlert?.(alert.alertKey);
+  };
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -666,6 +700,9 @@ function SignalWatchlistPanelInner({
             {copy.acknowledgeAll}
           </button>
         </div>
+        <p className="mb-3 mt-0 text-[11.5px]" style={{ color: "var(--ink-muted)" }} data-testid="signal-watchlist-acknowledge-all-hint">
+          {copy.acknowledgeAllHint}
+        </p>
 
         {safeAlerts.length === 0 ? (
           <p
@@ -689,26 +726,69 @@ function SignalWatchlistPanelInner({
             aria-label={copy.alertsLabel}
             data-testid="signal-watchlist-alert-list"
           >
-            {visibleAlerts.map((alert, index) => {
-              const priority = alert.priority;
-              const style = PRIORITY_STYLE[priority] ?? PRIORITY_STYLE.low;
-              const repoValid = isValidRepoFullName(alert.repoFullName);
+            {visibleAlertGroups.map((group) => {
+              const priority = group.priority;
+              const expanded = expandedEventIds.has(group.eventId);
+              const firstAlert = group.alerts[0];
+              const groupStyle = PRIORITY_STYLE[priority] ?? PRIORITY_STYLE.low;
               return (
                 <li
-                  key={`${alert.alertKey}-${index}`}
-                  className="card-surface min-w-0 p-3"
+                  key={group.eventId}
+                  className="min-w-0"
+                  data-testid="signal-watchlist-alert-group"
+                  data-event-id={group.eventId}
+                  data-priority={priority}
+                >
+                  {group.alerts.length > 1 && (
+                    <button
+                      type="button"
+                      aria-expanded={expanded}
+                      aria-label={`${firstAlert.headline}: ${expanded ? copy.collapseRules : copy.visibleRuleCount(group.alerts.length)}`}
+                      onClick={() => setExpandedEventIds((current) => {
+                        const next = new Set(current);
+                        if (next.has(group.eventId)) next.delete(group.eventId);
+                        else next.add(group.eventId);
+                        return next;
+                      })}
+                      className="card-surface mb-2 flex w-full min-w-0 items-center justify-between gap-3 p-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                      data-testid="signal-watchlist-group-toggle"
+                    >
+                      <span className="min-w-0">
+                        <span
+                          className="mb-1 inline-flex rounded-[var(--radius-xs)] px-1.5 py-0.5 text-[11.5px] font-medium"
+                          style={{ color: groupStyle.ink, background: groupStyle.fill }}
+                          data-testid="signal-watchlist-priority-badge"
+                          data-priority={priority}
+                        >
+                          {copy.priority[priority] ?? copy.priority.low}
+                        </span>
+                        <span className="block break-words text-[13px] font-medium" style={{ color: "var(--ink)" }}>{firstAlert.headline}</span>
+                        <span className="mt-1 block text-[11.5px]" style={{ color: "var(--ink-muted)" }}>{copy.visibleRuleCount(group.alerts.length)}</span>
+                      </span>
+                      <span className="shrink-0 text-[12px]" style={{ color: "var(--signal-accent)" }}>{expanded ? copy.collapseRules : "+"}</span>
+                    </button>
+                  )}
+                  {group.alerts.map((alert) => {
+                  const cardPriority = alert.priority;
+                  const cardStyle = PRIORITY_STYLE[cardPriority] ?? PRIORITY_STYLE.low;
+                  const repoValid = isValidRepoFullName(alert.repoFullName);
+                  return (
+                <article
+                  key={alert.alertKey}
+                  className="card-surface mb-2 min-w-0 p-3 last:mb-0"
+                  hidden={group.alerts.length > 1 && !expanded}
                   data-testid="signal-watchlist-alert"
                   data-alert-key={alert.alertKey}
-                  data-priority={priority}
+                  data-priority={cardPriority}
                 >
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span
                       className="tabular inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[var(--radius-xs)] px-1.5 py-0.5 text-[11.5px] font-medium"
-                      style={{ color: style.ink, background: style.fill }}
+                      style={{ color: cardStyle.ink, background: cardStyle.fill }}
                       data-testid="signal-watchlist-priority-badge"
-                      data-priority={priority}
+                      data-priority={cardPriority}
                     >
-                      {copy.priority[priority] ?? copy.priority.low}
+                      {copy.priority[cardPriority] ?? copy.priority.low}
                     </span>
                     <span
                       className="min-w-0 truncate text-[11.5px]"
@@ -785,7 +865,7 @@ function SignalWatchlistPanelInner({
                     )}
                     <button
                       type="button"
-                      onClick={() => onAcknowledgeAlert?.(alert.alertKey)}
+                      onClick={(event) => acknowledgeAlert(alert, event.currentTarget)}
                       aria-label={`${copy.acknowledgeOne}: ${alert.headline}`}
                       className="ml-auto shrink-0 rounded-[var(--radius-sm)] border border-solid border-[var(--border)] px-2.5 py-1 text-[12px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                       style={{ color: "var(--ink-secondary)" }}
@@ -794,6 +874,9 @@ function SignalWatchlistPanelInner({
                       {copy.acknowledgeOne}
                     </button>
                   </div>
+                </article>
+              );
+                  })}
                 </li>
               );
             })}
