@@ -55,6 +55,11 @@ The `Build Android APK (arm64)` job of the same workflow builds the phone app fr
 `apps/desktop/src-tauri/gen/android` and adds the APK and its SHA-256 to the draft release. A tag
 with a `-` in it, such as `v0.3.0-beta.1`, makes a new release a pre-release.
 
+The installed Android package is `dev.asterism.app`. The Android Tauri override in
+`tauri.android.conf.json` matches Gradle's namespace, application ID and Kotlin package.
+Desktop installers use the base identifier `dev.asterism.desktop`. Earlier development APKs
+with that package ID install separately and have separate data.
+
 | Signing secrets | Output |
 | --- | --- |
 | all four set | `Asterism_<version>_arm64-v8a.apk`, a signed release build |
@@ -104,8 +109,8 @@ Without `--debug`, set `ANDROID_KEYSTORE_PATH` (absolute), `ANDROID_KEYSTORE_PAS
 be installed. The APK is written under `gen/android/app/build/outputs/apk/arm64/`.
 
 The Android project is committed, so do not run `android:init` for a normal build. After a Tauri CLI
-upgrade it can regenerate the template; review the diff and keep the changes to `MainActivity.kt`,
-`AndroidManifest.xml` and `app/build.gradle.kts`.
+upgrade it can regenerate the template. Review the diff and preserve the changes to `MainActivity.kt`,
+`AndroidManifest.xml`, `app/build.gradle.kts` and `app/proguard-rules.pro`.
 
 ### Android limitations
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { normalizeSharePayload, type SharePayload } from "@asterism/core";
-import { isTauriRuntime } from "../adapters/tauri";
+import { isTauriRuntime, loadTauriInvoke } from "../adapters/tauri";
+import { mobilePlatform } from "../lib/platform";
 export const SHARE_INTENT_EVENT = "asterism://share-intent";
 export function useShareIngress(onShare: (draft: string) => void): void {
   const callback = useRef(onShare);
@@ -13,13 +14,34 @@ export function useShareIngress(onShare: (draft: string) => void): void {
       window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
       if (draft) callback.current(draft);
     }
-    if (!isTauriRuntime()) return;
+    const platform = mobilePlatform();
+    if (!isTauriRuntime() || platform === "ios") return;
     let active = true;
     let stop: (() => void) | undefined;
-    void import("@tauri-apps/api/event").then(({ listen }) => listen<SharePayload>(SHARE_INTENT_EVENT, ({ payload }) => {
+    const deliver = (payload: SharePayload | null) => {
       const draft = normalizeSharePayload(payload ?? {});
       if (active && draft) callback.current(draft);
-    })).then((unlisten) => { if (active) stop = unlisten; else unlisten(); }).catch((error: unknown) => console.warn("Share intent listener failed", error));
+    };
+    let pendingRead = Promise.resolve();
+    const takePending = () => {
+      if (platform !== "android") return;
+      pendingRead = pendingRead.then(async () => {
+        const invoke = await loadTauriInvoke();
+        if (active) deliver(await invoke<SharePayload | null>("take_pending_share_intent"));
+      }).catch((error: unknown) => console.warn("Pending share intent unavailable", error));
+    };
+    void import("@tauri-apps/api/event").then(({ listen }) => listen<SharePayload | null>(SHARE_INTENT_EVENT, ({ payload }) => {
+      if (payload == null) takePending();
+      else deliver(payload);
+    })).then((unlisten) => {
+      if (!active) {
+        unlisten();
+        return;
+      }
+      stop = unlisten;
+      // Subscribe first so a share arriving during startup is covered by either read.
+      takePending();
+    }).catch((error: unknown) => console.warn("Share intent listener failed", error));
     return () => { active = false; stop?.(); };
   }, []);
 }

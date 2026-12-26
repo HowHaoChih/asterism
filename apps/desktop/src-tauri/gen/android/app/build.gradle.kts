@@ -20,10 +20,11 @@ val releaseKeystorePath = providers.environmentVariable("ANDROID_KEYSTORE_PATH")
 
 android {
     compileSdk = 37
-    namespace = "dev.asterism.desktop"
+    // Keep the Android namespace and installed package aligned with tauri.android.conf.json.
+    namespace = "dev.asterism.app"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "dev.asterism.desktop"
+        applicationId = "dev.asterism.app"
         minSdk = 24
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

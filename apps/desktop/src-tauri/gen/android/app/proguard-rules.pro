@@ -19,3 +19,8 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Rust resolves this method by its JNI name.
+-keepclasseswithmembernames class dev.asterism.app.MainActivity {
+    native void receiveShare(java.lang.String, java.lang.String);
+}

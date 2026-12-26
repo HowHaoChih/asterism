@@ -1,7 +1,6 @@
 import { useEffect, useMemo } from "react";
 import type { SupportedLocale } from "@asterism/core";
-import { isTauriRuntime } from "../adapters/tauri";
-import { mobilePlatform } from "../lib/platform";
+import { signalNotificationsAvailable } from "../adapters/tauri";
 import type { SignalWatchlist } from "../hooks/useSignalWatchlist";
 import { SignalWatchlistDialog } from "./SignalWatchlistDialog";
 import {
@@ -64,7 +63,7 @@ export function SignalWatchlistHost({
       watches={watchlist.watches}
       alerts={labelled}
       digestText={watchlist.digestText}
-      notifyDesktop={isTauriRuntime() && !mobilePlatform() ? watchlist.notifyDesktop : undefined}
+      notifyDesktop={signalNotificationsAvailable() ? watchlist.notifyDesktop : undefined}
       onNotifyDesktopChange={watchlist.setNotifyDesktop}
       onInspectRepo={onOpenRepo}
       onAcknowledgeAlert={watchlist.acknowledge}

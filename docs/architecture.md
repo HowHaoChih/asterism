@@ -133,8 +133,8 @@ When running locally via Vite dev (`pnpm dev`) or preview (`pnpm start` / `pnpm 
 [`apps/desktop`](../apps/desktop/README.md) wraps the same `apps/web` UI in a Tauri v2 shell.
 The native adapters invoke Rust directly. `build.rs` selects the app manifest for the Cargo target,
 and `capabilities/desktop.json` grants 33 native commands on desktop while
-`capabilities/mobile.json` grants the 21 shared commands on Android and iOS. The table marks the
-12 desktop-only commands in the purpose column.
+`capabilities/mobile.json` grants the 21 shared commands on Android and iOS.
+`capabilities/android-share.json` adds one Android-only command and share event subscriptions.
 
 | Command | Port / purpose | Module |
 | --- | --- | --- |
@@ -154,6 +154,7 @@ and `capabilities/desktop.json` grants 33 native commands on desktop while
 | `desktop_set_window_badge` | Desktop only. Unread signal count in the native window title | `badge.rs` |
 | `desktop_open_external_url` | Opens validated `http`/`https` links to public hosts in the system browser through the Rust opener plugin | `opener.rs` |
 | `desktop_notify_signals` | Native OS notification for opted-in watchlist alerts, with sanitized text and an Android permission check | `notifications.rs` |
+| `take_pending_share_intent` | Android only. Returns and clears the pending Quick Capture draft received by the Android share activity | `share_intent.rs` |
 | `desktop_set_window_theme` | Desktop only. Keeps the native title bar in step with the light/dark theme | `theme.rs` |
 | `desktop_set_tray_summary` | Desktop only. Unread count and optional status in the tray tooltip, cleaned and cut to 120 UTF-16 units | `tray.rs` |
 | `desktop_open_data_dir` | Desktop only. Opens the app's own data folder in the system file manager; takes no path | `diagnostics.rs` |

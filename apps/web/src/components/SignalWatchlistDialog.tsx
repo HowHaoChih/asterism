@@ -12,27 +12,27 @@ export const SIGNAL_WATCHLIST_DIALOG_STRINGS: Record<
 > = {
   "zh-TW": {
     close: "關閉訊號守望",
-    notify: "高優先警報發送桌面通知",
+    notify: "高優先警報發送系統通知",
     notifyHint: "只通知之後新出現的警報，每次掃描最多一則。",
   },
   "zh-CN": {
     close: "关闭信号守望",
-    notify: "高优先警报发送桌面通知",
+    notify: "高优先警报发送系统通知",
     notifyHint: "只通知之后新出现的警报，每次扫描最多一条。",
   },
   en: {
     close: "Close signal watchlist",
-    notify: "Desktop notifications for high priority alerts",
+    notify: "System notifications for high priority alerts",
     notifyHint: "Only for alerts that appear from now on, at most one per scan.",
   },
   ja: {
     close: "シグナルウォッチを閉じる",
-    notify: "優先度の高いアラートをデスクトップに通知",
+    notify: "優先度の高いアラートをシステム通知で受け取る",
     notifyHint: "今後の新しいアラートのみ、1 回のスキャンにつき最大 1 件です。",
   },
   ko: {
     close: "시그널 워치리스트 닫기",
-    notify: "높은 우선순위 알림을 데스크톱으로 받기",
+    notify: "높은 우선순위 알림을 시스템 알림으로 받기",
     notifyHint: "앞으로 새로 생기는 알림만, 스캔마다 최대 한 번 보냅니다.",
   },
 };

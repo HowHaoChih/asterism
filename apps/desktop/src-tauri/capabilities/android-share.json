@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "android-share",
+  "description": "Receive pending system shares in the Asterism Android webview.",
+  "windows": ["main"],
+  "platforms": ["android"],
+  "permissions": [
+    "allow-take-pending-share-intent",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

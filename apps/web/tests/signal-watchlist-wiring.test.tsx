@@ -113,6 +113,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+  delete document.documentElement.dataset.platform;
 });
 
 describe("watchlist storage", () => {
@@ -344,8 +345,9 @@ describe("desktop notifications", () => {
     expect(sent()).toHaveLength(0);
   });
 
-  it("sends one notification for all new alerts once the sync is over, and only once", async () => {
+  it.each(["desktop", "android"])("sends one %s notification for new alerts after sync", async (platform) => {
     onDesktop();
+    if (platform === "android") document.documentElement.dataset.platform = "android";
     const view = await start();
     act(() => current.setNotifyDesktop(true));
     view.rerender(<Probe source={after} syncing />);
@@ -477,16 +479,23 @@ describe("the watchlist in the app", () => {
     expect(drawer.textContent).toContain("acme/one");
   });
 
-  it("offers the notification switch in the desktop app only, off at first", async () => {
+  it.each(["desktop", "android", "ios"])("offers the notification switch according to native platform (%s)", async (platform) => {
     Object.assign(window, {
       __TAURI_INTERNALS__: { transformCallback: () => 0, invoke },
       __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
     });
+    if (platform !== "desktop") document.documentElement.dataset.platform = platform;
     const dialog = await openDialog();
+    if (platform === "ios") {
+      expect(within(dialog).queryByTestId("signal-watchlist-notify")).toBeNull();
+      return;
+    }
     const box = within(dialog).getByTestId("signal-watchlist-notify") as HTMLInputElement;
     expect(box.checked).toBe(false);
     fireEvent.click(box);
     expect(box.checked).toBe(true);
     expect(saved().notifyDesktop).toBe(true);
+    fireEvent.click(box);
+    expect(saved().notifyDesktop).toBe(false);
   });
 });
