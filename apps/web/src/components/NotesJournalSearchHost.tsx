@@ -86,6 +86,7 @@ export function NotesJournalSearchHost({
 }: NotesJournalSearchHostProps) {
   const source = useSyncExternalStore(subscribeLibrarySource, getLibrarySource);
   const entries = useMemo(() => (source ? buildNoteEntries(source, queue) : []), [source, queue]);
+  const entryByRepo = useMemo(() => new Map(entries.map((entry) => [repoKey(entry.fullName), entry])), [entries]);
   const languages = useMemo(
     () => filterOptions(entries.map((entry) => entry.language), locale),
     [entries, locale],
@@ -104,6 +105,8 @@ export function NotesJournalSearchHost({
       ...report,
       hits: report.hits.map((hit) => ({
         ...hit,
+        note: entryByRepo.get(repoKey(hit.fullName))?.note ?? "",
+        readingGoal: entryByRepo.get(repoKey(hit.fullName))?.readingGoal ?? "",
         // Without words every note scores the same.
         score: report.query ? hit.score : null,
         updatedAt: null,
@@ -111,7 +114,7 @@ export function NotesJournalSearchHost({
       // The counters say the same, unless some matches are not shown.
       summaryText: report.totalHits > report.hits.length ? report.summaryText : undefined,
     };
-  }, [entries, searched, locale]);
+  }, [entries, entryByRepo, searched, locale]);
 
   return (
     <NotesJournalSearchModal
@@ -119,6 +122,7 @@ export function NotesJournalSearchHost({
       locale={locale}
       availableLanguages={languages}
       availableTags={tags}
+      entryByRepo={entryByRepo}
       // The engine trims the query, which would take the space away while a second word is typed.
       report={{ ...result, query: filters.query }}
       onQueryChange={setFilters}

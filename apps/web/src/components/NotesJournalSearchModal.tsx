@@ -36,6 +36,8 @@ export interface NoteSearchHitView {
   language: string | null;
   /** The tags the reader put on the repository. */
   tags: readonly string[];
+  note?: string;
+  readingGoal?: string;
   /** When the note was last written, as an ISO string. */
   updatedAt: string | null;
   /** How well the note matched the query; null hides it, as without words there is no match. */
@@ -84,6 +86,7 @@ export interface NotesJournalSearchModalProps {
   availableLanguages?: readonly string[];
   /** The tags present in the library; the tag filter appears when this is not empty. */
   availableTags?: readonly string[];
+  entryByRepo?: ReadonlyMap<string, { note?: string | null; readingGoal?: string | null }>;
   /** The report the engine produced for the current query. */
   report: NotesJournalSearchReportView;
   /** Called whenever the user changes the query or one of the filters. */
@@ -146,6 +149,10 @@ export interface NotesJournalSearchCopy {
   emptyResults: string;
   /** The button that drops every filter. */
   clearFilters: string;
+  preview: string;
+  noPreview: string;
+  note: string;
+  readingGoal: string;
 }
 
 const COPY: Record<NotesJournalSearchLocale, NotesJournalSearchCopy> = {
@@ -173,6 +180,7 @@ const COPY: Record<NotesJournalSearchLocale, NotesJournalSearchCopy> = {
     emptyNotes: "你的館藏還沒有任何個人筆記，先在星標專案裡寫下一段研讀筆記吧。",
     emptyResults: "沒有符合條件的筆記，換個關鍵字或放寬篩選條件試試。",
     clearFilters: "清除篩選",
+    preview: "預覽選取", noPreview: "選取一篇筆記即可在此檢視完整內容。", note: "筆記與決策備註", readingGoal: "閱讀目標",
   },
   "zh-CN": {
     title: "星标笔记全文检索",
@@ -198,6 +206,7 @@ const COPY: Record<NotesJournalSearchLocale, NotesJournalSearchCopy> = {
     emptyNotes: "你的收藏还没有任何个人笔记，先在星标项目里写下一段研读笔记吧。",
     emptyResults: "没有符合条件的笔记，换个关键字或放宽筛选条件试试。",
     clearFilters: "清除筛选",
+    preview: "预览所选", noPreview: "选择一篇笔记即可在此查看完整内容。", note: "笔记与决策备注", readingGoal: "阅读目标",
   },
   en: {
     title: "Notes and journal search",
@@ -226,6 +235,7 @@ const COPY: Record<NotesJournalSearchLocale, NotesJournalSearchCopy> = {
       "Your library has no personal notes yet. Write a reading note on a starred project to start the log.",
     emptyResults: "No note matches these filters. Try another keyword or widen the filters.",
     clearFilters: "Clear filters",
+    preview: "Preview selection", noPreview: "Select a note to read its full text here.", note: "Notes and decision remarks", readingGoal: "Reading goal",
   },
   ja: {
     title: "スターノート全文検索",
@@ -253,6 +263,7 @@ const COPY: Record<NotesJournalSearchLocale, NotesJournalSearchCopy> = {
       "ライブラリにはまだ個人メモがありません。スターしたプロジェクトに読書メモを書いて、ログを始めましょう。",
     emptyResults: "条件に合うノートはありません。別のキーワードを試すか、絞り込みを緩めてください。",
     clearFilters: "絞り込みを解除",
+    preview: "選択をプレビュー", noPreview: "ノートを選択すると、ここに全文が表示されます。", note: "メモと決定時のコメント", readingGoal: "読書の目的",
   },
   ko: {
     title: "스타 노트 전문 검색",
@@ -280,6 +291,7 @@ const COPY: Record<NotesJournalSearchLocale, NotesJournalSearchCopy> = {
       "라이브러리에 아직 개인 노트가 없습니다. 스타한 프로젝트에 독서 노트를 쓰면 로그가 시작됩니다.",
     emptyResults: "조건에 맞는 노트가 없습니다. 다른 키워드를 쓰거나 필터를 넓혀 보세요.",
     clearFilters: "필터 지우기",
+    preview: "선택 항목 미리보기", noPreview: "노트를 선택하면 전체 내용을 여기에서 볼 수 있습니다.", note: "노트 및 결정 메모", readingGoal: "독서 목표",
   },
 };
 
@@ -335,6 +347,10 @@ export function safeJournalScore(value: unknown): string {
   return String(Math.round(value * 100) / 100);
 }
 
+function repoKeyForView(name: string): string {
+  return name.trim().toLowerCase();
+}
+
 /* -------------------------------------------------------------------------- */
 /* Component                                                                  */
 /* -------------------------------------------------------------------------- */
@@ -344,6 +360,7 @@ export function NotesJournalSearchModal({
   locale,
   availableLanguages,
   availableTags,
+  entryByRepo,
   report,
   onQueryChange,
   onOpenRepo,
@@ -357,6 +374,7 @@ export function NotesJournalSearchModal({
       locale={locale}
       availableLanguages={availableLanguages}
       availableTags={availableTags}
+      entryByRepo={entryByRepo}
       report={report}
       onQueryChange={onQueryChange}
       onOpenRepo={onOpenRepo}
@@ -369,6 +387,7 @@ function NotesJournalSearchPanel({
   locale,
   availableLanguages,
   availableTags,
+  entryByRepo,
   report,
   onQueryChange,
   onOpenRepo,
@@ -388,6 +407,7 @@ function NotesJournalSearchPanel({
   const [language, setLanguage] = useState<string | null>(null);
   const [tag, setTag] = useState<string | null>(null);
   const [onlyWithOpenTodos, setOnlyWithOpenTodos] = useState(false);
+  const [selectedRepoKey, setSelectedRepoKey] = useState<string | null>(null);
 
   // The host owns the report: when it hands a different query over, the field follows.
   useEffect(() => {
@@ -442,6 +462,12 @@ function NotesJournalSearchPanel({
   const openTodoTotal = safeJournalCount(report?.totalOpenTodos);
   const filtersActive =
     query.trim().length > 0 || language !== null || tag !== null || onlyWithOpenTodos;
+  const selectedHit = hits.find((hit) => repoKeyForView(hit.fullName) === selectedRepoKey) ?? hits[0] ?? null;
+  const selectedKey = selectedHit ? repoKeyForView(selectedHit.fullName) : null;
+  const selectedEntry = selectedKey ? entryByRepo?.get(selectedKey) : undefined;
+  useEffect(() => {
+    if (selectedKey !== selectedRepoKey) setSelectedRepoKey(selectedKey);
+  }, [selectedKey, selectedRepoKey]);
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6" lang={activeLocale}>
@@ -454,6 +480,7 @@ function NotesJournalSearchPanel({
         data-testid="notes-journal-search-modal"
         tabIndex={-1}
         className="dialog-surface relative flex max-h-full w-full max-w-[680px] flex-col overflow-hidden"
+        style={{ maxWidth: typeof window !== "undefined" && window.innerWidth >= 1280 ? "min(96vw, 1800px)" : undefined }}
       >
         <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-0 border-b border-solid border-[var(--divider)] px-4 py-2 sm:px-6">
           <h2
@@ -476,7 +503,8 @@ function NotesJournalSearchPanel({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-4 sm:px-6 sm:py-5">
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-4 sm:px-6 sm:py-5 min-[1280px]:grid min-[1280px]:grid-cols-[minmax(360px,0.8fr)_minmax(0,1.2fr)] min-[1280px]:gap-6">
+        <section className="min-w-0">
           <p className="m-0 text-[13px] leading-[1.6] text-[var(--ink-secondary)]">{t.subtitle}</p>
 
           <div className="mt-3 flex flex-col gap-2">
@@ -655,22 +683,13 @@ function NotesJournalSearchPanel({
                   <li
                     key={`${hit?.fullName ?? "note"}-${index}`}
                     data-testid={`notes-journal-search-hit-${index}`}
-                    className="card-surface flex min-w-0 flex-col gap-1.5 p-3"
+                    className={`card-surface flex min-w-0 flex-col gap-1.5 p-3 ${selectedKey === repoKeyForView(hit.fullName) ? "ring-1 ring-[var(--accent)]" : ""}`}
                   >
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                       {safeName ? (
-                        <button
-                          type="button"
-                          data-testid={`notes-journal-search-open-repo-${index}`}
-                          onClick={() => onOpenRepo?.(hit.fullName)}
-                          aria-label={t.openRepo(hit.fullName)}
-                          className="btn-ghost h-7 max-w-full [@media(hover:none)]:h-11"
-                          style={{ padding: "0 10px", fontSize: 12.5 }}
-                        >
-                          <span className="min-w-0 font-mono-code [overflow-wrap:anywhere]">
-                            {hit.fullName}
-                          </span>
-                        </button>
+                        <span className="min-w-0 font-mono-code text-[13px] text-[var(--ink)] [overflow-wrap:anywhere]">
+                          {hit.fullName}
+                        </span>
                       ) : (
                         <span
                           data-testid={`notes-journal-search-repo-text-${index}`}
@@ -694,6 +713,11 @@ function NotesJournalSearchPanel({
                           {tagName}
                         </span>
                       ))}
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" data-testid={`notes-journal-search-preview-${index}`} aria-pressed={selectedKey === repoKeyForView(hit.fullName)} onClick={() => setSelectedRepoKey(repoKeyForView(hit.fullName))} className="btn-secondary h-8 [@media(hover:none)]:h-11">{t.preview}</button>
+                      {safeName ? <button type="button" data-testid={`notes-journal-search-open-repo-${index}`} onClick={() => onOpenRepo?.(hit.fullName)} aria-label={t.openRepo(hit.fullName)} className="btn-ghost h-8 max-w-full [@media(hover:none)]:h-11">{hit.fullName}</button> : null}
                     </div>
 
                     <p
@@ -766,6 +790,14 @@ function NotesJournalSearchPanel({
               {t.clearFilters}
             </button>
           ) : null}
+        </section>
+        <aside data-testid="notes-journal-search-preview-panel" aria-live="polite" className="mt-5 min-w-0 rounded-lg border border-solid border-[var(--divider)] p-4 min-[1280px]:mt-0 min-[1280px]:overflow-y-auto">
+          {selectedHit && selectedEntry ? <article className="mx-auto w-full max-w-[72ch] min-w-0 [overflow-wrap:anywhere]">
+            <h3 className="m-0 font-mono-code text-[15px] font-semibold text-[var(--ink)]">{selectedHit.fullName}</h3>
+            {selectedEntry.note?.trim() ? <section className="mt-4"><h4 className="m-0 text-[12px] font-semibold text-[var(--ink-secondary)]">{t.note}</h4><p data-testid="notes-journal-search-full-note" className="m-0 mt-1 whitespace-pre-wrap text-[13px] leading-[1.75] text-[var(--ink)] [overflow-wrap:anywhere]">{selectedEntry.note}</p></section> : null}
+            {selectedEntry.readingGoal?.trim() ? <section className="mt-4"><h4 className="m-0 text-[12px] font-semibold text-[var(--ink-secondary)]">{t.readingGoal}</h4><p data-testid="notes-journal-search-full-goal" className="m-0 mt-1 whitespace-pre-wrap text-[13px] leading-[1.75] text-[var(--ink)] [overflow-wrap:anywhere]">{selectedEntry.readingGoal}</p></section> : null}
+          </article> : <p data-testid="notes-journal-search-preview-empty" className="m-0 text-[13px] leading-[1.6] text-[var(--ink-muted)]">{t.noPreview}</p>}
+        </aside>
         </div>
       </div>
     </div>,
