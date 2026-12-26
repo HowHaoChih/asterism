@@ -15,6 +15,7 @@ export const MESSAGES_ZH_TW = {
   "app.undo": "復原",
   "app.dismissNotification": "關閉通知",
   "app.switchViewShortcut": "切換四個主頁面",
+  "app.fontSizeShortcut": "字體大小：放大、縮小、重設",
 
   // Shortcuts Modal
   "shortcuts.title": "鍵盤快捷鍵",

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A fourth font size, Large (125%), next to Compact (92.5%), Default and Comfortable (112.5%) for 2K and 4K screens. It is chosen in Settings, in the command palette or with Alt and `=`, `-` or `0`, is applied before the first paint, and travels with the Preferences Pack and private Gist sync. An older version refuses the value `large` and keeps its own size.
+
+### Fixed
+
+- The font size now also reaches inline text sizes and the README headings, which did not change before.
+
 ## [0.2.7] - 2026-12-26
 
 ### Changed

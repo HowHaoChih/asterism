@@ -423,7 +423,7 @@ ul[data-input="keyboard"] .library-popover {
 .library-row {
   position: relative;
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) 216px;
+  grid-template-columns: 20px minmax(0, 1fr) calc(216px * var(--font-scale, 1));
   column-gap: 12px;
   min-height: 72px;
   padding: 12px 16px;
@@ -542,7 +542,7 @@ ul[data-input="keyboard"] > .library-row * {
 
 .library-row-aside {
   display: grid;
-  grid-template-columns: 66px minmax(0, 1fr);
+  grid-template-columns: calc(66px * var(--font-scale, 1)) minmax(0, 1fr);
   column-gap: 4px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -571,7 +571,7 @@ ul[data-input="keyboard"] > .library-row * {
 
 .library-row-facts {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 60px;
+  grid-template-columns: minmax(0, 1fr) calc(60px * var(--font-scale, 1));
   column-gap: 6px;
   text-align: right;
   white-space: nowrap;
@@ -659,7 +659,7 @@ ul[data-input="keyboard"] > .library-row * {
    A badge leaves no room for details either; the row menu still lists them. */
 @container library-list (max-width: 559px) {
   .library-row {
-    grid-template-columns: 20px minmax(0, 1fr) 188px;
+    grid-template-columns: 20px minmax(0, 1fr) calc(188px * var(--font-scale, 1));
   }
 
   .library-row-language-name {
@@ -674,7 +674,7 @@ ul[data-input="keyboard"] > .library-row * {
 /* Narrow lists stack the aside: stars above, date or actions below */
 @container library-list (max-width: 439px) {
   .library-row {
-    grid-template-columns: 20px minmax(0, 1fr) 118px;
+    grid-template-columns: 20px minmax(0, 1fr) calc(118px * var(--font-scale, 1));
   }
 
   .library-row-aside {

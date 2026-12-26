@@ -22,7 +22,7 @@ beforeEach(() => localStorage.clear());
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  for (const name of ["data-accent", "data-font-scale", "data-motion", "style"]) html.removeAttribute(name);
+  for (const name of ["data-accent", "data-font-size", "data-motion", "style"]) html.removeAttribute(name);
 });
 
 function item(patch: Partial<ReleaseRadarItem> = {}): ReleaseRadarItem {
@@ -111,7 +111,7 @@ describe("useAppearance", () => {
 
   it("leaves the design system alone until something is chosen", () => {
     start();
-    expect(html.dataset).toMatchObject({ accent: "ink", fontScale: "default", motion: "system" });
+    expect(html.dataset).toMatchObject({ accent: "ink", fontSize: "default", motion: "system" });
     expect(html.style).toHaveLength(0);
     expect(localStorage.getItem(APPEARANCE_STORAGE_KEY)).toBeNull();
   });

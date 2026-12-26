@@ -38,7 +38,7 @@ export function AppShellSkeleton({ label }: { label: string }) {
       className="app-frame flex flex-col md:flex-row"
     >
       <div
-        className="shell-rail hidden md:flex md:w-[232px] md:shrink-0 md:flex-col md:justify-between"
+        className="shell-rail hidden md:flex md:w-[232px] lg:w-[max(232px,calc(232px*var(--font-scale,1)))] md:shrink-0 md:flex-col md:justify-between"
         aria-hidden="true"
       >
         <div className="px-2.5 py-3">

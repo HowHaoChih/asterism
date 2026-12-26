@@ -328,7 +328,7 @@ function RepoRowImpl({
         {/* Line 1: what it is, plus metrics in fixed columns that align down the list */}
         {isLead && (
           <p
-            className="m-0 flex h-[18px] min-w-0 items-center gap-1.5 text-[12px] whitespace-nowrap"
+            className="m-0 flex h-[calc(18px*var(--font-scale,1))] min-w-0 items-center gap-1.5 text-[12px] whitespace-nowrap"
             style={{ color: "var(--ink-muted)" }}
           >
             <span className="shrink-0">{owner}</span>
@@ -342,7 +342,7 @@ function RepoRowImpl({
             )}
           </p>
         )}
-        <div className={`flex items-center gap-4 ${isLead ? "h-6" : "h-[22px]"}`}>
+        <div className={`flex items-center gap-4 ${isLead ? "h-[calc(24px*var(--font-scale,1))]" : "h-[calc(22px*var(--font-scale,1))]"}`}>
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <button
               type="button"

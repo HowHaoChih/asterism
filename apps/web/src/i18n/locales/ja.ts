@@ -16,6 +16,7 @@ export const MESSAGES_JA: MessageDict = {
   "app.undo": "元に戻す",
   "app.dismissNotification": "通知を閉じる",
   "app.switchViewShortcut": "4 つのページを切り替え",
+  "app.fontSizeShortcut": "文字サイズ：拡大・縮小・リセット",
 
   "shortcuts.title": "キーボードショートカット",
   "shortcuts.openDrawer": "右側の詳細ブリーフを開く",

@@ -6,8 +6,10 @@
  * so call it again whenever the theme changes, not only when a preference does.
  */
 
+import type { SupportedLocale } from "@asterism/core";
+
 export type AccentPaletteId = "ink" | "amber" | "cobalt" | "emerald" | "rose";
-export type FontScalePreset = "compact" | "default" | "comfortable";
+export type FontScalePreset = "compact" | "default" | "comfortable" | "large";
 export type MotionPreference = "system" | "reduce";
 export type AppearanceTheme = "dark" | "light";
 
@@ -32,7 +34,12 @@ export const ACCENT_PALETTE_ORDER: readonly AccentPaletteId[] = [
   "emerald",
   "rose",
 ];
-export const FONT_SCALE_ORDER: readonly FontScalePreset[] = ["compact", "default", "comfortable"];
+export const FONT_SCALE_ORDER: readonly FontScalePreset[] = [
+  "compact",
+  "default",
+  "comfortable",
+  "large",
+];
 export const MOTION_ORDER: readonly MotionPreference[] = ["system", "reduce"];
 
 /** Multiplier for text, published as `--font-scale` and used by build/fontScale.ts. */
@@ -40,7 +47,70 @@ export const FONT_SCALE_VALUES: Record<FontScalePreset, number> = {
   compact: 0.925,
   default: 1,
   comfortable: 1.125,
+  large: 1.25,
 };
+
+/** The size one step up (`1`) or down (`-1`); the two ends stay where they are. */
+export function stepFontScale(current: FontScalePreset, step: 1 | -1): FontScalePreset {
+  const at = FONT_SCALE_ORDER.indexOf(current) + step;
+  return FONT_SCALE_ORDER[Math.min(FONT_SCALE_ORDER.length - 1, Math.max(0, at))];
+}
+
+/** Named here, not in the lazy settings panel: the command palette and the toast need them too. */
+export const FONT_SIZE_COPY: Record<
+  SupportedLocale,
+  { title: string; names: Record<FontScalePreset, string>; larger: string; smaller: string; reset: string }
+> = {
+  "zh-TW": {
+    title: "字體大小",
+    names: { compact: "緊湊", default: "標準", comfortable: "舒適", large: "大字" },
+    larger: "放大字體",
+    smaller: "縮小字體",
+    reset: "重設字體大小",
+  },
+  "zh-CN": {
+    title: "字体大小",
+    names: { compact: "紧凑", default: "标准", comfortable: "舒适", large: "大字" },
+    larger: "放大字体",
+    smaller: "缩小字体",
+    reset: "重置字体大小",
+  },
+  en: {
+    title: "Font size",
+    names: { compact: "Compact", default: "Default", comfortable: "Comfortable", large: "Large" },
+    larger: "Increase font size",
+    smaller: "Decrease font size",
+    reset: "Reset font size",
+  },
+  ja: {
+    title: "文字サイズ",
+    names: { compact: "小さめ", default: "標準", comfortable: "大きめ", large: "特大" },
+    larger: "文字を大きくする",
+    smaller: "文字を小さくする",
+    reset: "文字サイズをリセット",
+  },
+  ko: {
+    title: "글자 크기",
+    names: { compact: "작게", default: "기본", comfortable: "크게", large: "아주 크게" },
+    larger: "글자 크게",
+    smaller: "글자 작게",
+    reset: "글자 크기 초기화",
+  },
+};
+
+export const fontScalePercent = (preset: FontScalePreset): string =>
+  `${Math.round(FONT_SCALE_VALUES[preset] * 1000) / 10}%`;
+
+/** Alt with `=`, `-` or `0`. Ctrl and Cmd with these keys stay the browser's own zoom. */
+export function fontSizeShortcut(
+  ev: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
+): "larger" | "smaller" | "reset" | null {
+  if (!ev.altKey || ev.metaKey || ev.ctrlKey || ev.shiftKey) return null;
+  // `code`, not `key`: Option types a symbol on macOS.
+  if (ev.code === "Equal") return "larger";
+  if (ev.code === "Minus") return "smaller";
+  return ev.code === "Digit0" ? "reset" : null;
+}
 
 export interface AccentTokens {
   accent: string;
@@ -261,7 +331,7 @@ export function applyAppearancePreferences(
   const theme = (resolvedTheme ?? target.getAttribute("data-theme")) === "light" ? "light" : "dark";
 
   target.setAttribute("data-accent", accent);
-  target.setAttribute("data-font-scale", fontScale);
+  target.setAttribute("data-font-size", fontScale);
   target.setAttribute("data-motion", motion);
 
   for (const [name, value] of Object.entries(accentCssVariables(accent, theme))) {

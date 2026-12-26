@@ -28,7 +28,7 @@ export interface PreferenceValues {
   "general.language": SupportedLocale;
   "appearance.theme": "system" | "dark" | "light";
   "appearance.accent": "ink" | "amber" | "cobalt" | "emerald" | "rose";
-  "appearance.readingSize": "compact" | "default" | "comfortable";
+  "appearance.readingSize": "compact" | "default" | "comfortable" | "large";
   "appearance.motion": "system" | "reduce";
   "lists.density": "comfortable" | "compact";
   "goals.newStars": number;
@@ -63,7 +63,10 @@ export const PREFERENCE_SPECS: {
   "general.language": { kind: "choice", options: SUPPORTED_LOCALES },
   "appearance.theme": { kind: "choice", options: ["system", "dark", "light"] },
   "appearance.accent": { kind: "choice", options: ["ink", "amber", "cobalt", "emerald", "rose"] },
-  "appearance.readingSize": { kind: "choice", options: ["compact", "default", "comfortable"] },
+  "appearance.readingSize": {
+    kind: "choice",
+    options: ["compact", "default", "comfortable", "large"],
+  },
   "appearance.motion": { kind: "choice", options: ["system", "reduce"] },
   "lists.density": { kind: "choice", options: ["comfortable", "compact"] },
   "goals.newStars": GOAL,
@@ -291,7 +294,7 @@ const COPY: Record<SupportedLocale, PreferencesPackCopy> = {
       "general.language": "介面與 AI 語言",
       "appearance.theme": "主題",
       "appearance.accent": "強調色",
-      "appearance.readingSize": "閱讀字級",
+      "appearance.readingSize": "字體大小",
       "appearance.motion": "動態效果",
       "lists.density": "列表閱讀密度",
       "goals.newStars": "每週目標：新增星標",
@@ -309,7 +312,7 @@ const COPY: Record<SupportedLocale, PreferencesPackCopy> = {
         emerald: "森系翠綠",
         rose: "編輯部玫瑰",
       },
-      "appearance.readingSize": { compact: "緊湊", default: "標準", comfortable: "舒適" },
+      "appearance.readingSize": { compact: "緊湊", default: "標準", comfortable: "舒適", large: "大字" },
       "appearance.motion": { system: "跟隨系統", reduce: "降低動態" },
       "lists.density": { comfortable: "舒適閱讀", compact: "高密度掃描" },
     },
@@ -339,7 +342,7 @@ const COPY: Record<SupportedLocale, PreferencesPackCopy> = {
       "general.language": "界面与 AI 语言",
       "appearance.theme": "主题",
       "appearance.accent": "强调色",
-      "appearance.readingSize": "阅读字号",
+      "appearance.readingSize": "字体大小",
       "appearance.motion": "动态效果",
       "lists.density": "列表阅读密度",
       "goals.newStars": "每周目标：新增星标",
@@ -357,7 +360,7 @@ const COPY: Record<SupportedLocale, PreferencesPackCopy> = {
         emerald: "森系翠绿",
         rose: "编辑部玫瑰",
       },
-      "appearance.readingSize": { compact: "紧凑", default: "标准", comfortable: "舒适" },
+      "appearance.readingSize": { compact: "紧凑", default: "标准", comfortable: "舒适", large: "大字" },
       "appearance.motion": { system: "跟随系统", reduce: "减少动态" },
       "lists.density": { comfortable: "舒适阅读", compact: "高密度扫描" },
     },
@@ -387,7 +390,7 @@ const COPY: Record<SupportedLocale, PreferencesPackCopy> = {
       "general.language": "Interface & AI language",
       "appearance.theme": "Theme",
       "appearance.accent": "Accent colour",
-      "appearance.readingSize": "Reading size",
+      "appearance.readingSize": "Font size",
       "appearance.motion": "Motion",
       "lists.density": "List reading density",
       "goals.newStars": "Weekly goal: new stars",
@@ -405,7 +408,7 @@ const COPY: Record<SupportedLocale, PreferencesPackCopy> = {
         emerald: "Forest emerald",
         rose: "Editorial rose",
       },
-      "appearance.readingSize": { compact: "Compact", default: "Default", comfortable: "Comfortable" },
+      "appearance.readingSize": { compact: "Compact", default: "Default", comfortable: "Comfortable", large: "Large" },
       "appearance.motion": { system: "Match system", reduce: "Reduce motion" },
       "lists.density": { comfortable: "Comfortable", compact: "Compact" },
     },
@@ -453,7 +456,7 @@ const COPY: Record<SupportedLocale, PreferencesPackCopy> = {
         emerald: "森のエメラルド",
         rose: "編集部ローズ",
       },
-      "appearance.readingSize": { compact: "小さめ", default: "標準", comfortable: "大きめ" },
+      "appearance.readingSize": { compact: "小さめ", default: "標準", comfortable: "大きめ", large: "特大" },
       "appearance.motion": { system: "システムに合わせる", reduce: "動きを減らす" },
       "lists.density": { comfortable: "ゆったり", compact: "高密度" },
     },
@@ -501,7 +504,7 @@ const COPY: Record<SupportedLocale, PreferencesPackCopy> = {
         emerald: "숲의 에메랄드",
         rose: "편집부 로즈",
       },
-      "appearance.readingSize": { compact: "작게", default: "기본", comfortable: "크게" },
+      "appearance.readingSize": { compact: "작게", default: "기본", comfortable: "크게", large: "아주 크게" },
       "appearance.motion": { system: "시스템 설정 따르기", reduce: "움직임 줄이기" },
       "lists.density": { comfortable: "넓게", compact: "조밀하게" },
     },

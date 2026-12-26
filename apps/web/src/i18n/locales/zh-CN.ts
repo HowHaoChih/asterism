@@ -16,6 +16,7 @@ export const MESSAGES_ZH_CN: MessageDict = {
   "app.undo": "撤销",
   "app.dismissNotification": "关闭通知",
   "app.switchViewShortcut": "切换四个主页面",
+  "app.fontSizeShortcut": "字体大小：放大、缩小、重置",
 
   "shortcuts.title": "键盘快捷键",
   "shortcuts.openDrawer": "打开右侧深度解读抽屉",
