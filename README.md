@@ -2,7 +2,7 @@
 
 **Stop letting GitHub Stars turn into a graveyard. Follow developers whose taste you trust, see what they converge on, and manage your library locally on web and desktop (Tauri v2).**
 
-[![Version 0.2.3](https://img.shields.io/badge/version-0.2.3-f59e0b)](CHANGELOG.md) [![MIT License](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
+[![Version 0.2.4](https://img.shields.io/badge/version-0.2.4-f59e0b)](CHANGELOG.md) [![MIT License](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
 
 **English** · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
