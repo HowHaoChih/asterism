@@ -359,6 +359,10 @@ export interface GistSyncConfig {
   gistId?: string;
   lastSyncedAt?: string;
   lastDirection?: "push" | "pull";
+  /** A write to this link has succeeded on this device. */
+  writeVerified?: boolean;
+  /** Validator of the last remote representation applied to this device. */
+  etag?: string;
 }
 
 /** What the last release check saw for one repository. */
@@ -399,7 +403,7 @@ export interface AppConfig {
   syncFollowToGithub?: boolean;
   /** Reserved for two-way sync with native GitHub star lists. Off unless `true`. */
   syncListsToGithub?: boolean;
-  /** Push the configured private gist after every successful star sync. Off unless `true`. */
+  /** Check the linked private gist on foreground and sync edits in the background. Off by default. */
   autoGistSync?: boolean;
   /** Desktop only: system-wide shortcut that toggles the window. None is registered when unset. */
   desktopGlobalShortcut?: string | null;

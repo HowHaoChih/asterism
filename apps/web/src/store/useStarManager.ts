@@ -726,7 +726,7 @@ export function useStarManager(deps: StarManagerDeps) {
       request: (req) =>
         http.request(
           req.method === "GET" && req.url.startsWith("https://api.github.com/")
-            ? { ...req, headers: { ...req.headers, "if-none-match": '"asterism-fresh"' } }
+            ? { ...req, headers: { "if-none-match": '"asterism-fresh"', ...req.headers } }
             : req,
         ),
     }),

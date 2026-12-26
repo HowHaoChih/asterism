@@ -242,6 +242,8 @@ describe("measuring", () => {
     ["asterism:list-density", "settings"],
     ["asterism:onboarding-checklist", "settings"],
     ["asterism:palette-history", "settings"],
+    ["asterism:gist-auto-pending", "settings"],
+    ["asterism:gist-auto-review-history", "settings"],
     ["asterism_theme", "settings"],
     ["asterism_ui_language", "settings"],
   ] as const)("counts %s once, as %s, even when it is broken", (key, category) => {
@@ -265,6 +267,9 @@ describe("measuring", () => {
       "asterism_v2_state_fallback", // Measured as a copy of the state.
       "asterism_secret_", // Never measured.
       "asterism:tray-action", // An event.
+      "asterism:gist-auto-queue", // Events for the Gist scheduler.
+      "asterism:gist-auto-retry",
+      "asterism:gist-content-change",
       "asterism:backup-restored", // sessionStorage, as is the next one.
       "asterism:star-chart-drawn",
     ];

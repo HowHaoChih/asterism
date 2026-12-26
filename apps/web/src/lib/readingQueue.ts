@@ -1,3 +1,5 @@
+import { notifyGistContentChange } from "../store/gistAutoStatus";
+
 /**
  * Reading queue: the short list of repositories the reader actually intends to
  * study this weekend — not the hundreds of stars they accumulate.
@@ -252,6 +254,7 @@ export function writeReadingQueue(
   }
   try {
     store.setItem(READING_QUEUE_STORAGE_KEY, serialized);
+    notifyGistContentChange();
   } catch {
     // QuotaExceededError / SecurityError: the queue stays in memory only.
   }

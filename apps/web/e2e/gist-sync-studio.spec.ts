@@ -20,12 +20,14 @@ interface Call {
   url: string;
   auth: string;
   body: string;
+  etag?: string;
 }
 
 /** One account with at most one gist. */
 class FakeGists {
   content: string | null = null;
   isPublic = false;
+  revision = 0;
   calls: Call[] = [];
   /** Answers instead of the gist. */
   refuse: ((method: string) => number | null) | null = null;
@@ -33,7 +35,11 @@ class FakeGists {
   get payload() {
     return JSON.parse(this.content!);
   }
+  get etag() {
+    return `W/"${this.revision}-${this.isPublic}"`;
+  }
   put(over: object) {
+    this.revision += 1;
     this.content = JSON.stringify({
       schemaVersion: 1,
       updatedAt: T2,
@@ -48,13 +54,15 @@ class FakeGists {
       ...over,
     });
   }
-  answer(call: Call): { status: number; body: unknown } {
+  answer(call: Call): { status: number; body?: unknown } {
     this.calls.push(call);
     const status = this.refuse?.(call.method);
     if (status) return { status, body: { message: "refused" } };
     if (call.method === "GET") {
       if (this.content === null) return { status: 404, body: {} };
+      if (call.etag === this.etag) return { status: 304 };
     } else {
+      this.revision += 1;
       this.content = JSON.parse(call.body).files[FILE].content;
     }
     return {
@@ -106,8 +114,10 @@ async function connect(page: Page, gists: FakeGists): Promise<void> {
         url,
         auth: request.headers().authorization ?? "",
         body: request.postData() ?? "",
+        etag: request.headers()["if-none-match"],
       });
-      return route.fulfill({ status, headers: CORS, json: body });
+      const headers = { ...CORS, etag: gists.etag };
+      return route.fulfill(status === 304 ? { status, headers } : { status, headers, json: body });
     }
     outside.push(`${request.method()} ${url}`);
     return route.abort();
@@ -133,6 +143,7 @@ interface Seed {
   decisions?: object;
   gistId?: string;
   token?: string;
+  llmKey?: string;
   queue?: Array<{ fullName: string; goalNote: string }>;
   locale?: string;
   theme?: "light" | "dark";
@@ -140,7 +151,7 @@ interface Seed {
 
 /** Opens the app as one device with its own data, on the Settings page. */
 async function openSettings(page: Page, gists: FakeGists, seed: Seed = {}): Promise<void> {
-  const { decisions = {}, gistId, token = TOKEN, queue = [], locale = "zh-TW", theme = "light" } = seed;
+  const { decisions = {}, gistId, token = TOKEN, llmKey = LLM_KEY, queue = [], locale = "zh-TW", theme = "light" } = seed;
   await connect(page, gists);
   const repos = ["acme/engine", "acme/parser", LONG];
   const state = {
@@ -165,7 +176,7 @@ async function openSettings(page: Page, gists: FakeGists, seed: Seed = {}): Prom
       asterism_theme: theme,
       asterism_ui_language: locale,
       asterism_secret_github_token: token,
-      asterism_secret_llm_api_key: LLM_KEY,
+      asterism_secret_llm_api_key: llmKey,
       "asterism:reading-queue": JSON.stringify(
         queue.map((item) => ({ ...item, status: "queued", addedAt: T1, updatedAt: T1 })),
       ),
@@ -234,6 +245,89 @@ for (const device of [
   test.describe(device.name, () => {
     const options = { viewport: device.viewport, hasTouch: device.touch, isMobile: device.touch };
     test.use(options);
+
+    for (const theme of ["light", "dark"] as const) {
+      test(`auto-sync checks, merges and batches note edits in ${theme} theme`, async ({ page }, testInfo) => {
+        const gists = new FakeGists();
+        const note = (text: string, decidedAt = T1) =>
+          ({ repo: "acme/engine", status: "keep", decidedAt, note: text, tags: [] });
+        gists.put({ decisions: [note("Original note")] });
+        await page.clock.install({ time: new Date("2026-07-01T12:00:00Z") });
+        await page.addInitScript(() => {
+          const original = IDBObjectStore.prototype.put;
+          let stateWrites = 0;
+          IDBObjectStore.prototype.put = function (value, key) {
+            if (this.name === "state") stateWrites += 1;
+            return original.call(this, value, key);
+          };
+          Object.defineProperty(window, "gistTestStateWrites", { get: () => stateWrites });
+        });
+        const stateWrites = () => page.evaluate(() => Reflect.get(window, "gistTestStateWrites"));
+        await openSettings(page, gists, {
+          gistId: GIST_ID, decisions: kept("acme/engine", "Original note"), locale: "en", theme, llmKey: "",
+        });
+        const toggle = page.getByTestId("gist-auto-sync-switch");
+        const status = page.getByTestId("gist-auto-status");
+        const lastSync = page.getByTestId("gist-auto-last-sync");
+        const lastCheck = page.getByTestId("gist-auto-last-check");
+        const focus = () => page.evaluate(() => {
+          window.dispatchEvent(new Event("focus"));
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+        await expect(toggle).not.toBeChecked();
+        expect(gists.calls).toHaveLength(0);
+        await toggle.check();
+        await expect(status).toHaveAttribute("data-phase", "synced");
+        const firstCheck = await lastCheck.innerText();
+        const firstSync = await lastSync.innerText();
+        await page.clock.fastForward(31_000);
+        const writes = await stateWrites();
+        const unchanged = page.waitForResponse((response) => response.url().endsWith(GIST_ID) && response.status() === 304);
+        await focus();
+        await unchanged;
+        await expect(lastCheck).not.toHaveText(firstCheck);
+        await expect(status).toHaveAttribute("data-phase", "synced");
+        await focus();
+        await page.clock.fastForward(1_000);
+        expect(await stateWrites()).toBe(writes);
+        await expect(lastSync).toHaveText(firstSync);
+        expect(gists.calls.map((call) => call.etag)).toEqual(['"asterism-fresh"', gists.etag]);
+
+        gists.put({ decisions: [note("Updated from another device", T2)] });
+        await page.clock.fastForward(30_000);
+        await focus();
+        await expect(lastSync).not.toHaveText(firstSync);
+        await expect(status).toHaveAttribute("data-phase", "synced");
+        expect(gists.calls.map((call) => call.method)).toEqual(["GET", "GET", "GET"]);
+
+        const nav = device.touch ? "nav-library-mobile" : "nav-library";
+        await page.getByTestId(nav).click();
+        await page.locator('.library-row[data-repo="acme/engine"] .library-row-name').click();
+        const drawer = page.getByTestId("triage-drawer");
+        const editor = drawer.getByTestId("drawer-notes").locator("textarea");
+        await expect(editor).toHaveValue("Updated from another device");
+        await editor.fill("First edit");
+        await page.keyboard.press("Escape");
+        await expect(drawer).toHaveCount(0);
+        await page.clock.runFor(4_000);
+        await page.locator('.library-row[data-repo="acme/engine"] .library-row-name').click();
+        await editor.fill("Final edit");
+        await page.keyboard.press("Escape");
+        await expect(drawer).toHaveCount(0);
+        await page.clock.fastForward(5_000);
+        expect(gists.calls.filter((call) => call.method === "PATCH")).toHaveLength(0);
+        await page.clock.fastForward(8_000);
+        await expect.poll(() => gists.payload.decisions[0].note).toBe("Final edit");
+        expect(gists.calls.filter((call) => call.method === "PATCH")).toHaveLength(1);
+
+        await page.getByTestId(device.touch ? "nav-settings-mobile" : "nav-settings").click();
+        await expect(toggle).toBeChecked();
+        await openDialog(page);
+        await expect(page.getByTestId("gist-dialog-auto-sync-switch")).toBeChecked();
+        await expectFits(page, `auto-sync ${theme}`);
+        await sync(page, "dialog").screenshot({ path: testInfo.outputPath("auto-sync.png"), animations: "disabled" });
+      });
+    }
 
     test("creates a private gist here and merges it on a second device", async ({
       page,

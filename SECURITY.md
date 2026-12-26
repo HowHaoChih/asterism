@@ -43,7 +43,7 @@ The local bridge (`apps/web/server/local-bridge.ts`) and the native Rust proxy (
 | --- | --- | --- |
 | `PUT` / `DELETE` `/user/starred/{owner}/{repo}` | Star or unstar one repository | Starring when you keep a repository (on by default in live mode with a token). Unstarring when you undo that keep, or after an explicit confirmation |
 | `PUT` / `DELETE` `/user/following/{username}` | Follow or unfollow one person | When you add or remove a tracked person (on by default in live mode with a token) |
-| `POST /gists`, `PATCH /gists/{id}` | Create or update the private sync Gist | When you push a backup; automatic backup is off by default. The payload is scanned for secrets before upload, see section 5 |
+| `POST /gists`, `PATCH /gists/{id}` | Create or update the private sync Gist | When you confirm a manual upload or enable Auto-sync and edit synced data. Auto-sync is off by default. The payload is scanned for secrets before upload, see section 5 |
 | `POST /graphql` | Batched avatar and repository freshness, release radar, and two-way sync with native GitHub Star Lists. The operation itself is checked, see below | Reads during sync and enrichment. Star Lists sync is off by default |
 
 Star, following, Star Lists and Gist sync are each controlled in **Settings**.
@@ -112,7 +112,8 @@ The backup in `packages/core/src/gistSync.ts` is built to contain no secrets:
 - **Final scan**: the finished payload is scanned again. The upload is refused if anything credential-like remains, or if it contains the GitHub token in use.
 - **One address**: sync requests go to `https://api.github.com/gists` and nowhere else; the address cannot be configured. Files too large for the API response are read from `gist.githubusercontent.com` without the token.
 - **Private only**: every write sends `public: false`. GitHub ignores that when an existing Gist is updated, so the Gist is read first, and it is neither read into the app nor updated unless GitHub reports `public: false`.
-- **No silent overwrite**: the Gist sync dialog compares both sides before it changes either. If notes would be replaced that the other side has never held, it lists them and asks for an explicit confirmation.
+- The manual Gist sync dialog compares both sides and asks for confirmation before replacing notes the other side has never held. With Auto-sync, a three-way check verifies that the planned results preserve edits from both sides. A conflict that cannot be merged safely pauses Auto-sync and opens a path to manual review.
+- Manual and background operations share a per-app lock. Auto-sync rechecks the remote version and visibility immediately before a PATCH. When GitHub's response shows an intervening revision, Auto-sync pauses and links to the revision history. GitHub's Gist API has no documented atomic conditional update, so another device can still write between the preflight check and the PATCH. [GitHub REST API guidance](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests-if-appropriate)
 - **Removals**: deleted people, collections, saved views, decisions, tags and collection members are synced as timestamped tombstones, so an outdated device does not restore them. A tombstone holds the name or identifier of the removed item and the time.
 - **Strict download**: payloads over 4 MB, malformed structures and keys such as `__proto__` are rejected or dropped before merging.
 

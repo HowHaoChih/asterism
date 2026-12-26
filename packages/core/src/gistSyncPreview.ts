@@ -77,6 +77,7 @@ interface Row {
   version: string;
   /** The part where one side has to give way. Rows that differ elsewhere are united. */
   contested?: string;
+  members?: readonly string[];
 }
 
 type Rows = Map<string, Row>;
@@ -86,7 +87,9 @@ const folded = (names: readonly string[]) => JSON.stringify([...new Set(names.ma
 
 function tableOf<T>(
   rows: readonly T[] | undefined,
-  read: (row: T) => { key: string; label: string; value: unknown; contested?: unknown } | null,
+  read: (row: T) => {
+    key: string; label: string; value: unknown; contested?: unknown; members?: readonly string[];
+  } | null,
 ): Rows {
   const table: Rows = new Map();
   for (const source of rows ?? []) {
@@ -97,6 +100,7 @@ function tableOf<T>(
       label: row.label,
       version,
       contested: row.contested === undefined ? version : JSON.stringify(row.contested),
+      members: row.members,
     });
   }
   return table;
@@ -130,15 +134,19 @@ const READERS: Record<GistSyncSection, (payload: GistSyncPayload) => Rows> = {
       label: repo,
       value: folded(tags),
       contested: null,
+      members: tags.map(lower),
     })),
   decisions: (payload) =>
-    tableOf(payload.decisions, ({ repo, status }) => ({ key: lower(repo), label: repo, value: status })),
+    tableOf(payload.decisions, ({ repo, status, reasonCode }) => ({
+      key: lower(repo), label: repo, value: [status, reasonCode ?? ""],
+    })),
   collections: (payload) =>
     tableOf(payload.collections, ({ id, name, repos }) => ({
       key: id,
       label: name || id,
       value: [name, folded(repos)],
       contested: name,
+      members: repos.map(lower),
     })),
   smartCollections: (payload) =>
     tableOf(payload.smartCollections, ({ id, name, rules }) => ({ key: id, label: name, value: [name, rules] })),
@@ -249,6 +257,96 @@ export function summarizeGistSyncEffect(before: GistSyncPayload, after: GistSync
   };
 }
 
+/**
+ * Checks the proposed results of a three-way merge in both directions. An edited scalar must
+ * survive on its side. Sets can grow, and notes can be joined, as long as their edits survive.
+ */
+export function isSafeGistAutoMerge(
+  local: GistSyncPayload,
+  remote: GistSyncPayload,
+  device: GistSyncPayload,
+  upload: GistSyncPayload,
+  isUnchanged: IsUnchangedSinceSync,
+  base?: GistSyncPayload,
+): boolean {
+  if (base) {
+    for (const section of GIST_SYNC_SECTIONS) {
+      const mine = READERS[section](local);
+      const theirs = READERS[section](remote);
+      for (const [key, original] of READERS[section](base)) {
+        const here = mine.get(key);
+        const there = theirs.get(key);
+        if ((!here && there && there.version !== original.version) ||
+            (!there && here && here.version !== original.version)) return false;
+      }
+    }
+  }
+  for (const [side, before, after] of [
+    ["local", local, device],
+    ["remote", remote, upload],
+  ] as const) {
+    if (findLostNotes(before, after, { exactNotes: true }).some(({ section, key }) => !isUnchanged(side, section, key))) {
+      return false;
+    }
+    for (const section of GIST_SYNC_SECTIONS) {
+      if (section === "notes") continue;
+      const planned = READERS[section](after);
+      const original = base && READERS[section](base);
+      const counterpart = READERS[section](side === "local" ? remote : local);
+      for (const [key, row] of READERS[section](before)) {
+        const next = planned.get(key);
+        if (row.version === next?.version || isUnchanged(side, section, key)) continue;
+        if (!next) return false;
+        if (section === "readingQueue") {
+          // A goal can be joined, but a competing status still requires review.
+          const [beforeStatus] = JSON.parse(row.version);
+          const [afterStatus] = JSON.parse(next.version);
+          if (beforeStatus !== afterStatus) return false;
+          continue;
+        }
+        const previous = original?.get(key);
+        const otherMembers = counterpart.get(key)?.members;
+        if (row.members && (row.contested === next.contested || row.contested === previous?.contested) &&
+            row.members.every((member) =>
+              next.members?.includes(member) ||
+              (previous?.members?.includes(member) && !otherMembers?.includes(member))
+            )) continue;
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/** Content equality for background scheduling, including removals that need to travel. */
+export function sameGistSyncContent(a: GistSyncPayload, b: GistSyncPayload): boolean {
+  const removals = (payload: GistSyncPayload) => [
+    payload.removedCollections, payload.removedSavedViews, payload.removedTastemakers,
+    payload.decisionRemovedAt, payload.tagRemovedAt, payload.collectionMemberRemovedAt,
+    payload.usageStatus, payload.starHistory,
+  ].map((rows) => (rows ?? []).map((row) => JSON.stringify(row)).sort());
+  return compareGistSyncPayloads(a, b).identical &&
+    JSON.stringify(removals(a)) === JSON.stringify(removals(b));
+}
+
+/** A trusted copy allows three-way comparison even for fields without stored row history. */
+export function compareGistSyncBase(
+  local: GistSyncPayload,
+  remote: GistSyncPayload,
+  base: GistSyncPayload,
+): IsUnchangedSinceSync {
+  const tables = GIST_SYNC_SECTIONS.map((section) => [section, {
+    local: READERS[section](local),
+    remote: READERS[section](remote),
+    base: READERS[section](base),
+  }] as const);
+  const bySection = new Map(tables);
+  return (side, section, key) => {
+    const rows = bySection.get(section)!;
+    return rows[side].get(key)?.version === rows.base.get(key)?.version;
+  };
+}
+
 export interface GistSyncLostNote {
   section: "notes" | "readingQueue";
   key: string;
@@ -261,11 +359,16 @@ const plain = (text: string) => text.replace(/\s+/g, " ").trim();
  * The notes and research goals of `before` whose text `after` no longer contains. A text that was
  * extended or joined with another one is not lost.
  */
-export function findLostNotes(before: GistSyncPayload, after: GistSyncPayload): GistSyncLostNote[] {
+export function findLostNotes(
+  before: GistSyncPayload,
+  after: GistSyncPayload,
+  { exactNotes = false } = {},
+): GistSyncLostNote[] {
   const lost: GistSyncLostNote[] = [];
   const kept = notesOf(after);
+  const normalize = exactNotes ? (text: string) => text.trim() : plain;
   for (const [key, { repo, note }] of notesOf(before)) {
-    if (!plain(kept.get(key)?.note ?? "").includes(plain(note))) lost.push({ section: "notes", key, repo });
+    if (!normalize(kept.get(key)?.note ?? "").includes(normalize(note))) lost.push({ section: "notes", key, repo });
   }
   // A side that does not know the queue says nothing about its goals.
   if (after.readingQueue) {

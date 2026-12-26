@@ -423,7 +423,10 @@ describe("strict backup import validation for nested fields", () => {
       autoGistSync: false,
     });
     const chosen = { syncFollowToGithub: false, syncListsToGithub: true, autoGistSync: true };
-    const exported = JSON.parse(JSON.stringify(migrateAndNormalizeState(baseRaw({ config: { ...(baseRaw().config as object), ...chosen } }) as unknown as AsterismState)));
+    const config = {
+      ...(baseRaw().config as object), ...chosen, gistSync: { gistId: "abc123def456", writeVerified: true },
+    };
+    const exported = JSON.parse(JSON.stringify(migrateAndNormalizeState(baseRaw({ config }) as unknown as AsterismState)));
     const imported = validateAndNormalizeImportedState(exported);
     expect(imported.ok).toBe(true);
     if (imported.ok) expect(imported.state.config).toMatchObject(chosen);
@@ -434,6 +437,12 @@ describe("strict backup import validation for nested fields", () => {
       const expected = { ...chosen, [key]: defaults[key as keyof typeof defaults] };
       expect(damaged.ok && damaged.state.config, key).toMatchObject(expected);
     }
+  });
+
+  it("asks for a fresh Auto-sync opt-in when upgrading the old star-sync backup setting", () => {
+    const config = { autoGistSync: true, gistSync: { gistId: "abc123def456", lastDirection: "push" } };
+    const state = migrateAndNormalizeState(baseRaw({ config }) as unknown as AsterismState);
+    expect(state.config).toMatchObject({ ...config, autoGistSync: false });
   });
 
   it("keeps saved views through an export and import, and cleans malformed ones", () => {

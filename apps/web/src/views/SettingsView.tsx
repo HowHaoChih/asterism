@@ -164,7 +164,6 @@ export function SettingsView({
                   gistSyncing={gistSyncing}
                   onPushGistSync={onPushGistSync}
                   onPullGistSync={onPullGistSync}
-                  onUpdateConfig={onUpdateConfig}
                   onHealthChange={reportGist}
                 />
               </SettingsAnchor>
@@ -238,6 +237,8 @@ export function SettingsView({
                   display={display}
                   onSetUiLanguage={onSetUiLanguage}
                   onAppearanceChange={onAppearanceChange}
+                  hasAuth={Boolean(githubToken.trim()) || (localBridge.available && localBridge.hasGithubToken)}
+                  onUpdateConfig={onUpdateConfig}
                 />
               )}
               {appearance && onAppearanceChange && display && (

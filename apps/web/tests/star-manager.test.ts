@@ -434,6 +434,7 @@ describe("persisted Star Manager fields", () => {
       gistId: "abc123def456",
       lastSyncedAt: T2,
       lastDirection: "push",
+      writeVerified: true,
     });
   });
 

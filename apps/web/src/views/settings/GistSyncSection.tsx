@@ -12,7 +12,7 @@ import type { AppConfig, SupportedLocale } from "@asterism/core";
 import type { MessageKey } from "../../i18n";
 import type { GistSyncActionErrorCode, GistSyncActionResult } from "../../store/useStarManager";
 import type { SettingsHealth, Translator } from "./types";
-import { SettingsGroup, SettingsRow, Switch } from "./controls";
+import { SettingsGroup, SettingsRow } from "./controls";
 import { SettingsFold, useFold } from "./SettingsFold";
 
 export interface GistSyncSectionProps {
@@ -22,8 +22,6 @@ export interface GistSyncSectionProps {
   gistSyncing?: "push" | "pull" | null;
   onPushGistSync: () => Promise<GistSyncActionResult>;
   onPullGistSync: (gistIdOverride?: string) => Promise<GistSyncActionResult>;
-  /** Writes the "back up after every star sync" setting. */
-  onUpdateConfig?: (updater: (cfg: AppConfig) => AppConfig) => void;
   onHealthChange?: (health: SettingsHealth) => void;
 }
 
@@ -52,7 +50,6 @@ export function GistSyncSection({
   gistSyncing,
   onPushGistSync,
   onPullGistSync,
-  onUpdateConfig,
   onHealthChange,
 }: GistSyncSectionProps) {
   const storedId = config.gistSync?.gistId ?? "";
@@ -145,34 +142,6 @@ export function GistSyncSection({
             </p>
           </div>
         </details>
-
-        <SettingsRow
-          label={tr("settings.gist.autoSyncLabel")}
-          htmlFor="settings-gist-auto-sync"
-          descId="settings-gist-auto-sync-desc"
-          control="switch"
-          desc={
-            storedId ? (
-              tr("settings.gist.autoSyncDesc")
-            ) : (
-              <span style={{ color: "var(--status-warn)" }} data-testid="gist-auto-sync-needs-gist">
-                {tr("settings.gist.autoSyncNeedsGist")}
-              </span>
-            )
-          }
-        >
-          <Switch
-            id="settings-gist-auto-sync"
-            data-testid="gist-auto-sync-switch"
-            aria-describedby="settings-gist-auto-sync-desc"
-            disabled={!storedId}
-            checked={config.autoGistSync === true}
-            onChange={(e) => {
-              const enabled = e.target.checked;
-              onUpdateConfig?.((c) => ({ ...c, autoGistSync: enabled }));
-            }}
-          />
-        </SettingsRow>
 
         <SettingsRow
           label={tr("settings.gist.idLabel")}

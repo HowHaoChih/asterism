@@ -9,7 +9,7 @@ import type { AppConfig, AsterismState, GithubListsSyncResult, SupportedLocale }
 import { createDemoState } from "@asterism/core/demo";
 import { createTranslator, ensureLocaleLoaded, t } from "../src/i18n";
 import type { FollowSyncState } from "../src/store/githubFollowSync";
-import { GistSyncSection } from "../src/views/settings/GistSyncSection";
+import { GistAutoSyncControl } from "../src/views/settings/GistAutoSyncControl";
 import { GitHubSection } from "../src/views/settings/GitHubSection";
 import { PeopleView } from "../src/views/PeopleView";
 import { LibraryRepoCard } from "../src/views/library/LibraryRepoCard";
@@ -171,22 +171,22 @@ describe("GitHub account two-way sync switches", () => {
   });
 });
 
-describe("private gist auto backup", () => {
+describe("private Gist Auto-sync control", () => {
   function renderGist(
-    overrides: Partial<Parameters<typeof GistSyncSection>[0]> = {},
+    overrides: Partial<Parameters<typeof GistAutoSyncControl>[0]> = {},
     locale: SupportedLocale = "en",
   ) {
     const onUpdateConfig = vi.fn();
-    const props: Parameters<typeof GistSyncSection>[0] = {
+    const props: Parameters<typeof GistAutoSyncControl>[0] = {
       tr: createTranslator(locale),
       locale,
       config: baseConfig(),
-      onPushGistSync: async () => ({ ok: true, direction: "push", gistId: "abc", syncedAt: "" }),
-      onPullGistSync: async () => ({ ok: true, direction: "pull", gistId: "abc", syncedAt: "" }),
+      hasAuth: true,
+      onOpenGithubSettings: vi.fn(),
       onUpdateConfig,
       ...overrides,
     };
-    const view = render(<GistSyncSection {...props} />);
+    const view = render(<GistAutoSyncControl {...props} />);
     return { ...view, props, onUpdateConfig };
   }
 
@@ -194,12 +194,18 @@ describe("private gist auto backup", () => {
     const view = renderGist();
     const toggle = view.getByTestId("gist-auto-sync-switch") as HTMLInputElement;
     expect(toggle.disabled).toBe(true);
-    expect(view.getByTestId("gist-auto-sync-needs-gist")).toBeTruthy();
+    expect(view.getByText(t("en", "settings.gist.autoSyncNeedsGist"))).toBeTruthy();
   });
 
-  it("can be turned on once a gist id exists", async () => {
+  it("requires a verified write to the linked Gist", () => {
+    const view = renderGist({ config: baseConfig({ gistSync: { gistId: "abc123def456" } }) });
+    expect((view.getByTestId("gist-auto-sync-switch") as HTMLInputElement).disabled).toBe(true);
+    expect(view.getByText(t("en", "settings.gist.autoVerifyWrite"))).toBeTruthy();
+  });
+
+  it("can be turned on after writing to the linked Gist", async () => {
     const view = renderGist({
-      config: baseConfig({ gistSync: { gistId: "abc123def456" } }),
+      config: baseConfig({ gistSync: { gistId: "abc123def456", lastDirection: "push" } }),
     });
     const toggle = view.getByTestId("gist-auto-sync-switch") as HTMLInputElement;
     expect(toggle.disabled).toBe(false);
@@ -207,7 +213,7 @@ describe("private gist auto backup", () => {
       fireEvent.click(toggle);
     });
     const updater = view.onUpdateConfig.mock.calls[0][0] as (c: AppConfig) => AppConfig;
-    expect(updater(baseConfig()).autoGistSync).toBe(true);
+    expect(updater(view.props.config)).toMatchObject({ autoGistSync: true, gistSync: { writeVerified: true } });
   });
 });
 

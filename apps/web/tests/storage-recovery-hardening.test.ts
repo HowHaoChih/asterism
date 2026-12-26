@@ -116,7 +116,7 @@ function makeState(count: number): Required<StarSyncState> {
     },
     agentBudget: { maxSteps: 7, maxToolCalls: 4, timeoutMs: 9000, defaultsRevision: 3 },
     lastSyncedAt: AT,
-    gistSync: { gistId: "0123456789abcdef0123456789abcdef", lastSyncedAt: AT, lastDirection: "push" },
+    gistSync: { gistId: "0123456789abcdef0123456789abcdef", lastSyncedAt: AT, lastDirection: "push", writeVerified: true },
     syncKeepToGithub: false,
     syncFollowToGithub: false,
     syncListsToGithub: true,
