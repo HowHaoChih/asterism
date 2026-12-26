@@ -1099,11 +1099,11 @@ export function CommandPalette({
       data-testid="command-palette"
     >
       {/* A sibling, not the parent: a parent backdrop-filter would hide the page from the glass blur. */}
-      <div ref={backdropRef} aria-hidden="true" className="drawer-backdrop absolute inset-0" />
+      <div ref={backdropRef} aria-hidden="true" className="drawer-backdrop palette-backdrop absolute inset-0" />
       <div
         ref={surfaceRef}
         // `!` because .dialog-surface is unlayered. Reduced transparency falls back to the solid surface.
-        className="dialog-surface modal-enter relative flex max-h-[min(520px,72dvh)] w-full max-w-[600px] flex-col overflow-hidden bg-[color-mix(in_srgb,var(--surface-elevated)_88%,transparent)]! backdrop-blur-xl backdrop-saturate-150 [@media(prefers-reduced-transparency:reduce)]:bg-[var(--surface-elevated)]! [@media(prefers-reduced-transparency:reduce)]:backdrop-filter-none"
+        className="dialog-surface palette-surface relative flex max-h-[min(520px,72dvh)] w-full max-w-[600px] flex-col overflow-hidden bg-[color-mix(in_srgb,var(--surface-elevated)_88%,transparent)]! backdrop-blur-xl backdrop-saturate-150 [@media(prefers-reduced-transparency:reduce)]:bg-[var(--surface-elevated)]! [@media(prefers-reduced-transparency:reduce)]:backdrop-filter-none"
         onClick={(ev) => {
           ev.stopPropagation();
           pressedInsideRef.current = false;

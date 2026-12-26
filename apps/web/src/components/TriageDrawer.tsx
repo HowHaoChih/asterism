@@ -289,7 +289,7 @@ const HIGHLIGHT_LIMIT = 4;
 
 function SectionHeading({ children }: { children: ReactNode }) {
   return (
-    <h3 className="m-0 mb-2.5 text-[12px] font-semibold leading-[1.4]" style={{ color: "var(--ink-muted)" }}>
+    <h3 className="drawer-group-heading">
       {children}
     </h3>
   );
@@ -320,8 +320,7 @@ function DrawerGroup({
           {/* The name of the region says the same */}
           <p
             aria-hidden="true"
-            className="m-0 mb-2.5 text-[12px] font-semibold leading-[1.4]"
-            style={{ color: "var(--ink-muted)" }}
+            className="drawer-group-heading"
           >
             {label}
           </p>
@@ -336,7 +335,7 @@ function DrawerGroup({
 
 function SubHeading({ children }: { children: ReactNode }) {
   return (
-    <h4 className="m-0 mb-1 text-[12px] font-medium leading-[1.4]" style={{ color: "var(--ink-muted)" }}>
+    <h4 className="m-0 mb-1 text-[12.5px] font-medium leading-[1.4] text-[var(--ink-secondary)]">
       {children}
     </h4>
   );
@@ -1088,10 +1087,6 @@ export function TriageDrawer({
           tabIndex={-1}
           aria-label={t(locale, "drawer.ariaLabel", { repo: repo.fullName })}
           className="drawer-panel triage-panel relative z-10 h-full w-full max-w-[min(560px,92vw)] overflow-y-auto overscroll-contain"
-          style={{
-            background: "var(--surface)",
-            boxShadow: "var(--shadow-drawer)",
-          }}
         >
           {/* 2px reading progress hairline; decoration only, painted without reflow */}
           <div
@@ -1324,7 +1319,7 @@ export function TriageDrawer({
 
                   <p
                     data-testid="drawer-conclusion"
-                    className="verdict-conclusion m-0 break-words text-[18px] font-medium leading-[1.65]"
+                    className="verdict-conclusion m-0 break-words text-[20px] font-medium leading-[1.6]"
                     style={{ color: "var(--ink)", opacity: brief ? staleOpacity : 1 }}
                   >
                     <EditorialText>
@@ -1855,14 +1850,14 @@ export function TriageDrawer({
 
               <div
                 data-testid="drawer-footer-bar"
-                className="flex h-[59px] items-center gap-2 px-4 max-sm:gap-1 sm:px-6"
+                className="triage-footer-bar flex min-h-[59px] items-center gap-2 px-4 py-1.5 max-sm:gap-1 sm:px-6"
               >
                 {onNavigate && (
                   <div className="-ml-2 flex shrink-0 items-center">
                     <button
                       type="button"
                       onClick={() => onNavigate(-1)}
-                      className="btn-ghost h-8"
+                      className="btn-ghost"
                       style={NAV_BUTTON_STYLE}
                       aria-label={copy.prev}
                       aria-keyshortcuts="K"
@@ -1876,7 +1871,7 @@ export function TriageDrawer({
                     <button
                       type="button"
                       onClick={() => onNavigate(1)}
-                      className="btn-ghost h-8"
+                      className="btn-ghost"
                       style={NAV_BUTTON_STYLE}
                       aria-label={copy.next}
                       aria-keyshortcuts="J"
@@ -1904,7 +1899,7 @@ export function TriageDrawer({
                       })}
                       {formatReasonBadge(locale, decision)}
                     </span>
-                    <button type="button" onClick={onUndo} className="btn-secondary h-9 shrink-0">
+                    <button type="button" onClick={onUndo} className="btn-secondary shrink-0">
                       {t(locale, "drawer.undoDecision")}
                     </button>
                   </>
@@ -1914,14 +1909,14 @@ export function TriageDrawer({
                       <button
                         type="button"
                         onClick={() => setRemarkOpen(true)}
-                        className="btn-ghost h-8 min-w-0 max-sm:min-w-8 max-sm:shrink-0"
+                        className="btn-ghost shrink-0"
                         style={{ padding: "0 6px", fontSize: 12.5 }}
                         aria-label={t(locale, "drawer.notes.addRemark")}
                         aria-keyshortcuts="N"
                         title={`${t(locale, "drawer.notes.addRemark")} (N)`}
                       >
                         <NotePencil size={15} weight="regular" className="shrink-0" />
-                        <span className="hidden truncate sm:inline">
+                        <span className="triage-footer-label hidden sm:inline">
                           {t(locale, "drawer.notes.addRemark")}
                         </span>
                       </button>
@@ -1935,7 +1930,7 @@ export function TriageDrawer({
                           onDecide("skip");
                         }}
                         aria-keyshortcuts="X"
-                        className="btn-secondary h-9 max-sm:px-2.5!"
+                        className="btn-secondary max-sm:px-2.5!"
                         style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
                       >
                         {t(locale, "drawer.skip")}
@@ -1950,7 +1945,7 @@ export function TriageDrawer({
                         aria-keyshortcuts="Shift+X"
                         aria-label={t(locale, "drawer.skipChooseReason")}
                         title={`${t(locale, "drawer.skipChooseReason")} (Shift+X)`}
-                        className="btn-secondary -ml-px h-9 w-7"
+                        className="btn-secondary -ml-px"
                         style={{ padding: 0, borderTopLeftRadius: 0, borderBottomLeftRadius: 0 }}
                       >
                         <CaretDown size={12} weight="regular" aria-hidden="true" />
@@ -1996,11 +1991,10 @@ export function TriageDrawer({
                       type="button"
                       onClick={keep}
                       aria-keyshortcuts="S"
-                      className="btn-primary h-9 shrink-0 max-sm:min-w-0 max-sm:shrink max-sm:px-2.5!"
+                      className="btn-primary max-sm:px-2.5!"
                     >
                       <BookmarkSimple size={15} weight="regular" className="shrink-0 max-sm:hidden" />
-                      {/* Wraps on a phone when the label is too long for one line. */}
-                      <span className="max-sm:whitespace-normal max-sm:text-balance max-sm:leading-[1.2] max-sm:[word-break:auto-phrase]">
+                      <span className="triage-footer-label">
                         {t(locale, "drawer.saveToLibrary")}
                       </span>
                       <span className="hidden sm:inline">
