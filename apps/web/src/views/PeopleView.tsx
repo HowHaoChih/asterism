@@ -1,4 +1,4 @@
-import { memo, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import {
   ArrowCounterClockwise,
@@ -240,6 +240,9 @@ export interface PeopleViewProps {
   /** Set by the command palette: opens the passport once, then reports back. */
   passportRequested?: boolean;
   onPassportOpened?: () => void;
+  /** One-time command palette request to focus a person in the following roster. */
+  personTargetRequest?: { login: string; sequence: number } | null;
+  onPersonTargetHandled?: (sequence: number) => void;
   /** Opens the article scout. Without it the button is left out. */
   onOpenScout?: () => void;
   /** Opens the Starter Packs browser. Without it the button is left out. */
@@ -281,12 +284,25 @@ export interface PeopleViewProps {
   }>;
 }
 
+function missingPersonTargetCopy(locale: SupportedLocale, login: string): string {
+  const copy: Record<SupportedLocale, string> = {
+    "zh-TW": `追蹤清單中找不到 @${login}`,
+    "zh-CN": `在关注列表中找不到 @${login}`,
+    en: `@${login} is no longer in your following list`,
+    ja: `フォロー中の一覧に @${login} はありません`,
+    ko: `팔로잉 목록에서 @${login}님을 찾을 수 없습니다`,
+  };
+  return copy[locale] ?? copy.en;
+}
+
 function PeopleViewInner({
   slice,
   locale,
   affinities,
   passportRequested,
   onPassportOpened,
+  personTargetRequest,
+  onPersonTargetHandled,
   onOpenScout,
   onOpenStarterPacks,
   onOpenRecap,
@@ -336,10 +352,10 @@ function PeopleViewInner({
   const [followingSyncBusy, setFollowingSyncBusy] = useState(false);
   const [followingSyncNotice, setFollowingSyncNotice] = useState<string | null>(null);
 
-  const handleSubTabChange = (next: PeopleSubTab) => {
+  const handleSubTabChange = useStableCallback((next: PeopleSubTab) => {
     setSubTab(next);
     rootRef.current?.closest("main")?.scrollTo({ top: 0 });
-  };
+  });
 
   /** Pins a curator in the star chart. The chart draws only so many; the roster has everybody. */
   const showCurator = useStableCallback((login: string) => {
@@ -399,6 +415,7 @@ function PeopleViewInner({
   const rosterRef = useRef<HTMLTableSectionElement>(null);
   const addRef = useRef<HTMLSpanElement>(null);
   const [announcement, setAnnouncement] = useState("");
+  const handledPersonTargetRef = useRef<number | null>(null);
   const logins = useMemo(() => sortedTastemakers.map((person) => person.login), [sortedTastemakers]);
   const { index: currentIndex, select, beginAction } = useKeyboardList({
     keys: subTab === "following" ? logins : NO_LOGINS,
@@ -423,6 +440,51 @@ function PeopleViewInner({
       );
     },
   });
+  useLayoutEffect(() => {
+    if (!personTargetRequest || handledPersonTargetRef.current === personTargetRequest.sequence) return;
+    if (subTab !== "following") {
+      handleSubTabChange("following");
+      return;
+    }
+
+    const target = logins.find(
+      (login) => login.toLowerCase() === personTargetRequest.login.toLowerCase(),
+    );
+    if (target) {
+      select(target);
+      const sequence = personTargetRequest.sequence;
+      const requestedLogin = personTargetRequest.login.toLowerCase();
+      // The palette restores its opener in a passive effect after this view's layout effect.
+      // Focus on the next task so that restoration cannot overwrite the requested row.
+      const timer = window.setTimeout(() => {
+        const row = [...(rootRef.current?.querySelectorAll<HTMLElement>("tr[data-login]") ?? [])].find(
+          (element) => element.dataset.login?.toLowerCase() === requestedLogin,
+        );
+        const link = row?.querySelector<HTMLAnchorElement>("a");
+        if (row && link) {
+          row.scrollIntoView({ block: "center", behavior: "instant" });
+          link.focus({ preventScroll: true });
+        } else {
+          setAnnouncement(missingPersonTargetCopy(locale, personTargetRequest.login));
+        }
+        handledPersonTargetRef.current = sequence;
+        onPersonTargetHandled?.(sequence);
+      }, 0);
+      return () => window.clearTimeout(timer);
+    } else {
+      setAnnouncement(missingPersonTargetCopy(locale, personTargetRequest.login));
+    }
+    handledPersonTargetRef.current = personTargetRequest.sequence;
+    onPersonTargetHandled?.(personTargetRequest.sequence);
+  }, [
+    handleSubTabChange,
+    locale,
+    logins,
+    onPersonTargetHandled,
+    personTargetRequest,
+    select,
+    subTab,
+  ]);
   // Also with an empty roster, where adding the first person matters most.
   useWindowKeydown((ev) => {
     if (subTab !== "following" || ev.repeat || listShortcutKey(ev) !== "a") return;
