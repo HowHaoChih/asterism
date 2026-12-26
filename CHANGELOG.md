@@ -7,13 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0-beta.1] - 2026-12-27
+
 ### Added
 
-- A fourth font size, Large (125%), next to Compact (92.5%), Default and Comfortable (112.5%) for 2K and 4K screens. It is chosen in Settings, in the command palette or with Alt and `=`, `-` or `0`, is applied before the first paint, and travels with the Preferences Pack and private Gist sync. An older version refuses the value `large` and keeps its own size.
+- A native Tauri v2 Android app (`dev.asterism.app`) and signed arm64 APK builds alongside the Windows, macOS and Linux installers. GitHub Actions verifies the APK signature and stages the assets with SHA-256 checksums.
+- Android Keystore-backed AES-GCM storage for GitHub and LLM credentials, a phone notification setting with Android 13+ permission handling, and hardware Back routed through the app's back stack.
+- Quick Capture opens from Android system shares (`ACTION_SEND`) on cold and warm starts and from the installed PWA's Web Share Target. Explore also supports touch-only swipe triage and pull to sync, and exports can use the system share sheet through the Web Share API.
+- Four app-wide font sizes from Compact (92.5%) to Large (125%). Settings, the command palette and `Alt+=`, `Alt+-` and `Alt+0` control the size. The preference applies before first paint and travels with Preferences Packs and private Gist sync.
+- A focus reading mode in the triage drawer with an `F` shortcut, a reading progress hairline and more room for the article on 2K displays.
+- Full note previews in search, with two columns on 2K displays for scanning results alongside the original text.
+
+### Changed
+
+- Wider layouts at 1680px and 2200px, with static star-chart arcs, contrast-checked dark surfaces, CSS `linear()` spring motion, observatory-themed empty states and shimmer on loading skeletons.
+- Explore highlights consensus in starlight amber and draws orbital arcs in the resonance ledger. People gives the interactive taste constellation more space and puts ungrouped cards in horizontal rows. Library widens on 2K displays and uses a quieter language spectrum.
+- The triage drawer has more legible reading typography, and `Ctrl+K` opens the command palette immediately. Selecting a person jumps to their row in Following, and Shortcut Studio groups are available as palette navigation targets.
+- Watchlist rules matching the same event are grouped into one alert. The comparison matrix uses more screen width and keeps both axes visible while scrolling.
+
+- Library remembers its filters while switching pages.
 
 ### Fixed
 
-- The font size now also reaches inline text sizes and the README headings, which did not change before.
+- Curator navigation clears stale Explore filters so the selected curator's results appear.
+- Weekly curation goals synchronize across tabs immediately and show an error when a save fails.
+- Font scaling now reaches inline text and rendered README headings.
+- The standard reading drawer clears the Explore ledger on canvases 2560px and wider.
+- The People section index and timeline stay in place when the taste profile first opens.
 
 ## [0.2.7] - 2026-12-26
 
@@ -351,7 +371,8 @@ First public release, for the web and the desktop (Tauri v2).
 - The static web version is subject to browser CORS rules and stores manually entered keys
   unencrypted in the browser.
 
-[Unreleased]: https://github.com/HowHaoChih/asterism/compare/v0.2.7...HEAD
+[Unreleased]: https://github.com/HowHaoChih/asterism/compare/v0.3.0-beta.1...HEAD
+[0.3.0-beta.1]: https://github.com/HowHaoChih/asterism/compare/v0.2.7...v0.3.0-beta.1
 [0.2.7]: https://github.com/HowHaoChih/asterism/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/HowHaoChih/asterism/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/HowHaoChih/asterism/compare/v0.2.4...v0.2.5

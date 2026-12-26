@@ -2,7 +2,9 @@
 
 **GitHub のスターを「あとで読む墓場」にしないための、ローカルファーストなシグナル観測所＆スター管理ツール。Web とデスクトップ（Tauri v2）に対応しています。**
 
-[![バージョン 0.2.7](https://img.shields.io/badge/version-0.2.7-f59e0b)](CHANGELOG.md) [![MIT ライセンス](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
+[![MIT ライセンス](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
+
+[安定版 v0.2.7 をダウンロード](https://github.com/HowHaoChih/asterism/releases/tag/v0.2.7) · [v0.3.0-beta.1 プレリリースノート](CHANGELOG.md#030-beta1---2026-12-27)
 
 [English](README.md) · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md) · **日本語** · [한국어](README.ko.md)
 

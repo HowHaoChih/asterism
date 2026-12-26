@@ -42,10 +42,14 @@ async function fullyVisibleRows(page: Page) {
   clip);
 }
 
-for (const [width, height] of [[1920, 1080], [2560, 1440]]) {
+// The 2200px canvas scales row text while leaving the density padding fixed.
+for (const [width, height, leadHeight, rowHeight] of [
+  [1920, 1080, 120, 84],
+  [2560, 1440, 122.625, 85.375],
+]) {
   test(`Explore gives standard rows room at ${width}×${height}`, async ({ page }, info) => {
     await openExplore(page, width, height);
-    await expectRowHeights(page, 120, 84);
+    await expectRowHeights(page, leadHeight, rowHeight);
     await expectTrackWidth(page, 120);
     const visible = await fullyVisibleRows(page);
     expect(visible).toBeGreaterThanOrEqual(7);
@@ -73,7 +77,7 @@ test("Explore keeps compact row heights on wide screens", async ({ page }) => {
   await expectRowHeights(page, 92, 64);
 
   await page.setViewportSize({ width: 2560, height: 1440 });
-  await expectRowHeights(page, 92, 64);
+  await expectRowHeights(page, 94.625, 65.375);
   await expectTrackWidth(page, 120);
 });
 

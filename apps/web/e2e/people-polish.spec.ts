@@ -172,6 +172,7 @@ for (const device of [
 
         // Taste profile: the same header, the index pinned, the groups separated by a hairline.
         await openTab(page, "taste");
+        await page.evaluate(() => document.fonts.ready);
         const indexLabels = await page
           .getByTestId("people-taste-index")
           .getByRole("button")

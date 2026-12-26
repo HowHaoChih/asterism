@@ -69,7 +69,7 @@ test("falls back to all repositories when the selected collection is deleted", a
   await expect(page.locator(ROW)).toHaveCount(20);
 });
 
-async function readPersistedState(page: Page): Promise<Record<string, unknown>> {
+async function readPersistedState(page: Page): Promise<Record<string, unknown> | null> {
   return page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open("asterism_v2", 1);
@@ -85,8 +85,9 @@ async function readPersistedState(page: Page): Promise<Record<string, unknown>> 
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
-      if (raw?.storageFormat !== "sliced-v1" || !raw.sections) {
-        if (!raw?.state) throw new Error("persisted state is missing");
+      if (!raw) return null;
+      if (raw.storageFormat !== "sliced-v1" || !raw.sections) {
+        if (!raw.state) throw new Error("persisted state is missing");
         return raw.state;
       }
       return await new Promise<Record<string, unknown>>((resolve, reject) => {
@@ -110,7 +111,9 @@ async function readPersistedState(page: Page): Promise<Record<string, unknown>> 
 }
 
 async function seedIdentity(page: Page, mode: "demo" | "live", me: string): Promise<void> {
+  await expect.poll(() => readPersistedState(page), { message: "the app has persisted its state" }).not.toBeNull();
   const state = await readPersistedState(page);
+  if (!state) throw new Error("persisted state is missing");
   const next = JSON.parse(JSON.stringify(state)) as {
     config: Record<string, unknown>;
     demoSeed?: boolean;
