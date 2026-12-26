@@ -150,6 +150,25 @@ describe("createRuntimeAdapters", () => {
       bridgeState({ detectedEnvVars: ["OPENAI_API_KEY"], hasGithubToken: true, ollamaModels: ["qwen3"] }),
     );
   });
+
+  it.each(["android", "ios"])("uses the native %s platform reported by bootstrap", async (platform) => {
+    const dataset: Record<string, string> = {};
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    vi.stubGlobal("document", { documentElement: { dataset } });
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (X11; Linux x86_64)", maxTouchPoints: 0 });
+    invokeMock.mockResolvedValueOnce({ available: true, runtime: "mobile-native", platform });
+
+    const rt = createRuntimeAdapters();
+    await rt.bootstrap();
+
+    expect(rt.mode).toBe("mobile-native");
+    expect(dataset).toEqual({ runtime: "mobile-native", platform });
+    expect(rt.http).toBeInstanceOf(TauriHttpPort);
+    expect(rt.storage).toBeInstanceOf(TauriStoragePort);
+    // A failed native write must surface rather than leaving a plaintext fallback.
+    invokeMock.mockRejectedValueOnce(new Error("Mobile secret store is unavailable."));
+    await expect(rt.secrets.setSecret("githubToken", "token")).rejects.toThrow("Mobile secret store is unavailable.");
+  });
 });
 
 describe("fetchTauriBootstrap", () => {

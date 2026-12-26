@@ -4,8 +4,11 @@
 //! failures (`export_diagnostics_report`).
 
 use std::collections::VecDeque;
+#[cfg(any(desktop, test))]
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(desktop)]
+use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
 use serde::Serialize;
@@ -14,7 +17,7 @@ use tauri::{AppHandle, Manager, State};
 use crate::notifications::clean;
 use crate::security::SECRET_REDACTION_PLACEHOLDER;
 use crate::storage::{now_ms, StorageHealthReport};
-use crate::{opener, shortcut, tray, AppState};
+use crate::{native_controls, opener, AppState, NATIVE_RUNTIME};
 
 /// Read-only facts about the running app. Meant to be shared in public issues: no environment
 /// variables, tokens, or keys, and the data folder does not reveal the user's name.
@@ -22,7 +25,7 @@ use crate::{opener, shortcut, tray, AppState};
 #[serde(rename_all = "camelCase")]
 pub struct DesktopRuntimeInfo {
     app_version: &'static str,
-    /// `windows`, `macos`, or `linux`.
+    runtime: &'static str,
     platform: &'static str,
     /// `x86_64`, `aarch64`, ...
     arch: &'static str,
@@ -399,7 +402,7 @@ pub(crate) fn track<T>(
 pub struct DiagnosticsReport {
     generated_unix_ms: u64,
     app_version: &'static str,
-    /// `windows`, `macos`, or `linux`.
+    /// Rust target OS.
     os: &'static str,
     /// `x86_64`, `aarch64`, ...
     arch: &'static str,
@@ -431,6 +434,7 @@ fn runtime_info(
 ) -> DesktopRuntimeInfo {
     DesktopRuntimeInfo {
         app_version: env!("CARGO_PKG_VERSION"),
+        runtime: NATIVE_RUNTIME,
         platform: std::env::consts::OS,
         arch: std::env::consts::ARCH,
         data_dir_display: redact_user_home_path(
@@ -443,6 +447,7 @@ fn runtime_info(
 }
 
 /// Creates the data folder if needed and returns its normalized absolute path.
+#[cfg(desktop)]
 fn prepare_data_dir(root: &Path) -> Result<PathBuf, String> {
     if !root.is_absolute() {
         return Err("The data folder location is not valid.".to_string());
@@ -456,11 +461,13 @@ fn prepare_data_dir(root: &Path) -> Result<PathBuf, String> {
 
 /// Opens the app's own data folder in the system file manager and returns its path. Takes no
 /// path from the webview, so it cannot be pointed anywhere else.
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn desktop_open_data_dir(app: AppHandle) -> Result<String, String> {
     track("data_dir", "data_dir_open_failed", open_data_dir(&app))
 }
 
+#[cfg(desktop)]
 fn open_data_dir(app: &AppHandle) -> Result<String, String> {
     let state = app
         .try_state::<AppState>()
@@ -480,7 +487,8 @@ pub async fn desktop_runtime_info(app: AppHandle) -> DesktopRuntimeInfo {
         .map(|state| state.store.root().to_path_buf())
         .unwrap_or_default();
     let home = app.path().home_dir().ok();
-    runtime_info(&data_dir, home.as_deref(), tray::is_available(), shortcut::current(&app))
+    let (tray_available, global_shortcut) = native_controls(&app);
+    runtime_info(&data_dir, home.as_deref(), tray_available, global_shortcut)
 }
 
 /// Returns file counts and sizes of the local storage. Reads only, and never file content.
@@ -513,6 +521,7 @@ mod tests {
             serde_json::to_value(info).unwrap(),
             json!({
                 "appVersion": env!("CARGO_PKG_VERSION"),
+                "runtime": NATIVE_RUNTIME,
                 "platform": std::env::consts::OS,
                 "arch": std::env::consts::ARCH,
                 "dataDirDisplay": "data",
@@ -718,6 +727,7 @@ mod tests {
         ]);
     }
 
+    #[cfg(desktop)]
     #[test]
     fn preparing_the_data_folder_returns_the_real_path() {
         let home = tempfile::tempdir().unwrap();
@@ -726,6 +736,7 @@ mod tests {
         assert!(dir.starts_with(home.path()));
     }
 
+    #[cfg(desktop)]
     #[test]
     fn prepare_data_dir_creates_the_folder_and_is_repeatable() {
         let base = tempfile::tempdir().unwrap();
@@ -735,6 +746,7 @@ mod tests {
         assert_eq!(prepare_data_dir(&root), Ok(root));
     }
 
+    #[cfg(desktop)]
     #[test]
     fn prepare_data_dir_normalizes_separators() {
         let base = tempfile::tempdir().unwrap();
@@ -743,6 +755,7 @@ mod tests {
         assert_eq!(dir.display().to_string(), base.path().join("data").display().to_string());
     }
 
+    #[cfg(desktop)]
     #[test]
     fn prepare_data_dir_refuses_relative_paths_and_files() {
         assert!(prepare_data_dir(Path::new("data")).is_err());

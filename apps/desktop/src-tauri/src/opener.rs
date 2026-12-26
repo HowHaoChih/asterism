@@ -2,8 +2,8 @@
 //!
 //! The webview never hands a URL to a shell. [`validate_external_open_url`] accepts only plain
 //! `http`/`https` URLs to public hosts, and the normalized result goes to `tauri-plugin-opener`'s
-//! OS launcher. The plugin itself is not registered, so no `opener:*` IPC surface or injected
-//! script reaches the webview.
+//! OS launcher or mobile intent. The webview receives no `opener:*` permissions and the plugin
+//! script is disabled.
 //!
 //! Hosts are checked as written, without a DNS lookup: the browser resolves the name again, so an
 //! answer seen here would prove nothing. A public name that points at a private address is left to
@@ -11,6 +11,7 @@
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 
+use tauri_plugin_opener::OpenerExt;
 use url::{Host, Url};
 
 use crate::diagnostics;
@@ -139,9 +140,9 @@ fn is_public_name(name: &str) -> bool {
 }
 
 /// Opens a validated web URL in the default browser.
-pub fn open_external(raw: &str) -> Result<(), String> {
+pub fn open_external(app: &tauri::AppHandle, raw: &str) -> Result<(), String> {
     let url = validate_external_open_url(raw)?;
-    tauri_plugin_opener::open_url(url.as_str(), None::<&str>)
+    app.opener().open_url(url.as_str(), None::<&str>)
         .map_err(|e| {
             // The error can quote the link, so only the fact is recorded.
             diagnostics::record_error("opener", "link_open_failed", "The system could not open a link.");

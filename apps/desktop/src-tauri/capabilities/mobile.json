@@ -1,0 +1,30 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "mobile",
+  "description": "Shared native commands for the Asterism mobile webview.",
+  "windows": ["main"],
+  "platforms": ["android", "iOS"],
+  "permissions": [
+    "allow-desktop-bootstrap",
+    "allow-desktop-http-request",
+    "allow-desktop-http-cancel",
+    "allow-storage-load-state",
+    "allow-storage-save-state",
+    "allow-storage-get-cache",
+    "allow-storage-set-cache",
+    "allow-list-state-backups",
+    "allow-read-state-backup",
+    "allow-create-state-backup",
+    "allow-restore-state-backup",
+    "allow-compact-storage",
+    "allow-get-storage-health",
+    "allow-export-markdown-vault",
+    "allow-export-diagnostics-report",
+    "allow-secret-get",
+    "allow-secret-set",
+    "allow-secret-clear",
+    "allow-desktop-open-external-url",
+    "allow-desktop-notify-signals",
+    "allow-desktop-runtime-info"
+  ]
+}

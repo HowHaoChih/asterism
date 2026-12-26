@@ -8,6 +8,7 @@
 //! Error messages never contain a secret, a part of one, or the rejected key name: a token
 //! pasted into the wrong argument must not show up in a log.
 
+#[cfg(desktop)]
 pub const SERVICE: &str = "dev.asterism.desktop";
 
 const MAX_KEY_BYTES: usize = 64;
@@ -42,6 +43,7 @@ fn validate_secret_value(value: &str) -> Result<(), String> {
 /// Describes a credential store error in fixed words. The error itself is never printed: it can
 /// carry the stored bytes (`BadEncoding`), credential details (`Ambiguous`), or any text the
 /// platform chose.
+#[cfg(desktop)]
 fn describe_keyring_error(action: &str, error: &keyring::Error) -> String {
     use keyring::Error;
     let reason = match error {
@@ -63,14 +65,24 @@ pub trait SecretBackend: Send + Sync {
     fn clear(&self, key: &str) -> Result<(), String>;
 }
 
+#[cfg(desktop)]
+pub const STORE_KIND: &str = "os-keychain";
+#[cfg(desktop)]
+pub(crate) fn platform_backend() -> Box<dyn SecretBackend> {
+    Box::new(KeyringBackend)
+}
+
+#[cfg(desktop)]
 pub struct KeyringBackend;
 
+#[cfg(desktop)]
 impl KeyringBackend {
     fn entry(key: &str) -> Result<keyring::Entry, String> {
         keyring::Entry::new(SERVICE, key).map_err(|e| describe_keyring_error("access", &e))
     }
 }
 
+#[cfg(desktop)]
 impl SecretBackend for KeyringBackend {
     fn get(&self, key: &str) -> Result<String, String> {
         match Self::entry(key)?.get_password() {
@@ -91,6 +103,40 @@ impl SecretBackend for KeyringBackend {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(describe_keyring_error("delete", &e)),
         }
+    }
+}
+
+#[cfg(mobile)]
+pub const STORE_KIND: &str = "memory-only";
+#[cfg(mobile)]
+pub(crate) fn platform_backend() -> Box<dyn SecretBackend> {
+    Box::new(MobileFallbackSecretBackend::default())
+}
+
+/// Keeps credentials in process memory until the v0.3.0-beta.2 Android Keystore JNI integration.
+#[cfg(mobile)]
+#[derive(Default)]
+pub struct MobileFallbackSecretBackend {
+    values: std::sync::Mutex<std::collections::HashMap<String, String>>,
+}
+
+#[cfg(mobile)]
+impl SecretBackend for MobileFallbackSecretBackend {
+    fn get(&self, key: &str) -> Result<String, String> {
+        let values = self.values.lock().map_err(|_| "Mobile secret store is unavailable.")?;
+        Ok(values.get(key).cloned().unwrap_or_default())
+    }
+
+    fn set(&self, key: &str, value: &str) -> Result<(), String> {
+        let mut values = self.values.lock().map_err(|_| "Mobile secret store is unavailable.")?;
+        values.insert(key.to_string(), value.to_string());
+        Ok(())
+    }
+
+    fn clear(&self, key: &str) -> Result<(), String> {
+        let mut values = self.values.lock().map_err(|_| "Mobile secret store is unavailable.")?;
+        values.remove(key);
+        Ok(())
     }
 }
 
@@ -311,6 +357,7 @@ mod tests {
         assert_eq!(get_secret(&b, "a.b").unwrap(), "2");
     }
 
+    #[cfg(desktop)]
     #[test]
     fn undecodable_stored_bytes_are_not_printed() {
         let error = keyring::Error::BadEncoding(TOKEN.as_bytes().to_vec());
@@ -320,6 +367,7 @@ mod tests {
         assert!(!message.contains(&TOKEN.as_bytes()[0].to_string()));
     }
 
+    #[cfg(desktop)]
     #[test]
     fn text_inside_store_errors_is_not_printed() {
         use keyring::Error;
@@ -333,6 +381,7 @@ mod tests {
         }
     }
 
+    #[cfg(desktop)]
     #[test]
     fn store_errors_say_what_failed_and_why() {
         use keyring::Error;

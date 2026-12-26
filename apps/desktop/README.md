@@ -11,7 +11,7 @@ Vite `local-bridge` dev server.
 | State backups | `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`, `open_backups_folder`: rotating snapshots of `state.json` in `backups/`, addressed by id and never by path, with sensitive credential field refusal and safe folder opening | `src-tauri/src/backup.rs`, `storage.rs` |
 | Storage compaction | `compact_storage`: removes expired cache files, orphaned temp files and surplus snapshots on request | `src-tauri/src/compaction.rs`, `storage.rs` |
 | Notes vault export | `export_markdown_vault`: writes a notes vault as a folder of Markdown files in `exports/` | `src-tauri/src/vault_export.rs` |
-| `SecretPort` | `secret_get` / `secret_set` / `secret_clear`: OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service) via `keyring`; the webview `localStorage` copy is a fallback only if the keychain command fails | `src-tauri/src/secrets.rs` |
+| `SecretPort` | `secret_get` / `secret_set` / `secret_clear`: OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service) via `keyring`; the desktop webview falls back to `localStorage` if the keychain command fails. Mobile uses process memory until the planned v0.3.0-beta.2 Android Keystore integration | `src-tauri/src/secrets.rs` |
 | Window | `desktop_set_window_badge`: shows the unread signal count in the window title (`Asterism (5 new)`); window geometry is saved to `window-state.json` in the app data dir | `src-tauri/src/badge.rs`, `window_state.rs` |
 | Window theme | `desktop_set_window_theme`: `"dark"`, `"light"` or `"system"` for the native title bar and window frame | `src-tauri/src/theme.rs` |
 | System tray | native tray icon with a tooltip set by `desktop_set_tray_summary` (`Asterism · 12 unread signals`), a menu for quick navigation, Quick Capture, star sync and quit (`asterism:tray-action` event; Quick Capture uses `asterism://open-quick-capture`), left-click and double-click to restore the window, and close-to-tray | `src-tauri/src/tray.rs` |
@@ -47,26 +47,33 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   caller-supplied key (Settings, manual mode) always takes precedence, and nothing is injected
   alongside it.
 - **Least-privilege IPC.** `build.rs` declares an app manifest, so each custom command is opt-in.
-  `capabilities/main.json` grants only the 33 native commands to the `main` window
-  (`desktop_bootstrap`, `desktop_ollama_models`, `desktop_http_request`, `desktop_http_cancel`,
+  The 21 shared commands work on desktop and mobile. The 12 desktop-only commands add Ollama
+  discovery, folder integration and window controls.
+  - Shared on both platforms — `desktop_bootstrap`, `desktop_runtime_info`, `desktop_http_request`, `desktop_http_cancel`,
   `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache`,
-  `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`, `open_backups_folder`, `compact_storage`,
-  `get_storage_health`, `export_markdown_vault`, `open_export_folder`,
-  `get_sync_folder_status`, `configure_sync_folder`, `read_sync_folder`, `write_sync_folder`,
-  `secret_get`, `secret_set`, `secret_clear`, `desktop_set_window_badge`, `desktop_open_external_url`,
-  `desktop_notify_signals`, `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_open_data_dir`,
-  `desktop_set_global_shortcut`, `desktop_runtime_info`, `export_diagnostics_report`), plus
-  `core:event:allow-listen` and `core:event:allow-unlisten` for the tray menu actions.
-  `core:default` and all other plugin/permission surfaces are omitted, so the webview cannot emit
-  events or call Tauri window, filesystem, or shell APIs.
+  `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`,
+  `compact_storage`, `get_storage_health`, `export_markdown_vault`, `export_diagnostics_report`,
+  `secret_get`, `secret_set`, `secret_clear`, `desktop_open_external_url`, `desktop_notify_signals`.
+  - Desktop only — `desktop_ollama_models`, `open_backups_folder`, `open_export_folder`, `get_sync_folder_status`,
+  `configure_sync_folder`, `read_sync_folder`, `write_sync_folder`, `desktop_set_window_badge`,
+  `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_open_data_dir`,
+  `desktop_set_global_shortcut`.
+
+  `capabilities/desktop.json` grants the 33 native commands and `core:event:allow-listen` /
+  `core:event:allow-unlisten` for tray actions. `capabilities/mobile.json` grants the shared commands
+  to Android and iOS. The `main` window has no Tauri filesystem, shell, window or plugin grants.
+- **TLS.** Desktop uses the operating system's certificate verification. Android and iOS
+  use rustls with ring and bundled WebPKI public roots, with the same per-hop SSRF checks,
+  DNS pinning, request timeout and cancellation. Mobile bootstrap skips local Ollama discovery
+  and reports `mobile-native`, the target platform, no tray and a null global shortcut.
 - **External links.** `desktop_open_external_url` refuses every scheme except `http` and `https`,
   URLs without a host, embedded credentials, percent-encoded hosts, backslashes, whitespace, control
   characters, invisible and bidi characters, and URLs over 4 KB (4096 bytes). It also refuses
   loopback, private-network, link-local and cloud metadata hosts, single-label names such as
   `router`, and suffixes such as `.lan` and `.corp`; only debug builds may open the Vite dev server.
-  Hosts are checked as written, without a DNS lookup. No shell is involved, and
-  `tauri-plugin-opener` is used as a Rust library only: it is not registered, so no `opener:*`
-  permission (such as opening local paths) exists for the webview.
+  Hosts are checked as written, without a DNS lookup. The Rust command calls the opener
+  plugin for the system browser or a mobile intent. The plugin's click-interception script
+  is disabled, and the webview receives no `opener:*` grants.
 - **Data folder.** `desktop_open_data_dir` takes no arguments. It can only open the app's own data
   dir, so the webview cannot pass it a path.
 - **State backups.** The webview passes a snapshot id, never a path. Only names the app generates
@@ -147,8 +154,12 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   dialog is turned on. It goes through the notification plugin (`src-tauri/src/notifications.rs`),
   which is registered Rust-side only; the webview gets no notification permission of its own. The
   title and body are sanitized before they are shown.
+- **TLS.** Desktop uses the operating system's certificate verification. Android and iOS
+  use rustls with ring and bundled WebPKI public roots, with the same per-hop SSRF checks,
+  DNS pinning, request timeout and cancellation. Mobile bootstrap skips local Ollama discovery
+  and reports `mobile-native`, the target platform, no tray and a null global shortcut.
 - **External links.** `desktop_open_external_url` opens `http`/`https` links in the default
-  browser through `tauri-plugin-opener` used as a library only (see the security model above).
+  browser through the validated Rust opener command (see the security model above).
 
 ### Tray menu and the `asterism:tray-action` event
 
@@ -179,7 +190,7 @@ type DesktopTrayAction =
   `asterism://open-quick-capture` event described above, which `useDesktopQuickCapture` handles.
 - Events are not queued: one emitted before the webview has registered its listener is lost.
 - Subscribing needs `core:event:allow-listen` and `core:event:allow-unlisten`, the only event
-  permissions in `src-tauri/capabilities/main.json`.
+  permissions in `src-tauri/capabilities/desktop.json`.
 
 ## Global shortcut
 
@@ -240,7 +251,8 @@ Errors are strings of the form `<code>: <message>`:
 ```ts
 interface DesktopRuntimeInfo {
   appVersion: string;            // "0.2.6"
-  platform: string;              // "windows" | "macos" | "linux"
+  runtime: "desktop-native" | "mobile-native";
+  platform: "windows" | "macos" | "linux" | "android" | "ios";
   arch: string;                  // "x86_64" | "aarch64" | ...
   dataDirDisplay: string;        // "~\\AppData\\Roaming\\dev.asterism.desktop"
   trayAvailable: boolean;

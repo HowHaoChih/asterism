@@ -396,6 +396,7 @@ pub fn contains_sensitive_credential_field(value: &Value) -> bool {
 
 /// Ensures `backup_dir` exists and is a real directory (not a file, symlink, or junction), then
 /// returns its normalized path for the system file manager.
+#[cfg(desktop)]
 pub fn prepare_backups_dir(backup_dir: &Path) -> Result<std::path::PathBuf, BackupError> {
     if !backup_dir.is_absolute() {
         return Err(BackupError::Io("invalid backup directory".to_string()));
@@ -411,6 +412,7 @@ pub fn prepare_backups_dir(backup_dir: &Path) -> Result<std::path::PathBuf, Back
 }
 
 /// Prepares `backup_dir` and hands it to `launch`. Tests pass a stub launcher so no window opens.
+#[cfg(desktop)]
 pub fn open_backups_dir_with(
     backup_dir: &Path,
     launch: impl FnOnce(&Path) -> std::io::Result<()>,
@@ -1308,6 +1310,7 @@ mod tests {
         }
     }
 
+    #[cfg(desktop)]
     #[test]
     fn prepare_and_open_backups_dir_creates_folder_and_refuses_links() {
         let f = fixture();

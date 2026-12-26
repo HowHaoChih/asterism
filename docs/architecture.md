@@ -130,31 +130,37 @@ When running locally via Vite dev (`pnpm dev`) or preview (`pnpm start` / `pnpm 
 
 ## 4. Desktop Native (Tauri v2)
 
-[`apps/desktop`](../apps/desktop/README.md) wraps the same `apps/web` UI in a Tauri v2 shell. The desktop app does not depend on the Vite `local-bridge` dev server: `apps/web/src/adapters/tauri.ts` binds the three core ports to Rust commands registered in `apps/desktop/src-tauri/src/lib.rs` (33 native commands, declared in `build.rs` and granted to the `main` window in `capabilities/main.json`):
+[`apps/desktop`](../apps/desktop/README.md) wraps the same `apps/web` UI in a Tauri v2 shell.
+The native adapters invoke Rust directly. `build.rs` selects the app manifest for the Cargo target,
+and `capabilities/desktop.json` grants 33 native commands on desktop while
+`capabilities/mobile.json` grants the 21 shared commands on Android and iOS. The table marks the
+12 desktop-only commands in the purpose column.
 
 | Command | Port / purpose | Module |
 | --- | --- | --- |
 | `desktop_http_request`, `desktop_http_cancel` | `HttpPort`: native `reqwest` client, manual per-hop redirect validation, request cancellation by id | `http.rs`, `security.rs` |
 | `storage_load_state`, `storage_save_state`, `storage_get_cache`, `storage_set_cache` | `StoragePort`: `state.json` + `cache/<fnv1a64>.json`, atomic writes, revision CAS via `expected_revision` | `storage.rs` |
-| `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`, `open_backups_folder` | Rotating snapshots of `state.json`, addressed by id and never by path, plus opening `backups/` in the file manager | `backup.rs`, `storage.rs` |
+| `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup` | Rotating snapshots of `state.json`, addressed by id | `backup.rs`, `storage.rs` |
+| `open_backups_folder` | Desktop only. Opens `backups/` in the file manager | `backup.rs` |
 | `get_storage_health` | Read-only counts and sizes of the state (and its revision), snapshots, HTTP cache and leftover temp files, without paths, file names or content | `diagnostics.rs`, `storage.rs` |
 | `compact_storage` | Removes cached responses unused for 30 days (adjustable from 1 to 365), orphaned temp files and surplus snapshots, and returns counts and sizes only | `compaction.rs`, `storage.rs` |
 | `export_markdown_vault` | Writes a notes vault as Markdown files to a new folder in `<app_data_dir>/exports/`; relative paths, sizes and counts are checked before anything is written, and only the folder name, file count and size are returned | `vault_export.rs` |
-| `get_sync_folder_status`, `configure_sync_folder`, `read_sync_folder`, `write_sync_folder` | Local directory binding, file status, read and compare-before-replace for the Gist-format snapshot; conflict copies are marked locally | `sync_folder.rs` |
-| `open_export_folder` | Opens one exported vault in the system file manager; takes the folder name inside `<app_data_dir>/exports/`, refuses paths, files and links, and returns nothing | `export_folder.rs` |
+| `get_sync_folder_status`, `configure_sync_folder`, `read_sync_folder`, `write_sync_folder` | Desktop only. Local directory binding, file status, read and compare-before-replace for the Gist-format snapshot; conflict copies are marked locally | `sync_folder.rs` |
+| `open_export_folder` | Desktop only. Opens one exported vault in the system file manager; takes the folder name inside `<app_data_dir>/exports/`, refuses paths, files and links, and returns nothing | `export_folder.rs` |
 | `export_diagnostics_report` | Version, platform, storage health and the last 50 native errors as JSON for a public issue; the errors are redacted and kept in memory only | `diagnostics.rs` |
-| `secret_get`, `secret_set`, `secret_clear` | `SecretPort`: OS Keychain via `keyring` | `secrets.rs` |
-| `desktop_bootstrap`, `desktop_ollama_models` | Bootstrap metadata (`available`, `runtime`, `version`, `detectedEnvVars`, `hasGithubToken`, `followConfig`, `followConfigPath`, `ollamaModels`, `dataDir`, `secretStore`) and direct Ollama model discovery | `lib.rs`, `follow_config.rs` |
-| `desktop_set_window_badge` | Unread signal count in the native window title | `badge.rs` |
-| `desktop_open_external_url` | Opens validated `http`/`https` links to public hosts in the system browser (`tauri-plugin-opener` used as a Rust library) | `opener.rs` |
-| `desktop_notify_signals` | Native desktop notification for new high priority watchlist alerts, with sanitized text; off until turned on in the Signal watchlist | `notifications.rs` |
-| `desktop_set_window_theme` | Keeps the native title bar in step with the light/dark theme | `theme.rs` |
-| `desktop_set_tray_summary` | Unread count and optional status in the tray tooltip, cleaned and cut to 120 UTF-16 units | `tray.rs` |
-| `desktop_open_data_dir` | Opens the app's own data folder in the system file manager; takes no path | `diagnostics.rs` |
-| `desktop_set_global_shortcut` | Registers, replaces or clears one validated system-wide shortcut that shows or hides the window; none is registered by default | `shortcut.rs` |
+| `secret_get`, `secret_set`, `secret_clear` | `SecretPort`: OS keychain on desktop and process memory on mobile | `secrets.rs` |
+| `desktop_bootstrap` | Local capability metadata, including the runtime, platform, tray, shortcut, available env var names, follow config and detected Ollama models. Mobile reports `mobile-native` and skips Ollama discovery | `lib.rs`, `follow_config.rs` |
+| `desktop_ollama_models` | Desktop only. Probes local Ollama models | `lib.rs` |
+| `desktop_set_window_badge` | Desktop only. Unread signal count in the native window title | `badge.rs` |
+| `desktop_open_external_url` | Opens validated `http`/`https` links to public hosts in the system browser through the Rust opener plugin | `opener.rs` |
+| `desktop_notify_signals` | Native OS notification for new high priority watchlist alerts, with sanitized text; off until turned on in the Signal watchlist | `notifications.rs` |
+| `desktop_set_window_theme` | Desktop only. Keeps the native title bar in step with the light/dark theme | `theme.rs` |
+| `desktop_set_tray_summary` | Desktop only. Unread count and optional status in the tray tooltip, cleaned and cut to 120 UTF-16 units | `tray.rs` |
+| `desktop_open_data_dir` | Desktop only. Opens the app's own data folder in the system file manager; takes no path | `diagnostics.rs` |
+| `desktop_set_global_shortcut` | Desktop only. Registers, replaces or clears one validated system-wide shortcut that shows or hides the window; none is registered by default | `shortcut.rs` |
 | `desktop_runtime_info` | Read-only version, platform, data folder, tray and shortcut facts, without environment variables, tokens or keys; the home folder is shown as `~` | `diagnostics.rs` |
 
-The shell also owns the **system tray** (`tray.rs`): the tray icon carries a live unread summary in its tooltip, and a left click always shows and focuses the main window. It never hides it: hiding happens by closing the window, which keeps the app alive in the tray (the macOS Dock reopens the main window). If no tray is available, closing the window quits the app. The tray menu shows the window, opens Explore, Library or People, starts a star sync, or quits; navigation and sync reach the webview as the `asterism:tray-action` event. The app is **single-instance**: a second launch exits and brings the running window to the front.
+The desktop shell also owns the **system tray** (`tray.rs`): the tray icon carries a live unread summary in its tooltip, and a left click always shows and focuses the main window. It never hides it: hiding happens by closing the window, which keeps the app alive in the tray (the macOS Dock reopens the main window). If no tray is available, closing the window quits the app. The tray menu shows the window, opens Explore, Library or People, starts a star sync, or quits; navigation and sync reach the webview as the `asterism:tray-action` event. The app is **single-instance**: a second launch exits and brings the running window to the front.
 
 ### Desktop storage and multi-window behavior
 
@@ -168,7 +174,7 @@ The shell also owns the **system tray** (`tray.rs`): the tray icon carries a liv
 - **Notes vault export**: `exports/<title>-<UTC time>/` holds one exported vault. The files are written to a hidden staging folder in `exports/`, which is renamed once all of them are there, so a vault is complete or absent. The app never reads, changes or removes a finished export; `open_export_folder` only shows it in the file manager.
 - **Mirror and fallback**: after a successful native save, the port also mirrors the state into the webview's IndexedDB (`BrowserStoragePort`), so a wiped/absent app data directory does not lose data. On load it reads both native `state.json` and the webview copy, keeps the newer one (`savedAt`, then `revision`, then enveloped preference) and writes it back to native if the webview copy won. If a native command fails, state/cache fall back to IndexedDB.
 - **Conflict flow**: when another window/instance committed a newer `state.json`, the refused save does not overwrite anything. The webview saves its unsaved snapshot as a recovery backup (in IndexedDB), pauses autosave, keeps a persistent error toast with reload/export actions, and the user can export/discard recovery backups in Settings → Local Data. Recovery backups are never auto-merged.
-- **Secrets**: `secret_*` uses the OS keychain; if a keychain command fails, the adapter falls back to the webview `localStorage` `asterism_secret_*` storage. Once a value is stored in the keychain, any stale webview `localStorage` copy is cleared.
+- **Desktop secrets**: `secret_*` uses the OS keychain; if a keychain command fails, the adapter falls back to the webview `localStorage` `asterism_secret_*` storage. Once a value is stored in the keychain, any stale webview `localStorage` copy is cleared.
 
 Desktop security boundaries mirror and extend the Local Bridge rules:
 
@@ -176,7 +182,9 @@ Desktop security boundaries mirror and extend the Local Bridge rules:
 2. **Scoped GitHub token**: `GITHUB_TOKEN` / `GH_TOKEN` are injected only for `https://api.github.com`.
 3. **Scoped LLM keys**: only allowlisted provider env vars plus `api_key_env` names from `follow.json`; `GITHUB_TOKEN` can never be used as an LLM key, and a key is injected only for an origin bound to that variable by a built-in preset or `follow.json` profile.
 4. **No raw env secrets in the webview**: bootstrap exposes names/booleans only; a caller-supplied key (Settings manual mode) takes precedence and is never combined with env injection. Native policy rejections (SSRF, credential scope) surface as errors and never fall back to webview `fetch`.
-5. **Least-privilege IPC**: `build.rs` generates an app manifest so each custom command is opt-in; `capabilities/main.json` grants only the 29 native commands to the main window, plus `core:event:allow-listen` / `allow-unlisten` for the tray menu event (all other Tauri core and plugin APIs are omitted; the Tauri plugins are used from Rust only and their JS commands are not exposed).
+5. **Least-privilege IPC**. The target app manifest makes each command opt-in. Only the desktop capability grants tray event subscriptions. The opener and notification plugins are called by Rust, and the opener's script injection is disabled.
+6. **TLS**. Desktop verifies HTTPS with the OS trust store. Android and iOS configure rustls with ring and bundled WebPKI public roots, bypassing the platform verifier and AWS-LC. The HTTP adapter still validates and pins each redirect hop.
+7. **Mobile secrets**. `secret_*` uses process memory. The mobile adapter propagates storage errors without a webview storage fallback. Android Keystore integration is planned for v0.3.0-beta.2.
 6. **Strict endpoint write allowlist**: besides plain reads, exactly four kinds of GitHub request are accepted, all on `https://api.github.com`:
    - `PUT` / `DELETE` `/user/starred/{owner}/{repo}`: star on keep; unstar on undo or after confirmation.
    - `PUT` / `DELETE` `/user/following/{username}`: follow or unfollow tracked people.

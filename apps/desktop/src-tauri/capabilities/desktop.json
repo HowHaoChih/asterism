@@ -1,8 +1,9 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "main",
-  "description": "Least-privilege capability for the Asterism main window: only the native bootstrap, HTTP, storage, local state backup, storage compaction, read-only storage health, notes vault export into the app's own exports folder, open-one-exported-folder, explicitly bound sync folder, redacted diagnostics report, secret, window-title badge, http(s)-only external link, sanitized signal notification, native window theme, tray summary, open-own-data-folder, validated global shortcut, and read-only runtime info commands, plus subscribing to events for the tray menu actions. No other Tauri core, plugin, or JS window APIs are exposed to the webview.",
+  "identifier": "desktop",
+  "description": "Native commands and tray event subscriptions for the Asterism desktop window.",
   "windows": ["main"],
+  "platforms": ["linux", "windows", "macOS"],
   "permissions": [
     "allow-desktop-bootstrap",
     "allow-desktop-ollama-models",
