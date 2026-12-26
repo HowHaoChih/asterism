@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Discover People samples more curator networks, replaces missing accounts and empty lists,
+  and uses smaller projects from your star library and curator activity to find co-starrers.
+  When GitHub restricts a project's stargazer list, discovery checks shortlisted candidates'
+  public stars for overlap. GitHub following is used to exclude people you already follow.
+
 ## [0.2.1] - 2026-12-26
 
 ### Added

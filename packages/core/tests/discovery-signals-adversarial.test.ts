@@ -835,7 +835,7 @@ describe("discovery: malformed and failing API replies", () => {
     const { logins, progress } = await discover(routes, { tastemakers: [tm("tm-a", 3), tm("tm-b"), tm("tm-c")] });
     expect(logins).toEqual(["newbie"]);
     expect(progress.phase).toBe("done");
-    expect(progress.degraded).toBe(true);
+    expect(progress.degraded).toBe(code !== 404);
   });
 
   it.each([404, 403, 500])("HTTP %i everywhere resolves to an empty, degraded result", async (code) => {

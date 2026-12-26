@@ -448,6 +448,11 @@ export interface GitHubRequestOptions {
   cacheProjection?: (data: unknown) => unknown;
 }
 
+interface GitHubPaginationGuard {
+  canFetchPage: () => boolean;
+  onIncomplete?: () => void;
+}
+
 export class GitHubClient {
   private http: HttpPort;
   private cache: Pick<StoragePort, "getCache" | "setCache">;
@@ -916,11 +921,13 @@ export class GitHubClient {
     maxPages: number,
     accept?: string,
     opts: GitHubRequestOptions = {},
+    guard?: GitHubPaginationGuard,
   ): AsyncGenerator<T[]> {
     const limit = Number.isNaN(maxPages) ? 1 : Math.min(maxPages, GITHUB_MAX_PAGES);
     const visited = new Set<string>();
     let url: string | null = firstUrl;
     for (let page = 0; url && page < limit; page++) {
+      if (guard && !guard.canFetchPage()) break;
       visited.add(new URL(url).href);
       const { data, headers }: { data: T[] | null; headers: Record<string, string> } =
         await this.getJson<T[] | null>(url, accept, { validate: Array.isArray, ...opts });
@@ -928,6 +935,7 @@ export class GitHubClient {
       const next = nextLink(headers.link);
       url = next && !visited.has(next) ? next : null;
     }
+    if (url) guard?.onIncomplete?.();
   }
 
   /**
@@ -1115,10 +1123,15 @@ export class GitHubClient {
       .map((u) => u.login);
   }
 
-  async fetchFollowingUsers(login: string, maxPages = 1): Promise<GitHubUserSummary[]> {
+  async fetchFollowingUsers(
+    login: string,
+    maxPages = 1,
+    guard?: GitHubPaginationGuard,
+  ): Promise<GitHubUserSummary[]> {
     return this.collectUsers(
       `${API}/users/${encodeURIComponent(login)}/following?per_page=100`,
       maxPages,
+      guard,
     );
   }
 
@@ -1134,9 +1147,13 @@ export class GitHubClient {
     );
   }
 
-  private async collectUsers(url: string, maxPages: number): Promise<GitHubUserSummary[]> {
+  private async collectUsers(
+    url: string,
+    maxPages: number,
+    guard?: GitHubPaginationGuard,
+  ): Promise<GitHubUserSummary[]> {
     const out: GitHubUserSummary[] = [];
-    for await (const users of this.paginate<RawGitHubUser | null>(url, maxPages)) {
+    for await (const users of this.paginate<RawGitHubUser | null>(url, maxPages, undefined, {}, guard)) {
       for (const u of users) {
         if (!u?.login) continue;
         out.push({
