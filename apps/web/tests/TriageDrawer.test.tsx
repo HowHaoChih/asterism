@@ -114,9 +114,8 @@ describe("TriageDrawer footer", () => {
       name: label,
     });
     expect(button.textContent).toBe(label);
-    // Without these the icon-only button is squeezed to 18px beside long Korean labels.
-    expect(button.className).toContain("max-sm:min-w-8");
-    expect(button.className).toContain("max-sm:shrink-0");
+    // The note label keeps its space at larger text sizes while the save label can wrap.
+    expect(button.classList.contains("shrink-0")).toBe(true);
   });
 });
 
