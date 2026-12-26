@@ -364,7 +364,11 @@ fn mobile_tls_config() -> Result<rustls::ClientConfig, String> {
     // The default reqwest verifier needs Android JNI initialization. Use WebPKI validation
     // with the bundled public roots and an explicit provider instead.
     let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
-    rustls::ClientConfig::builder_with_provider(rustls::crypto::ring::default_provider().into())
+    // rustls deprecates ring for its lack of post-quantum algorithms. Ring avoids an
+    // AWS-LC build on mobile while providing the standard classical TLS suites.
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
+    rustls::ClientConfig::builder_with_provider(provider.into())
         .with_safe_default_protocol_versions()
         .map(|builder| builder.with_root_certificates(roots).with_no_client_auth())
         .map_err(|e| format!("Native upstream error: TLS configuration failed: {e}"))

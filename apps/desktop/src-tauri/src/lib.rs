@@ -843,6 +843,7 @@ mod tests {
     }
 
     /// Runs Ollama discovery against a loopback server that answers with `body`.
+    #[cfg(desktop)]
     fn discover_from(body: Vec<u8>) -> Vec<String> {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -858,6 +859,7 @@ mod tests {
         tauri::async_runtime::block_on(discover_ollama_models(&env))
     }
 
+    #[cfg(desktop)]
     #[test]
     fn ollama_discovery_ignores_hostile_answers() {
         let models = br#"{"models":[{"name":"a"},{"name":"a"},{"model":"b"},{"name":7},null]}"#;
