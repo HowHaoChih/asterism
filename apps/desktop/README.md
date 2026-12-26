@@ -14,11 +14,11 @@ Vite `local-bridge` dev server.
 | `SecretPort` | `secret_get` / `secret_set` / `secret_clear`: OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service) via `keyring`; the webview `localStorage` copy is a fallback only if the keychain command fails | `src-tauri/src/secrets.rs` |
 | Window | `desktop_set_window_badge`: shows the unread signal count in the window title (`Asterism (5 new)`); window geometry is saved to `window-state.json` in the app data dir | `src-tauri/src/badge.rs`, `window_state.rs` |
 | Window theme | `desktop_set_window_theme`: `"dark"`, `"light"` or `"system"` for the native title bar and window frame | `src-tauri/src/theme.rs` |
-| System tray | native tray icon with a tooltip set by `desktop_set_tray_summary` (`Asterism · 12 unread signals`), a menu for quick navigation, star sync and quit (`asterism:tray-action` event), left-click and double-click to restore the window, and close-to-tray | `src-tauri/src/tray.rs` |
+| System tray | native tray icon with a tooltip set by `desktop_set_tray_summary` (`Asterism · 12 unread signals`), a menu for quick navigation, Quick Capture, star sync and quit (`asterism:tray-action` event; Quick Capture uses `asterism://open-quick-capture`), left-click and double-click to restore the window, and close-to-tray | `src-tauri/src/tray.rs` |
 | Single instance | a second launch exits and brings the running window back to the foreground, through `tauri-plugin-single-instance` | `src-tauri/src/lib.rs` |
 | Notifications | `desktop_notify_signals`: native OS notifications for new signals; the title and body are sanitized (control characters and bidi overrides stripped, length capped) before the OS sees them | `src-tauri/src/notifications.rs` |
 | Links | `desktop_open_external_url`: opens `http`/`https` links in the default browser through `tauri-plugin-opener`; a click handler and `window.open` wrapper in `adapters/tauri.ts` route links there | `src-tauri/src/opener.rs` |
-| Global shortcut | `desktop_set_global_shortcut`: optional system-wide shortcut that toggles the main window; none is registered by default | `src-tauri/src/shortcut.rs` |
+| Global shortcut | `shortcut::init` registers the best-effort default Quick Capture shortcut `CommandOrControl+Alt+Shift+A` (silently skipped when unavailable); `desktop_set_global_shortcut` adds an optional system-wide shortcut that toggles the main window, off by default | `src-tauri/src/shortcut.rs` |
 | Diagnostics | `desktop_open_data_dir`: opens the app data dir in the system file manager; `desktop_runtime_info`: read-only version, platform, and tray facts; `get_storage_health`: read-only counts and sizes of the stored files; `export_diagnostics_report`: redacted JSON report for bug reports | `src-tauri/src/diagnostics.rs`, `storage.rs` |
 | Bootstrap | `desktop_bootstrap`, `desktop_ollama_models`: env var names/booleans, `follow.json`, local Ollama models, `dataDir`, version/runtime metadata | `src-tauri/src/lib.rs`, `follow_config.rs` |
 
@@ -112,6 +112,11 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   (see "Tray menu and the `asterism:tray-action` event" below). Left-clicking or double-clicking the icon calls
   `unminimize()`, `show()`, and `set_focus()` so the main window comes back to the foreground
   from a minimized or hidden state.
+- **Quick Capture from the tray and shortcut.** The tray menu's `Quick Capture` entry and the
+  default global shortcut both call `open_quick_capture` in `tray.rs`: the main window is restored,
+  shown, and focused, then `asterism://open-quick-capture` (`tray::QUICK_CAPTURE_EVENT`) is emitted.
+  The webview's `useDesktopQuickCapture` hook (`apps/web/src/hooks/useDesktopQuickCapture.ts`)
+  listens for it and opens the Quick Capture dialog; outside Tauri the hook is a no-op.
 - **Close-to-tray.** Clicking the window's title bar X button does not quit the app. The close
   request is intercepted (`api.prevent_close()`), the current window geometry is flushed to
   `window-state.json`, and the window is hidden, so Asterism keeps running in the system tray
@@ -146,18 +151,19 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
 
 ### Tray menu and the `asterism:tray-action` event
 
-A separator divides the groups: show, navigation, sync, quit.
+A separator divides the groups: show and Quick Capture, navigation, sync, quit.
 
 | Menu id | Label | Action | Event payload |
 | --- | --- | --- | --- |
 | `show` | `Show Asterism` | shows and focuses the main window | none |
+| `quick_capture` | `Quick Capture` | shows the window, then emits `asterism://open-quick-capture` | none |
 | `nav_explore` | `Explore Signals` | shows the window, then emits | `{ "kind": "navigate", "view": "explore" }` |
 | `nav_library` | `My Library` | shows the window, then emits | `{ "kind": "navigate", "view": "library" }` |
 | `nav_people` | `People & Constellation` | shows the window, then emits | `{ "kind": "navigate", "view": "people" }` |
 | `sync_now` | `Sync Stars Now` | shows the window, then emits | `{ "kind": "sync" }` |
 | `quit` | `Quit Asterism` | sets `AppQuittingState`, saves the window geometry, exits | none |
 
-As a TypeScript type, the payload is:
+As a TypeScript type, the payload of `asterism:tray-action` is:
 
 ```ts
 type DesktopTrayAction =
@@ -168,18 +174,33 @@ type DesktopTrayAction =
 - Rust only shows the window and emits the event. `listenDesktopTrayActions` in
   `apps/web/src/adapters/tauri.ts` validates the payload, ignoring a `kind` or `view` it does not
   know, and `App.tsx` changes the view or runs the sync.
+- `Quick Capture` (`quick_capture`) sends no `asterism:tray-action` payload. It emits the separate
+  `asterism://open-quick-capture` event described above, which `useDesktopQuickCapture` handles.
 - Events are not queued: one emitted before the webview has registered its listener is lost.
 - Subscribing needs `core:event:allow-listen` and `core:event:allow-unlisten`, the only event
   permissions in `src-tauri/capabilities/main.json`.
 
 ## Global shortcut
 
-`desktop_set_global_shortcut(shortcut)` registers one system-wide shortcut and returns it in
-canonical form, such as `CommandOrControl+Shift+A`. `null`, an empty string, or only spaces clears
-it; other blank text, such as a line break, is refused and leaves the current shortcut in place.
+`shortcut::init` registers the default Quick Capture shortcut `CommandOrControl+Alt+Shift+A`
+(`DEFAULT_QUICK_CAPTURE_SHORTCUT` in `shortcut.rs`) at startup on a best-effort basis. Pressing it
+restores, shows, and focuses the main window and emits `asterism://open-quick-capture`, the same
+event as the tray's Quick Capture entry. If another app already owns the combination, or the system
+or plugin refuses it, startup logs a warning (`quick_capture_shortcut_unavailable`,
+`shortcut_init_failed`, or `shortcut_unsupported`) and continues silently without the shortcut; the
+tray entry still works. The plugin is added in `shortcut::init` rather than on the app builder, so
+an unavailable global shortcut backend cannot abort launch.
 
-- **Off by default.** Nothing is registered at launch, and Rust does not save the choice. The UI has
-  to store it and set it again on each start.
+- **Linux.** Global shortcuts work in X11 sessions only (`DISPLAY` set and `WAYLAND_DISPLAY`
+  unset). Under Wayland the default Quick Capture shortcut is skipped at startup with a warning,
+  and `desktop_set_global_shortcut` returns `shortcut_unavailable`.
+- **User-configured window toggle (off by default).** `desktop_set_global_shortcut(shortcut)`
+  registers one separate system-wide shortcut that toggles the main window and returns it in
+  canonical form, such as `CommandOrControl+Shift+A`. Nothing is registered for it at launch, and
+  Rust does not save the choice: the UI has to store it and set it again on each start. `null`, an
+  empty string, or only spaces clears it; other blank text, such as a line break, is refused and
+  leaves the current shortcut in place.
+
 - **Behaviour.** If the main window is visible and focused, the shortcut hides it to the tray, or
   minimizes it when there is no tray. Otherwise it restores, shows, and focuses the window.
 - **Accepted.** Modifiers plus one of `A`-`Z`, `0`-`9`, or `Space`, in any order and case. `Ctrl`
@@ -195,6 +216,7 @@ it; other blank text, such as a line break, is refused and leaves the current sh
 - **AltGr.** On Windows, AltGr is the same as `Ctrl+Alt`, so a `Ctrl+Alt+<letter>` shortcut can take
   over a character typed with AltGr on some keyboard layouts.
 - **Linux.** Works in X11 sessions only. Under Wayland the command returns `shortcut_unavailable`.
+  The separate default Quick Capture shortcut is skipped at startup under Wayland as well.
 
 Errors are strings of the form `<code>: <message>`:
 
@@ -221,7 +243,7 @@ interface DesktopRuntimeInfo {
   arch: string;                  // "x86_64" | "aarch64" | ...
   dataDirDisplay: string;        // "~\\AppData\\Roaming\\dev.asterism.desktop"
   trayAvailable: boolean;
-  globalShortcut: string | null; // the registered shortcut
+  globalShortcut: string | null; // the registered window-toggle shortcut, not the default Quick Capture one
 }
 ```
 

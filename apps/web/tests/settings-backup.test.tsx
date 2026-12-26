@@ -172,6 +172,93 @@ describe("desktop", () => {
     expect(view.queryByTestId("backup-restore-dialog")).toBeNull();
   });
 
+  it("opens the backups folder from the snapshot controls", async () => {
+    const view = await renderSection();
+    fireEvent.click(view.getByTestId("backup-open-folder"));
+    await waitFor(() =>
+      expect(view.getByTestId("backup-status").textContent).toBe("Backups folder opened."),
+    );
+    expect(calls("open_backups_folder")).toHaveLength(1);
+  });
+
+  it("explains structured backup failures without echoing raw codes or messages", async () => {
+    const view = await renderSection();
+    const status = () => view.getByTestId("backup-status").textContent ?? "";
+    const fail = async (setup: () => void, click: () => void, expected: string, raw: string) => {
+      setup();
+      click();
+      await waitFor(() => expect(status()).toContain(expected));
+      expect(status()).not.toContain(raw);
+      expect(status()).not.toContain("backup_");
+      expect(status()).not.toContain("ghp_secret");
+    };
+
+    await fail(
+      () => {
+        native.create_state_backup = new Error(
+          "backup_sensitive_data: ghp_secret token is stored in the state",
+        );
+      },
+      () => fireEvent.click(view.getByTestId("backup-create")),
+      "contains a filled-in credential field",
+      "backup_sensitive_data",
+    );
+    await fail(
+      () => {
+        native.create_state_backup = new Error("backup_too_large: backup exceeds the size limit");
+      },
+      () => fireEvent.click(view.getByTestId("backup-create")),
+      "64 MB",
+      "backup_too_large",
+    );
+    await fail(
+      () => {
+        native.open_backups_folder = new Error("backup_link_refused: symbolic links are not allowed");
+      },
+      () => fireEvent.click(view.getByTestId("backup-open-folder")),
+      "symbolic link or junction",
+      "backup_link_refused",
+    );
+    await fail(
+      () => {
+        native.open_backups_folder = new Error("backup_io: ghp_secret denied");
+      },
+      () => fireEvent.click(view.getByTestId("backup-open-folder")),
+      "read or write the backups folder",
+      "backup_io",
+    );
+    await fail(
+      () => {
+        native.open_backups_folder = new Error("ghp_secret raw failure without a code");
+      },
+      () => fireEvent.click(view.getByTestId("backup-open-folder")),
+      "Could not open the backups folder.",
+      "raw failure",
+    );
+  });
+
+  it("explains an unsupported snapshot when a restore is refused", async () => {
+    const view = await renderSection();
+    await openModal(view);
+    await selectSnapshot(view);
+    native.restore_state_backup = new Error("backup_unsupported: state metadata is not supported");
+    fireEvent.click(view.getByTestId("backup-restore-submit"));
+    const error = await view.findByTestId("backup-restore-error");
+    expect(error.textContent).toContain("desktop version does not support");
+    expect(error.textContent).not.toContain("backup_unsupported");
+  });
+
+  it.each(LOCALES)("has localized backup error guidance in %s", async (locale) => {
+    const view = await renderSection(locale);
+    native.create_state_backup = new Error("backup_sensitive_data: raw native message");
+    fireEvent.click(view.getByTestId("backup-create"));
+    await waitFor(() => expect(view.getByTestId("backup-status").textContent).not.toBe(""));
+    const text = view.getByTestId("backup-status").textContent ?? "";
+    expect(text).not.toContain("backup_sensitive_data");
+    expect(text).not.toContain("raw native message");
+    if (locale !== "en") expect(text).not.toContain("credential field");
+  });
+
   it("creates a snapshot inside the dialog and lists it", async () => {
     native.list_state_backups = [];
     const view = await renderSection();
@@ -361,6 +448,7 @@ describe("web", () => {
     await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 10))));
     expect(view.getByTestId("backup-web").textContent).toContain("desktop app feature");
     expect(view.queryByTestId("backup-create")).toBeNull();
+    expect(view.queryByTestId("backup-open-folder")).toBeNull();
     expect(view.queryByTestId("storage-compact")).toBeNull();
     expect(view.queryByTestId("diagnostics-copy")).toBeNull();
     fireEvent.click(view.getByTestId("backup-go-to-data"));

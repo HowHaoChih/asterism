@@ -156,7 +156,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     link: "綁定這個 Gist",
     working: "同步中，請勿關閉…",
     outdated: "Gist 或這台裝置的資料在預覽後有變動，尚未同步任何內容。請看過新的差異再確認。",
-    notWritable: "讀得到這個 Gist，但 Token 無法寫入。請確認 Gist 屬於你的帳號，且 Token 有 Gist 寫入權限。",
+    notWritable: "Token 讀得到這個 Gist，但 GitHub 拒絕寫入，Gist 沒有被更新。請確認 Gist 屬於你的帳號，且 Token 具備 Gist 寫入權限（gist scope 或 Gists 讀寫權限），再試一次。",
     localApplied: "合併結果已存在這台裝置，只差上傳到 Gist。",
     created: "已建立私有 Gist，並綁定這台裝置。",
     nextDevice: "在另一台裝置開啟 Gist 同步，貼上這個 ID 即可。",
@@ -254,7 +254,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     link: "绑定这个 Gist",
     working: "同步中，请勿关闭…",
     outdated: "Gist 或这台设备的数据在预览后有变动，尚未同步任何内容。请看过新的差异再确认。",
-    notWritable: "读得到这个 Gist，但 Token 无法写入。请确认 Gist 属于你的账号，且 Token 有 Gist 写入权限。",
+    notWritable: "Token 能读取这个 Gist，但 GitHub 拒绝写入，Gist 没有被更新。请确认 Gist 属于你的账号，且 Token 具有 Gist 写入权限（gist scope 或 Gists 读写权限），再试一次。",
     localApplied: "合并结果已存在这台设备，只差上传到 Gist。",
     created: "已创建私有 Gist，并绑定这台设备。",
     nextDevice: "在另一台设备打开 Gist 同步，粘贴这个 ID 即可。",
@@ -360,7 +360,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     outdated:
       "The Gist or this device changed after the preview, so nothing was synced. Check the new differences, then confirm.",
     notWritable:
-      "The token can read this Gist but not write to it. Check that the Gist is yours and that the token may write Gists.",
+      "The token can read this Gist but GitHub refused the write, so the Gist was not updated. Check that the Gist belongs to your account and that the token has Gist write access (gist scope or Gists read and write), then try again.",
     localApplied: "The merged data is saved on this device. Only the upload to the Gist is missing.",
     created: "Private Gist created and linked to this device.",
     nextDevice: "On another device, open Gist sync and paste this ID.",
@@ -463,7 +463,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     outdated:
       "プレビューの後に Gist またはこの端末のデータが変わったため、何も同期していません。新しい差分を確認してください。",
     notWritable:
-      "この Gist は読めますが、トークンに書き込み権限がありません。自分の Gist であることと、トークンの Gist 書き込み権限を確認してください。",
+      "この Gist は読み取れますが、GitHub が書き込みを拒否したため Gist は更新されていません。Gist が自分のアカウントのもので、トークンに Gist の書き込み権限（gist スコープまたは Gists の読み書き）があるか確認して再試行してください。",
     localApplied: "統合した内容はこの端末に保存済みです。Gist へのアップロードだけが残っています。",
     created: "非公開 Gist を作成し、この端末とリンクしました。",
     nextDevice: "別の端末で Gist 同期を開き、この ID を貼り付けてください。",
@@ -565,7 +565,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     outdated:
       "미리보기 이후 Gist 또는 이 기기의 데이터가 바뀌어 아무것도 동기화하지 않았습니다. 새 차이를 확인하세요.",
     notWritable:
-      "이 Gist를 읽을 수는 있지만 토큰으로 쓸 수 없습니다. 내 Gist인지, 토큰에 Gist 쓰기 권한이 있는지 확인하세요.",
+      "이 Gist는 읽을 수 있지만 GitHub가 쓰기를 거부해 Gist가 업데이트되지 않았습니다. Gist가 내 계정의 것이고 토큰에 Gist 쓰기 권한(gist 스코프 또는 Gists 읽기/쓰기)이 있는지 확인한 뒤 다시 시도하세요.",
     localApplied: "병합한 내용은 이 기기에 저장되었습니다. Gist 업로드만 남았습니다.",
     created: "비공개 Gist를 만들고 이 기기에 연결했습니다.",
     nextDevice: "다른 기기에서 Gist 동기화를 열고 이 ID를 붙여 넣으세요.",

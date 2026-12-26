@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { Archive, ArrowDown, Broom, ClockCounterClockwise, Copy, Stethoscope, Warning } from "@phosphor-icons/react";
+import { Archive, ArrowDown, Broom, ClockCounterClockwise, Copy, FolderOpen, Stethoscope, Warning } from "@phosphor-icons/react";
 import type { AsterismState, SupportedLocale } from "@asterism/core";
 import {
   compactStorage,
@@ -14,6 +14,7 @@ import {
   type DesktopStorageHealth,
 } from "../../adapters/tauri";
 import { AppErrorBoundary } from "../../components/AppErrorBoundary";
+import { openDesktopBackupsFolder } from "../../lib/desktopBackup";
 import { lazyView } from "../../lib/lazyView";
 import { prefersReducedMotion } from "../../lib/motion";
 import { flushAutosave, reloadAfterRestore } from "../../store/backupRestoreFlow";
@@ -43,6 +44,9 @@ interface SectionCopy {
   create: string;
   creating: string;
   created: string;
+  openFolder: string;
+  openingFolder: string;
+  folderOpened: string;
   manage: string;
   actions: string;
   actionsDesc: string;
@@ -73,6 +77,14 @@ interface SectionCopy {
     damaged: string;
     create: string;
     restore: string;
+    sensitive: string;
+    tooLarge: string;
+    linkRefused: string;
+    unsupported: string;
+    io: string;
+    invalidId: string;
+    unavailable: string;
+    folder: string;
   };
 }
 
@@ -92,6 +104,9 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
     create: "立即建立快照",
     creating: "建立中…",
     created: "已建立快照。",
+    openFolder: "開啟備份資料夾",
+    openingFolder: "開啟中…",
+    folderOpened: "已開啟備份資料夾。",
     manage: "管理與還原備份",
     actions: "快照備份",
     actionsDesc: "每天自動保存一份，保留最近 5 份。",
@@ -122,6 +137,14 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
       damaged: "這份快照已損壞或版本不支援，無法還原。目前的資料沒有變動。",
       create: "無法建立快照，請再試一次。",
       restore: "無法還原快照，目前的資料沒有變動。",
+      sensitive: "已停止建立快照：目前的資料含有非空白的憑證欄位（例如 API 金鑰或 GitHub Token）。你的資料沒有變動，請先到設定清除已儲存的憑證，再試一次。",
+      tooLarge: "無法完成備份：資料超過 64 MB 的快照上限。目前的資料沒有變動，請先移除不需要的大型筆記或匯入內容，再試一次。",
+      linkRefused: "無法存取備份資料夾：資料夾或其中的檔案是符號連結或捷徑，桌面版不會跟隨連結。你的資料沒有變動，請把應用程式資料夾移到一般資料夾，或移除該連結後再試一次。",
+      unsupported: "這份快照的版本不受目前桌面版支援，無法還原，目前的資料沒有變動。請先更新 Asterism Desktop，或改選其他快照。",
+      io: "無法讀寫備份資料夾，可能是權限不足、磁碟已滿，或檔案被其他程式佔用。你的資料沒有變動，請確認資料夾可寫入與磁碟空間後再試一次。",
+      invalidId: "快照識別碼無效，已拒絕操作，目前的資料沒有變動。請關閉快照視窗，重新整理清單後再選一次。",
+      unavailable: "備份與快照功能僅限桌面版使用。請在 Asterism Desktop 中操作，網頁版可改用「匯出備份」保存 JSON 檔。",
+      folder: "無法開啟備份資料夾。請確認系統檔案管理員可用，且應用程式資料夾可以存取，再試一次。",
     },
   },
   "zh-CN": {
@@ -139,6 +162,9 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
     create: "立即创建快照",
     creating: "创建中…",
     created: "已创建快照。",
+    openFolder: "打开备份文件夹",
+    openingFolder: "打开中…",
+    folderOpened: "已打开备份文件夹。",
     manage: "管理与还原备份",
     actions: "快照备份",
     actionsDesc: "每天自动保存一份，保留最近 5 份。",
@@ -169,6 +195,14 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
       damaged: "这份快照已损坏或版本不受支持，无法还原。当前数据没有变化。",
       create: "无法创建快照，请重试。",
       restore: "无法还原快照，当前数据没有变化。",
+      sensitive: "已停止创建快照：当前数据中含有非空的凭据字段（例如 API 密钥或 GitHub Token）。你的数据没有变化，请先到设置里清除已保存的凭据，再试一次。",
+      tooLarge: "无法完成备份：数据超过 64 MB 的快照上限。当前数据没有变化，请先移除不需要的大型笔记或导入内容，再试一次。",
+      linkRefused: "无法访问备份文件夹：文件夹或其中的文件是符号链接或快捷方式，桌面版不会跟随链接。你的数据没有变化，请把应用数据文件夹移到普通文件夹，或移除该链接后再试一次。",
+      unsupported: "这份快照的版本不受当前桌面版支持，无法还原，当前数据没有变化。请先更新 Asterism Desktop，或改选其他快照。",
+      io: "无法读写备份文件夹，可能是权限不足、磁盘已满，或文件被其他程序占用。你的数据没有变化，请确认文件夹可写入以及磁盘空间后再试一次。",
+      invalidId: "快照标识无效，已拒绝操作，当前数据没有变化。请关闭快照窗口，重新整理列表后再选一次。",
+      unavailable: "备份与快照功能仅限桌面版使用。请在 Asterism Desktop 中操作，网页版可改用“导出备份”保存 JSON 文件。",
+      folder: "无法打开备份文件夹。请确认系统文件管理器可用，且应用数据文件夹可以访问，再试一次。",
     },
   },
   en: {
@@ -186,6 +220,9 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
     create: "Create snapshot now",
     creating: "Creating…",
     created: "Snapshot created.",
+    openFolder: "Open backups folder",
+    openingFolder: "Opening…",
+    folderOpened: "Backups folder opened.",
     manage: "Manage and restore",
     actions: "Snapshot backups",
     actionsDesc: "One is saved automatically each day. The last 5 are kept.",
@@ -216,6 +253,21 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
       damaged: "This snapshot is damaged or not supported, so it cannot be restored. Your current data is unchanged.",
       create: "Could not create the snapshot. Try again.",
       restore: "Could not restore the snapshot. Your current data is unchanged.",
+      sensitive:
+        "Snapshot stopped: the saved data contains a filled-in credential field, such as an API key or GitHub token. Your data is unchanged. Clear the saved credential in Settings, then try again.",
+      tooLarge:
+        "Could not finish the backup: the snapshot would exceed the 64 MB limit. Your data is unchanged. Remove large notes or imported content you no longer need, then try again.",
+      linkRefused:
+        "Could not reach the backups folder: the folder or a file in it is a symbolic link or junction, which the desktop app never follows. Your data is unchanged. Move the app data folder to a regular folder, or remove the link, then try again.",
+      unsupported:
+        "This snapshot uses a format this desktop version does not support, so it cannot be restored. Your current data is unchanged. Update Asterism Desktop, or choose another snapshot.",
+      io: "Could not read or write the backups folder. The folder may be read-only, the disk may be full, or another program may be holding a file. Your data is unchanged. Check folder permissions and free disk space, then try again.",
+      invalidId:
+        "That snapshot ID is not valid, so the action was refused. Your data is unchanged. Close the snapshot dialog, refresh the list, and choose a snapshot again.",
+      unavailable:
+        "Snapshots and desktop backups need the desktop app. Open Asterism Desktop to use them, or export a JSON backup in the browser.",
+      folder:
+        "Could not open the backups folder. Check that the system file manager is available and the app data folder is accessible, then try again.",
     },
   },
   ja: {
@@ -233,6 +285,9 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
     create: "今すぐスナップショットを作成",
     creating: "作成中…",
     created: "スナップショットを作成しました。",
+    openFolder: "バックアップフォルダを開く",
+    openingFolder: "開いています…",
+    folderOpened: "バックアップフォルダを開きました。",
     manage: "バックアップの管理と復元",
     actions: "スナップショットのバックアップ",
     actionsDesc: "1 日 1 回自動で保存し、直近 5 件を保持します。",
@@ -263,6 +318,14 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
       damaged: "このスナップショットは破損しているか未対応のため、復元できません。現在のデータは変更されていません。",
       create: "スナップショットを作成できませんでした。もう一度お試しください。",
       restore: "スナップショットを復元できませんでした。現在のデータは変更されていません。",
+      sensitive: "スナップショットの作成を停止しました。保存データに API キーや GitHub トークンなど、値が入った認証情報フィールドがあります。データは変更されていません。設定で保存済みの認証情報を消去してから、もう一度お試しください。",
+      tooLarge: "バックアップを完了できませんでした。スナップショットが上限の 64 MB を超えています。データは変更されていません。不要な大きなメモや読み込んだ内容を削除してから、もう一度お試しください。",
+      linkRefused: "バックアップフォルダにアクセスできません。フォルダまたはその中のファイルがシンボリックリンクやジャンクションになっており、デスクトップ版はリンクをたどりません。データは変更されていません。アプリのデータフォルダを通常のフォルダに移すか、リンクを外してからもう一度お試しください。",
+      unsupported: "このスナップショットは現在のデスクトップ版が対応していない形式のため、復元できません。現在のデータは変更されていません。Asterism Desktop を更新するか、別のスナップショットを選んでください。",
+      io: "バックアップフォルダを読み書きできませんでした。権限不足、ディスク容量の不足、または別のプログラムによるファイルの使用が考えられます。データは変更されていません。フォルダの書き込み権限と空き容量を確認してから、もう一度お試しください。",
+      invalidId: "スナップショット ID が正しくないため、操作を拒否しました。データは変更されていません。スナップショットの画面を閉じて一覧を整理し、もう一度選んでください。",
+      unavailable: "スナップショットとデスクトップのバックアップはデスクトップ版専用です。Asterism Desktop で操作するか、ブラウザでは JSON バックアップを書き出してください。",
+      folder: "バックアップフォルダを開けませんでした。システムのファイルマネージャーが使えることと、アプリのデータフォルダにアクセスできることを確認してから、もう一度お試しください。",
     },
   },
   ko: {
@@ -280,6 +343,9 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
     create: "지금 스냅샷 만들기",
     creating: "만드는 중…",
     created: "스냅샷을 만들었습니다.",
+    openFolder: "백업 폴더 열기",
+    openingFolder: "여는 중…",
+    folderOpened: "백업 폴더를 열었습니다.",
     manage: "백업 관리 및 복원",
     actions: "스냅샷 백업",
     actionsDesc: "하루에 한 번 자동으로 저장하고 최근 5개를 보관합니다.",
@@ -310,6 +376,14 @@ const COPY: Record<SupportedLocale, SectionCopy> = {
       damaged: "이 스냅샷은 손상되었거나 지원되지 않아 복원할 수 없습니다. 현재 데이터는 그대로입니다.",
       create: "스냅샷을 만들지 못했습니다. 다시 시도하세요.",
       restore: "스냅샷을 복원하지 못했습니다. 현재 데이터는 그대로입니다.",
+      sensitive: "스냅샷 만들기를 멈췄습니다. 저장된 데이터에 API 키나 GitHub 토큰처럼 값이 채워진 자격 증명 필드가 있습니다. 데이터는 바뀌지 않았습니다. 설정에서 저장된 자격 증명을 지운 뒤 다시 시도하세요.",
+      tooLarge: "백업을 마치지 못했습니다. 스냅샷이 64 MB 한도를 넘습니다. 데이터는 바뀌지 않았습니다. 필요 없는 큰 메모나 가져온 내용을 지운 뒤 다시 시도하세요.",
+      linkRefused: "백업 폴더에 접근하지 못했습니다. 폴더나 그 안의 파일이 심볼릭 링크 또는 정션이라서 데스크톱 앱이 링크를 따라가지 않습니다. 데이터는 바뀌지 않았습니다. 앱 데이터 폴더를 일반 폴더로 옮기거나 링크를 제거한 뒤 다시 시도하세요.",
+      unsupported: "이 스냅샷은 현재 데스크톱 버전이 지원하지 않는 형식이라 복원할 수 없습니다. 현재 데이터는 바뀌지 않았습니다. Asterism Desktop을 업데이트하거나 다른 스냅샷을 선택하세요.",
+      io: "백업 폴더를 읽거나 쓰지 못했습니다. 권한이 부족하거나 디스크가 가득 찼거나 다른 프로그램이 파일을 쓰고 있을 수 있습니다. 데이터는 바뀌지 않았습니다. 폴더 쓰기 권한과 남은 디스크 공간을 확인한 뒤 다시 시도하세요.",
+      invalidId: "스냅샷 ID가 올바르지 않아 작업을 거부했습니다. 데이터는 바뀌지 않았습니다. 스냅샷 창을 닫고 목록을 새로 고친 뒤 다시 선택하세요.",
+      unavailable: "스냅샷과 데스크톱 백업은 데스크톱 앱에서만 쓸 수 있습니다. Asterism Desktop에서 사용하거나 브라우저에서는 JSON 백업을 내보내세요.",
+      folder: "백업 폴더를 열지 못했습니다. 시스템 파일 관리자를 쓸 수 있고 앱 데이터 폴더에 접근할 수 있는지 확인한 뒤 다시 시도하세요.",
     },
   },
 };
@@ -330,16 +404,31 @@ function formatBytes(bytes: number, locale: SupportedLocale): string {
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)} ${units[unit]}`;
 }
 
-/** The text for a `backup_*` code; the native message is in English and not for the reader. */
-function errorText(copy: SectionCopy, action: "create" | "restore", code: string): string {
+/**
+ * The text for a `backup_*` code. The native message is in English and names no path, but it is
+ * never shown: every code gets its own explanation and next step.
+ */
+function errorText(copy: SectionCopy, action: "create" | "restore" | "folder", code: string): string {
   switch (code) {
     case "backup_no_state":
       return copy.error.noState;
     case "backup_not_found":
       return copy.error.notFound;
-    case "backup_invalid_data":
-    case "backup_unsupported":
+    case "backup_sensitive_data":
+      return copy.error.sensitive;
     case "backup_too_large":
+      return copy.error.tooLarge;
+    case "backup_link_refused":
+      return copy.error.linkRefused;
+    case "backup_invalid_id":
+      return copy.error.invalidId;
+    case "backup_unsupported":
+      return copy.error.unsupported;
+    case "backup_io":
+      return copy.error.io;
+    case "backup_unavailable":
+      return copy.error.unavailable;
+    case "backup_invalid_data":
       return action === "restore" ? copy.error.damaged : copy.error.create;
     default:
       return copy.error[action];
@@ -456,7 +545,7 @@ function DesktopBackups(props: BackupSectionProps) {
   const [health, setHealth] = useState<DesktopStorageHealth | null | undefined>(undefined);
   const [snapshots, setSnapshots] = useState<DesktopStateBackup[]>([]);
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState<"create" | "open" | "compact" | "diagnose" | null>(null);
+  const [busy, setBusy] = useState<"create" | "open" | "compact" | "diagnose" | "folder" | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [maintenance, setMaintenance] = useState<Status | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -520,6 +609,19 @@ function DesktopBackups(props: BackupSectionProps) {
     const list = await listDesktopStateBackups();
     if (list) setSnapshots(list);
     return list !== null;
+  };
+
+  const handleOpenFolder = async () => {
+    if (busy) return;
+    setBusy("folder");
+    setStatus(null);
+    const result = await openDesktopBackupsFolder();
+    setBusy(null);
+    setStatus(
+      result.ok
+        ? { kind: "ok", text: copy.folderOpened }
+        : { kind: "error", text: errorText(copy, "folder", result.code) },
+    );
   };
 
   const handleModalCreate = async () => {
@@ -691,6 +793,16 @@ function DesktopBackups(props: BackupSectionProps) {
             >
               <ClockCounterClockwise size={14} weight="regular" aria-hidden />
               {copy.manage}
+            </button>
+            <button
+              type="button"
+              data-testid="backup-open-folder"
+              aria-disabled={busy !== null || undefined}
+              onClick={() => void handleOpenFolder()}
+              className="btn-secondary"
+            >
+              <FolderOpen size={14} weight="regular" aria-hidden />
+              {busy === "folder" ? copy.openingFolder : copy.openFolder}
             </button>
           </div>
           <StatusLine status={status} testId="backup-status" />
