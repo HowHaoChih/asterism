@@ -409,7 +409,7 @@ export function StarsPanel({
   };
 
   return (
-    <div className="grid gap-y-1.5 lg:grid-cols-[180px_minmax(0,1fr)] lg:gap-x-5 xl:grid-cols-[212px_minmax(0,1fr)] xl:gap-x-7">
+    <div className="grid gap-y-1.5 lg:grid-cols-[180px_minmax(0,1fr)] lg:gap-x-5 xl:grid-cols-[212px_minmax(0,1fr)] xl:gap-x-7 min-[1680px]:grid-cols-[200px_minmax(0,1fr)]">
       <SmartListRail
         footer={
           health.total > 0 && (

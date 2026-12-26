@@ -148,6 +148,7 @@ export const LanguageSpectrumBar = memo(function LanguageSpectrumBar({
               key={language ?? ""}
               data-segment={language ?? "other"}
               data-lit={lit === index}
+              data-muted={lit !== index}
               title={`${language ?? copy.other} ${formatShare(share, locale)}`}
               onPointerEnter={() => setHinted(index)}
               onClick={() => toggle(language)}
@@ -157,8 +158,11 @@ export const LanguageSpectrumBar = memo(function LanguageSpectrumBar({
               <span
                 className="block w-full rounded-[3px]"
                 style={{
-                  height: lit === index ? 10 : 8,
-                  background: color(language),
+                  height: lit === index ? 8 : 4,
+                  background:
+                    lit === index
+                      ? color(language)
+                      : `color-mix(in oklab, ${color(language)} 62%, var(--surface-hover, var(--surface)))`,
                   // An edge for colours that are close to the page, such as C on dark.
                   boxShadow: "inset 0 0 0 1px var(--border-strong)",
                   opacity: lit === null || lit === index ? 1 : 0.35,

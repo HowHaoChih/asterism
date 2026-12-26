@@ -255,6 +255,18 @@ describe("language spectrum bar", () => {
     expect(segment("other")).toBeNull();
   });
 
+  it("keeps a compact spectrum inside its fixed-height track and restores full color when lit", () => {
+    show();
+    const track = segment("TypeScript").firstElementChild as HTMLElement;
+    expect(segment("TypeScript").parentElement?.className).toContain("h-3.5");
+    expect(track.style.height).toBe("4px");
+    expect(segment("TypeScript").dataset.muted).toBe("true");
+    fireEvent.pointerEnter(segment("TypeScript"));
+    expect(track.style.height).toBe("8px");
+    expect(segment("TypeScript").dataset.muted).toBe("false");
+    expect(legend("TypeScript").querySelector("span")?.style.background).not.toContain("color-mix");
+  });
+
   it("filters the list from a segment and clears the filter on the second click", async () => {
     show();
     fireEvent.click(segment("Rust"));
