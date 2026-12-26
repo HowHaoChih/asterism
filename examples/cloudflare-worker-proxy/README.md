@@ -1,0 +1,5 @@
+﻿# Personal CORS proxy
+
+This optional Worker forwards only the exact OpenAI and Anthropic routes listed in `worker.js`. There is no arbitrary URL, private network access, redirect following, or logging of credentials. Requests and responses are not cached. GitHub and Gist do not need this proxy.
+
+Copy `wrangler.toml.example` to `wrangler.toml`, set `ALLOWED_ORIGIN` to the exact HTTPS origin of your PWA (no path or trailing slash), then deploy with `npx wrangler deploy` after signing into your own Cloudflare account. Configure a supported provider base URL as `https://YOUR-WORKER.workers.dev/openai/v1` or `/anthropic/v1`; provider capabilities and endpoint paths must match the routes in the template. The browser sends your own API key through the Worker to that provider. This is an origin restriction, not authentication: anyone can forge an Origin header outside a browser, so do not put a provider key in the Worker or treat this as a public authenticated proxy. Cloudflare and the provider process the traffic; review their policies and usage costs.

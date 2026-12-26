@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { localBridgePlugin } from "./server/local-bridge.ts";
 import { fontScalePlugin } from "./src/build/fontScale.ts";
+import { pwaPrecache } from "./src/build/pwaPrecache.ts";
 import { phosphorWeightsPlugin } from "./src/build/phosphorWeights.ts";
 
 const coreSource = (path: string) =>
@@ -11,6 +12,7 @@ const coreSource = (path: string) =>
 
 export default defineConfig({
   plugins: [
+    pwaPrecache(),
     react(),
     tailwindcss(),
     fontScalePlugin(),
