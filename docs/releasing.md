@@ -59,7 +59,10 @@ In Git Bash or on Linux, `sha256sum -c SHA256SUMS.txt` does the comparison for y
   updater plugin, endpoint, or signing key is configured. Users update by installing a
   newer build manually.
 - **Publishing is manual.** CI runs typecheck, tests, eval, build and the Rust check, clippy and
-  tests on Ubuntu, macOS and Windows, plus the Playwright suite on Ubuntu. It does not package the
+  tests on Ubuntu, macOS and Windows, plus the Playwright suite on Ubuntu for the full gate.
+  Normal PRs run Ubuntu verification and smoke E2E; desktop changes also run Ubuntu Rust checks.
+  Release PRs (label `release` or `full-ci`, title starting `release:`, or branch containing
+  `release`), the nightly schedule, and manual CI dispatch run the full gate. It does not package the
   app; the release workflow or a local build does, and the release it creates stays a draft.
 - **macOS builds are Apple silicon only** and Linux builds are x64 only.
 - **Secrets.** Never pass signing certificates or tokens through committed files. If signing

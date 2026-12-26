@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   credential fields stopped during backup, unreadable or linked backup folders, oversized or
   unsupported snapshots, missing Gist permissions (403/404), public Gists, offline or rate-limited
   requests, and credential-like content refused during sync.
+- Split CI into a fast Ubuntu gate and a full three-platform release and nightly gate.
 
 ## [0.2.0] - 2026-12-25
 

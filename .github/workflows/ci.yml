@@ -8,26 +8,122 @@ on:
       - 'docs/**'
       - 'LICENSE'
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths-ignore:
       - '**.md'
       - 'docs/**'
       - 'LICENSE'
+  schedule:
+    - cron: '0 19 * * *'
   workflow_dispatch:
+    inputs:
+      full:
+        description: Run the full gate
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  verify:
+  scope:
+    runs-on: ubuntu-24.04
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+      desktop: ${{ steps.scope.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: scope
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          DISPATCH_FULL: ${{ inputs.full }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BRANCH: ${{ github.head_ref }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          full=false
+          if [[ "$EVENT" == schedule ]] ||
+             [[ "$EVENT" == workflow_dispatch && "$DISPATCH_FULL" != false ]] ||
+             [[ "$EVENT" == pull_request && ( "$PR_TITLE" == release:* || "$PR_BRANCH" == *release* ) ]]; then
+            full=true
+          elif [[ "$EVENT" == pull_request ]] && jq -e 'index("full-ci") != null or index("release") != null' <<< "$PR_LABELS" > /dev/null; then
+            full=true
+          fi
+          desktop=false
+          if [[ "$full" == true || "$EVENT" == pull_request || "$EVENT" == push ]]; then
+            desktop=true
+          fi
+          if [[ "$full" != true && ( "$EVENT" == pull_request || "$EVENT" == push ) ]] &&
+             [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$HEAD" =~ ^[0-9a-f]{40}$ ]] &&
+             [[ "$BASE" != 0000000000000000000000000000000000000000 ]] &&
+             git cat-file -e "$BASE^{commit}" && git cat-file -e "$HEAD^{commit}"; then
+            compare="$BASE"
+            if [[ "$EVENT" == pull_request ]]; then
+              compare=$(git merge-base "$BASE" "$HEAD") || compare=''
+            elif ! git merge-base --is-ancestor "$BASE" "$HEAD"; then
+              compare=''
+            fi
+            if [[ -n "$compare" ]] && git diff --name-only "$compare" "$HEAD" -- > /tmp/ci-changed-files; then
+              if ! grep -Eq '^(apps/desktop/|shared/|\.github/workflows/ci\.yml$)' /tmp/ci-changed-files; then
+                desktop=false
+              fi
+            fi
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+
+  verify-ubuntu:
+    name: Typecheck, test, eval, and build (Ubuntu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - name: Agent evaluation
+        run: pnpm eval
+
+      - name: Build
+        run: pnpm build
+
+  verify-cross-os:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     name: Typecheck, test, eval, and build (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -60,7 +156,77 @@ jobs:
       - name: Build
         run: pnpm build
 
-  e2e:
+  e2e-smoke:
+    needs: scope
+    if: needs.scope.outputs.full != 'true'
+    name: Playwright smoke (Chromium)
+    runs-on: ubuntu-24.04
+    # The specs run against the production build, two files at a time. The limit is several
+    # times a full run, so it only stops a hung job.
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # --with-deps installs Chromium's system libraries and also small CJK and emoji
+      # fonts (WenQuanYi Zen Hei, IPA Gothic, Noto Color Emoji), so the 61 MB
+      # fonts-noto-cjk is not needed. The apt settings and the step limit keep a slow
+      # mirror from using up the whole job.
+      - name: Install Chromium and system fonts
+        timeout-minutes: 10
+        run: |
+          printf '%s\n' \
+            'Acquire::Retries "3";' \
+            'Acquire::http::Timeout "20";' \
+            'Acquire::https::Timeout "20";' \
+            | sudo tee /etc/apt/apt.conf.d/99-ci-timeouts > /dev/null
+          pnpm --filter @asterism/web exec playwright install --with-deps chromium
+
+      # Without these glyphs the layout specs would measure tofu boxes.
+      - name: Check CJK and emoji glyphs
+        run: |
+          for char in 7e41 7b80 30de d55c 1f600; do
+            font=$(fc-list ":charset=$char" family | head -n 1)
+            if [ -z "$font" ]; then
+              echo "::error::No installed font has U+$char"
+              exit 1
+            fi
+            echo "U+$char: $font"
+          done
+
+      - name: Build
+        run: pnpm build
+
+      - name: End-to-end tests
+        env:
+          ASTERISM_E2E_SERVER: build
+        run: pnpm --filter @asterism/web run e2e:smoke
+
+      - name: Upload traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-smoke-traces
+          path: apps/web/test-results/
+          retention-days: 7
+
+  e2e-full:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     name: Playwright (Chromium)
     runs-on: ubuntu-24.04
     # The specs run against the production build, two files at a time. The limit is several
@@ -126,7 +292,50 @@ jobs:
           path: apps/web/test-results/
           retention-days: 7
 
-  desktop:
+  desktop-rust-ubuntu:
+    needs: scope
+    if: needs.scope.outputs.desktop == 'true' && needs.scope.outputs.full != 'true'
+    name: Desktop Rust check, clippy, and test (Ubuntu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libssl-dev
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          components: clippy
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      - name: Check
+        run: cargo check --locked --all-targets --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets --manifest-path apps/desktop/src-tauri/Cargo.toml -- -D warnings
+
+      - name: Test
+        run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+  desktop-rust-all:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     name: Desktop Rust check, clippy, and test (${{ matrix.os }})
     strategy:
       fail-fast: false
