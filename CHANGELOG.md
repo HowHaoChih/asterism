@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Curator navigation clears stale Explore filters so the selected curator's results appear.
 - Weekly curation goals synchronize across tabs immediately and show an error when a save fails.
 - Font scaling now reaches inline text and rendered README headings.
+- The standard reading drawer clears the Explore ledger on canvases 2560px and wider.
 
 ## [0.2.7] - 2026-12-26
 

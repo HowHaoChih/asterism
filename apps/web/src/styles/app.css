@@ -385,6 +385,7 @@ body {
 
 :root {
   --shell-max: 1060px;
+  --shell-rail-wide-width: max(232px, calc(232px * var(--font-scale, 1)));
   --spring-settle: var(--ease-out);
   --spring-glide: var(--ease-drawer);
   --spring-pop: var(--ease-out);
