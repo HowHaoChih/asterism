@@ -26,13 +26,15 @@
 | `--frame-bg` (alias `--rail`) | `#08090c` | `#efece6` | App frame and navigation rail |
 | `--surface-canvas` (alias `--bg`) | `#111319` | `#fcfbf9` | Raised main canvas; open ledgers sit directly on it |
 | `--bg-subtle` | `#14161d` | `#f5f3ee` | Quiet strip on the canvas |
-| `--surface` | `#171a21` | `#ffffff` | Cards, drawer, table panels |
-| `--surface-hover` | `#1b1e26` | `#f6f5f1` | Opaque hover for elements on `--surface` |
-| `--surface-elevated` | `#1d2029` | `#ffffff` | Dialogs, toasts, popovers, active segment |
-| `--surface-subtle` | `#191c23` | `#f4f2ed` | Segmented tracks, tag chips, quiet panels |
+| `--surface` | `#161b24` | `#ffffff` | Cards, drawer, table panels |
+| `--surface-hover` | `#1b202a` | `#f6f5f1` | Opaque hover for elements on `--surface` |
+| `--surface-elevated` | `#1f242f` | `#ffffff` | Dialogs, toasts and popovers |
+| `--surface-subtle` | `#181d26` | `#f4f2ed` | Segmented tracks, tag chips, quiet panels |
+| `--segment-active-bg` | `#323846` | `#ffffff` | Active segment on a `--surface-active` track |
 | `--nav-active-bg` | `--surface-elevated` | `--surface` | Current view in the rail |
 | `--well-bg` | white at 4% | white at 62% | Search well in the rail |
 | `--ambient-near` / `--ambient-far` | blue at 3.5% / amber at 2.5% | gold at 3.5% / slate at 2.5% | `.celestial-ambient`; keep between 2.5% and 3.5% |
+| `--chart-line` | `rgba(255, 255, 255, 0.055)` | `rgba(56, 48, 34, 0.085)` | Static star-chart arcs in the wide canvas margins |
 | `--surface-active` | `rgba(255,255,255,0.055)` | `rgba(24,24,27,0.045)` | Selected row, neutral chips |
 | `--wash-hover` | `rgba(255,255,255,0.032)` | `rgba(24,24,27,0.03)` | Row hover; works on any surface |
 | `--field-bg` | `#0d0f14` | `#ffffff` | Text inputs and selects |
@@ -86,6 +88,8 @@ All text is held to WCAG AA (4.5:1). `apps/web/src/views/explore/contrast.test.t
 
 `--shadow-workspace` (the canvas), `--shadow-well` (pressed in), `--shadow-card`, `--shadow-card-hover`, `--shadow-control`, `--shadow-primary`, `--shadow-drawer`, `--shadow-dialog`, `--shadow-toast`. All except `--shadow-control` and `--shadow-primary` already contain their own 1px edge, so do not add a border as well. `--ring-border` is an alias of `--shadow-card`; `--ring-border-strong` is a plain 1px ring.
 
+`--shadow-row-on` gives the current row a 1px outline and soft drop shadow in both themes, with an inset top highlight in dark mode. It takes effect immediately on selection.
+
 ---
 
 ## 3. Typography & Optical Tracking
@@ -95,7 +99,7 @@ All text is held to WCAG AA (4.5:1). `apps/web/src/views/explore/contrast.test.t
 - **CJK fallback:** both stacks must name CJK fonts before the generic family. Without them, Chinese text in `--font-mono` falls back to bitmap MingLiU on Windows.
 - **Weight Discipline:** `400` body, `500` interactive controls & labels, `560–600` headings & repo names. Avoid heavy `700`.
 - **Optical Tracking:**
-  - `.heading-page` (`21px`, weight `600`, `-0.022em`, `1.25` leading)
+  - `.heading-page` (`21px`, weight `600`, `-0.022em`, `1.25` leading) grows to `24px` from `1280px`, with `-0.028em` tracking for Latin text and `0` for CJK.
   - `.heading-section` (`14.5px`, weight `600`, `-0.012em`, `1.35` leading)
   - Body (`14px`, weight `400`, `0`, `1.55` leading, `max-w-[68ch]`)
   - All counts, stars, dates, ratios, weights MUST use `.tabular` or Tailwind `tabular-nums` (`font-variant-numeric: tabular-nums`).
@@ -132,7 +136,7 @@ All text is held to WCAG AA (4.5:1). `apps/web/src/views/explore/contrast.test.t
 | `.card-surface` | Card: surface, radius and shadow. Add your own padding |
 | `.card-interactive` | Added to `.card-surface` when the whole card is clickable |
 | `.row-interactive` | List row hover |
-| `.row-selected` | Selected row: starlight bar plus fading wash. Use on `--bg` or `--surface`, instead of inline selected styles, not on `<tr>` |
+| `.row-selected` | Starlight bar, fading wash and `--shadow-row-on` on `--bg` or `--surface` |
 | `.badge-starlight` | Consensus count, star growth, NEW |
 | `.badge-signal` | Secondary data signal |
 | `.badge-subtle` | Neutral label |
@@ -160,10 +164,18 @@ All text is held to WCAG AA (4.5:1). `apps/web/src/views/explore/contrast.test.t
 
 | Class | Use |
 | --- | --- |
-| `.page-shell` | Column: `max-width: 1060px`, `24px` side padding, `32px` from `640px` up |
+| `.page-shell` | Shared column with `max-width: var(--shell-max)` and `24px` side padding, increasing to `32px` at `640px` |
 | `.page-chrome` | Sticky header material (`top: 0`, `z-index: 20`, blur). No border of its own |
 | `.page-header-row` | `56px`: `h1.heading-page` on the left, view actions on the right. Draws the hairline when it is the last row |
 | `.page-tabs-row` | `40px`: `.tab-underline` tabs over a 1px `--divider`. Scrolls sideways when narrow |
+
+| Viewport width in CSS pixels | `--shell-max` | Default reading scale |
+| --- | --- | --- |
+| Below `1680px` | `1060px` | `1` |
+| `1680px` to below `2200px` | `1180px` | `1` |
+| `2200px` and wider | `1240px` | `1.0625` |
+
+The inline reading scale set by a user preference takes precedence. From `1680px`, the canvas draws static 1px arcs with `--chart-line` behind the page. The arcs fade over the last `120px` of the margins toward the shared column.
 
 ```html
 <header class="page-chrome">
@@ -177,7 +189,7 @@ All text is held to WCAG AA (4.5:1). `apps/web/src/views/explore/contrast.test.t
 
 `.page-chrome` must be the first element in the view. Banners go below it, otherwise they push the title down. A tab must not change weight, padding, border or icon size when it becomes active.
 
-Each tab strip draws one `2px` underline, tied to the selected tab with CSS anchor positioning (`anchor-name: --tab-on`, scoped to the strip), so it slides between tabs in `200ms` without moving them. Browsers without anchor positioning keep a separate bar under each tab.
+Each tab strip draws one `2px` underline tied to the selected tab with CSS anchor positioning (`anchor-name: --tab-on`, scoped to the strip). It slides between tabs in `280ms` on `--spring-settle`, the same timing as the rail indicator. Browsers without anchor positioning keep a separate bar under each tab.
 
 ### 5.2 Avatars (`components/UserAvatar.tsx`)
 
@@ -189,7 +201,8 @@ Each tab strip draws one `2px` underline, tied to the selected tab with CSS anch
 - **Motion:**
   - Zero animation on keyboard triage (`J/K/S/X/O/Z`). Row hover fades in and clears at once for this reason.
   - Name exact CSS properties (never `transition: all`).
-  - Press feedback is `scale(0.985)`. UI transitions run `160ms` on `--ease-out` (`cubic-bezier(0.22, 1, 0.36, 1)`).
+  - Buttons press to `scale(0.97)` over `120ms` on `--ease-out` (`cubic-bezier(0.22, 1, 0.36, 1)`). Other standard UI transitions run `160ms` on that easing.
+  - `--spring-settle` pairs with `280ms` for navigation indicators, `--spring-glide` with `320ms` for a drawer entrance without overshoot, and `--spring-pop` with `360ms` for occasional success feedback. Each curve uses `linear()` where supported and an existing cubic Bézier easing elsewhere.
   - Exits never delay the state change. `ghostExit` (`lib/motion.ts`) plays the exit on an inert copy while the real element unmounts at once; the toast, command palette, safety dialog and triage drawer use it. The default exit is `140ms`, dialogs take `100ms`.
   - `captureFlipRects` and `playFlip` slide at most 16 visible rows into place (`180ms`) after a pointer decision. Keyboard decisions stay instant.
   - `.count-flash`, `.count-tick` and `.sync-pop` play once per mount. Change the element's `key` to play one again.

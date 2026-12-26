@@ -46,10 +46,10 @@
   --bg: var(--surface-canvas);
   --bg-subtle: #14161d;
   --rail: var(--frame-bg);
-  --surface: #171a21;
-  --surface-hover: #1b1e26;
-  --surface-elevated: #1d2029;
-  --surface-subtle: #191c23;
+  --surface: #161b24;
+  --surface-hover: #1b202a;
+  --surface-elevated: #1f242f;
+  --surface-subtle: #181d26;
   --surface-active: rgba(255, 255, 255, 0.055);
   --wash-hover: rgba(255, 255, 255, 0.032);
   --field-bg: #0d0f14;
@@ -60,7 +60,8 @@
   --well-bg: rgba(255, 255, 255, 0.04);
   --nav-active-bg: var(--surface-elevated);
   /* Selected block of a segmented control, on a --surface-active track */
-  --segment-active-bg: #2b2f3a;
+  --segment-active-bg: #323846;
+  --chart-line: rgba(255, 255, 255, 0.055);
 
   /* Starlight haze over the top right of the canvas; stays between 2.5% and 3.5% */
   --ambient-near: rgba(104, 146, 232, 0.035);
@@ -119,6 +120,7 @@
   --shadow-well: inset 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 0 0 1px var(--border);
   --shadow-card: var(--highlight-top), 0 0 0 1px var(--border), 0 1px 2px rgba(0, 0, 0, 0.32), 0 4px 14px -4px rgba(0, 0, 0, 0.3);
   --shadow-card-hover: var(--highlight-top), 0 0 0 1px var(--border-strong), 0 2px 4px rgba(0, 0, 0, 0.32), 0 12px 28px -8px rgba(0, 0, 0, 0.5);
+  --shadow-row-on: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.075), 0 10px 28px -14px rgba(0, 0, 0, 0.8);
   --shadow-control: var(--highlight-top), 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-primary: inset 0 1px 0 #ffffff, 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-drawer: -24px 0 64px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--border);
@@ -181,6 +183,7 @@
   --well-bg: rgba(255, 255, 255, 0.62);
   --nav-active-bg: var(--surface);
   --segment-active-bg: #ffffff;
+  --chart-line: rgba(56, 48, 34, 0.085);
 
   --ambient-near: rgba(214, 158, 62, 0.035);
   --ambient-far: rgba(74, 104, 158, 0.025);
@@ -224,6 +227,7 @@
   --shadow-well: inset 0 1px 2px rgba(56, 48, 34, 0.1), inset 0 0 0 1px rgba(56, 48, 34, 0.08), 0 1px 0 rgba(255, 255, 255, 0.7);
   --shadow-card: 0 0 0 1px rgba(56, 48, 34, 0.075), 0 1px 2px rgba(56, 48, 34, 0.05), 0 4px 14px -4px rgba(56, 48, 34, 0.07);
   --shadow-card-hover: 0 0 0 1px rgba(56, 48, 34, 0.14), 0 2px 4px rgba(56, 48, 34, 0.05), 0 12px 28px -8px rgba(56, 48, 34, 0.14);
+  --shadow-row-on: 0 0 0 1px rgba(56, 48, 34, 0.1), 0 1px 2px rgba(56, 48, 34, 0.06), 0 12px 28px -16px rgba(56, 48, 34, 0.26);
   --shadow-control: 0 1px 2px rgba(56, 48, 34, 0.09), 0 2px 6px -2px rgba(56, 48, 34, 0.08);
   --shadow-primary: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(20, 20, 19, 0.24);
   --shadow-drawer: -24px 0 64px rgba(32, 30, 25, 0.12), 0 0 0 1px rgba(20, 20, 19, 0.06);
@@ -303,6 +307,19 @@ body {
   text-wrap: balance;
 }
 
+@media (min-width: 1280px) {
+  .heading-page {
+    font-size: 24px;
+    letter-spacing: -0.028em;
+  }
+
+  .heading-page:lang(zh),
+  .heading-page:lang(ja),
+  .heading-page:lang(ko) {
+    letter-spacing: 0;
+  }
+}
+
 .heading-section {
   font-size: 14.5px;
   font-weight: 600;
@@ -364,6 +381,55 @@ body {
   isolation: isolate;
   overflow: hidden;
   background-color: var(--surface-canvas);
+}
+
+:root {
+  --shell-max: 1060px;
+  --spring-settle: var(--ease-out);
+  --spring-glide: var(--ease-drawer);
+  --spring-pop: var(--ease-out);
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --spring-settle: linear(0, 0.113, 0.316, 0.511, 0.666, 0.778, 0.856, 0.908, 0.942, 0.964, 0.978, 0.986, 0.992, 0.995, 1);
+    --spring-glide: linear(0, 0.075, 0.227, 0.39, 0.536, 0.656, 0.75, 0.821, 0.873, 0.911, 0.938, 0.957, 0.971, 0.98, 0.986, 0.991, 0.994, 0.996, 1);
+    --spring-pop: linear(0, 0.066, 0.211, 0.38, 0.543, 0.682, 0.793, 0.875, 0.933, 0.972, 0.995, 1.008, 1.014, 1.015, 1.014, 1.012, 1.009, 1.007, 1.005, 1.003, 1);
+  }
+}
+
+@media (min-width: 1680px) {
+  :root {
+    --shell-max: 1180px;
+  }
+
+  .workspace-canvas::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image:
+      radial-gradient(circle at 100% 0, transparent 359.5px, var(--chart-line) 359.5px 360.5px, transparent 360.5px),
+      radial-gradient(circle at 100% 0, transparent 519.5px, var(--chart-line) 519.5px 520.5px, transparent 520.5px),
+      radial-gradient(circle at 100% 0, transparent 759.5px, var(--chart-line) 759.5px 760.5px, transparent 760.5px),
+      radial-gradient(circle at 0 100%, transparent 419.5px, var(--chart-line) 419.5px 420.5px, transparent 420.5px),
+      radial-gradient(circle at 0 100%, transparent 619.5px, var(--chart-line) 619.5px 620.5px, transparent 620.5px);
+    mask-image: linear-gradient(
+      90deg,
+      black calc(50% - var(--shell-max) / 2 - 120px),
+      transparent calc(50% - var(--shell-max) / 2),
+      transparent calc(50% + var(--shell-max) / 2),
+      black calc(50% + var(--shell-max) / 2 + 120px)
+    );
+  }
+}
+
+@media (min-width: 2200px) {
+  :root {
+    --shell-max: 1240px;
+    --font-scale: 1.0625;
+  }
 }
 
 /* The gutter is reserved even on short pages, so the centre line never moves */
@@ -482,7 +548,7 @@ body {
 .btn-primary:active:not(:disabled),
 .btn-secondary:active:not(:disabled),
 .btn-ghost:active:not(:disabled) {
-  transform: scale(0.985);
+  transform: scale(0.97);
 }
 
 .btn-primary:disabled,
@@ -546,8 +612,8 @@ body {
   opacity: 0;
   transform: scaleX(0.6);
   transition:
-    opacity var(--dur-ui) var(--ease-out),
-    transform var(--dur-ui) var(--ease-out);
+    opacity 280ms var(--spring-settle),
+    transform 280ms var(--spring-settle);
 }
 
 .tab-underline[aria-selected="true"] {
@@ -595,8 +661,8 @@ body {
     background-color: var(--accent);
     pointer-events: none;
     transition:
-      left 200ms var(--ease-out),
-      right 200ms var(--ease-out);
+      left 280ms var(--spring-settle),
+      right 280ms var(--spring-settle);
   }
 }
 
@@ -695,7 +761,7 @@ body {
   .page-shell {
     margin-inline: auto;
     width: 100%;
-    max-width: 1060px;
+    max-width: var(--shell-max);
     padding-inline: 24px;
   }
 
@@ -819,11 +885,12 @@ body {
     }
   }
 
-  /* Selected list row: a light bar on the left and a wash that falls away from it */
+  /* Selected list row: a light bar, a fading wash and a raised edge */
   .row-selected {
     position: relative;
     background-color: var(--surface-active);
     background-image: linear-gradient(90deg, var(--row-glow), transparent 38%);
+    box-shadow: var(--shadow-row-on);
   }
 
   .row-selected::before {
@@ -909,6 +976,11 @@ body {
     border: 0;
     background-color: var(--divider);
   }
+}
+
+/* The library's unlayered sibling divider also uses box-shadow. */
+.library-list .library-row.row-selected {
+  box-shadow: var(--shadow-row-on);
 }
 
 /* ============================================================================
