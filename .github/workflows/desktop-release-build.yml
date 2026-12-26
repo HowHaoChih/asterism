@@ -131,12 +131,14 @@ jobs:
           out="dist-desktop"
           mkdir -p "$out"
           shopt -s nullglob
-          files=("$bundle"/appimage/*.AppImage "$bundle"/deb/*.deb "$bundle"/rpm/*.rpm)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "::error::Expected at least one Linux installer (AppImage, deb, or rpm)."
+          appimages=("$bundle"/appimage/*.AppImage)
+          debs=("$bundle"/deb/*.deb)
+          rpms=("$bundle"/rpm/*.rpm)
+          if (( ${#appimages[@]} == 0 || ${#debs[@]} == 0 || ${#rpms[@]} == 0 )); then
+            echo "::error::Expected an AppImage, a deb, and an rpm."
             exit 1
           fi
-          for f in "${files[@]}"; do
+          for f in "${appimages[@]}" "${debs[@]}" "${rpms[@]}"; do
             cp "$f" "$out/"
           done
           (cd "$out" && sha256sum -- * > SHA256SUMS.txt)
@@ -186,7 +188,7 @@ jobs:
           set -euo pipefail
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$sdkmanager" --licenses > /dev/null || true
-          "$sdkmanager" "ndk;$NDK_VERSION" > /dev/null
+          "$sdkmanager" "ndk;$NDK_VERSION" "platforms;android-37.0" > /dev/null
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
       - name: Setup Rust
@@ -203,8 +205,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # All four secrets give a signed release APK. Otherwise the job still succeeds with a
-      # debug-signed test APK, so that a dry run or a fork needs no key.
+      # Manual runs can build a debug-signed test APK without release credentials.
       - name: Prepare the signing key
         id: signing
         shell: bash
@@ -220,6 +221,10 @@ jobs:
             printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/asterism-release.jks"
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
+            if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_EVENT_NAME" == push ]]; then
+              echo "::error::Tag builds require all four ANDROID_* signing secrets."
+              exit 1
+            fi
             if [[ -n "$KEYSTORE_BASE64$KEYSTORE_PASSWORD$KEY_ALIAS$KEY_PASSWORD" ]]; then
               echo "::warning::Only some of the four ANDROID_* signing secrets are set; building a debug APK."
             fi
@@ -254,6 +259,10 @@ jobs:
         run: |
           set -euo pipefail
           version=$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::The tag must match the configured app version (v$version)."
+            exit 1
+          fi
           if [[ "$SIGNED" == true ]]; then
             variant=release
             name="Asterism_${version}_arm64-v8a.apk"
@@ -271,10 +280,22 @@ jobs:
           cp "${apks[0]}" "dist-android/$name"
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           "$tools/apksigner" verify "dist-android/$name"
+          application_id=$(node -p "require('./apps/desktop/src-tauri/tauri.android.conf.json').identifier")
+          version_code=$(node -e '
+            const { bundle } = require("./apps/desktop/src-tauri/tauri.android.conf.json");
+            const [major, minor, patch] = process.argv[1].split("-")[0].split(".").map(Number);
+            console.log(bundle?.android?.versionCode ?? major * 1000000 + minor * 1000 + patch);
+          ' "$version")
+          badging=$("$tools/aapt2" dump badging "dist-android/$name")
+          if [[ "$badging" != *"package: name='$application_id' versionCode='$version_code' versionName='$version'"* ||
+                "$badging" != *"native-code: 'arm64-v8a'"* ]]; then
+            echo "::error::The APK package, version, or ABI does not match the release configuration."
+            exit 1
+          fi
           permissions=$("$tools/aapt2" dump permissions "dist-android/$name")
           echo "$permissions"
           allowed='android\.permission\.INTERNET|android\.permission\.POST_NOTIFICATIONS'
-          allowed+='|dev\.asterism\.desktop\.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+          allowed+='|dev\.asterism\.app\.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
           if [[ "$SIGNED" != true ]]; then
             # Tauri's debug manifest adds this one for its dev server.
             allowed+='|android\.permission\.ACCESS_LOCAL_NETWORK'
@@ -349,5 +370,6 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --title "$TAG" \
               --generate-notes \
+              --verify-tag \
               --draft
           fi

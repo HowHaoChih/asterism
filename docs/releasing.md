@@ -1,8 +1,7 @@
 # Desktop Release Guide
 
-Asterism's desktop app is a Tauri v2 shell around the same `apps/web` UI. This document
-covers how installers are built, how to trigger a manual build on GitHub Actions, and what
-is intentionally **not** included in the current v0.2.x line.
+Asterism uses a Tauri v2 shell for the desktop and Android versions of `apps/web`.
+GitHub Actions builds installers for Windows, macOS, Linux and Android.
 
 ## What `pnpm desktop:build` produces
 
@@ -63,10 +62,11 @@ with that package ID install separately and have separate data.
 | Signing secrets | Output |
 | --- | --- |
 | all four set | `Asterism_<version>_arm64-v8a.apk`, a signed release build |
-| any missing | `Asterism_<version>_arm64-v8a-debug.apk`, a test build signed with a throwaway key |
+| any missing, manual run | `Asterism_<version>_arm64-v8a-debug.apk`, a test build signed with a throwaway key |
+| any missing, tag push | The Android release job fails |
 
-Delete a `-debug.apk` from a draft release before you publish it. Every run signs it with a new key,
-so a later build cannot install over it without an uninstall, which deletes the app's data.
+A manual debug build uses a different key each run, so installing a later build requires
+uninstalling the app, which deletes its data.
 
 ### Create the signing key (once)
 
@@ -118,7 +118,18 @@ upgrade it can regenerate the template. Review the diff and preserve the changes
   A debug APK also has `ACCESS_LOCAL_NETWORK`, which Tauri adds for its dev server.
 - Only `arm64-v8a` is built.
 
-## Current limitations (v0.2.0)
+## Pre-release versions
+
+- The WiX MSI uses a numeric product version, `0.3.0.1` for beta.1. macOS uses numeric
+  bundle versions from `Info.plist`. Both installer filenames retain `0.3.0-beta.1`.
+- Android keeps `versionName=0.3.0-beta.1` and uses `versionCode=2999` so the stable
+  `0.3.0` default code of `3000` is higher. Remove the Android code override, MSI
+  product-version override and macOS plist overrides when preparing the stable release.
+- Tauri normalizes RPM package metadata to `0.3.0~beta.1`. The Debian package uses
+  `0.3.0-beta.1` as its version, which dpkg sorts after `0.3.0`. When the stable
+  package ships, Debian users who installed the beta can select the stable version explicitly.
+
+## Current limitations
 
 - **Unsigned builds.** No Authenticode certificate or macOS notarization is configured.
   Windows SmartScreen will warn about an unknown publisher. Do not treat an unsigned build
@@ -142,8 +153,8 @@ upgrade it can regenerate the template. Review the diff and preserve the changes
 
 1. Update the version consistently in root `package.json`, `packages/core/package.json`,
    `apps/web/package.json`, `apps/desktop/package.json`,
-   `apps/desktop/src-tauri/Cargo.toml`, `apps/desktop/src-tauri/Cargo.lock`, and
-   `apps/desktop/src-tauri/tauri.conf.json`.
+   `apps/desktop/src-tauri/Cargo.toml`, `apps/desktop/src-tauri/android-keystore/Cargo.toml`,
+   and `apps/desktop/src-tauri/tauri.conf.json`. Refresh `Cargo.lock` with `cargo check`.
 2. Add the release notes to `CHANGELOG.md`.
 3. Run `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, `pnpm build`,
    `pnpm e2e` (install Chromium once with
