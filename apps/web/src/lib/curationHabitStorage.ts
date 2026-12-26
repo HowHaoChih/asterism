@@ -9,6 +9,59 @@ export const CURATION_HABIT_GOALS_STORAGE_KEY = "asterism:curation-habit-goals";
 
 const FORBIDDEN_KEYS = ["__proto__", "constructor", "prototype"] as const;
 
+/** Called with the normalized targets whenever this tab or another tab saves new ones. */
+export type CurationHabitTargetsListener = (targets: CurationHabitGoalTargets) => void;
+
+/** Every mounted subscriber in this tab: `storage` events only reach other tabs. */
+const listeners = new Set<CurationHabitTargetsListener>();
+let listeningForStorage = false;
+
+function notifyCurationHabitTargets(targets: CurationHabitGoalTargets): void {
+  for (const listener of Array.from(listeners)) listener(targets);
+}
+
+function onStorageEvent(event: StorageEvent): void {
+  // A null key means that the whole storage was cleared.
+  if (event.key !== null && event.key !== CURATION_HABIT_GOALS_STORAGE_KEY) return;
+  // Read and normalize again from storage instead of trusting the event payload. Listeners only
+  // update their view, never write, so an event from another tab cannot start a write loop.
+  notifyCurationHabitTargets(readCurationHabitTargets());
+}
+
+/**
+ * Subscribes to weekly target changes from this tab and from other tabs.
+ *
+ * Same-tab writes notify right after a successful save; other tabs arrive through `window.storage`
+ * for this key (or a full storage clear with a null key) and are re-read through
+ * `readCurationHabitTargets`. The returned function removes the listener.
+ */
+export function subscribeCurationHabitTargets(listener: CurationHabitTargetsListener): () => void {
+  listeners.add(listener);
+  if (
+    !listeningForStorage &&
+    typeof window !== "undefined" &&
+    typeof window.addEventListener === "function"
+  ) {
+    window.addEventListener("storage", onStorageEvent);
+    listeningForStorage = true;
+  }
+  let active = true;
+  return () => {
+    if (!active) return;
+    active = false;
+    listeners.delete(listener);
+    if (
+      listeners.size === 0 &&
+      listeningForStorage &&
+      typeof window !== "undefined" &&
+      typeof window.removeEventListener === "function"
+    ) {
+      window.removeEventListener("storage", onStorageEvent);
+      listeningForStorage = false;
+    }
+  };
+}
+
 function defaultStorage(): Pick<Storage, "getItem" | "setItem"> | null {
   try {
     if (typeof localStorage === "undefined") return null;
@@ -81,6 +134,7 @@ export function writeCurationHabitTargets(
   try {
     store.setItem(CURATION_HABIT_GOALS_STORAGE_KEY, payload);
     notifyGistContentChange();
+    notifyCurationHabitTargets(safe);
     return true;
   } catch {
     return false;
