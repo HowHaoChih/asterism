@@ -14,6 +14,13 @@
   transition: max-width 240ms var(--ease-drawer);
 }
 
+@media (min-width: 2560px) {
+  /* Keep the standard panel in the gutter beside the centered workspace column. */
+  .triage-panel[data-reading-mode="standard"] {
+    max-width: min(560px, calc((100vw - var(--shell-rail-wide-width) - var(--shell-max)) / 2));
+  }
+}
+
 /* ---------------------------------------------------------------- Reading progress */
 
 /* A 2px hairline pinned to the top edge of the scroll container. It takes no layout room,

@@ -26,6 +26,7 @@ import {
 import { AppErrorBoundary } from "../components/AppErrorBoundary";
 import { CurationMomentumCard, getCurationMomentumCopy } from "../components/CurationMomentumCard";
 import { TabList, tabPanelProps } from "../components/TabList";
+import { TasteConstellationMap } from "../components/TasteConstellationMap";
 import { UserAvatar } from "../components/UserAvatar";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { createTranslator } from "../i18n";
@@ -64,11 +65,6 @@ import "./people/peopleLayout.css";
 /** `React.lazy`: the card generator is only fetched once somebody opens it. */
 const TastePassportDialog = lazyView(() =>
   import("../components/TastePassportDialog").then((m) => m.TastePassportDialog),
-);
-
-/** The interactive taste map stays out of the People entry chunk until the taste tab opens. */
-const TasteConstellationMap = lazyView(() =>
-  import("../components/TasteConstellationMap").then((m) => m.TasteConstellationMap),
 );
 
 const PASSPORT_LABEL: Record<SupportedLocale, string> = {
@@ -1023,18 +1019,16 @@ function PeopleViewInner({
           <div className="min-w-0">
             <PeopleSectionNav locale={locale} />
             <TasteGroup id="map">
-              <Suspense fallback={<div className="card-surface p-4 text-[13px]" style={{ color: "var(--ink-muted)" }}>{tr("people.taste.langDistTitle")}</div>}>
-                <TasteConstellationMap
-                  locale={locale}
-                  languages={fingerprint.languages}
-                  topics={fingerprint.topics}
-                  tastemakers={tastemakers}
-                  events={events}
-                  repos={repos}
-                  totalProjects={myStarCount}
-                  onSelectTopic={onSelectTopic}
-                />
-              </Suspense>
+              <TasteConstellationMap
+                locale={locale}
+                languages={fingerprint.languages}
+                topics={fingerprint.topics}
+                tastemakers={tastemakers}
+                events={events}
+                repos={repos}
+                totalProjects={myStarCount}
+                onSelectTopic={onSelectTopic}
+              />
             </TasteGroup>
 
             <TasteGroup id="trajectory">

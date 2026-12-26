@@ -309,7 +309,7 @@ export function Sidebar({
       <aside
         data-app-chrome
         aria-label="Asterism"
-        className="shell-rail hidden md:flex md:w-[232px] lg:w-[max(232px,calc(232px*var(--font-scale,1)))] md:shrink-0 md:flex-col md:justify-between"
+        className="shell-rail hidden md:flex md:w-[232px] lg:w-[var(--shell-rail-wide-width)] md:shrink-0 md:flex-col md:justify-between"
       >
         <div className="min-h-0 overflow-y-auto px-2.5 py-3">
           <div className="mb-2.5 flex h-11 items-center gap-2 pl-2 pr-1" style={{ color: "var(--ink)" }}>

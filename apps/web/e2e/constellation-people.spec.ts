@@ -56,6 +56,9 @@ async function openChart(page: Page, viewport?: { width: number; height: number 
   await openApp(page, viewport);
   await page.getByTestId("nav-people").click();
   await page.getByRole("tab", { name: /^品味畫像/ }).click();
+  await expect(page.getByTestId("taste-constellation")).toBeVisible();
+  // The taste map leads the profile. Use the section index to reach the curator graph.
+  await page.getByTestId("people-taste-index-trajectory").press("Enter");
   await expect(page.locator(".cg-node").first()).toBeVisible();
   // The lines draw themselves once per session; wait until they are at rest.
   await expect
@@ -82,6 +85,8 @@ test.describe("People: star chart", () => {
   test("at 1024x768 the panel of a hovered or clicked star is on screen", async ({ page }) => {
     await openChart(page, SMALL);
     await expectPanelOnScreen(page, SMALL);
+    const main = page.locator("main");
+    const initialScroll = await main.evaluate((element) => element.scrollTop);
 
     const panel = page.getByTestId("constellation-card");
     const logins = await page
@@ -101,8 +106,8 @@ test.describe("People: star chart", () => {
     await page.mouse.move(0, 0);
     await expect(panel.getByRole("link", { name: `@${logins[0]}` })).toBeInViewport({ ratio: 1 });
     await expectPanelOnScreen(page, SMALL);
-    // Nobody had to scroll for any of this.
-    expect(await page.locator("main").evaluate((main) => main.scrollTop)).toBe(0);
+    // Interacting with the graph keeps the stars and their panel in view.
+    expect(await main.evaluate((element) => element.scrollTop)).toBe(initialScroll);
   });
 
   test("the legend filters toggle and narrow the lines", async ({ page }) => {

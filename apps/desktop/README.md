@@ -252,7 +252,7 @@ Errors are strings of the form `<code>: <message>`:
 
 ```ts
 interface DesktopRuntimeInfo {
-  appVersion: string;            // "0.2.7"
+  appVersion: string;            // "0.3.0-beta.1"
   runtime: "desktop-native" | "mobile-native";
   platform: "windows" | "macos" | "linux" | "android" | "ios";
   arch: string;                  // "x86_64" | "aarch64" | ...
@@ -391,7 +391,7 @@ nothing and sends nothing.
 ```ts
 interface DesktopDiagnosticsReport {
   generatedUnixMs: number;
-  appVersion: string;                         // "0.2.7"
+  appVersion: string;                         // "0.3.0-beta.1"
   os: string;                                 // "windows" | "macos" | "linux"
   arch: string;                               // "x86_64" | "aarch64" | ...
   storageHealth: DesktopStorageHealth | null; // null when the files could not be measured
@@ -503,9 +503,8 @@ Ubuntu, macOS and Windows, and treats warnings as errors. The JS `verify` job st
 
 ## Packaging and version
 
-- Version is aligned across the repo at `0.2.7`: root `package.json`, `@asterism/core`,
-  `@asterism/web`, `@asterism/desktop`, `apps/desktop/src-tauri/Cargo.toml`, and
-  `apps/desktop/src-tauri/tauri.conf.json`.
+- The source tree builds [v0.3.0-beta.1](../../CHANGELOG.md#030-beta1---2026-12-27).
+  [v0.2.7](https://github.com/HowHaoChih/asterism/releases/tag/v0.2.7) is the latest stable download.
 - `pnpm desktop:build` runs the web build, then `tauri build`. On Windows it produces an MSI and
   an NSIS installer under `apps/desktop/src-tauri/target/release/bundle/` (`msi/` and `nsis/`).
 - Icons in `src-tauri/icons/` come from the hand-drawn Asterism constellation mark
@@ -515,10 +514,9 @@ Ubuntu, macOS and Windows, and treats warnings as errors. The JS `verify` job st
   `icon.ico` ships 16/24/32/48/64/128/256 frames, and the 16/24/32 frames use a
   small-size-optimised redraw (bolder trails, no field dust) so the taskbar icon stays legible.
   The set also includes macOS `icon.icns`, PNG sizes, and Windows Store logos.
-- **Not included:** auto-updater artifacts (`createUpdaterArtifacts: false`) and code signing.
-  Both need product decisions and signing credentials before public distribution. See
-  [`docs/releasing.md`](../../docs/releasing.md) for the
-  `.github/workflows/desktop-release-build.yml` artifact build and current release limits.
+- Windows installers and macOS DMGs are distributed without publisher signing or notarization.
+  The Android release job signs the arm64 APK with the project's release key. Updates install
+  manually. See the [release guide](../../docs/releasing.md).
 
 ## Android Keystore and notifications
 

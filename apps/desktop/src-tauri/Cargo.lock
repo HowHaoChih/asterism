@@ -71,7 +71,7 @@ dependencies = [
 
 [[package]]
 name = "asterism-desktop"
-version = "0.2.7"
+version = "0.3.0-beta.1"
 dependencies = [
  "jni 0.21.1",
  "keyring",
@@ -3869,7 +3869,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-asterism-keystore"
-version = "0.2.6"
+version = "0.3.0-beta.1"
 dependencies = [
  "tauri",
  "tauri-plugin",

@@ -65,11 +65,14 @@ for (const [width, height] of [
         await expectFits(page);
 
         await page.keyboard.type("命令面板");
-        await expect(studio.getByRole("listitem")).toHaveCount(1);
+        await expect(studio.getByRole("listitem")).toHaveCount(3);
+        const openPalette = studio.getByTestId("keyboard-shortcuts-studio-item-studio-command-palette");
+        await expect(studio.getByTestId("keyboard-shortcuts-studio-item-studio-palette-next-previous")).toBeVisible();
+        await expect(studio.getByTestId("keyboard-shortcuts-studio-item-studio-palette-group-jump")).toBeVisible();
         await studio.getByRole("button", { name: "macOS" }).click();
-        await expect(studio.locator("kbd")).toHaveText(["⌘", "K"]);
+        await expect(openPalette.locator("kbd")).toHaveText(["⌘", "K"]);
         await studio.getByRole("button", { name: "Windows / Linux" }).click();
-        await expect(studio.locator("kbd")).toHaveText(["Ctrl", "K"]);
+        await expect(openPalette.locator("kbd")).toHaveText(["Ctrl", "K"]);
         await field.fill("沒有這種東西");
         await studio.getByRole("button", { name: "重設篩選" }).click();
         await expect(field).toBeFocused();
