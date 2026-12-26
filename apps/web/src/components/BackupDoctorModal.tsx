@@ -5,12 +5,15 @@ import {
   DownloadSimple,
   FileCode,
   Info,
+  ShareNetwork,
   ShieldCheck,
   Warning,
   WarningOctagon,
   X,
 } from "@phosphor-icons/react";
 import { useDialogFocus } from "../hooks/useDialogFocus";
+import { t } from "../i18n";
+import { canShareFileOnMobile, shareOrDownloadTextFile } from "../lib/mobileShare";
 
 /**
  * BackupDoctorModal — a local-only workbench for old or foreign Asterism JSON
@@ -76,7 +79,7 @@ export interface BackupDoctorModalProps {
   locale?: string;
   onDiagnose?: (rawJson: string, options: { redactSecrets: boolean }) => BackupDoctorReportView;
   onImportRepaired?: (repaired: NormalizedBackupArchiveView) => void | Promise<void>;
-  onDownloadRepaired?: (jsonText: string, filename: string) => void;
+  onDownloadRepaired?: (jsonText: string, filename: string) => void | ReturnType<typeof shareOrDownloadTextFile>;
   onClose: () => void;
 }
 
@@ -883,6 +886,7 @@ function BackupDoctorPanel({
   const [filter, setFilter] = useState<DoctorFilter>("all");
   const [report, setReport] = useState<BackupDoctorReportView | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [shared, setShared] = useState(false);
   const [diagnoseFailed, setDiagnoseFailed] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importFailed, setImportFailed] = useState(false);
@@ -995,15 +999,18 @@ function BackupDoctorPanel({
     setRawText(text);
   };
 
-  const handleDownload = () => {
+  const nativeShare = Boolean(onDownloadRepaired) && canShareFileOnMobile();
+  const ExportIcon = nativeShare ? ShareNetwork : DownloadSimple;
+  const handleDownload = async () => {
     if (!canRepair || !repaired) return;
     const jsonText = JSON.stringify(repaired, null, 2);
     const filename = "asterism-backup-repaired.json";
     if (onDownloadRepaired) {
       try {
-        onDownloadRepaired(jsonText, filename);
+        const result = await onDownloadRepaired(jsonText, filename);
+        setShared(result === "shared");
       } catch {
-        // A failing download handler must not break the dialog.
+        setNotice(t(lang, "mobile.share.backupFailed"));
       }
       return;
     }
@@ -1360,16 +1367,17 @@ function BackupDoctorPanel({
                 )}
               </section>
 
+              {nativeShare && <p role="status" className="sr-only">{shared ? t(lang, "mobile.share.done") : ""}</p>}
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={handleDownload}
+                  onClick={() => void handleDownload()}
                   disabled={!canRepair || importing}
                   data-testid="backup-doctor-download"
                   className={"btn-secondary " + TOUCH_HEIGHT + " " + FOCUS_RING + " " + DISABLED}
                 >
-                  <DownloadSimple size={15} aria-hidden="true" className="shrink-0" />
-                  {copy.downloadButton}
+                  <ExportIcon size={15} aria-hidden="true" className="shrink-0" />
+                  {nativeShare ? t(lang, "mobile.share.backup") : copy.downloadButton}
                 </button>
                 <button
                   type="button"

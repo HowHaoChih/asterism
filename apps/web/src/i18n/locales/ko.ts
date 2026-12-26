@@ -1,6 +1,16 @@
 import type { MessageDict } from "../types";
 
 export const MESSAGES_KO: MessageDict = {
+  "mobile.share.png": "PNG 공유 또는 다운로드",
+  "mobile.swipe.keep": "저장",
+  "mobile.swipe.skip": "건너뛰기",
+  "mobile.pull.hint": "당겨서 동기화",
+  "mobile.pull.release": "손을 떼어 동기화",
+  "mobile.pull.syncing": "동기화 중…",
+  "mobile.share.markdown": "Markdown 공유",
+  "mobile.share.done": "공유 완료",
+  "mobile.share.backup": "JSON 백업 공유 또는 내보내기",
+  "mobile.share.backupFailed": "백업을 내보내지 못했습니다. 다시 시도하세요.",
   "app.title": "Asterism · GitHub 시그널 관측소",
   "app.close": "닫기",
   "app.undo": "실행 취소",

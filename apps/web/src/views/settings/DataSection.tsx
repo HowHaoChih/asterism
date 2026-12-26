@@ -2,10 +2,12 @@ import { useEffect, useRef, type ChangeEvent } from "react";
 import {
   ArrowCounterClockwise,
   DownloadSimple,
+  ShareNetwork,
   UploadSimple,
 } from "@phosphor-icons/react";
 import type { AsterismState, RecoveryBackupInfo } from "@asterism/core";
 import { downloadTextFile } from "../../lib/download";
+import { canShareFileOnMobile, shareOrDownloadTextFile } from "../../lib/mobileShare";
 import { requestSafetyConfirm } from "../../store/safetyDialog";
 import type { ImportJson, Translator } from "./types";
 import { SettingsGroup, SettingsRow } from "./controls";
@@ -61,13 +63,29 @@ export function DataSection({
     onRestorePreImport?.();
   };
 
-  const handleExport = () => {
-    downloadTextFile({
-      filename: `asterism-backup-${new Date().toISOString().slice(0, 10)}.json`,
-      content: JSON.stringify(state, null, 2),
-      mimeType: "application/json",
-    });
-    onNotify(tr("settings.data.exportedToast"));
+  const nativeShare = canShareFileOnMobile();
+  const ExportIcon = nativeShare ? ShareNetwork : DownloadSimple;
+  const handleExport = async () => {
+    try {
+      const options = {
+        filename: `asterism-backup-${new Date().toISOString().slice(0, 10)}.json`,
+        content: JSON.stringify(state, null, 2),
+        mimeType: "application/json",
+      };
+      if (nativeShare) {
+        const result = await shareOrDownloadTextFile(options);
+        if (result === "cancelled") return;
+        if (result === "shared") {
+          onNotify(tr("mobile.share.done"));
+          return;
+        }
+      } else {
+        downloadTextFile(options);
+      }
+      onNotify(tr("settings.data.exportedToast"));
+    } catch {
+      onNotify(tr("mobile.share.backupFailed"));
+    }
   };
 
   const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -101,9 +119,9 @@ export function DataSection({
             {tr("settings.data.backupLabel")}
           </span>
           <div className="settings-actions min-w-0">
-            <button type="button" onClick={handleExport} className="btn-secondary">
-              <DownloadSimple size={14} weight="regular" />
-              {tr("settings.data.export")}
+            <button type="button" onClick={() => void handleExport()} className="btn-secondary">
+              <ExportIcon size={14} weight="regular" aria-hidden="true" />
+              {tr(nativeShare ? "mobile.share.backup" : "settings.data.export")}
             </button>
 
             <input

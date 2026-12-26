@@ -14,6 +14,8 @@ import {
   type DesktopStorageHealth,
 } from "../../adapters/tauri";
 import { mobilePlatform } from "../../lib/platform";
+import { shareOrCopyText } from "../../lib/mobileShare";
+import { t } from "../../i18n";
 import { AppErrorBoundary } from "../../components/AppErrorBoundary";
 import { openDesktopBackupsFolder } from "../../lib/desktopBackup";
 import { lazyView } from "../../lib/lazyView";
@@ -690,8 +692,12 @@ function DesktopBackups(props: BackupSectionProps) {
     let next: Status = { kind: "error", text: copy.diagnosticsFailed };
     if (text !== null) {
       try {
-        await navigator.clipboard.writeText(text);
-        next = { kind: "ok", text: copy.diagnosed };
+        const result = await shareOrCopyText(text);
+        if (result === "cancelled") {
+          setBusy(null);
+          return;
+        }
+        next = { kind: "ok", text: result === "shared" ? t(locale, "mobile.share.done") : copy.diagnosed };
       } catch {
         pendingReport.current = text;
         next = { kind: "error", text: copy.clipboardFailed };

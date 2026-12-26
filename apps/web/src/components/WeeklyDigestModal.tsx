@@ -5,6 +5,7 @@ import {
   CircleNotch,
   Copy,
   DownloadSimple,
+  ShareNetwork,
   EnvelopeSimple,
   Sparkle,
   Star,
@@ -24,6 +25,7 @@ import {
 } from "@asterism/core";
 import { useDialogFocus } from "../hooks/useDialogFocus";
 import { createTranslator, type MessageKey } from "../i18n";
+import { canShareOnMobile, shareOrCopyText } from "../lib/mobileShare";
 import { downloadTextFile } from "../lib/download";
 import { formatStars, languageColor } from "../lib/format";
 import { lazyView } from "../lib/lazyView";
@@ -261,7 +263,7 @@ export function WeeklyDigestModal({
     [picks],
   );
 
-  const [copyState, setCopyState] = useState<"ok" | "failed" | null>(null);
+  const [copyState, setCopyState] = useState<"ok" | "failed" | "shared" | null>(null);
   useEffect(() => {
     if (!copyState) return;
     const timer = window.setTimeout(() => setCopyState(null), 2000);
@@ -270,8 +272,8 @@ export function WeeklyDigestModal({
 
   const copyMarkdown = async () => {
     try {
-      await navigator.clipboard.writeText(renderWeeklyBriefMarkdown(report));
-      setCopyState("ok");
+      const result = await shareOrCopyText(renderWeeklyBriefMarkdown(report));
+      if (result !== "cancelled") setCopyState(result === "shared" ? "shared" : "ok");
     } catch {
       setCopyState("failed");
     }
@@ -306,9 +308,11 @@ export function WeeklyDigestModal({
     .join(" – ");
 
   const people = new Map(config.tastemakers.map((person) => [person.login.toLowerCase(), person]));
-  const copyLabel = tr(
-    copyState === "ok" ? "digest.copied" : copyState ? "digest.copyFailed" : "digest.copy",
-  );
+  const nativeShare = canShareOnMobile();
+  const copyLabel = tr(copyState === "shared" ? "mobile.share.done" :
+    copyState === "ok" ? "digest.copied" : copyState === "failed" ? "digest.copyFailed" :
+      nativeShare ? "mobile.share.markdown" : "digest.copy");
+  const CopyIcon = copyState === "ok" || copyState === "shared" ? Check : nativeShare ? ShareNetwork : Copy;
   const modeKey: MessageKey = busy
     ? "digest.mode.busy"
     : current?.status === "failed"
@@ -480,7 +484,7 @@ export function WeeklyDigestModal({
             aria-label={copyLabel}
             title={copyLabel}
           >
-            {copyState === "ok" ? <Check size={15} weight="bold" /> : <Copy size={15} />}
+            <CopyIcon size={15} aria-hidden="true" />
           </button>
           <button
             type="button"

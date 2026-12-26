@@ -25,6 +25,7 @@ export function subscribeGistAutoStatus(listener: () => void): () => void {
 }
 
 export const GIST_AUTO_RETRY = "asterism:gist-auto-retry";
+export const GIST_AUTO_CHECK = "asterism:gist-auto-check";
 export const GIST_AUTO_QUEUE = "asterism:gist-auto-queue";
 export const GIST_CONTENT_CHANGE = "asterism:gist-content-change";
 export const GIST_AUTO_PENDING_KEY = "asterism:gist-auto-pending";

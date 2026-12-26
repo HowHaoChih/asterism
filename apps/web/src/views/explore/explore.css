@@ -311,15 +311,109 @@ ul[data-input="keyboard"] > [data-testid="repo-row"] * {
 }
 
 /* Compact density: only the space around the text shrinks, every control keeps its size */
-ul[data-density="compact"] > [data-testid="repo-row"] {
+ul[data-density="compact"] > [data-testid="repo-row"] > .explore-swipe-content {
   padding-block: 6px;
 }
-ul[data-density="compact"] > [data-testid="repo-row"][data-lead="true"] {
+ul[data-density="compact"] > [data-testid="repo-row"][data-lead="true"] > .explore-swipe-content {
   padding-block: 10px;
 }
-ul[data-density="compact"] > [data-testid="repo-row"] > [data-testid="row-checkbox"] {
+ul[data-density="compact"] > [data-testid="repo-row"] [data-testid="row-checkbox"] {
   top: 5px;
 }
-ul[data-density="compact"] > [data-testid="repo-row"][data-lead="true"] > [data-testid="row-checkbox"] {
+ul[data-density="compact"] > [data-testid="repo-row"][data-lead="true"] [data-testid="row-checkbox"] {
   top: 28px;
+}
+
+.explore-swipe-row {
+  touch-action: pan-y pinch-zoom;
+}
+
+.explore-swipe-row[data-swipe] {
+  overflow: clip;
+}
+
+.explore-swipe-row[data-swipe] > .explore-swipe-content {
+  background: var(--surface-canvas);
+  border-radius: inherit;
+  transform: translateX(var(--swipe-offset));
+  transition: none;
+}
+
+@media (any-pointer: coarse) {
+  .explore-swipe-content {
+    transition: transform 150ms ease-out;
+  }
+}
+
+.explore-swipe-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+  color: var(--status-ok);
+  background: var(--status-ok-soft);
+  opacity: 0.8;
+}
+
+[data-swipe="skip"] > .explore-swipe-hint {
+  flex-direction: row-reverse;
+  color: var(--status-danger);
+  background: var(--status-danger-soft);
+}
+
+[data-swipe-ready] > .explore-swipe-hint {
+  opacity: 1;
+}
+
+.workspace-scroll:has(.explore-gesture-root) {
+  overscroll-behavior-y: contain;
+}
+
+.explore-pull-indicator {
+  position: absolute;
+  z-index: 31;
+  left: 50%;
+  top: 0;
+  translate: -50% var(--pull-offset, 12px);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  padding: 5px 10px;
+  border: 1px solid var(--divider);
+  border-radius: 999px;
+  background: var(--surface-elevated);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .explore-swipe-content {
+    transition: none;
+  }
+  .explore-swipe-row[data-swipe] > .explore-swipe-content {
+    background: transparent;
+    transform: none;
+    opacity: 0.78;
+  }
+  .explore-swipe-hint {
+    z-index: 2;
+    inset: auto auto 6px 8px;
+    padding: 3px 7px;
+    border-radius: 999px;
+    background: var(--surface-elevated);
+  }
+  [data-swipe="skip"] > .explore-swipe-hint {
+    inset: auto 8px 6px auto;
+    background: var(--surface-elevated);
+  }
+  .explore-pull-indicator {
+    translate: -50% 12px;
+  }
 }

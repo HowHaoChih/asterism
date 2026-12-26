@@ -1,6 +1,16 @@
 import type { MessageDict } from "../types";
 
 export const MESSAGES_JA: MessageDict = {
+  "mobile.share.png": "PNG を共有またはダウンロード",
+  "mobile.swipe.keep": "保存",
+  "mobile.swipe.skip": "スキップ",
+  "mobile.pull.hint": "引き下げて同期",
+  "mobile.pull.release": "指を離して同期",
+  "mobile.pull.syncing": "同期中…",
+  "mobile.share.markdown": "Markdown を共有",
+  "mobile.share.done": "共有しました",
+  "mobile.share.backup": "JSON バックアップを共有またはエクスポート",
+  "mobile.share.backupFailed": "バックアップをエクスポートできませんでした。もう一度お試しください。",
   "app.title": "Asterism · GitHub シグナル観測台",
   "app.close": "閉じる",
   "app.undo": "元に戻す",

@@ -13,7 +13,10 @@ import { TriageDrawer } from "../src/components/TriageDrawer";
 import { downloadTextFile } from "../src/lib/download";
 import { formatRepoShareMarkdown } from "../src/views/explore/shareCard";
 
-vi.mock("../src/lib/download", () => ({ downloadTextFile: vi.fn() }));
+vi.mock("../src/lib/download", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/download")>()),
+  downloadTextFile: vi.fn(),
+}));
 const downloads = vi.mocked(downloadTextFile);
 
 const repo: Repo = {
@@ -250,7 +253,7 @@ describe("Visual Share Card Studio", () => {
     expect(screen.getByRole("button", { name: "Copy share card" })).toBeTruthy();
     const { dialog } = await openStudio();
     expect(dialog.getAttribute("aria-modal")).toBe("true");
-    expect(dialog.contains(document.activeElement)).toBe(true);
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     expect(previewSvg()).toBe(buildShareCardSvg({ repo, brief, starredBy, locale: "en" }));
   });
 

@@ -1,4 +1,4 @@
-import { memo, useId, useState, type ReactNode } from "react";
+import { memo, useId, useState, type CSSProperties, type ReactNode } from "react";
 import {
   ArrowUpRight,
   BookmarkSimple,
@@ -13,6 +13,7 @@ import { EditorialText } from "../../components/EditorialText";
 import { CuratorPreviewTrigger } from "../../components/CuratorPreviewTrigger";
 import { AvatarStack } from "../../components/UserAvatar";
 import { t } from "../../i18n";
+import { useSwipeTriage } from "../../hooks/useSwipeTriage";
 import { formatRelativeTime, formatStars, languageColor } from "../../lib/format";
 import type { CuratorPreviewLookup } from "../../lib/curatorPreview";
 import type { StarSyncStatus } from "../../store/githubStarSync";
@@ -136,6 +137,8 @@ function RepoRowImpl({
   starSync,
   onRetryStarSync,
 }: RepoRowProps) {
+  const swipe = useSwipeTriage((kind) => onDecide(row.repoFullName, kind, false));
+  const swipeKind = swipe.offset === 0 ? undefined : swipe.offset > 0 ? "keep" : "skip";
   const [showWhy, setShowWhy] = useState(false);
   const whyId = useId();
   const [owner, name] = row.repoFullName.split("/", 2);
@@ -263,6 +266,7 @@ function RepoRowImpl({
 
   return (
     <li
+      {...swipe.handlers}
       ref={(el) => registerRow(index, el)}
       onMouseMove={(ev) => onPointerMove(index, ev.clientX, ev.clientY)}
       aria-current={isSelected ? "true" : undefined}
@@ -272,7 +276,9 @@ function RepoRowImpl({
       data-repo={row.repoFullName}
       data-selected={isSelected ? "true" : "false"}
       data-lead={isLead ? "true" : undefined}
-      className={`group relative -mx-5 rounded-[var(--radius-md)] px-5 sm:-mx-6 sm:px-6 after:absolute after:inset-x-5 after:bottom-0 after:h-px after:bg-[var(--divider)] last:after:hidden sm:after:inset-x-6 ${isLead ? "py-[18px]" : "py-3"} ${
+      data-swipe={swipeKind}
+      data-swipe-ready={swipe.ready || undefined}
+      className={`explore-swipe-row group relative -mx-5 rounded-[var(--radius-md)] sm:-mx-6 after:absolute after:inset-x-5 after:bottom-0 after:h-px after:bg-[var(--divider)] last:after:hidden sm:after:inset-x-6 ${
         isSelected ? "row-selected" : "row-interactive"
       }`}
       style={{
@@ -280,302 +286,313 @@ function RepoRowImpl({
         scrollMarginBottom: "calc(var(--batch-bar-offset, 0px) + 24px)",
       }}
     >
-      {onToggleChecked && (
-        // A button, not <input>: inputs count as text entry and would mute list shortcuts.
-        <button
-          type="button"
-          role="checkbox"
-          aria-checked={isChecked}
-          aria-label={t(locale, "explore.batch.selectRow", { repo: row.repoFullName })}
-          aria-keyshortcuts="V"
-          data-testid="row-checkbox"
-          onClick={() => onToggleChecked(row.repoFullName)}
-          tabIndex={tabIndex}
-          className={`absolute -left-[3px] ${isLead ? "top-9" : "top-[11px]"} z-[1] inline-flex h-6 w-6 cursor-pointer items-center justify-center border-0 bg-transparent p-0 sm:left-0 ${
-            isChecked ? "" : `group-data-[batch=true]/list:opacity-100 ${REVEAL_CLASS}`
-          }`}
-        >
-          <span
-            aria-hidden="true"
-            className="inline-flex h-[14px] w-[14px] items-center justify-center rounded-[4px] border"
-            style={{
-              borderColor: isChecked ? "var(--accent)" : "var(--ink-faint)",
-              background: isChecked ? "var(--accent)" : "transparent",
-              color: "var(--accent-ink)",
-            }}
-          >
-            {isChecked && <Check size={10} weight="bold" />}
-          </span>
-        </button>
+      {swipeKind && (
+        <div className="explore-swipe-hint" aria-hidden="true">
+          {swipeKind === "keep" ? <BookmarkSimple size={18} /> : <X size={18} />}
+          {t(locale, swipeKind === "keep" ? "mobile.swipe.keep" : "mobile.swipe.skip")}
+        </div>
       )}
-
-      {/* Line 1: what it is, plus metrics in fixed columns that align down the list */}
-      {isLead && (
-        <p
-          className="m-0 flex h-[18px] min-w-0 items-center gap-1.5 text-[12px] whitespace-nowrap"
-          style={{ color: "var(--ink-muted)" }}
-        >
-          <span className="shrink-0">{owner}</span>
-          {reason && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="min-w-0 truncate" title={reason}>
-                {reason}
-              </span>
-            </>
-          )}
-        </p>
-      )}
-      <div className={`flex items-center gap-4 ${isLead ? "h-6" : "h-[22px]"}`}>
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div
+        className={`explore-swipe-content px-5 sm:px-6 ${isLead ? "py-[18px]" : "py-3"}`}
+        style={swipeKind ? { "--swipe-offset": `${swipe.offset}px` } as CSSProperties : undefined}
+      >
+        {onToggleChecked && (
+          // A button, not <input>: inputs count as text entry and would mute list shortcuts.
           <button
             type="button"
-            data-row-open
-            onClick={() => onOpenDrawer(row.repoFullName, row.starredBy)}
+            role="checkbox"
+            aria-checked={isChecked}
+            aria-label={t(locale, "explore.batch.selectRow", { repo: row.repoFullName })}
+            aria-keyshortcuts="V"
+            data-testid="row-checkbox"
+            onClick={() => onToggleChecked(row.repoFullName)}
             tabIndex={tabIndex}
-            title={row.repoFullName}
-            aria-label={isLead ? row.repoFullName : undefined}
-            className={`min-w-0 cursor-pointer truncate border-0 bg-transparent p-0 text-left hover:underline ${
-              isLead
-                ? "text-[17px] font-semibold leading-[1.4] tracking-[-0.018em]"
-                : "font-mono-code text-[14px] tracking-[-0.01em]"
+            className={`absolute -left-[3px] ${isLead ? "top-9" : "top-[11px]"} z-[1] inline-flex h-6 w-6 cursor-pointer items-center justify-center border-0 bg-transparent p-0 sm:left-0 ${
+              isChecked ? "" : `group-data-[batch=true]/list:opacity-100 ${REVEAL_CLASS}`
             }`}
-            style={{ color: "var(--ink)" }}
           >
-            {isLead ? (
-              name
-            ) : (
+            <span
+              aria-hidden="true"
+              className="inline-flex h-[14px] w-[14px] items-center justify-center rounded-[4px] border"
+              style={{
+                borderColor: isChecked ? "var(--accent)" : "var(--ink-faint)",
+                background: isChecked ? "var(--accent)" : "transparent",
+                color: "var(--accent-ink)",
+              }}
+            >
+              {isChecked && <Check size={10} weight="bold" />}
+            </span>
+          </button>
+        )}
+
+        {/* Line 1: what it is, plus metrics in fixed columns that align down the list */}
+        {isLead && (
+          <p
+            className="m-0 flex h-[18px] min-w-0 items-center gap-1.5 text-[12px] whitespace-nowrap"
+            style={{ color: "var(--ink-muted)" }}
+          >
+            <span className="shrink-0">{owner}</span>
+            {reason && (
               <>
-                <span className="font-normal" style={{ color: "var(--ink-muted)" }}>
-                  {owner}/
+                <span aria-hidden="true">·</span>
+                <span className="min-w-0 truncate" title={reason}>
+                  {reason}
                 </span>
-                <span className="font-semibold">{name}</span>
               </>
             )}
-          </button>
-
-          {newBadge}
-
-          {showConsensusBadge && (
-            // For the pointer only: the pictures below open the same card from the keyboard.
-            <CuratorPreviewTrigger {...curatorCard} tabIndex={-1}>
-              <span className="badge-signal" title={getCuratorPreview ? undefined : handleTitle}>
-                {t(locale, "explore.consensusCount", {
-                  count: row.starredBy.length,
-                })}
-              </span>
-            </CuratorPreviewTrigger>
-          )}
-
-          {row.repo.archived && (
-            <span className="badge-subtle">
-              <span
-                aria-hidden="true"
-                className="status-dot"
-                style={{ background: "var(--status-danger)" }}
-              />
-              {t(locale, "explore.archived")}
-            </span>
-          )}
-
-          <StarSyncIndicator
-            locale={locale}
-            repo={row.repoFullName}
-            status={starSync}
-            onRetry={onRetryStarSync}
-            tabIndex={tabIndex}
-          />
-
-          {!isLead && reason && (
-            <span
-              className="min-w-0 truncate text-[12px] max-sm:hidden"
-              style={{ color: "var(--ink-muted)" }}
-              title={reason}
+          </p>
+        )}
+        <div className={`flex items-center gap-4 ${isLead ? "h-6" : "h-[22px]"}`}>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <button
+              type="button"
+              data-row-open
+              onClick={() => onOpenDrawer(row.repoFullName, row.starredBy)}
+              tabIndex={tabIndex}
+              title={row.repoFullName}
+              aria-label={isLead ? row.repoFullName : undefined}
+              className={`min-w-0 cursor-pointer truncate border-0 bg-transparent p-0 text-left hover:underline ${
+                isLead
+                  ? "text-[17px] font-semibold leading-[1.4] tracking-[-0.018em]"
+                  : "font-mono-code text-[14px] tracking-[-0.01em]"
+              }`}
+              style={{ color: "var(--ink)" }}
             >
-              {reason}
-            </span>
-          )}
+              {isLead ? (
+                name
+              ) : (
+                <>
+                  <span className="font-normal" style={{ color: "var(--ink-muted)" }}>
+                    {owner}/
+                  </span>
+                  <span className="font-semibold">{name}</span>
+                </>
+              )}
+            </button>
 
-          <a
-            href={row.repo.htmlUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            tabIndex={tabIndex}
-            className={`inline-flex shrink-0 items-center text-[var(--ink-muted)] hover:text-[var(--ink)] ${REVEAL_CLASS}`}
-            title={t(locale, "explore.openGithubTitle")}
-            aria-label={t(locale, "explore.openRepoAria", {
-              repo: row.repoFullName,
-            })}
-          >
-            <ArrowUpRight size={13} weight="regular" />
-          </a>
-        </div>
+            {newBadge}
 
-        <div
-          data-testid="row-metrics"
-          className="tabular grid shrink-0 grid-cols-[52px_auto] items-center gap-2 text-right text-[12px] min-[640px]:grid-cols-[64px_72px] min-[640px]:gap-3 min-[1025px]:grid-cols-[88px_64px_72px]"
-          style={{ color: "var(--ink-secondary)" }}
-        >
-          <span
-            className="hidden min-w-0 items-center gap-1.5 text-left min-[1025px]:flex"
-            style={{ color: "var(--ink-muted)" }}
-            title={row.repo.language || undefined}
-          >
-            {row.repo.language && (
-              <>
+            {showConsensusBadge && (
+              // For the pointer only: the pictures below open the same card from the keyboard.
+              <CuratorPreviewTrigger {...curatorCard} tabIndex={-1}>
+                <span className="badge-signal" title={getCuratorPreview ? undefined : handleTitle}>
+                  {t(locale, "explore.consensusCount", {
+                    count: row.starredBy.length,
+                  })}
+                </span>
+              </CuratorPreviewTrigger>
+            )}
+
+            {row.repo.archived && (
+              <span className="badge-subtle">
                 <span
                   aria-hidden="true"
-                  className="h-[7px] w-[7px] shrink-0 rounded-full"
-                  style={{ background: languageColor(row.repo.language) }}
+                  className="status-dot"
+                  style={{ background: "var(--status-danger)" }}
                 />
-                <span className="truncate">{row.repo.language}</span>
-              </>
+                {t(locale, "explore.archived")}
+              </span>
             )}
-          </span>
-          <span className="inline-flex items-center justify-end gap-1 font-medium">
-            <Star size={13} weight="regular" style={{ color: "var(--ink-muted)" }} />
-            {isBlankRepo(row.repo) ? "–" : formatStars(row.repo.stars)}
-          </span>
-          <span className="flex min-w-0 justify-end">{growth}</span>
+
+            <StarSyncIndicator
+              locale={locale}
+              repo={row.repoFullName}
+              status={starSync}
+              onRetry={onRetryStarSync}
+              tabIndex={tabIndex}
+            />
+
+            {!isLead && reason && (
+              <span
+                className="min-w-0 truncate text-[12px] max-sm:hidden"
+                style={{ color: "var(--ink-muted)" }}
+                title={reason}
+              >
+                {reason}
+              </span>
+            )}
+
+            <a
+              href={row.repo.htmlUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              tabIndex={tabIndex}
+              className={`inline-flex shrink-0 items-center text-[var(--ink-muted)] hover:text-[var(--ink)] ${REVEAL_CLASS}`}
+              title={t(locale, "explore.openGithubTitle")}
+              aria-label={t(locale, "explore.openRepoAria", {
+                repo: row.repoFullName,
+              })}
+            >
+              <ArrowUpRight size={13} weight="regular" />
+            </a>
+          </div>
+
+          <div
+            data-testid="row-metrics"
+            className="tabular grid shrink-0 grid-cols-[52px_auto] items-center gap-2 text-right text-[12px] min-[640px]:grid-cols-[64px_72px] min-[640px]:gap-3 min-[1025px]:grid-cols-[88px_64px_72px]"
+            style={{ color: "var(--ink-secondary)" }}
+          >
+            <span
+              className="hidden min-w-0 items-center gap-1.5 text-left min-[1025px]:flex"
+              style={{ color: "var(--ink-muted)" }}
+              title={row.repo.language || undefined}
+            >
+              {row.repo.language && (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="h-[7px] w-[7px] shrink-0 rounded-full"
+                    style={{ background: languageColor(row.repo.language) }}
+                  />
+                  <span className="truncate">{row.repo.language}</span>
+                </>
+              )}
+            </span>
+            <span className="inline-flex items-center justify-end gap-1 font-medium">
+              <Star size={13} weight="regular" style={{ color: "var(--ink-muted)" }} />
+              {isBlankRepo(row.repo) ? "–" : formatStars(row.repo.stars)}
+            </span>
+            <span className="flex min-w-0 justify-end">{growth}</span>
+          </div>
         </div>
-      </div>
 
-      {/* Line 2: why it is useful, who vouches for it, and what to do with it. Below 1024px the
-          summary gets this line to itself, and the rest moves to a third one. */}
-      <div
-        className={`mt-1 flex gap-x-4 max-lg:flex-wrap ${
-          isLead ? "items-end justify-between" : "items-center lg:h-[26px]"
-        }`}
-      >
-        <p
-          data-row-summary
-          onClick={() => onOpenDrawer(row.repoFullName, row.starredBy)}
-          className={`m-0 min-w-0 cursor-pointer break-words max-lg:w-full ${
-            isLead
-              ? "line-clamp-2 max-w-[62ch] text-pretty text-[15px] leading-[1.6]"
-              : "line-clamp-1 flex-1 text-[13.5px] leading-[1.55] max-lg:flex-none"
+        {/* Line 2: why it is useful, who vouches for it, and what to do with it. Below 1024px the
+            summary gets this line to itself, and the rest moves to a third one. */}
+        <div
+          className={`mt-1 flex gap-x-4 max-lg:flex-wrap ${
+            isLead ? "items-end justify-between" : "items-center lg:h-[26px]"
           }`}
-          style={{ color: isLead ? "var(--ink)" : "var(--ink-secondary)" }}
         >
-          <EditorialText>
-            {row.summary || row.repo.description || t(locale, "explore.noDescription")}
-          </EditorialText>
-        </p>
+          <p
+            data-row-summary
+            onClick={() => onOpenDrawer(row.repoFullName, row.starredBy)}
+            className={`m-0 min-w-0 cursor-pointer break-words max-lg:w-full ${
+              isLead
+                ? "line-clamp-2 max-w-[62ch] text-pretty text-[15px] leading-[1.6]"
+                : "line-clamp-1 flex-1 text-[13.5px] leading-[1.55] max-lg:flex-none"
+            }`}
+            style={{ color: isLead ? "var(--ink)" : "var(--ink-secondary)" }}
+          >
+            <EditorialText>
+              {row.summary || row.repo.description || t(locale, "explore.noDescription")}
+            </EditorialText>
+          </p>
 
-        <div className="flex h-[26px] shrink-0 items-center gap-3 max-lg:w-full max-lg:justify-between">
-          <div className="relative -mr-[7px] flex shrink-0 items-center gap-0.5 max-lg:order-last">
-            <div className="row-secondary-actions flex items-center gap-0.5">
+          <div className="flex h-[26px] shrink-0 items-center gap-3 max-lg:w-full max-lg:justify-between">
+            <div className="relative -mr-[7px] flex shrink-0 items-center gap-0.5 max-lg:order-last">
+              <div className="row-secondary-actions flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setShowWhy((open) => !open)}
+                  tabIndex={tabIndex}
+                  aria-expanded={showWhy}
+                  aria-controls={showWhy ? whyId : undefined}
+                  aria-label={repoLabel(whyLabel)}
+                  title={whyLabel}
+                  className={`btn-ghost h-[26px] ${showWhy ? "" : REVEAL_CLASS}`}
+                  style={ICON_ACTION_STYLE}
+                >
+                  <Question size={15} weight={showWhy ? "fill" : "regular"} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenDrawer(row.repoFullName, row.starredBy)}
+                  tabIndex={tabIndex}
+                  aria-label={repoLabel(briefLabel)}
+                  title={briefLabel}
+                  className={`btn-ghost h-[26px] ${REVEAL_CLASS}`}
+                  style={ICON_ACTION_STYLE}
+                >
+                  <BookOpenText size={15} weight={row.hasBrief ? "fill" : "regular"} />
+                </button>
+                <button
+                  type="button"
+                  onClick={(ev) => onDecide(row.repoFullName, "skip", ev.detail > 0)}
+                  tabIndex={tabIndex}
+                  className={`btn-ghost h-[26px] ${REVEAL_CLASS}`}
+                  style={ACTION_STYLE}
+                  title={t(locale, "explore.skipTitle")}
+                  aria-label={repoLabel(t(locale, "explore.skip"))}
+                  aria-keyshortcuts="X"
+                >
+                  <ActionGlyph
+                    showKey={isSelected}
+                    keycap="X"
+                    icon={<X size={13} weight="regular" />}
+                  />
+                  {t(locale, "explore.skip")}
+                </button>
+              </div>
               <button
                 type="button"
-                onClick={() => setShowWhy((open) => !open)}
+                onClick={(ev) => onDecide(row.repoFullName, "keep", ev.detail > 0)}
                 tabIndex={tabIndex}
-                aria-expanded={showWhy}
-                aria-controls={showWhy ? whyId : undefined}
-                aria-label={repoLabel(whyLabel)}
-                title={whyLabel}
-                className={`btn-ghost h-[26px] ${showWhy ? "" : REVEAL_CLASS}`}
-                style={ICON_ACTION_STYLE}
-              >
-                <Question size={15} weight={showWhy ? "fill" : "regular"} />
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenDrawer(row.repoFullName, row.starredBy)}
-                tabIndex={tabIndex}
-                aria-label={repoLabel(briefLabel)}
-                title={briefLabel}
-                className={`btn-ghost h-[26px] ${REVEAL_CLASS}`}
-                style={ICON_ACTION_STYLE}
-              >
-                <BookOpenText size={15} weight={row.hasBrief ? "fill" : "regular"} />
-              </button>
-              <button
-                type="button"
-                onClick={(ev) => onDecide(row.repoFullName, "skip", ev.detail > 0)}
-                tabIndex={tabIndex}
-                className={`btn-ghost h-[26px] ${REVEAL_CLASS}`}
+                className="btn-ghost h-[26px]"
                 style={ACTION_STYLE}
-                title={t(locale, "explore.skipTitle")}
-                aria-label={repoLabel(t(locale, "explore.skip"))}
-                aria-keyshortcuts="X"
+                title={t(locale, "explore.keepTitle")}
+                aria-label={repoLabel(t(locale, "explore.keep"))}
+                aria-keyshortcuts="S"
               >
                 <ActionGlyph
                   showKey={isSelected}
-                  keycap="X"
-                  icon={<X size={13} weight="regular" />}
+                  keycap="S"
+                  icon={<BookmarkSimple size={13} weight="regular" />}
                 />
-                {t(locale, "explore.skip")}
+                {t(locale, "explore.keep")}
               </button>
             </div>
-            <button
-              type="button"
-              onClick={(ev) => onDecide(row.repoFullName, "keep", ev.detail > 0)}
-              tabIndex={tabIndex}
-              className="btn-ghost h-[26px]"
-              style={ACTION_STYLE}
-              title={t(locale, "explore.keepTitle")}
-              aria-label={repoLabel(t(locale, "explore.keep"))}
-              aria-keyshortcuts="S"
-            >
-              <ActionGlyph
-                showKey={isSelected}
-                keycap="S"
-                icon={<BookmarkSimple size={13} weight="regular" />}
-              />
-              {t(locale, "explore.keep")}
-            </button>
-          </div>
 
-          {/* A fixed column, so the actions line up down the list */}
-          {starrers.length > 0 && (
-            <div
-              className="flex min-w-0 items-center gap-2 text-[12px] whitespace-nowrap lg:w-[132px] lg:justify-end min-[75rem]:w-[148px]"
-              style={{ color: "var(--ink-muted)" }}
-            >
-              {/* The stack names every login, in its title and to assistive tech */}
-              <CuratorPreviewTrigger {...curatorCard} tabIndex={tabIndex}>
-                <AvatarStack
-                  items={starrers}
-                  size={18}
-                  tooltip={!getCuratorPreview}
-                  className="[--avatar-cut:var(--surface-canvas)]"
-                />
-              </CuratorPreviewTrigger>
-              {latestStarredAt && (
-                <span className="tabular" title={latestStarredAt.slice(0, 10)}>
-                  {formatRelativeTime(latestStarredAt, locale)}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {showWhy && (
-        <dl
-          id={whyId}
-          data-testid="signal-breakdown"
-          className="m-0 mb-1 mt-2 grid grid-cols-[88px_1fr] gap-x-3 gap-y-2 rounded-[var(--radius-sm)] p-3 text-[12px] leading-[1.6]"
-          style={{ background: "var(--surface-subtle)", color: "var(--ink-secondary)" }}
-        >
-          <dt style={{ color: "var(--ink-muted)" }}>{t(locale, "explore.why.reasonLabel")}</dt>
-          <dd className="m-0 min-w-0">
-            {explainSignal(locale, row).map((line) => (
-              <div key={line} className="break-words">
-                {line}
+            {/* A fixed column, so the actions line up down the list */}
+            {starrers.length > 0 && (
+              <div
+                className="flex min-w-0 items-center gap-2 text-[12px] whitespace-nowrap lg:w-[132px] lg:justify-end min-[75rem]:w-[148px]"
+                style={{ color: "var(--ink-muted)" }}
+              >
+                {/* The stack names every login, in its title and to assistive tech */}
+                <CuratorPreviewTrigger {...curatorCard} tabIndex={tabIndex}>
+                  <AvatarStack
+                    items={starrers}
+                    size={18}
+                    tooltip={!getCuratorPreview}
+                    className="[--avatar-cut:var(--surface-canvas)]"
+                  />
+                </CuratorPreviewTrigger>
+                {latestStarredAt && (
+                  <span className="tabular" title={latestStarredAt.slice(0, 10)}>
+                    {formatRelativeTime(latestStarredAt, locale)}
+                  </span>
+                )}
               </div>
-            ))}
-          </dd>
-          {row.repo.topics.length > 0 && (
-            <>
-              <dt style={{ color: "var(--ink-muted)" }}>{t(locale, "explore.why.topicsLabel")}</dt>
-              <dd className="font-mono-code m-0 min-w-0 break-words">
-                {row.repo.topics.map((topic) => `#${topic}`).join("  ")}
-              </dd>
-            </>
-          )}
-        </dl>
-      )}
+            )}
+          </div>
+        </div>
+
+        {showWhy && (
+          <dl
+            id={whyId}
+            data-testid="signal-breakdown"
+            className="m-0 mb-1 mt-2 grid grid-cols-[88px_1fr] gap-x-3 gap-y-2 rounded-[var(--radius-sm)] p-3 text-[12px] leading-[1.6]"
+            style={{ background: "var(--surface-subtle)", color: "var(--ink-secondary)" }}
+          >
+            <dt style={{ color: "var(--ink-muted)" }}>{t(locale, "explore.why.reasonLabel")}</dt>
+            <dd className="m-0 min-w-0">
+              {explainSignal(locale, row).map((line) => (
+                <div key={line} className="break-words">
+                  {line}
+                </div>
+              ))}
+            </dd>
+            {row.repo.topics.length > 0 && (
+              <>
+                <dt style={{ color: "var(--ink-muted)" }}>{t(locale, "explore.why.topicsLabel")}</dt>
+                <dd className="font-mono-code m-0 min-w-0 break-words">
+                  {row.repo.topics.map((topic) => `#${topic}`).join("  ")}
+                </dd>
+              </>
+            )}
+          </dl>
+        )}
+      </div>
     </li>
   );
 }
