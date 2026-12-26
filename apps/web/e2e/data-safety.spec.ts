@@ -1,6 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 
+// Route-based network controls must see requests before an offline cache can serve them.
+test.use({ serviceWorkers: "block" });
+
 const LOCAL_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
 /** Public avatar images: still aborted, so nothing leaves the machine, but not a violation. */
 const AVATAR_URL = /^https:\/\/github\.com\/[^/?#]+\.png\?size=\d+$/;
