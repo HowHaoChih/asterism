@@ -55,6 +55,8 @@ export interface GistSyncDialogProps {
   /** The id of the linked gist. */
   linkedId?: string;
   hasAuth: boolean;
+  autoSync?: ReactNode;
+  verifyWrite?: boolean;
   /** What a new gist would hold; every row counts as only here. */
   content: GistSyncComparison;
   onPreview: (gistId?: string) => Promise<GistStudioPreview | GistStudioFailure>;
@@ -94,6 +96,8 @@ export function GistSyncDialog({
   shared,
   linkedId,
   hasAuth,
+  autoSync,
+  verifyWrite,
   content,
   onPreview,
   onCreate,
@@ -242,6 +246,7 @@ export function GistSyncDialog({
           </Notice>
         )}
         <LinkedGist t={t} shared={shared} gistId={done.gistId} />
+        {autoSync}
         {done.mode === "create" && <p className={HINT}>{t.nextDevice}</p>}
       </div>
     );
@@ -269,13 +274,15 @@ export function GistSyncDialog({
     if (preview) {
       const { comparison } = preview;
       const linkOnly = comparison.identical && !preview.linked;
+      const verify = comparison.identical && preview.linked && verifyWrite;
       // Nothing to merge, so the gist does not have to be written to be linked.
-      const chosen = comparison.identical ? "pull" : mode;
+      const chosen = verify ? "merge" : comparison.identical ? "pull" : mode;
       const outcome = preview.outcomes[chosen];
       const atRisk = outcome.atRisk;
       body = (
         <div className={BODY} data-testid="gist-sync-preview" aria-busy={busy !== null}>
           {linkedPanel}
+          {linkedId && autoSync}
           {outdated && (
             <Notice tone="warn" testId="gist-sync-outdated">
               {t.outdated}
@@ -398,7 +405,7 @@ export function GistSyncDialog({
         </div>
       );
       footer =
-        comparison.identical && !linkOnly ? (
+        comparison.identical && !linkOnly && !verify ? (
           <button
             type="button"
             data-testid="gist-sync-finish"
@@ -438,6 +445,7 @@ export function GistSyncDialog({
             </p>
           )}
           {linkedPanel ?? <p className={HINT}>{t.intro}</p>}
+          {linkedId && autoSync}
           {!hasAuth && (
             <section data-testid="gist-sync-sign-in" className={`${CARD} p-3`}>
               <h3 ref={headingRef} tabIndex={-1} className={`${TITLE} flex items-center gap-2 outline-none`}>

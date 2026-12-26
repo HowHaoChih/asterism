@@ -1,3 +1,4 @@
+import { notifyGistContentChange } from "../store/gistAutoStatus";
 import {
   MAX_SMART_COLLECTIONS,
   normalizeSmartCollection,
@@ -42,6 +43,7 @@ export function writeSmartCollections(
   try {
     if (!storage) return false;
     storage.setItem(SMART_COLLECTIONS_STORAGE_KEY, JSON.stringify({ version: 1, collections }));
+    notifyGistContentChange();
     return true;
   } catch {
     return false;

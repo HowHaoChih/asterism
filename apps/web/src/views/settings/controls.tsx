@@ -25,21 +25,30 @@ export function SelectField({
 }
 
 /** A native checkbox drawn as a 32×18 switch; keyboard and semantics stay native. */
-export function Switch(props: Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "className">) {
+export function Switch({
+  containedTarget = false, ...props
+}: Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "className"> & { containedTarget?: boolean }) {
   return (
-    <span className="relative inline-flex h-[18px] w-8 shrink-0">
+    <span className={`relative inline-flex h-[18px] w-8 shrink-0 ${
+      containedTarget ? "[@media(hover:none)]:h-11 [@media(hover:none)]:w-11" : ""
+    }`}>
       <input
         {...props}
         type="checkbox"
         className="settings-switch peer absolute z-10 m-0 cursor-pointer opacity-0"
+        style={containedTarget ? { ...props.style, inset: 0, width: "100%", height: "100%" } : props.style}
       />
       <span
         aria-hidden
-        className="absolute inset-0 rounded-full bg-[var(--border-strong)] transition-colors duration-150 motion-reduce:transition-none peer-checked:bg-[var(--accent)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--accent)]"
+        className={`absolute inset-0 rounded-full bg-[var(--border-strong)] transition-colors duration-150 motion-reduce:transition-none peer-checked:bg-[var(--accent)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--accent)] ${
+          containedTarget ? "[@media(hover:none)]:inset-x-1.5 [@media(hover:none)]:inset-y-[13px]" : ""
+        }`}
       />
       <span
         aria-hidden
-        className="absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full bg-[var(--surface)] shadow-[var(--shadow-control)] transition-transform duration-150 peer-checked:translate-x-3.5 motion-reduce:transition-none"
+        className={`absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full bg-[var(--surface)] shadow-[var(--shadow-control)] transition-transform duration-150 peer-checked:translate-x-3.5 motion-reduce:transition-none ${
+          containedTarget ? "[@media(hover:none)]:left-2 [@media(hover:none)]:top-[15px]" : ""
+        }`}
       />
     </span>
   );

@@ -1814,19 +1814,22 @@ export interface GistSyncPushResult {
   ok: boolean;
   gistId?: string;
   url?: string;
+  /** Previous revision reported by GitHub after the write, when available. */
+  previousVersion?: string;
   error?: GistSyncError;
 }
 
 export interface GistSyncPullOptions {
   gistId: string;
   token?: string;
+  /** A validator from a successful pull of this private gist with the same credentials. */
+  etag?: string;
 }
 
-export interface GistSyncPullResult {
-  ok: boolean;
-  payload?: GistSyncPayload;
-  error?: GistSyncError;
-}
+export type GistSyncPullResult =
+  | { ok: true; payload: GistSyncPayload; etag?: string; version?: string; notModified?: false; error?: never }
+  | { ok: true; notModified: true; etag: string; payload?: never; version?: never; error?: never }
+  | { ok: false; error: GistSyncError; payload?: never; etag?: never; notModified?: never };
 
 function authHeaders(token?: string): Record<string, string> {
   const headers: Record<string, string> = {
@@ -1910,7 +1913,14 @@ function httpError(
   );
 }
 
-type SendResult = { ok: true; status: number; text: string } | { ok: false; error: GistSyncError };
+type SendResult =
+  | { ok: true; status: number; text: string; etag?: string }
+  | { ok: false; error: GistSyncError };
+
+/** Only accept a single entity tag. A wildcard or a list could validate another representation. */
+export function isGistSyncETag(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 1024 && /^(?:W\/)?"[\x21\x23-\x7e]*"$/.test(value);
+}
 
 /**
  * True for the addresses this module may call with a token: the list of gists and a single gist.
@@ -1936,9 +1946,14 @@ async function send(
     for (const [key, value] of Object.entries(response.headers ?? {})) {
       headers[key.toLowerCase()] = value;
     }
+    if (response.status === 304 && req.method === "GET" && isGistSyncETag(req.headers?.["if-none-match"])) {
+      return { ok: true, status: 304, text: "" };
+    }
     const text = asString(response.text);
     const error = httpError(asNumber(response.status), headers, text, action);
-    return error ? { ok: false, error } : { ok: true, status: response.status, text };
+    return error ? { ok: false, error } : {
+      ok: true, status: response.status, text, etag: isGistSyncETag(headers.etag) ? headers.etag : undefined,
+    };
   } catch (err) {
     // Some HTTP stacks quote the request, including its headers.
     const reason = redactPrivateText(err instanceof Error ? err.message : String(err));
@@ -1990,8 +2005,15 @@ function parseObject(text: string): Record<string, unknown> | null {
   }
 }
 
+function gistRevision(gist: Record<string, unknown>, index: number): string | undefined {
+  const history = Array.isArray(gist.history) ? gist.history : [];
+  const version = asString(asRows([history[index]])[0]?.version);
+  return /^[a-f0-9]{1,64}$/i.test(version) ? version : undefined;
+}
+
 type ReadGistResult =
-  | { ok: true; gist: Record<string, unknown>; status: number }
+  | { ok: true; gist: Record<string, unknown>; status: number; etag?: string; notModified?: false }
+  | { ok: true; notModified: true; etag: string }
   | { ok: false; error: GistSyncError };
 
 /** Reads a gist and refuses it unless GitHub says that it is private. */
@@ -1999,10 +2021,15 @@ async function readPrivateGist(
   http: GistSyncHttpPort,
   url: string,
   token: string | undefined,
+  etag?: string,
 ): Promise<ReadGistResult> {
-  const received = await send(http, { url, method: "GET", headers: authHeaders(token) }, "reading");
+  const headers = authHeaders(token);
+  const validator = isGistSyncETag(etag) ? etag : undefined;
+  if (validator) headers["if-none-match"] = validator;
+  const received = await send(http, { url, method: "GET", headers, timeoutMs: 15_000 }, "reading");
   if (!received.ok) return received;
   const { status } = received;
+  if (status === 304 && validator) return { ok: true, notModified: true, etag: validator };
   if (received.text.length > MAX_RESPONSE_CHARS) return failure(invalidPayload, TOO_LARGE, status);
   const gist = parseObject(received.text);
   if (!gist) return failure(invalidPayload, "The gist response was not valid JSON.", status);
@@ -2016,7 +2043,7 @@ async function readPrivateGist(
       status,
     );
   }
-  return { ok: true, gist, status };
+  return { ok: true, gist, status, etag: received.etag };
 }
 
 /**
@@ -2072,6 +2099,7 @@ export async function pushToPrivateGist(
     {
       url,
       method: options.gistId ? "PATCH" : "POST",
+      timeoutMs: 15_000,
       headers: authHeaders(options.token),
       body: JSON.stringify({
         description,
@@ -2098,7 +2126,8 @@ export async function pushToPrivateGist(
     );
   }
   const htmlUrl = asString(gist.html_url);
-  return { ok: true, gistId, url: htmlUrl || undefined };
+  const previousVersion = gistRevision(gist, 1);
+  return { ok: true, gistId, url: htmlUrl || undefined, ...(previousVersion && { previousVersion }) };
 }
 
 /** The download address of a file GitHub truncated, or null if it is not GitHub's. */
@@ -2123,9 +2152,10 @@ export async function pullFromPrivateGist(
 ): Promise<GistSyncPullResult> {
   const url = gistUrl(options.gistId);
   if (!url) return failure(GIST_SYNC_ERROR_CODES.notFound, MALFORMED_ID);
-  const received = await readPrivateGist(http, url, options.token);
+  const received = await readPrivateGist(http, url, options.token, options.etag);
   if (!received.ok) return received;
-  const { gist, status } = received;
+  if (received.notModified) return received;
+  const { gist, status, etag } = received;
 
   const files = asRows([gist.files])[0] ?? {};
   const file = asRows([files[GIST_SYNC_FILENAME]])[0];
@@ -2147,7 +2177,7 @@ export async function pullFromPrivateGist(
       );
     }
     // The address itself grants access; the token is not for this host.
-    const full = await send(http, { url: rawUrl, method: "GET" }, "reading");
+    const full = await send(http, { url: rawUrl, method: "GET", timeoutMs: 15_000 }, "reading");
     if (!full.ok) return full;
     content = full.text;
   }
@@ -2170,5 +2200,6 @@ export async function pullFromPrivateGist(
       status,
     );
   }
-  return { ok: true, payload: validation.payload };
+  const version = gistRevision(gist, 0);
+  return { ok: true, payload: validation.payload, ...(etag && { etag }), ...(version && { version }) };
 }

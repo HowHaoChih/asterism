@@ -62,6 +62,7 @@ import { resolveTopicFilter, type TopicFilter } from "./lib/topicFilter";
 import type { QuickCaptureInput } from "./store/quickCapture";
 import { buildUnifiedStarLibrary, repoKey } from "./store/starCollections";
 import { useAsterism, type ToastMessage } from "./store/useAsterism";
+import { hasVerifiedGistWrite } from "./store/gistAutoStatus";
 import {
   isErrorToast,
   isToastPaused,
@@ -98,6 +99,7 @@ import { useLibraryViewSlice, usePeopleViewSlice } from "./views/viewSlices";
 const LibraryView = lazyView(() => import("./views/LibraryView").then((m) => m.LibraryView));
 const PeopleView = lazyView(() => import("./views/PeopleView").then((m) => m.PeopleView));
 const SettingsView = lazyView(() => import("./views/SettingsView").then((m) => m.SettingsView));
+const GistAutoSyncRuntime = lazyView(() => import("./store/GistAutoSyncRuntime").then((m) => m.GistAutoSyncRuntime));
 const TriageDrawer = lazyView(() =>
   import("./components/TriageDrawer").then((m) => m.TriageDrawer),
 );
@@ -1365,11 +1367,31 @@ function AppShell() {
   const toastIsError = shownToast?.kind === "error" || toastLive.role === "alert";
   const ToastIcon = toastIsError ? WarningCircle : CheckCircle;
   const toastHasPageAction = Boolean(shownToast?.exportUnsaved || shownToast?.reload);
+  const { autoGistSync, gistSync } = app.state.config;
+  const hasGistAuth = Boolean(app.githubToken.trim()) || (app.localBridge.available && app.localBridge.hasGithubToken);
   // Z is only handled by the Explore list, and not while the drawer covers it.
   const undoKeyLive = activeTab === "explore" && !drawerState;
 
   return (
     <div className="app-frame flex flex-col md:flex-row">
+      {autoGistSync && gistSync?.gistId && hasVerifiedGistWrite(gistSync) && hasGistAuth && (
+          <Suspense fallback={null}>
+            <GistAutoSyncRuntime
+              gistId={gistSync.gistId}
+              state={app.state}
+              locale={locale}
+              appearance={appearance}
+              display={{
+                theme: themePreference,
+                density,
+                onThemeChange: changeTheme,
+                onDensityChange: handleDensityChange,
+              }}
+              onAppearanceChange={changeAppearance}
+              onSetUiLanguage={(lang) => app.setUiLanguage(lang, { quiet: true })}
+            />
+          </Suspense>
+        )}
       <SkipLink locale={locale} target={mainRef} />
       <Sidebar
         active={activeTab}

@@ -16,7 +16,7 @@ export interface GistStudioAccess {
   setState: Dispatch<SetStateAction<AsterismState>>;
   /** Changes when the data is reset or replaced; results from before are then discarded. */
   getGeneration: () => number;
-  /** One gist request chain at a time, shared with the automatic backup. */
+  /** One gist request chain at a time, shared by manual and background sync. */
   runExclusive: <T>(
     direction: "push" | "pull",
     task: (generation: number) => Promise<T>,

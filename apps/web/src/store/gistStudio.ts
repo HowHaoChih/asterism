@@ -1,7 +1,7 @@
 /**
- * The Gist sync studio: compare first, then merge, push or pull. Loaded with its dialog.
+ * The Gist sync studio: compare first, then merge, push or pull.
  *
- * Rules every action keeps:
+ * Manual actions keep these rules:
  * - Nothing changes on either side before the reader has seen a comparison and picked a direction.
  * - The gist is downloaded again right before a change. When it is not the one that was compared,
  *   nothing happens and a new comparison is returned.
@@ -10,14 +10,17 @@
  */
 import {
   buildGistSyncPayload,
+  compareGistSyncBase,
   compareGistSyncPayloads,
   findLostNotes,
   GIST_ID_RE,
   GIST_SYNC_ERROR_CODES,
+  isSafeGistAutoMerge,
   joinGistNotes,
   mergeGistCompanions,
   pullFromPrivateGist,
   pushToPrivateGist,
+  sameGistSyncContent,
   summarizeGistSyncEffect,
   type AsterismState,
   type GistSyncComparison,
@@ -30,6 +33,7 @@ import {
   type IsUnchangedSinceSync,
   type PreferenceSnapshot,
 } from "@asterism/core";
+import { flushSync } from "react-dom";
 import {
   commonRows,
   companionRows,
@@ -40,6 +44,7 @@ import {
   type LocalLists,
 } from "./gistCompanions";
 import { getGistStudioAccess, type GistStudioAccess } from "./gistStudioAccess";
+import { hasVerifiedGistWrite, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
 import {
   forgetOtherGist,
   getGistSyncMeta,
@@ -233,11 +238,12 @@ function mergeState(
   remote: GistSyncPayload,
   isUnchanged: IsUnchangedSinceSync,
   now: string,
+  exactNotes: boolean,
 ): AsterismState {
   let next = applyGistPull(state, remote, now, { keepLocalRemovals: true }).state;
   const after = buildLocalGistPayload(next, now);
   const lost = (side: "local" | "remote", payload: GistSyncPayload) =>
-    findLostNotes({ ...payload, readingQueue: undefined }, after).filter(
+    findLostNotes({ ...payload, readingQueue: undefined }, after, { exactNotes }).filter(
       ({ key }) => !isUnchanged(side, "notes", key),
     );
   for (const { key } of lost("local", local)) {
@@ -301,11 +307,18 @@ interface Plan {
   /** Only the preferences that change here. */
   preferences: PreferenceSnapshot;
   outcome: GistStudioOutcome;
+  local: GistSyncPayload;
+  after: GistSyncPayload;
+  next: AsterismState;
 }
 
-function planSync(side: LocalSide, remote: GistSyncPayload, mode: GistStudioMode, now: string): Plan {
+function planSync(
+  side: LocalSide, remote: GistSyncPayload, mode: GistStudioMode, now: string,
+  automatic?: { base?: GistSyncPayload },
+): Plan {
   const local = localPayload(side, now);
-  const isUnchanged = sinceLastSync(side.state, local, remote);
+  const base = automatic?.base;
+  const isUnchanged = base ? compareGistSyncBase(local, remote, base) : sinceLastSync(side.state, local, remote);
   const merged: GistSyncCompanions =
     mode === "push"
       ? local
@@ -317,7 +330,7 @@ function planSync(side: LocalSide, remote: GistSyncPayload, mode: GistStudioMode
   const transition = (state: AsterismState): AsterismState => {
     if (mode === "push") return state;
     if (mode === "pull") return applyGistPull(state, remote, now, { preferGist: true }).state;
-    return mergeState(state, local, remote, isUnchanged, now);
+    return mergeState(state, local, remote, isUnchanged, now, Boolean(automatic));
   };
   const next = transition(side.state);
   const preferences = Object.fromEntries(
@@ -350,6 +363,9 @@ function planSync(side: LocalSide, remote: GistSyncPayload, mode: GistStudioMode
     : [];
   return {
     state: transition,
+    local,
+    after,
+    next,
     upload,
     lists,
     preferences,
@@ -360,6 +376,160 @@ function planSync(side: LocalSide, remote: GistSyncPayload, mode: GistStudioMode
       leftOut: lists.leftOut.queue.length + lists.leftOut.smartCollections.length,
     },
   };
+}
+
+export interface GistAutoCache {
+  payload?: GistSyncPayload;
+  etag?: string;
+  version?: string;
+}
+
+export type GistAutoFailureCode = GistStudioErrorCode | "review" | "storage" | "remote_changed" | "concurrent_write";
+
+interface GistAutoRequest {
+  gistId: string;
+  cache?: GistAutoCache;
+  push: boolean;
+  isCurrent: () => boolean;
+  canPush: () => boolean;
+  onCheck: () => void;
+  onSync: () => void;
+  onApply: (content: GistSyncPayload) => void;
+}
+
+export type GistAutoResult =
+  | { ok: true; cache: GistAutoCache; pushed: boolean; consumedEdit: boolean }
+  | { ok: false; code: GistAutoFailureCode };
+
+/** Content watched by the scheduler. No wall-clock change counts as an edit. */
+export function readGistAutoContent(
+  state: AsterismState,
+  preferences: GistPreferenceAccess,
+): GistSyncPayload {
+  return localPayload(
+    { state, lists: readLocalLists(), preferences: preferences.read() },
+    "1970-01-01T00:00:00.000Z",
+  );
+}
+
+/** An automatic check uses the same lock as every manual Gist action. */
+export function syncGistAutomatically(
+  request: GistAutoRequest,
+  preferences: GistPreferenceAccess,
+): Promise<GistAutoResult> {
+  const { gistId } = request;
+  return run<GistAutoResult>("pull", async (access, isStale) => {
+    const current = () => {
+      const { gistSync, autoGistSync } = access.getState().config;
+      return !isStale() && request.isCurrent() && gistSync?.gistId === gistId &&
+        autoGistSync === true && hasVerifiedGistWrite(gistSync) && getGistStudioAccess() === access;
+    };
+    if (!current()) return fail("gist_sync.superseded");
+    const read = (etag?: string) => pullFromPrivateGist(access.http, { gistId, token: access.token, etag });
+    request.onCheck();
+    const previous = request.cache?.payload;
+    const validator = request.cache ? request.cache.etag : access.getState().config.gistSync?.etag;
+    let pulled = await read(validator);
+    if (!current()) return fail("gist_sync.superseded");
+    if (!pulled.ok) return readError(pulled.error);
+    let push = request.push && request.canPush();
+    if (pulled.notModified && !push) {
+      return {
+        ok: true, cache: request.cache ?? { etag: pulled.etag }, pushed: false, consumedEdit: false,
+      };
+    }
+    if (pulled.notModified && !previous) {
+      // A cold start retains the validator with the saved state. A pending edit also needs
+      // the full remote payload to plan a merge and upload.
+      pulled = await read();
+      if (!current()) return fail("gist_sync.superseded");
+      if (!pulled.ok) return readError(pulled.error);
+      push = request.canPush();
+    }
+    const remote = pulled.notModified ? previous : pulled.payload;
+    if (!remote) return fail(GIST_SYNC_ERROR_CODES.invalidPayload);
+    const version = pulled.notModified ? request.cache?.version : pulled.version;
+    const cache: GistAutoCache = { payload: remote, etag: pulled.etag, version };
+    const done = (pushed: boolean, consumedEdit: boolean, nextCache: GistAutoCache = cache): GistAutoResult =>
+      ({ ok: true, cache: nextCache, pushed, consumedEdit });
+
+    const now = new Date().toISOString();
+    let side = sideOf(access, gistId, preferences);
+    const planFor = () => planSync(side, remote, "merge", now, { base: previous });
+    let plan = planFor();
+    let checkedVersion = version;
+    const needsUpload = () => plan.upload !== null && !sameGistSyncContent(remote, plan.upload);
+    if (push && needsUpload()) {
+      // The Gist PATCH endpoint doesn't offer a compare-and-swap. Check again as close to the
+      // write as possible, including visibility, and refuse a version we didn't plan against.
+      const verified = await read(cache.etag);
+      if (!current()) return fail("gist_sync.superseded");
+      if (!verified.ok) return readError(verified.error);
+      if (!verified.notModified && JSON.stringify(verified.payload) !== JSON.stringify(remote)) {
+        return { ok: false, code: "remote_changed" };
+      }
+      checkedVersion = verified.version ?? checkedVersion;
+      push = request.canPush();
+      if (pulled.notModified && !push) return done(false, false);
+      side = sideOf(access, gistId, preferences);
+      plan = planFor();
+    }
+
+    if (!plan.upload || !isSafeGistAutoMerge(
+      plan.local, remote, plan.after, plan.upload,
+      previous
+        ? compareGistSyncBase(plan.local, remote, previous)
+        : sinceLastSync(side.state, plan.local, remote),
+      previous,
+    )) return { ok: false, code: "review" };
+
+    // Protect device-only text that the wire format redacts or truncates.
+    for (const rows of [side.state.decisions, side.state.decisionAnnotations ?? {}]) {
+      for (const [repo, row] of Object.entries(rows)) {
+        const original = row.note?.trim();
+        if (original && original !== payloadNote(plan.local, repo.toLowerCase()) &&
+            !rawNote(plan.next, repo.toLowerCase()).includes(original)) {
+          return { ok: false, code: "review" };
+        }
+      }
+    }
+
+    const upload = push && needsUpload() ? plan.upload : null;
+    if (!pulled.notModified || !sameGistSyncContent(plan.local, plan.after)) {
+      request.onSync();
+      let stored = false;
+      const next = plan.next;
+      // Commit against the snapshot we planned from. If another local operation was queued
+      // first, let the scheduler recalculate against the committed state.
+      flushSync(() => access.setState((prev) => prev === side.state ? next : prev));
+      if (access.getState() !== next) return fail("gist_sync.busy");
+      flushSync(() => {
+        stored = writeLocalLists(plan.lists);
+        if (Object.keys(plan.preferences).length > 0) stored = preferences.apply(plan.preferences) && stored;
+      });
+      request.onApply(plan.after);
+      if (!stored) return { ok: false, code: "storage" };
+      access.setState((prev) => recordGistSync(settle(prev, remote, plan.lists), gistId, "pull", now, cache.etag));
+    }
+
+    if (!upload || !current()) return done(false, push && !upload);
+    request.onSync();
+    const pushed = await pushToPrivateGist(access.http, upload, { gistId, token: access.token, knownPrivate: true });
+    if (!current()) return fail("gist_sync.superseded");
+    if (!pushed.ok) {
+      return pushed.error?.code === GIST_SYNC_ERROR_CODES.notFound
+        ? fail("gist_sync.not_writable")
+        : readError(pushed.error);
+    }
+    if (checkedVersion && pushed.previousVersion && checkedVersion !== pushed.previousVersion) {
+      // The previous revision remains available in GitHub's history for recovery.
+      rememberGistAutoHistoryReview(gistId);
+      return { ok: false, code: "concurrent_write" };
+    }
+    access.setState((prev) => recordGistSync(settle(prev, upload, plan.lists), gistId, "push", now));
+    // The GET validator described the representation before the write.
+    return done(true, true, { payload: upload });
+  });
 }
 
 function buildPreview(side: LocalSide, remote: GistSyncPayload, gistId: string, linked: boolean): GistStudioPreview {
@@ -520,6 +690,10 @@ export function syncGist(
     }
 
     let stored = true;
+    if (linkedId(access) !== gistId) {
+      rememberGistAutoPending();
+      rememberGistAutoHistoryReview();
+    }
     if (mode !== "push") {
       stored = writeLocalLists(plan.lists);
       access.setState((prev) => {
@@ -588,6 +762,8 @@ export async function unlinkGist(): Promise<{ ok: true } | GistStudioFailure> {
   const access = getGistStudioAccess();
   if (!access) return fail("unknown");
   return access.runExclusive("push", async () => {
+    rememberGistAutoPending();
+    rememberGistAutoHistoryReview();
     access.setState(withoutGist);
     return { ok: true as const };
   });

@@ -2,7 +2,7 @@
 /** Tracked people are mirrored to the user's GitHub following, never the other way round. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { GIST_SYNC_FILENAME, type AsterismState, type HttpPort, type HttpRequest, type HttpResponse } from "@asterism/core";
+import type { AsterismState, HttpPort, HttpRequest, HttpResponse } from "@asterism/core";
 import { createDemoState } from "@asterism/core/demo";
 import {
   createFollowSyncController,
@@ -493,18 +493,10 @@ describe("tracked people in the store", () => {
   });
 });
 
-describe("automatic gist push after a star sync", () => {
-  const patches = () => calls.filter((c) => c.method === "PATCH");
-  const synced = (config: Record<string, unknown>) =>
-    liveState({ autoGistSync: true, gistSync: { gistId: GIST_ID }, ...config });
-
-  beforeEach(() => {
+describe("star sync and Gist scheduling", () => {
+  it("leaves Gist writes to the shared content scheduler", async () => {
+    persisted.current = liveState({ autoGistSync: true, gistSync: { gistId: GIST_ID, writeVerified: true } });
     github.override = (req) => {
-      if (req.method === "PATCH") return response(200, JSON.stringify({ id: GIST_ID }));
-      if (req.url.endsWith(`/gists/${GIST_ID}`)) {
-        const content = JSON.stringify({ schemaVersion: 1, decisions: [], tastemakers: [], tasteMemory: {} });
-        return response(200, JSON.stringify({ public: false, files: { [GIST_SYNC_FILENAME]: { content } } }));
-      }
       if (/\/users\/[^/]+\/starred/.test(req.url)) {
         return response(200, JSON.stringify([
           { starred_at: "2026-12-01T00:00:00Z", repo: { full_name: "o/fresh", stargazers_count: 5, owner: { login: "o" } } },
@@ -515,37 +507,9 @@ describe("automatic gist push after a star sync", () => {
       }
       return undefined;
     };
-  });
-
-  it("pushes once, including what the sync just fetched", async () => {
-    persisted.current = synced({});
-    const hook = await hydratedHook();
-    await run(() => void hook.result.current.syncStars());
-    await waitFor(() => expect(patches()).toHaveLength(1));
-    expect(patches()[0].url).toBe(`https://api.github.com/gists/${GIST_ID}`);
-    expect(patches()[0].body).toContain("newly-followed");
-    await waitFor(() => expect(hook.result.current.state.config.gistSync?.lastDirection).toBe("push"));
-    await run(() => hook.result.current.setSyncKeepToGithub(false));
-    expect(patches()).toHaveLength(1);
-  });
-
-  it.each([{ autoGistSync: false }, { gistSync: undefined }])("does not push with %o", async (config) => {
-    persisted.current = synced(config);
     const hook = await hydratedHook();
     await act(async () => hook.result.current.syncStars());
-    await run(() => {});
     expect(hook.result.current.state.events.length).toBeGreaterThan(0);
-    expect(patches()).toEqual([]);
-  });
-
-  it("stays silent when the push fails", async () => {
-    persisted.current = synced({});
-    const base = github.override!;
-    github.override = (req) => (req.method === "PATCH" ? response(500) : base(req));
-    const hook = await hydratedHook();
-    await act(async () => hook.result.current.syncStars());
-    await waitFor(() => expect(patches()).toHaveLength(1));
-    await run(() => {});
-    expect(hook.result.current.toast?.kind).not.toBe("error");
+    expect(calls.filter((call) => call.url.includes("/gists/"))).toEqual([]);
   });
 });

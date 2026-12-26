@@ -1132,12 +1132,24 @@ export function recordGistSync(
   gistId: string,
   direction: "push" | "pull",
   now: string,
+  etag?: string,
 ): AsterismState {
   return {
     ...state,
     config: {
       ...state.config,
-      gistSync: { gistId, lastSyncedAt: now, lastDirection: direction },
+      ...(state.config.gistSync?.gistId !== gistId && { autoGistSync: false }),
+      gistSync: {
+        gistId,
+        lastSyncedAt: now,
+        lastDirection: direction,
+        ...(etag && { etag }),
+        ...(direction === "push"
+          ? { writeVerified: true }
+          : state.config.gistSync?.gistId === gistId
+            ? { writeVerified: state.config.gistSync.writeVerified ?? state.config.gistSync.lastDirection === "push" }
+            : {}),
+      },
     },
   };
 }

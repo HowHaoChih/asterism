@@ -11,13 +11,16 @@ import {
   type GistPreferenceAccess,
 } from "../../store/gistStudio";
 import { getGistStudioAccess } from "../../store/gistStudioAccess";
+import { hasVerifiedGistWrite } from "../../store/gistAutoStatus";
 import { applyPreferences, readPreferences, type PreferenceHandlers } from "./preferencesPackAccess";
+import { GistAutoSyncControl, type GistAutoSyncControlProps } from "./GistAutoSyncControl";
 
 export interface GistSyncHostProps extends PreferenceHandlers {
   state: AsterismState;
   locale: SupportedLocale;
   appearance: AppearancePreferences;
   shared: GistSyncSharedCopy;
+  autoSync: GistAutoSyncControlProps;
   onOpenGithubSettings: () => void;
   onClose: () => void;
 }
@@ -52,6 +55,8 @@ export function GistSyncHost(props: GistSyncHostProps) {
       shared={shared}
       linkedId={state.config.gistSync?.gistId}
       hasAuth={getGistStudioAccess()?.hasAuth ?? false}
+      autoSync={<GistAutoSyncControl {...props.autoSync} inDialog />}
+      verifyWrite={!hasVerifiedGistWrite(state.config.gistSync)}
       content={content}
       onPreview={onPreview}
       onCreate={() => createGist(preferences)}

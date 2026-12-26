@@ -1,3 +1,4 @@
+import { notifyGistContentChange } from "../store/gistAutoStatus";
 import {
   normalizeCurationHabitTargets,
   type CurationHabitGoalTargets,
@@ -79,6 +80,7 @@ export function writeCurationHabitTargets(
   });
   try {
     store.setItem(CURATION_HABIT_GOALS_STORAGE_KEY, payload);
+    notifyGistContentChange();
     return true;
   } catch {
     return false;

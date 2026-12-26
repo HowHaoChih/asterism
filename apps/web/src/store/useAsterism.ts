@@ -166,6 +166,7 @@ import { isBlankRepo } from "./quickCapture";
 import { reposToHydrate } from "./starManager";
 import { setSyncBudgetSource } from "./syncBudgetSource";
 import { useStarManager } from "./useStarManager";
+import { GIST_AUTO_QUEUE, rememberGistAutoPending } from "./gistAutoStatus";
 
 export interface ToastMessage {
   id: number;
@@ -887,7 +888,17 @@ export function useAsterism() {
 
   const setGithubToken = useCallback(
     async (val: string) => {
-      if (val.trim() !== githubToken.trim()) cancelSync();
+      if (val.trim() !== githubToken.trim()) {
+        cancelSync();
+        setState((prev) => {
+          const { gistSync } = prev.config;
+          if (!gistSync?.gistId) return prev;
+          return {
+            ...prev,
+            config: { ...prev.config, autoGistSync: false, gistSync: { ...gistSync, writeVerified: false, etag: undefined } },
+          };
+        });
+      }
       setGithubTokenState(val);
       await secrets.setSecret("github_token", val);
     },
@@ -1118,7 +1129,6 @@ export function useAsterism() {
   }, []);
 
   /** Set by a successful star sync, consumed once its result has been rendered. */
-  const autoGistPushDueRef = useRef(false);
 
   const syncStars = useCallback(
     async (overrideCfg?: Pick<AppConfig, "mode" | "me" | "tastemakers">) => {
@@ -1245,7 +1255,6 @@ export function useAsterism() {
           if (outcome.kind === "error") {
             showErrorToast(outcome.toastText);
           } else {
-            autoGistPushDueRef.current = true;
             showToast(outcome.toastText);
             // A successful sync is a good moment to deliver what the network swallowed
             // earlier. Failures stay in the queue and are retried later.
@@ -1523,6 +1532,12 @@ export function useAsterism() {
           };
         },
         runGistPush: async () => {
+          const { autoGistSync, gistSync } = stateRef.current.config;
+          if (autoGistSync && gistSync?.gistId) {
+            rememberGistAutoPending(gistSync.gistId);
+            window.dispatchEvent(new Event(GIST_AUTO_QUEUE));
+            return { ok: true };
+          }
           const pushed = await starManager.pushGistSync();
           return {
             ok: pushed.ok,
@@ -1547,18 +1562,6 @@ export function useAsterism() {
     if (!revived) return null;
     return drainSyncQueueNow({ queue: revived });
   }, [drainSyncQueueNow]);
-
-  // Runs after the render that carries the synced data, so the backup includes it. A push
-  // already in flight wins, and failures stay silent: nobody asked for this one.
-  const { pushGistSync } = starManager;
-  useEffect(() => {
-    if (!autoGistPushDueRef.current) return;
-    autoGistPushDueRef.current = false;
-    const { mode, autoGistSync, gistSync } = state.config;
-    const hasAuth = Boolean(githubToken.trim()) || (localBridge.available && localBridge.hasGithubToken);
-    if (mode !== "live" || autoGistSync !== true || !gistSync?.gistId || !hasAuth) return;
-    void pushGistSync().catch(() => {});
-  }, [state, githubToken, localBridge.available, localBridge.hasGithubToken, pushGistSync]);
 
   const summarizeRepos = useCallback(
     async (repoNames: string[], overrideLang?: string) => {
@@ -1649,7 +1652,7 @@ export function useAsterism() {
 
   const uiLanguageLoadRef = useRef(0);
   const setUiLanguage = useCallback(
-    (rawLang: SupportedLocale) => {
+    (rawLang: SupportedLocale, { quiet = false } = {}) => {
       const nextLang = normalizeLocale(rawLang, "zh-TW");
       // persist synchronously so an immediate reload keeps the choice even
       // before the lazy dictionary or the 500ms state-save debounce completes.
@@ -1666,6 +1669,7 @@ export function useAsterism() {
         const langName = getLocaleOption(nextLang).nativeLabel;
 
         setState((prev) => applyUiLanguage(prev, nextLang));
+        if (quiet) return;
 
         const topRepos = collectTopReposForSummary(curState, 20);
         const existingCache = curState.summariesByLang?.[nextLang] ?? {};

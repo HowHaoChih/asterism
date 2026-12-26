@@ -52,6 +52,10 @@ const { getGistSyncMeta } = await import("../src/store/gistSyncMeta");
 const { createGist, previewGist, syncGist, unlinkGist, withoutGist } = await import(
   "../src/store/gistStudio"
 );
+const { syncGistAutomatically } = await import("../src/store/gistStudio");
+const {
+  gistAutoNeedsHistoryReview, gistAutoPending, rememberGistAutoHistoryReview, rememberGistAutoPending,
+} = await import("../src/store/gistAutoStatus");
 const { readReadingQueue, writeReadingQueue, MAX_READING_QUEUE_ITEMS } = await import(
   "../src/lib/readingQueue"
 );
@@ -183,6 +187,16 @@ async function on<T>(device: Device, work: (tools: Tools) => Promise<T>): Promis
     sync: async (mode, acknowledged = false) =>
       during(async () => syncGist({ preview: await preview(), mode, acknowledged }, access)),
     unlink: () => during(unlinkGist),
+    auto: (options) => during(() => syncGistAutomatically({
+      gistId: GIST_ID,
+      push: false,
+      isCurrent: () => true,
+      canPush: () => true,
+      onCheck: () => {},
+      onSync: () => {},
+      onApply: () => {},
+      ...options,
+    }, access)),
   };
   try {
     return await work(tools);
@@ -200,6 +214,7 @@ interface Tools {
   confirm: (shown: Preview, mode: Mode, acknowledged?: boolean) => ReturnType<typeof syncGist>;
   sync: (mode: Mode, acknowledged?: boolean) => ReturnType<typeof syncGist>;
   unlink: () => ReturnType<typeof unlinkGist>;
+  auto: (options?: Partial<Parameters<typeof syncGistAutomatically>[0]>) => ReturnType<typeof syncGistAutomatically>;
 }
 
 /** Two devices with the same content, both linked to the gist. */
@@ -569,13 +584,94 @@ describe("secrets and paths", () => {
   });
 });
 
+describe("automatic Gist checks", () => {
+  it("uses a 304 without rewriting state and joins independent note edits on 200", async () => {
+    const { a } = await pair(live({ decisions: kept("a/a", "base note") }));
+    let etag = '"base"';
+    respond = (req): HttpResponse => req.headers?.["if-none-match"] === etag
+      ? { status: 304, headers: {}, text: "" }
+      : { ...fakeGithub(req), headers: { etag } };
+    await on(a, async (t) => {
+      act(() => t.app().updateConfig((config) => ({ ...config, autoGistSync: true })));
+      const first = await t.auto();
+      if (!first.ok) throw new Error(first.code);
+      const before = t.app().state;
+      expect(await t.auto({ cache: first.cache })).toMatchObject({ ok: true, cache: { etag }, pushed: false });
+      expect(t.app().state).toBe(before);
+      expect(requests.at(-1)?.headers?.["if-none-match"]).toBe(etag);
+      expect(await t.auto()).toEqual({ ok: true, cache: { etag }, pushed: false, consumedEdit: false });
+      expect(t.app().state).toBe(before);
+
+      act(() => t.app().updateDecisionNote("a/a", "edit on this device", []));
+      const changed = remote();
+      changed.decisions[0].note = "edit on another device";
+      changed.decisions[0].decidedAt = T2;
+      gist.content = JSON.stringify(changed);
+      etag = '"edited"';
+      const second = await t.auto({ cache: first.cache });
+      if (!second.ok) throw new Error(second.code);
+      expect(t.app().state.decisions["a/a"].note).toContain("edit on this device");
+      expect(t.app().state.decisions["a/a"].note).toContain("edit on another device");
+      expect(gistCalls()).toEqual(["GET", "GET", "GET", "GET"]);
+      expect(await t.auto({ cache: second.cache, push: true })).toMatchObject({ ok: true, pushed: true });
+      expect(remote().decisions[0].note).toContain("edit on this device");
+      expect(remote().decisions[0].note).toContain("edit on another device");
+      expect(gistCalls()).toEqual(["GET", "GET", "GET", "GET", "GET", "GET", "PATCH"]);
+    });
+  });
+
+  it("stops a pending push when the Gist becomes public during the final check", async () => {
+    const { a } = await pair(live({ decisions: kept("a/a", "base note") }));
+    await on(a, async (t) => {
+      act(() => t.app().updateConfig((config) => ({ ...config, autoGistSync: true })));
+      const first = await t.auto();
+      if (!first.ok) throw new Error(first.code);
+      act(() => t.app().updateDecisionNote("a/a", "only on this device", []));
+      let read = 0;
+      respond = (req) => {
+        if (req.method === "GET" && ++read === 2) gist.isPublic = true;
+        return fakeGithub(req);
+      };
+      expect(await t.auto({ cache: first.cache, push: true })).toEqual({ ok: false, code: "gist_sync.public_gist" });
+      expect(gistCalls()).toEqual(["GET", "GET", "GET"]);
+      expect(t.app().state.decisions["a/a"].note).toBe("only on this device");
+      expect(remote().decisions[0].note).toBe("base note");
+    });
+  });
+
+  it("flags a competing revision reported by GitHub after the PATCH", async () => {
+    const { a } = await pair(live({ decisions: kept("a/a", "base note") }));
+    respond = (req) => {
+      const result = fakeGithub(req);
+      const versions = req.method === "PATCH" ? ["a3", "a2"] : ["a1"];
+      return { ...result, text: JSON.stringify({
+        ...JSON.parse(result.text), history: versions.map((version) => ({ version })),
+      }) };
+    };
+    await on(a, async (t) => {
+      act(() => t.app().updateConfig((config) => ({ ...config, autoGistSync: true })));
+      const first = await t.auto();
+      if (!first.ok) throw new Error(first.code);
+      expect(first.cache.version).toBe("a1");
+      act(() => t.app().updateDecisionNote("a/a", "only on this device", []));
+      expect(await t.auto({ cache: first.cache, push: true })).toEqual({ ok: false, code: "concurrent_write" });
+      expect(t.app().state.decisions["a/a"].note).toBe("only on this device");
+      expect(gistAutoNeedsHistoryReview(GIST_ID)).toBe(true);
+    });
+  });
+});
+
 describe("unlink", () => {
   it("forgets the gist, the shared base, the automatic backup and a queued upload", async () => {
     const { a } = await pair(live({ decisions: kept("a/a", "note") }), { queue: [goal("a/a", "goal")] });
     a.state = { ...a.state, config: { ...a.state.config, autoGistSync: true } };
     const before = gist.content;
     await on(a, async (t) => {
+      rememberGistAutoPending(GIST_ID);
+      rememberGistAutoHistoryReview(GIST_ID);
       expect(await t.unlink()).toEqual({ ok: true });
+      expect(gistAutoPending(GIST_ID)).toBe(false);
+      expect(gistAutoNeedsHistoryReview(GIST_ID)).toBe(false);
       expect(t.app().state.config.gistSync).toBeUndefined();
       expect(t.app().state.config.autoGistSync).toBe(false);
       expect(getGistSyncMeta(t.app().state)).not.toHaveProperty("companions");

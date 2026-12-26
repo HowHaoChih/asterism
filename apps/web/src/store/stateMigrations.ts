@@ -15,6 +15,7 @@ import {
   type EvidenceCitation,
   type GemRules,
   GIST_ID_RE,
+  isGistSyncETag,
   type GistSyncConfig,
   isRepoUsageStatus,
   isSkipReasonCode,
@@ -270,6 +271,8 @@ function normalizeGistSync(value: unknown): GistSyncConfig | undefined {
   if (value.lastDirection === "push" || value.lastDirection === "pull") {
     out.lastDirection = value.lastDirection;
   }
+  if (typeof value.writeVerified === "boolean" && out.gistId) out.writeVerified = value.writeVerified;
+  if (out.gistId && lastSyncedAt && isGistSyncETag(value.etag)) out.etag = value.etag;
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
@@ -417,7 +420,8 @@ function normalizeConfig(value: unknown): StarSyncConfig {
     syncKeepToGithub: asBoolean(raw.syncKeepToGithub, true),
     syncFollowToGithub: asBoolean(raw.syncFollowToGithub, true),
     syncListsToGithub: asBoolean(raw.syncListsToGithub, false),
-    autoGistSync: asBoolean(raw.autoGistSync, false),
+    // The old switch only backed up after star sync and did not include local companions.
+    autoGistSync: gistSync?.writeVerified === true && asBoolean(raw.autoGistSync, false),
     ...(gistSync ? { gistSync } : {}),
     ...(desktopGlobalShortcut !== undefined ? { desktopGlobalShortcut } : {}),
   };
