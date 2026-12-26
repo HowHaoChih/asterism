@@ -145,12 +145,28 @@ describe("KeyboardShortcutsStudioModal", () => {
     it("tells how many shortcuts are on screen", () => {
       renderStudio();
       expect(screen.getByTestId("keyboard-shortcuts-studio-result-count").textContent).toBe(
-        "29 個快捷鍵",
+        ASTERISM_KEYBOARD_SHORTCUTS["zh-TW"].length + " 個快捷鍵",
       );
     });
   });
 
   describe("the built-in Asterism table", () => {
+    it("shows searchable palette navigation in every language with Control on both platforms", () => {
+      for (const locale of KEYBOARD_SHORTCUTS_LOCALES) {
+        const entries = ASTERISM_KEYBOARD_SHORTCUTS[locale];
+        const next = entries.find((entry) => entry.id === "studio-palette-next-previous");
+        const groups = entries.find((entry) => entry.id === "studio-palette-group-jump");
+        expect(next).toBeDefined();
+        expect(next?.keysMac).toEqual(["Ctrl", "N"]);
+        expect(next?.keysOther).toEqual(["Ctrl", "N"]);
+        expect(groups?.keysMac).toEqual(["PageDown"]);
+        expect(groups?.keysOther).toEqual(["PageDown"]);
+        expect(keyboardShortcutMatchesQuery(next!, "Ctrl+P")).toBe(true);
+        expect(keyboardShortcutMatchesQuery(groups!, "PageUp")).toBe(true);
+        expect(next?.description).toMatch(/command palette|命令面板|コマンドパレット|명령 팔레트/i);
+      }
+    });
+
     it("ships at least sixteen real shortcuts", () => {
       expect(ASTERISM_KEYBOARD_SHORTCUTS.en.length).toBeGreaterThanOrEqual(16);
     });
@@ -216,7 +232,7 @@ describe("KeyboardShortcutsStudioModal", () => {
     it("renders every key inside a kbd element", () => {
       renderStudio();
       const kbd = Array.from(document.querySelectorAll("kbd"));
-      expect(kbd.length).toBeGreaterThanOrEqual(29);
+      expect(kbd.length).toBeGreaterThanOrEqual(31);
       for (const element of kbd) {
         expect(element.tagName).toBe("KBD");
         expect(element.className).toContain("kbd-key");
@@ -374,14 +390,14 @@ describe("KeyboardShortcutsStudioModal", () => {
       ).toContain(String(triage));
       expect(
         screen.getByTestId("keyboard-shortcuts-studio-filter-all").textContent,
-      ).toContain("29");
+      ).toContain(String(ASTERISM_KEYBOARD_SHORTCUTS["zh-TW"].length));
     });
 
     it("shows every shortcut again when all is selected", () => {
       renderStudio();
       fireEvent.click(screen.getByTestId("keyboard-shortcuts-studio-filter-triage"));
       fireEvent.click(screen.getByTestId("keyboard-shortcuts-studio-filter-all"));
-      expect(itemIds()).toHaveLength(29);
+      expect(itemIds()).toHaveLength(ASTERISM_KEYBOARD_SHORTCUTS["zh-TW"].length);
     });
 
     it("combines a category filter with the keyword", () => {
@@ -414,7 +430,7 @@ describe("KeyboardShortcutsStudioModal", () => {
 
     it("ignores the case of the keyword", () => {
       renderStudio({ locale: "en" });
-      search("COMMAND PALETTE");
+      search("GLOBAL PALETTE");
       expect(itemIds()).toEqual(["studio-command-palette"]);
     });
 
@@ -448,14 +464,14 @@ describe("KeyboardShortcutsStudioModal", () => {
       expect(
         (screen.getByTestId("keyboard-shortcuts-studio-search") as HTMLInputElement).value,
       ).toBe("");
-      expect(itemIds()).toHaveLength(29);
+      expect(itemIds()).toHaveLength(ASTERISM_KEYBOARD_SHORTCUTS["zh-TW"].length);
     });
 
     it("resets the filters from the empty state", () => {
       renderStudio();
       search("zzzz-nothing");
       fireEvent.click(screen.getByTestId("keyboard-shortcuts-studio-reset-filters"));
-      expect(itemIds()).toHaveLength(29);
+      expect(itemIds()).toHaveLength(ASTERISM_KEYBOARD_SHORTCUTS["zh-TW"].length);
       expect(
         (screen.getByTestId("keyboard-shortcuts-studio-search") as HTMLInputElement).value,
       ).toBe("");
@@ -474,7 +490,7 @@ describe("KeyboardShortcutsStudioModal", () => {
       expect(
         screen.getByTestId("keyboard-shortcuts-studio-filter-all").getAttribute("aria-pressed"),
       ).toBe("true");
-      expect(itemIds()).toHaveLength(29);
+      expect(itemIds()).toHaveLength(ASTERISM_KEYBOARD_SHORTCUTS["zh-TW"].length);
     });
   });
 

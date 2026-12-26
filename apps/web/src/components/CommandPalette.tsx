@@ -57,6 +57,7 @@ import { formatStars, languageColor } from "../lib/format";
 import { ghostExit } from "../lib/motion";
 import { highlightRanges, rankByAbbreviation } from "../lib/paletteFuzzy";
 import { clearPaletteHistory, readPaletteHistory, recordPaletteCommand } from "../lib/paletteHistory";
+import { matchPaletteNavigationKey } from "../lib/paletteNavigationKeys";
 import { PALETTE_STRINGS } from "../lib/paletteStrings";
 import { isApplePlatform, viewShortcutLabel } from "../lib/platform";
 import { localizeDemoNote } from "../store/demoLocale";
@@ -1043,9 +1044,10 @@ export function CommandPalette({
   const jumpGroup = (forward: boolean) => {
     let start = 0;
     const starts = groups.map((group) => (start += group.options.length) - group.options.length);
+    if (starts.length < 2) return active;
     return forward
-      ? (starts.find((first) => first > active) ?? options.length - 1)
-      : Math.max(0, ...starts.filter((first) => first < active));
+      ? (starts.find((first) => first > active) ?? starts[0])
+      : (starts.filter((first) => first < active).at(-1) ?? starts.at(-1) ?? 0);
   };
 
   const onKeyDown = (ev: ReactKeyboardEvent) => {
@@ -1060,15 +1062,23 @@ export function CommandPalette({
       if (!ev.repeat) choose(() => onAction(view));
       return;
     }
-    const chord = ev.ctrlKey && !ev.metaKey && !ev.altKey ? ev.key.toLowerCase() : "";
+    const paletteKey = matchPaletteNavigationKey(ev.nativeEvent);
     const delta =
-      ev.key === "ArrowDown" || chord === "n" ? 1 : ev.key === "ArrowUp" || chord === "p" ? -1 : 0;
+      ev.key === "ArrowDown" || paletteKey === "next"
+        ? 1
+        : ev.key === "ArrowUp" || paletteKey === "previous"
+          ? -1
+          : 0;
     if (delta !== 0) {
       ev.preventDefault();
       if (options.length > 0) setActiveIndex((active + delta + options.length) % options.length);
-    } else if ((ev.key === "PageDown" || ev.key === "PageUp") && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    } else if (
+      (paletteKey === "nextGroup" || paletteKey === "previousGroup") &&
+      query.trim() &&
+      !empty
+    ) {
       ev.preventDefault();
-      if (!empty) setActiveIndex(jumpGroup(ev.key === "PageDown"));
+      setActiveIndex(jumpGroup(paletteKey === "nextGroup"));
     } else if (ev.key === "Enter") {
       ev.preventDefault();
       if (!ev.repeat) options[active]?.run();
