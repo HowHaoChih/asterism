@@ -18,6 +18,8 @@
     )
 )]
 
+#[cfg(any(target_os = "android", test))]
+mod android_secrets;
 pub mod backup;
 #[cfg(desktop)]
 pub mod badge;
@@ -464,6 +466,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let config_dir = app.path().app_config_dir().ok();
     app.manage(AppState {
         store: JsonStore::new(data_dir),
+        #[cfg(target_os = "android")]
+        secrets: Box::new(android_secrets::AndroidBackend(
+            app.state::<tauri_plugin_asterism_keystore::Keystore<tauri::Wry>>()
+                .0
+                .clone(),
+        )),
+        #[cfg(not(target_os = "android"))]
         secrets: secrets::platform_backend(),
         config_dir,
         inflight: Mutex::new(HashMap::new()),
@@ -511,6 +520,8 @@ pub fn run() {
     let context = desktop_context(context);
 
     let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_asterism_keystore::init());
     // A second launch exits before creating a window or touching stored state.
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -630,6 +641,9 @@ mod tests {
     fn test_state(dir: &std::path::Path) -> AppState {
         AppState {
             store: JsonStore::new(dir.to_path_buf()),
+            #[cfg(target_os = "android")]
+            secrets: Box::new(secrets::MobileFallbackSecretBackend::default()),
+            #[cfg(not(target_os = "android"))]
             secrets: secrets::platform_backend(),
             config_dir: None,
             inflight: Mutex::new(HashMap::new()),

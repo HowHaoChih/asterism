@@ -1,5 +1,4 @@
-//! Native `SecretPort` backed by the OS credential store via the `keyring` crate
-//! (Windows Credential Manager, macOS Keychain, Linux Secret Service).
+//! Native `SecretPort` backed by platform-specific credential stores.
 //!
 //! Only manually entered secrets (e.g. the Settings "GitHub token" / "LLM API key" fields)
 //! live here. Environment-variable secrets are never returned to the webview; the native
@@ -30,7 +29,7 @@ pub fn validate_secret_key(key: &str) -> Result<(), String> {
 }
 
 /// Checks a trimmed secret. A NUL byte would cut the value short in C-string based stores.
-fn validate_secret_value(value: &str) -> Result<(), String> {
+pub(crate) fn validate_secret_value(value: &str) -> Result<(), String> {
     if value.len() > MAX_SECRET_BYTES {
         return Err(format!("secret exceeds size limit of {MAX_SECRET_BYTES} bytes"));
     }
@@ -106,21 +105,23 @@ impl SecretBackend for KeyringBackend {
     }
 }
 
-#[cfg(mobile)]
+#[cfg(target_os = "android")]
+pub const STORE_KIND: &str = "android-keystore";
+#[cfg(target_os = "ios")]
 pub const STORE_KIND: &str = "memory-only";
-#[cfg(mobile)]
+#[cfg(target_os = "ios")]
 pub(crate) fn platform_backend() -> Box<dyn SecretBackend> {
     Box::new(MobileFallbackSecretBackend::default())
 }
 
-/// Keeps credentials in process memory until the v0.3.0-beta.2 Android Keystore JNI integration.
-#[cfg(mobile)]
+/// Keeps credentials in process memory on iOS and in Android tests without a JVM.
+#[cfg(any(target_os = "ios", all(target_os = "android", test)))]
 #[derive(Default)]
 pub struct MobileFallbackSecretBackend {
     values: std::sync::Mutex<std::collections::HashMap<String, String>>,
 }
 
-#[cfg(mobile)]
+#[cfg(any(target_os = "ios", all(target_os = "android", test)))]
 impl SecretBackend for MobileFallbackSecretBackend {
     fn get(&self, key: &str) -> Result<String, String> {
         let values = self.values.lock().map_err(|_| "Mobile secret store is unavailable.")?;

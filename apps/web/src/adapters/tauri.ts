@@ -1080,7 +1080,8 @@ export async function notifyDesktopSignals(
   if (!source && !isTauriRuntime()) return false;
   try {
     const invoke = await makeInvoker(source)();
-    return (await invoke<boolean>("desktop_notify_signals", { title, body })) === true;
+    const result = await invoke<boolean | { status: string }>("desktop_notify_signals", { title, body });
+    return result === true || (typeof result === "object" && result?.status === "sent");
   } catch {
     return false;
   }

@@ -11,7 +11,7 @@ Vite `local-bridge` dev server.
 | State backups | `list_state_backups`, `read_state_backup`, `create_state_backup`, `restore_state_backup`, `open_backups_folder`: rotating snapshots of `state.json` in `backups/`, addressed by id and never by path, with sensitive credential field refusal and safe folder opening | `src-tauri/src/backup.rs`, `storage.rs` |
 | Storage compaction | `compact_storage`: removes expired cache files, orphaned temp files and surplus snapshots on request | `src-tauri/src/compaction.rs`, `storage.rs` |
 | Notes vault export | `export_markdown_vault`: writes a notes vault as a folder of Markdown files in `exports/` | `src-tauri/src/vault_export.rs` |
-| `SecretPort` | `secret_get` / `secret_set` / `secret_clear`: OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service) via `keyring`; the desktop webview falls back to `localStorage` if the keychain command fails. Mobile uses process memory until the planned v0.3.0-beta.2 Android Keystore integration | `src-tauri/src/secrets.rs` |
+| `SecretPort` | `secret_get` / `secret_set` / `secret_clear` use the desktop OS keychain with a desktop-only `localStorage` fallback, Android Keystore-backed encryption, or iOS process memory | `src-tauri/src/secrets.rs`, `src-tauri/src/android_secrets.rs` |
 | Window | `desktop_set_window_badge`: shows the unread signal count in the window title (`Asterism (5 new)`); window geometry is saved to `window-state.json` in the app data dir | `src-tauri/src/badge.rs`, `window_state.rs` |
 | Window theme | `desktop_set_window_theme`: `"dark"`, `"light"` or `"system"` for the native title bar and window frame | `src-tauri/src/theme.rs` |
 | System tray | native tray icon with a tooltip set by `desktop_set_tray_summary` (`Asterism · 12 unread signals`), a menu for quick navigation, Quick Capture, star sync and quit (`asterism:tray-action` event; Quick Capture uses `asterism://open-quick-capture`), left-click and double-click to restore the window, and close-to-tray | `src-tauri/src/tray.rs` |
@@ -517,3 +517,21 @@ Ubuntu, macOS and Windows, and treats warnings as errors. The JS `verify` job st
   Both need product decisions and signing credentials before public distribution. See
   [`docs/releasing.md`](../../docs/releasing.md) for the
   `.github/workflows/desktop-release-build.yml` artifact build and current release limits.
+
+## Android Keystore and notifications
+
+The Android-only Cargo dependency in `src-tauri/android-keystore/` publishes its native
+Gradle library path through Tauri. A standard Tauri Android scaffold applies the generated
+`tauri.settings.gradle` and `app/tauri.build.gradle.kts` to include the library.
+Rust registers `dev.asterism.keystore.KeystorePlugin` through Tauri during app setup.
+The plugin is independent of `MainActivity.kt` and exposes no webview permissions.
+
+GitHub PAT and LLM API key values use the `github_token` and `llm_api_key` slots. Android
+Keystore retains the non-exportable AES key and the app's private no-backup directory
+retains authenticated ciphertext. Credentials survive restarts and must be entered again
+after uninstalling the app or clearing its data.
+
+`desktop_notify_signals` checks notification availability on Android and uses the notification
+plugin's merged `POST_NOTIFICATIONS` manifest declaration and Android 13+ permission request.
+On Android it returns a `status` of `sent`, `permission-denied`, or `permission-unavailable`.
+The desktop return value is still `true` when the OS accepts the notification.

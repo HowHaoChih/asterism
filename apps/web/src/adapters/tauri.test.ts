@@ -713,6 +713,16 @@ describe("notifyDesktopSignals", () => {
     invokeMock.mockRejectedValueOnce("show notification failed");
     await expect(notifyDesktopSignals("Asterism", "2 new signals")).resolves.toBe(false);
   });
+
+  it.each([
+    ["sent", true],
+    ["permission-denied", false],
+    ["permission-unavailable", false],
+  ])("handles Android's %s status", async (status, sent) => {
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    invokeMock.mockResolvedValueOnce({ status });
+    await expect(notifyDesktopSignals("Asterism", "2 new signals")).resolves.toBe(sent);
+  });
 });
 
 describe("data folder, global shortcut and runtime info", () => {

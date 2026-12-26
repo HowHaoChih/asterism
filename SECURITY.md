@@ -110,8 +110,15 @@ Two things this allowlist does not do:
   and iOS. Neither capability grants Tauri filesystem, shell, window or plugin IPC.
 - `desktop_open_data_dir` takes no path and can open only the app's own data folder. `desktop_set_global_shortcut` registers nothing until a shortcut is chosen and refuses reserved combinations. `desktop_runtime_info` returns no environment variables, tokens or keys.
 - Desktop stores manually entered secrets in the OS keychain and falls back to webview
-  `localStorage` if a keychain command fails. Mobile keeps secrets in process memory until
-  the planned v0.3.0-beta.2 Android Keystore integration.
+  `localStorage` if a keychain command fails. iOS keeps entered credentials in process memory.
+- Android accepts only `github_token` and `llm_api_key`. An app-scoped, non-exportable AES
+  key in Android Keystore protects both values with AES-GCM, randomized IVs and authentication
+  bound to the credential identifier. The app stores ciphertext in its private no-backup
+  directory. Android reports storage failures with fixed messages and has no webview storage
+  fallback. Keystore hardware backing depends on the device.
+- Android checks OS notification availability before posting. When disabled, the app can request
+  `POST_NOTIFICATIONS` once per process on Android 13 and later. Refusal or a permission API
+  failure returns a structured status and skips the notification.
 - Desktop HTTPS uses the operating system's certificate verification. Mobile uses ring with
   bundled WebPKI public roots and explicit rustls configuration, which avoids the Android JNI
   verifier and the AWS-LC build dependency. Both paths apply the same redirect and DNS checks.
