@@ -155,6 +155,10 @@ describe("privacy footprint in Settings", () => {
     await screen.findByRole("table", { name: "What is stored" });
     expect(status("credentials")).toBe("notice");
     await waitFor(() => expect(status("outbound")).toBe("notice"));
+    const footprint = screen.getByTestId("privacy-footprint-section");
+    expect(footprint.textContent).toContain("github.com/login/device/code");
+    expect(footprint.textContent).toContain("github.com/login/oauth/access_token");
+    expect(env.requests.some((url) => url.includes("github.com/login/"))).toBe(false);
     fireEvent.click(screen.getByTestId("privacy-footprint-download"));
     const { content, filename } = download.mock.calls[0][0];
     expect(filename).toMatch(/^asterism-privacy-footprint-\d{4}-\d\d-\d\d\.md$/);

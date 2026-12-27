@@ -563,6 +563,14 @@ describe("TauriSecretPort", () => {
     expect(await secrets.getSecret("llm_api_key")).toBe("");
   });
 
+  it("keeps OAuth tokens out of the desktop fallback when the keychain rejects a write", async () => {
+    const fallback = new MemorySecretPort();
+    const { fn } = fakeInvoke({});
+    const secrets = new TauriSecretPort(fn, fallback);
+    await expect(secrets.setSecret("github_token", "gho_mock_credential", true)).rejects.toBeDefined();
+    expect(await fallback.getSecret("github_token")).toBe("");
+  });
+
   it("uses the mocked @tauri-apps/api/core invoke by default", async () => {
     invokeMock.mockResolvedValue("from-keychain");
     const secrets = new TauriSecretPort(undefined, new MemorySecretPort());

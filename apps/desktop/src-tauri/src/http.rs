@@ -138,6 +138,15 @@ pub fn is_allowed_github_follow_write(raw_url: &str) -> bool {
 const GITHUB_API_HOST: &str = "api.github.com";
 const GITHUB_GRAPHQL_URL: &str = "https://api.github.com/graphql";
 const GITHUB_GISTS_URL: &str = "https://api.github.com/gists";
+const GITHUB_DEVICE_OAUTH_URLS: [&str; 2] = [
+    "https://github.com/login/device/code",
+    "https://github.com/login/oauth/access_token",
+];
+
+fn is_github_device_oauth_target(url: &url::Url) -> bool {
+    url.host_str() == Some("github.com")
+        && matches!(url.path(), "/login/device/code" | "/login/oauth/access_token")
+}
 
 /// The only gist writes: creating one (POST /gists) and updating one (PATCH /gists/{id}).
 ///
@@ -275,6 +284,14 @@ pub fn prepare(
     }
     let url = security::validate_target(req.url.trim(), auth_kind, env)?;
     check_github_url_spelling(&req.url, auth_kind)?;
+    let device_oauth = is_github_device_oauth_target(&url);
+    if device_oauth
+        && (method != reqwest::Method::POST
+            || !GITHUB_DEVICE_OAUTH_URLS.contains(&req.url.as_str())
+            || auth_kind.is_some())
+    {
+        return Err("GitHub device authorization requires an exact HTTPS POST target without auth.".into());
+    }
 
     let mut headers = Vec::new();
     let mut has_caller_auth = false;
@@ -287,6 +304,9 @@ pub fn prepare(
             return Err(INVALID_HEADER.into());
         }
         let lower = k.to_ascii_lowercase();
+        if device_oauth && !matches!(lower.as_str(), "accept" | "content-type") {
+            continue;
+        }
         // CGI-style servers read `X_Method_Override` as `X-Method-Override`.
         let dashed = lower.replace('_', "-");
         if security::STRIPPED_REQUEST_HEADERS.contains(&dashed.as_str())
@@ -493,7 +513,7 @@ pub async fn execute(
             break response;
         }
 
-        if never_follows_redirects(&method, &current_url) {
+        if is_github_device_oauth_target(&current_url) || never_follows_redirects(&method, &current_url) {
             return Err("Blocked redirect target: GitHub writes never follow redirects.".into());
         }
 
@@ -509,6 +529,9 @@ pub async fn execute(
             hops - 1,
         )?;
         let next_url = decision.next_url.ok_or_else(|| "redirect rejected.".to_string())?;
+        if is_github_device_oauth_target(&next_url) {
+            return Err("Blocked redirect to GitHub device authorization.".into());
+        }
 
         if decision.strip_auth {
             strip_auth_headers(&mut headers);
@@ -631,6 +654,46 @@ mod tests {
     }
 
     const FOLLOW_URL: &str = "https://api.github.com/user/following/antfu";
+
+    #[test]
+    fn device_oauth_uses_the_native_http_path_without_credentials() {
+        let env = env(&[("GITHUB_TOKEN", "ghp_env"), ("GH_TOKEN", "gho_env")]);
+        for target in GITHUB_DEVICE_OAUTH_URLS {
+            let mut request = write_req("POST", target);
+            request.auth = None;
+            request.headers = Some(BTreeMap::from([
+                ("Accept".into(), "application/json".into()),
+                ("Content-Type".into(), "application/x-www-form-urlencoded".into()),
+                ("Authorization".into(), "Bearer ghp_existing".into()),
+                ("Cookie".into(), "private=cookie".into()),
+            ]));
+            request.body = Some("client_id=public".into());
+            let prepared = prepare(request.clone(), None, &env).unwrap();
+            assert_eq!(prepared.method, reqwest::Method::POST);
+            assert_eq!(prepared.url.as_str(), target);
+            assert_eq!(prepared.body.as_deref(), Some("client_id=public"));
+            assert_eq!(prepared.headers, [
+                ("Accept".into(), "application/json".into()),
+                ("Content-Type".into(), "application/x-www-form-urlencoded".into()),
+            ]);
+            assert!(prepared.injected_secrets.is_empty());
+
+            // The same executor as desktop_http_request checks and pins DNS before sending.
+            let resolver: DnsResolver = std::sync::Arc::new(|host| {
+                assert_eq!(host, "github.com");
+                Box::pin(async { Ok(vec!["127.0.0.1".parse().unwrap()]) })
+            });
+            let error = tauri::async_runtime::block_on(execute(prepared, &env, &resolver)).unwrap_err();
+            assert!(error.contains("resolved to a blocked"));
+
+            request.auth = Some(AuthHint { kind: AuthKind::Github, env_var: None, header_style: None });
+            assert!(prepare(request, None, &env).is_err());
+            assert!(prepare(req(target), None, &env).is_err());
+            let mut query = req(&format!("{target}?x=1"));
+            query.method = Some("POST".into());
+            assert!(prepare(query, None, &env).is_err());
+        }
+    }
 
     #[test]
     fn follow_writes_are_allowed_with_the_github_token_and_no_body() {

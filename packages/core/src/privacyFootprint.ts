@@ -167,6 +167,7 @@ export interface FootprintCopy {
     clean_exports: string;
     outbound: {
       publicData: string;
+      githubDeviceLogin: string;
       nothingElse: string;
       githubSync: string;
       gistManual: string;
@@ -240,6 +241,7 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
       clean_exports: "JSON 備份與這份摘要都不含 API 金鑰或權杖。備份檔會包含你的筆記，分享前請留意。",
       outbound: {
         publicData: "應用程式會向 GitHub、Hacker News 等服務讀取公開的專案資料。",
+        githubDeviceLogin: "只有在你點選 GitHub 登入時，才會向 github.com/login/device/code 與 github.com/login/oauth/access_token 發出請求。瀏覽器版會經由你設定的個人代理。",
         nothingElse: "沒有設定 Gist 備份或遠端 AI 服務。",
         githubSync: "應用程式可以用你的 GitHub 權杖替收錄的專案加星，也可以追蹤你加入的人。",
         gistManual: "你按下推送時，備份會送到你的私人 Gist。",
@@ -315,6 +317,7 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
       clean_exports: "JSON 备份与这份摘要都不含 API 密钥或令牌。备份文件会包含你的笔记，分享前请留意。",
       outbound: {
         publicData: "应用会向 GitHub、Hacker News 等服务读取公开的项目数据。",
+        githubDeviceLogin: "只有在你点击 GitHub 登录时，才会请求 github.com/login/device/code 和 github.com/login/oauth/access_token。浏览器版通过你设置的个人代理发送请求。",
         nothingElse: "没有设置 Gist 备份或远程 AI 服务。",
         githubSync: "应用可以用你的 GitHub 令牌给你收录的项目加星，也可以关注你添加的人。",
         gistManual: "你点击推送时，备份会发送到你的私有 Gist。",
@@ -403,6 +406,7 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
         "JSON backups and this summary contain no API keys or tokens. Backups do contain your notes, so check before you share one.",
       outbound: {
         publicData: "The app reads public project data from services such as GitHub and Hacker News.",
+        githubDeviceLogin: "GitHub sign-in contacts github.com/login/device/code and github.com/login/oauth/access_token only when you start it. In a browser, these requests go through the personal proxy you configure.",
         nothingElse: "No Gist backup and no remote AI provider is set up.",
         githubSync: "With your GitHub token, the app can star projects you keep and follow people you track.",
         gistManual: "A backup goes to your private Gist when you push one.",
@@ -487,6 +491,7 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
         "JSON バックアップとこの要約に API キーやトークンは含まれません。バックアップにはメモが含まれるため、共有する前に確認してください。",
       outbound: {
         publicData: "GitHub や Hacker News などから、公開されているプロジェクト情報を読み取ります。",
+        githubDeviceLogin: "GitHub サインインを開始したときだけ github.com/login/device/code と github.com/login/oauth/access_token に接続します。ブラウザー版では設定した個人用プロキシを経由します。",
         nothingElse: "Gist バックアップと外部の AI サービスは設定されていません。",
         githubSync: "GitHub トークンを使って、保存したプロジェクトにスターを付け、追跡する人をフォローすることがあります。",
         gistManual: "プッシュしたときに、バックアップが自分の非公開 Gist に送信されます。",
@@ -565,6 +570,7 @@ const COPY: Record<SupportedLocale, FootprintCopy> = {
         "JSON 백업과 이 요약에는 API 키나 토큰이 없습니다. 백업에는 메모가 들어 있으니 공유하기 전에 확인하세요.",
       outbound: {
         publicData: "GitHub, Hacker News 같은 서비스에서 공개된 프로젝트 정보를 읽습니다.",
+        githubDeviceLogin: "GitHub 로그인을 시작할 때만 github.com/login/device/code와 github.com/login/oauth/access_token에 요청합니다. 브라우저에서는 설정한 개인 프록시를 사용합니다.",
         nothingElse: "Gist 백업과 외부 AI 서비스는 설정되어 있지 않습니다.",
         githubSync: "GitHub 토큰으로 보관한 프로젝트에 스타를 추가하고 추적하는 사람을 팔로우할 수 있습니다.",
         gistManual: "직접 푸시하면 백업이 내 비공개 Gist로 전송됩니다.",
@@ -825,7 +831,7 @@ export function describeFootprintGuarantee(
       return detail.control[platform];
     case "outbound": {
       const { outbound } = detail;
-      const parts = [outbound.publicData];
+      const parts = [outbound.publicData, outbound.githubDeviceLogin];
       if (githubSync) parts.push(outbound.githubSync);
       if (gistBackup === "manual") parts.push(outbound.gistManual);
       if (gistBackup === "automatic") parts.push(outbound.gistAutomatic);
