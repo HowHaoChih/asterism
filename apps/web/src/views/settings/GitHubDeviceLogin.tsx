@@ -161,9 +161,12 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
         )}
       </div>
       {!connected && (
-        <label className="flex items-start gap-2 text-[13px]">
-          <input type="checkbox" className="mt-0.5 shrink-0" checked={includeGist} disabled={busy}
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-[13px]">
+          <input type="checkbox" className="peer sr-only" checked={includeGist} disabled={busy}
             onChange={(event) => setIncludeGist(event.target.checked)} />
+          <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-current peer-focus-visible:outline peer-focus-visible:outline-2 peer-disabled:opacity-50">
+            {includeGist ? "✓" : ""}
+          </span>
           {tr("settings.github.oauth.gist")}
         </label>
       )}
@@ -207,7 +210,7 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
         <p className="m-0 text-[12px] text-[var(--ink-muted)]">{tr("settings.github.oauth.proxyRequired")}</p>
       )}
       <details className="min-w-0 text-[12px] text-[var(--ink-muted)]">
-        <summary className="cursor-pointer">{tr("settings.github.oauth.advanced")}</summary>
+        <summary className="min-h-11 cursor-pointer py-3">{tr("settings.github.oauth.advanced")}</summary>
         <label className="mt-2 block">
           {tr("settings.github.oauth.clientId")}
           <input className="field-input mt-1 w-full min-w-0 font-mono-code" value={clientIdDraft}
