@@ -4,6 +4,7 @@ import {
   computeConsensus,
   computeGems,
   computeTasteFingerprint,
+  discoverPrivateSyncGists,
   daysAgoIso,
   fetchGithubStarLists,
   fetchTrendingDiscovery,
@@ -28,6 +29,7 @@ import {
   type Decision,
   type DecisionKind,
   type DemoTrendingSeed,
+  type DiscoveredPrivateSyncGist,
   type SkipReasonCode,
   type DiscoveryProgress,
   type DrainQueueResult,
@@ -977,6 +979,29 @@ export function useAsterism() {
     updateConfig((config) => ({ ...config, me: login, mode: "live" }));
     return login;
   };
+
+  const discoverDeviceSyncGists = async (token: string): Promise<DiscoveredPrivateSyncGist[]> => {
+    if (stateRef.current.config.gistSync?.gistId) return [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const response = await http.request({
+        url: String(input), method: "GET",
+        headers: init?.headers ? Object.fromEntries(new Headers(init.headers).entries()) : {},
+        signal: init?.signal ?? undefined, timeoutMs: 15_000,
+      });
+      return new Response(response.text, { status: response.status, headers: response.headers });
+    };
+    const found = await discoverPrivateSyncGists({ token, fetchImpl });
+    if (found.length === 1) {
+      setState((prev) => prev.config.gistSync?.gistId ? prev : {
+        ...prev, config: { ...prev.config, gistSync: { ...prev.config.gistSync, gistId: found[0].id } },
+      });
+    }
+    return found;
+  };
+
+  const selectDeviceSyncGist = (id: string) => setState((prev) => ({
+    ...prev, config: { ...prev.config, gistSync: { ...prev.config.gistSync, gistId: id } },
+  }));
 
   const setSyncKeepToGithub = useCallback((enabled: boolean) => {
     setStateNow((prev) => applySyncKeepToGithub(prev, enabled));
@@ -2510,6 +2535,8 @@ export function useAsterism() {
       nativeFetch: nativeDeviceFetch,
       connect: connectGitHubDevice,
       disconnect: () => setGithubToken("", true),
+      discoverSyncGists: discoverDeviceSyncGists,
+      selectSyncGist: selectDeviceSyncGist,
     },
     llmApiKey,
     setLlmApiKey,

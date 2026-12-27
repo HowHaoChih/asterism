@@ -5,6 +5,7 @@ import {
   GIST_SYNC_MAX_REMOTE_BYTES,
   GIST_SYNC_SCHEMA_VERSION,
   buildGistSyncPayload,
+  discoverPrivateSyncGists,
   mergeGistSyncPayload,
   pullFromPrivateGist,
   pushToPrivateGist,
@@ -47,6 +48,55 @@ function mockHttp(
   };
   return { http, calls };
 }
+
+describe("discoverPrivateSyncGists", () => {
+  const gist = (id: string, updated_at: string, extra: Record<string, unknown> = {}) => ({
+    id, public: false, description: id, created_at: "2026-01-01T00:00:00Z", updated_at,
+    files: { [GIST_SYNC_FILENAME]: { filename: GIST_SYNC_FILENAME } }, ...extra,
+  });
+
+  it("uses the fixed endpoint and returns only matching private gists, newest first", async () => {
+    let request: RequestInfo | URL | undefined;
+    let init: RequestInit | undefined;
+    const result = await discoverPrivateSyncGists({
+      token: "secret-token",
+      fetchImpl: async (input, options) => {
+        request = input; init = options;
+        return new Response(JSON.stringify([
+          gist("older", "2026-01-01T00:00:00Z"),
+          gist("public", "2026-03-01T00:00:00Z", { public: true }),
+          gist("unknown", "2026-04-01T00:00:00Z", { public: undefined }),
+          { ...gist("missing-file", "2026-02-01T00:00:00Z"), files: {} },
+          gist("newer", "2026-02-01T00:00:00Z"),
+        ]), { status: 200 });
+      },
+    });
+    expect(request).toBe("https://api.github.com/gists?per_page=100");
+    expect(init?.method).toBe("GET");
+    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer secret-token");
+    expect(new Headers(init?.headers).get("accept")).toBe("application/vnd.github+json");
+    expect(result.map((row) => row.id)).toEqual(["newer", "older"]);
+    expect(result[0]).toMatchObject({ filename: GIST_SYNC_FILENAME, createdAt: "2026-01-01T00:00:00Z" });
+  });
+
+  it("returns an empty array when no private sync gist exists", async () => {
+    await expect(discoverPrivateSyncGists({ token: "token", fetchImpl: async () => new Response("[]") })).resolves.toEqual([]);
+  });
+
+  it.each([[401, GIST_SYNC_ERROR_CODES.unauthorized], [403, GIST_SYNC_ERROR_CODES.missingScope]])(
+    "maps HTTP %i to the sync error code", async (status, code) => {
+      await expect(discoverPrivateSyncGists({
+        token: "token", fetchImpl: async () => new Response("{}", { status }),
+      })).rejects.toMatchObject({ code });
+    },
+  );
+
+  it("maps network errors without exposing the token", async () => {
+    await expect(discoverPrivateSyncGists({
+      token: "sensitive-token-value", fetchImpl: async () => { throw new Error("offline"); },
+    })).rejects.toMatchObject({ code: GIST_SYNC_ERROR_CODES.networkError });
+  });
+});
 
 function baseState() {
   return {

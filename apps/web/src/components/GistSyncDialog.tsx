@@ -43,6 +43,7 @@ import { GistConflictList } from "./GistConflictList";
 import { GistSyncHistory } from "./GistSyncHistory";
 import { GIST_JOURNAL_STRINGS } from "./gistJournalStrings";
 import { GIST_SYNC_STRINGS, type GistSyncStrings } from "./gistSyncStrings";
+import { GistDiscovery } from "./GistDiscovery";
 
 /** Sentences the Settings page already has. */
 export interface GistSyncSharedCopy {
@@ -304,6 +305,7 @@ export function GistSyncDialog({
       body = (
         <div className={BODY} data-testid="gist-sync-preview" aria-busy={busy !== null}>
           {linkedPanel}
+          {hasAuth && <GistDiscovery locale={locale} onSelected={(gist) => setReference(gist.id)} />}
           {linkedId && autoSync}
           {outdated && (
             <Notice tone="warn" testId="gist-sync-outdated">
@@ -484,6 +486,7 @@ export function GistSyncDialog({
             </p>
           )}
           {linkedPanel ?? <p className={HINT}>{t.intro}</p>}
+          {hasAuth && <GistDiscovery locale={locale} onSelected={(gist) => setReference(gist.id)} />}
           {linkedId && autoSync}
           {!hasAuth && (
             <section data-testid="gist-sync-sign-in" className={`${CARD} p-3`}>
