@@ -109,8 +109,10 @@ test("cancels authorization and stops polling", async ({ page }) => {
   await login.getByRole("button", { name: "取消登入" }).click();
   await expect(login.getByRole("status")).toHaveText("已取消登入。");
   await expect(login.getByTestId("github-device-code")).toHaveCount(0);
+  // Count after cancellation: the clock can advance while the click is being processed.
+  const pollsAtCancellation = await read(page, "polls");
   // Wait beyond the next scheduled poll.
   await page.clock.fastForward(1_500);
-  expect(await read(page, "polls")).toBe("1");
+  expect(await read(page, "polls")).toBe(pollsAtCancellation);
   expect(await read(page, "token")).toBeNull();
 });
