@@ -7,6 +7,7 @@ import type {
 } from "@asterism/core";
 import type { LocalBridgeState } from "../../adapters/bridge";
 import type { DesktopRuntimeInfo } from "../../adapters/tauri";
+import type { GitHubDeviceLoginActions } from "../../adapters/githubDeviceLogin";
 import type { AppearancePreferences, AppearanceTheme } from "../../lib/appearancePreferences";
 import type { createTranslator } from "../../i18n";
 import type { ListDensity } from "../../components/ListDensityToggle";
@@ -46,6 +47,7 @@ export interface SettingsViewProps {
   localBridge: LocalBridgeState;
   onSetUiLanguage: (lang: SupportedLocale) => void;
   onSetGithubToken: (val: string) => Promise<void>;
+  githubDeviceLogin?: GitHubDeviceLoginActions;
   onSetLlmApiKey: (val: string) => Promise<void>;
   onUpdateConfig: (updater: (cfg: AppConfig) => AppConfig) => void;
   onVerifyGitHub: () => Promise<{ login: string | null; remaining: number | null; limit: number | null }>;

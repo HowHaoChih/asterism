@@ -140,6 +140,8 @@ const LOCAL_CATEGORY: ReadonlyMap<string, FootprintCategoryId> = new Map([
   [PALETTE_HISTORY_STORAGE_KEY, "settings"],
   ["asterism_theme", "settings"],
   ["asterism_ui_language", "settings"],
+  ["asterism_github_oauth_client_id", "settings"],
+  ["asterism_github_oauth_proxy_origin", "settings"],
 ]);
 
 /** `asterism:last-visit:demo` belongs to `asterism:last-visit`: some keys end with a library. */

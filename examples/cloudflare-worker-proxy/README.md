@@ -1,5 +1,7 @@
 ﻿# Personal CORS proxy
 
-This optional Worker forwards only the exact OpenAI and Anthropic routes listed in `worker.js`. There is no arbitrary URL, private network access, redirect following, or logging of credentials. Requests and responses are not cached. GitHub and Gist do not need this proxy.
+This optional Worker forwards the exact OpenAI, Anthropic, and GitHub device authorization routes listed in `worker.js`. Responses are marked `no-store` and redirects are refused. GitHub API traffic and Gist sync go directly to GitHub.
 
 Copy `wrangler.toml.example` to `wrangler.toml`, set `ALLOWED_ORIGIN` to the exact HTTPS origin of your PWA (no path or trailing slash), then deploy with `npx wrangler deploy` after signing into your own Cloudflare account. Configure a supported provider base URL as `https://YOUR-WORKER.workers.dev/openai/v1` or `/anthropic/v1`; provider capabilities and endpoint paths must match the routes in the template. The browser sends your own API key through the Worker to that provider. This is an origin restriction, not authentication: anyone can forge an Origin header outside a browser, so do not put a provider key in the Worker or treat this as a public authenticated proxy. Cloudflare and the provider process the traffic; review their policies and usage costs.
+
+For browser sign-in, enter `https://YOUR-WORKER.workers.dev` in **Settings → GitHub → Advanced OAuth settings**. The two `/github/login/…` routes accept only POST requests to fixed GitHub OAuth endpoints and forward only the Accept and Content-Type headers. These routes relay the short-lived device code and the issued token. Use a Worker you control and leave request and response logging disabled.

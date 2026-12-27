@@ -56,12 +56,18 @@ Rules that apply to all four:
 - **No method overrides.** `X-HTTP-Method-Override`, `X-HTTP-Method` and `X-Method-Override` headers are stripped.
 - **Scoped credentials.** `GITHUB_TOKEN` / `GH_TOKEN` are injected for `https://api.github.com` only.
 
-Asterism has no feature that writes to repository contents, pull requests, issues or settings, and it never sends a GitHub write to a third-party domain. (`POST` requests to other domains exist only for the LLM provider you configure, and never carry the injected GitHub token.)
+Asterism has no feature that writes to repository contents, pull requests, issues or settings.
 
 Two things this allowlist does not do:
 
 - **GraphQL reads are not restricted by field.** A `query` can read whatever your token can read, just like the plain `GET` requests, so grant only the scopes you use.
-- **Static browser mode has no proxy.** The app sends the same kinds of request directly from the browser, and only your token's scope limits them.
+- **Static browser GitHub API traffic is direct.** Only your token's scope limits these requests.
+
+### GitHub device authorization
+
+When you select **Sign in with GitHub**, Asterism posts to `https://github.com/login/device/code` and `https://github.com/login/oauth/access_token`. The requests use a public OAuth Client ID and form data, without cookies, a PAT, environment credentials or a client secret. The native port checks and pins DNS and refuses redirects. Verification opens the validated GitHub device page in the system browser. The device code is transient and neither it nor the returned token is written to logs, diagnostics or exports.
+
+The token is verified at `https://api.github.com/user` and saved under the existing GitHub token key in the desktop OS keychain, Android Keystore, or browser credential storage. Browser sign-in needs an explicitly configured personal Worker, which sees the authorization requests and responses. The sample Worker forwards only the two OAuth routes, strips credential headers, refuses redirects, and marks responses `no-store`. Sign-out clears the local token. GitHub authorization can be revoked in GitHub settings.
 
 ### 4. Desktop Mode (`apps/desktop`)
 - The Rust proxy applies the same SSRF, DNS pinning, redirect and credential rules as the local bridge. Shared test vectors in `shared/security-vectors.json` and more than 500 Rust tests check them.

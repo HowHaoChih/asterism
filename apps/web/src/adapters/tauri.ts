@@ -561,14 +561,14 @@ export class TauriSecretPort implements SecretPort {
     }
   }
 
-  async setSecret(key: string, value: string): Promise<void> {
+  async setSecret(key: string, value: string, nativeOnly = false): Promise<void> {
     try {
       const invoke = await this.getInvoke();
       await invoke("secret_set", { key, value });
       // Never leave a stale plaintext copy behind once the keychain holds the value.
       if (this.useFallback()) await this.fallback.clearSecret(key).catch(() => undefined);
     } catch (err) {
-      if (!this.useFallback()) throw err;
+      if (nativeOnly || !this.useFallback()) throw err;
       warn("secret_set", err);
       await this.fallback.setSecret(key, value);
     }

@@ -8,6 +8,36 @@ const request = (path: string, init: RequestInit = {}) => new Request(`https://p
 afterEach(() => vi.unstubAllGlobals());
 
 describe("personal proxy", () => {
+  it.each(["/login/device/code", "/login/oauth/access_token"])("relays only the device POST to %s", async (path) => {
+    const body = "client_id=public";
+    const post = vi.fn(async (_url: string, options: RequestInit) => {
+      expect(await new Response(options.body).text()).toBe(body);
+      return Response.json({ mock: true });
+    });
+    vi.stubGlobal("fetch", post);
+    const proxyPath = "/github" + path;
+    expect((await worker.fetch(request(proxyPath), env)).status).toBe(405);
+    expect((await worker.fetch(request(proxyPath + "?x=y", { method: "POST" }), env)).status).toBe(404);
+    expect((await worker.fetch(request(proxyPath, {
+      method: "OPTIONS",
+      headers: { "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization" },
+    }), env)).status).toBe(403);
+    const result = await worker.fetch(request(proxyPath, {
+      method: "POST",
+      body,
+      headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded",
+        Authorization: "Bearer existing", Cookie: "private=secret", "X-API-Key": "secret" },
+    }), env);
+    expect(result.headers.get("cache-control")).toBe("no-store");
+    expect(await result.json()).toEqual({ mock: true });
+    expect(post).toHaveBeenCalledOnce();
+    const [url, options] = post.mock.calls[0]!;
+    expect(url).toBe("https://github.com" + path);
+    expect(options.redirect).toBe("manual");
+    expect([...new Headers(options.headers)]).toEqual([
+      ["accept", "application/json"], ["content-type", "application/x-www-form-urlencoded"],
+    ]);
+  });
   it("fails closed for missing configuration, other origins, paths, queries and methods", async () => {
     expect((await worker.fetch(request("/openai/v1/models"), {})).status).toBe(500);
     expect((await worker.fetch(new Request("https://proxy.example/openai/v1/models"), env)).status).toBe(403);

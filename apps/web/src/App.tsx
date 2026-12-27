@@ -1649,6 +1649,7 @@ function AppShell() {
                   localBridge={app.localBridge}
                   onSetUiLanguage={(lang: SupportedLocale) => app.setUiLanguage(lang)}
                   onSetGithubToken={app.setGithubToken}
+                  githubDeviceLogin={app.githubDeviceLogin}
                   onSetLlmApiKey={app.setLlmApiKey}
                   onUpdateConfig={app.updateConfig}
                   onVerifyGitHub={app.verifyGitHub}

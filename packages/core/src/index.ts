@@ -101,3 +101,4 @@ export * from "./smartCollectionRules.ts";
 export * from "./preferencesPack.ts";
 export * from "./quickCapture.ts";
 export * from "./shareIngress.ts";
+export * from "./githubDeviceFlow.ts";

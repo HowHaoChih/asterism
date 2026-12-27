@@ -40,7 +40,8 @@ import {
 } from "@asterism/core";
 import { INITIAL_LOCAL_BRIDGE_STATE, type LocalBridgeState } from "../adapters/bridge";
 import { createRuntimeAdapters, type RuntimeAdapters } from "../adapters";
-import { notifyDesktopSignals } from "../adapters/tauri";
+import { notifyDesktopSignals, TauriSecretPort } from "../adapters/tauri";
+import { deviceFetch } from "../adapters/githubDeviceLogin";
 import { detectBrowserLocale, ensureLocaleLoaded, isLocaleLoaded, t } from "../i18n";
 import { downloadTextFile } from "../lib/download";
 import { translateError, translateSyncProgress } from "../i18n/coreErrors";
@@ -370,6 +371,7 @@ const runtime: RuntimeAdapters =
 if (import.meta.hot) import.meta.hot.data.runtime = runtime;
 import.meta.hot?.dispose(() => void flushAutosave());
 const { storage, secrets, http } = runtime;
+const nativeDeviceFetch = deviceFetch(http);
 
 const IDLE_SYNC: SyncProgress = {
   phase: "idle",
@@ -926,7 +928,14 @@ export function useAsterism() {
   }, [hydrated, flushPersist, saveBeforeLeaving]);
 
   const setGithubToken = useCallback(
-    async (val: string) => {
+    async (val: string, deviceLogin = false) => {
+      if (deviceLogin) {
+        if (secrets instanceof TauriSecretPort) await secrets.setSecret("github_token", val, true);
+        else {
+          await secrets.setSecret("github_token", val);
+          if (await secrets.getSecret("github_token") !== val) throw new Error("Credential storage failed.");
+        }
+      }
       if (val.trim() !== githubToken.trim()) {
         cancelSync();
         setState((prev) => {
@@ -939,7 +948,7 @@ export function useAsterism() {
         });
       }
       setGithubTokenState(val);
-      await secrets.setSecret("github_token", val);
+      if (!deviceLogin) await secrets.setSecret("github_token", val);
     },
     [cancelSync, githubToken],
   );
@@ -952,6 +961,22 @@ export function useAsterism() {
   const updateConfig = useCallback((updater: (cfg: AppConfig) => AppConfig) => {
     setStateNow((prev) => applyConfigUpdate(prev, updater));
   }, []);
+
+  const connectGitHubDevice = async (token: string, signal: AbortSignal): Promise<string> => {
+    const client = new GitHubClient({ http, token });
+    const { data } = await client.getJson<{ login?: string }>("https://api.github.com/user", undefined, {
+      signal,
+      retryNetwork: false,
+    });
+    const login = data?.login;
+    if (typeof login !== "string" || !/^[a-z0-9-]{1,39}$/i.test(login)) {
+      throw new Error("GitHub account verification failed.");
+    }
+    signal.throwIfAborted();
+    await setGithubToken(token, true);
+    updateConfig((config) => ({ ...config, me: login, mode: "live" }));
+    return login;
+  };
 
   const setSyncKeepToGithub = useCallback((enabled: boolean) => {
     setStateNow((prev) => applySyncKeepToGithub(prev, enabled));
@@ -2480,6 +2505,12 @@ export function useAsterism() {
     setSummaryLanguage: setUiLanguage,
     githubToken,
     setGithubToken,
+    githubDeviceLogin: {
+      native: runtime.mode !== "web",
+      nativeFetch: nativeDeviceFetch,
+      connect: connectGitHubDevice,
+      disconnect: () => setGithubToken("", true),
+    },
     llmApiKey,
     setLlmApiKey,
     /** Keeps its identity until the model settings or the key change. */

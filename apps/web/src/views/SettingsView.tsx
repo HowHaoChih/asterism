@@ -51,6 +51,7 @@ export function SettingsView({
   localBridge,
   onSetUiLanguage,
   onSetGithubToken,
+  githubDeviceLogin,
   onSetLlmApiKey,
   onUpdateConfig,
   onVerifyGitHub,
@@ -147,6 +148,7 @@ export function SettingsView({
                 localBridge={localBridge}
                 onUpdateConfig={onUpdateConfig}
                 onSetGithubToken={onSetGithubToken}
+                githubDeviceLogin={githubDeviceLogin}
                 onVerifyGitHub={onVerifyGitHub}
                 onSync={onSync}
                 onSyncStarLists={onSyncStarLists}

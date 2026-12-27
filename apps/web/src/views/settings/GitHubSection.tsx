@@ -21,6 +21,8 @@ import { SettingsFold, useFold } from "./SettingsFold";
 import type { SettingsHealth, Translator } from "./types";
 import { SettingsGroup, SettingsRow, SETTINGS_ROW_CLASS, Switch } from "./controls";
 import { SETTING, SETTING_DESC, SETTING_LABEL } from "../../lib/settingsSearch";
+import { GitHubDeviceLogin } from "./GitHubDeviceLogin";
+import { isGitHubOAuthToken, type GitHubDeviceLoginActions } from "../../adapters/githubDeviceLogin";
 
 interface GitHubSectionProps {
   tr: Translator;
@@ -30,6 +32,7 @@ interface GitHubSectionProps {
   localBridge: LocalBridgeState;
   onUpdateConfig: (updater: (cfg: AppConfig) => AppConfig) => void;
   onSetGithubToken: (val: string) => Promise<void>;
+  githubDeviceLogin?: GitHubDeviceLoginActions;
   onVerifyGitHub: () => Promise<{
     login: string | null;
     remaining: number | null;
@@ -61,6 +64,7 @@ export function GitHubSection({
   localBridge,
   onUpdateConfig,
   onSetGithubToken,
+  githubDeviceLogin,
   onVerifyGitHub,
   onSync,
   onSyncStarLists,
@@ -106,9 +110,10 @@ export function GitHubSection({
     },
   });
 
+  const oauthConnected = isGitHubOAuthToken(githubToken);
   const tokenField = useDraftField({
     key: "settings.github.token",
-    committed: githubToken,
+    committed: oauthConnected ? "" : githubToken,
     onCommit: (value) => {
       if (value !== githubToken) void onSetGithubToken(value);
     },
@@ -256,7 +261,8 @@ export function GitHubSection({
     : !configured
       ? tr("settings.nav.statusOff")
       : [
-          tr(githubToken.trim() ? "settings.github.viaPat" : "settings.github.viaBridge"),
+          tr(oauthConnected ? "settings.github.oauth.via" :
+            githubToken.trim() ? "settings.github.viaPat" : "settings.github.viaBridge"),
           ghStatus?.quota,
         ]
           .filter(Boolean)
@@ -299,6 +305,10 @@ export function GitHubSection({
         </>
       }
     >
+      {githubDeviceLogin && (
+        <GitHubDeviceLogin tr={tr} actions={githubDeviceLogin}
+          connectedLogin={oauthConnected ? storedLogin : null} />
+      )}
       <SettingsFold
         tr={tr}
         id="settings-github-form"

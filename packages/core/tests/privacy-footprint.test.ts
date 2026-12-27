@@ -288,7 +288,7 @@ Asterism keeps about 10 MB on this device. The largest part is Library (60%).
 - Data stays on this device (In place): Everything listed here is stored on this device. Asterism has no accounts and no server of its own.
 - Keys and tokens (In place): No key or token is stored.
 - Backups without keys (In place): JSON backups and this summary contain no API keys or tokens. Backups do contain your notes, so check before you share one.
-- Outside connections (In place): The app reads public project data from services such as GitHub and Hacker News. No Gist backup and no remote AI provider is set up.
+- Outside connections (In place): The app reads public project data from services such as GitHub and Hacker News. GitHub sign-in contacts github.com/login/device/code and github.com/login/oauth/access_token only when you start it. In a browser, these requests go through the personal proxy you configure. No Gist backup and no remote AI provider is set up.
 - No telemetry (In place): There are no analytics, no ads and no crash reports.
 - You are in control (In place): You can export the library, decisions and settings as JSON. The reading queue, review progress and the watchlist are not part of that file. Clearing the site data in your browser deletes everything listed here.
 
