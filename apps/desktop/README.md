@@ -503,7 +503,7 @@ Ubuntu, macOS and Windows, and treats warnings as errors. The JS `verify` job st
 
 ## Packaging and version
 
-- The source tree builds [v0.3.0-beta.1](../../CHANGELOG.md#030-beta1---2026-12-27).
+- The source tree builds [v0.3.0-beta.2](../../CHANGELOG.md#030-beta2---2026-12-27).
   [v0.2.7](https://github.com/HowHaoChih/asterism/releases/tag/v0.2.7) is the latest stable download.
 - `pnpm desktop:build` runs the web build, then `tauri build`. On Windows it produces an MSI and
   an NSIS installer under `apps/desktop/src-tauri/target/release/bundle/` (`msi/` and `nsis/`).

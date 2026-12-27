@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0-beta.2] - 2026-12-27
+
+### Added
+
+- GitHub OAuth Device Flow sign-in with the built-in public OAuth Client ID, requiring no client secret or custom backend. On Windows, macOS, Linux and Android, sign in using a displayed eight-character code and the system browser; the token is stored in the desktop system keychain or Android Keystore and used to connect the GitHub account. Optionally request the `gist` scope for private Gist sync.
+- The optional Cloudflare Worker proxy allows the OAuth endpoints for PWA sign-in. Personal access tokens and the `GITHUB_TOKEN` environment variable remain available as advanced alternatives; existing credentials are never sent to OAuth endpoints.
+
 ## [0.3.0-beta.1] - 2026-12-27
 
 ### Added
@@ -371,7 +378,8 @@ First public release, for the web and the desktop (Tauri v2).
 - The static web version is subject to browser CORS rules and stores manually entered keys
   unencrypted in the browser.
 
-[Unreleased]: https://github.com/HowHaoChih/asterism/compare/v0.3.0-beta.1...HEAD
+[Unreleased]: https://github.com/HowHaoChih/asterism/compare/v0.3.0-beta.2...HEAD
+[0.3.0-beta.2]: https://github.com/HowHaoChih/asterism/compare/v0.3.0-beta.1...v0.3.0-beta.2
 [0.3.0-beta.1]: https://github.com/HowHaoChih/asterism/compare/v0.2.7...v0.3.0-beta.1
 [0.2.7]: https://github.com/HowHaoChih/asterism/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/HowHaoChih/asterism/compare/v0.2.5...v0.2.6
