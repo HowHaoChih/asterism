@@ -55,7 +55,11 @@ The `Build Android APK (arm64)` job of the same workflow builds the phone app fr
 with a `-` in it, such as `v0.3.0-beta.1`, makes a new release a pre-release.
 
 The installed Android package is `dev.asterism.app`. The Android Tauri override in
-`tauri.android.conf.json` matches Gradle's namespace, application ID and Kotlin package.
+`tauri.android.conf.json` matches Gradle's namespace, application ID and Kotlin package. Tauri
+passes the configured SemVer `versionName` to Gradle through `tauri.properties`; Gradle computes
+`versionCode` by calling `apps/desktop/scripts/android-version-code.mjs`. Do not set
+`bundle.android.versionCode` manually. The release workflow uses the same mapping when it checks
+the built APK metadata.
 Desktop installers use the base identifier `dev.asterism.desktop`. Earlier development APKs
 with that package ID install separately and have separate data.
 
@@ -118,13 +122,40 @@ upgrade it can regenerate the template. Review the diff and preserve the changes
   A debug APK also has `ACCESS_LOCAL_NETWORK`, which Tauri adds for its dev server.
 - Only `arm64-v8a` is built.
 
-## Pre-release versions
+## Android version codes and pre-release versions
+
+Android requires each installed update to have a greater `versionCode`. The app derives it from
+the SemVer version in `tauri.conf.json`, while retaining the full version as `versionName`:
+
+```text
+major * 1,000,000 + minor * 10,000 + patch * 100 + stage
+```
+
+The stage is `alpha.N = N` for 1–29, `beta.N = 30 + N` for 1–39,
+`rc.N = 70 + N` for 1–28, and `99` for a stable release. Thus alpha precedes beta, beta precedes
+rc, rc precedes stable, and each supported channel increments in order. The mapped sequence is:
+
+| SemVer | Android `versionCode` |
+| --- | ---: |
+| `0.3.0-beta.1` | 30031 |
+| `0.3.0-beta.2` | 30032 |
+| `0.3.0-beta.3` | 30033 |
+| `0.3.0-rc.1` | 30071 |
+| `0.3.0` | 30099 |
+| `0.3.1` | 30199 |
+
+The mapping accepts major versions through 2099 and minor and patch versions through 99; channel
+sequence limits are listed above. These bounds keep every accepted code positive and below
+Android's `2,100,000,000` limit. Unsupported versions fail the Android build rather than silently
+reusing or overflowing a code. Run `node --test apps/desktop/scripts/android-version-code.test.mjs`
+to check the ordering and boundaries.
 
 - The WiX MSI uses a numeric product version, `0.3.0.1` for beta.1. macOS uses numeric
   bundle versions from `Info.plist`. Both installer filenames retain `0.3.0-beta.1`.
-- Android keeps `versionName=0.3.0-beta.1` and uses `versionCode=2999` so the stable
-  `0.3.0` default code of `3000` is higher. Remove the Android code override, MSI
-  product-version override and macOS plist overrides when preparing the stable release.
+- Android keeps the SemVer version as `versionName`; its derived `versionCode` is greater than
+  the previous hardcoded `2999`, so beta.2 and subsequent builds can update previously installed
+  beta APKs. Keep the Android mapping in place for stable releases. Remove the MSI product-version
+  override and macOS plist overrides when preparing the stable release.
 - Tauri normalizes RPM package metadata to `0.3.0~beta.1`. The Debian package uses
   `0.3.0-beta.1` as its version, which dpkg sorts after `0.3.0`. When the stable
   package ships, Debian users who installed the beta can select the stable version explicitly.

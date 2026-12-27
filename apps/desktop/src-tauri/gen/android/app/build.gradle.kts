@@ -27,8 +27,15 @@ android {
         applicationId = "dev.asterism.app"
         minSdk = 24
         targetSdk = 37
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        versionName = tauriProperties.getProperty("tauri.android.versionName")
+            ?: error("Tauri did not provide tauri.android.versionName")
+        versionCode = providers.exec {
+            commandLine(
+                "node",
+                rootProject.projectDir.resolve("../../../scripts/android-version-code.mjs").absolutePath,
+                versionName,
+            )
+        }.standardOutput.asText.get().trim().toInt()
     }
     signingConfigs {
         if (!releaseKeystorePath.isNullOrEmpty()) {
