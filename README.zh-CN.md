@@ -4,7 +4,7 @@
 
 [![MIT 许可证](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
 
-[下载稳定版 v0.2.7](https://github.com/HowHaoChih/asterism/releases/tag/v0.2.7) · [v0.3.0-beta.1 预发行版说明](CHANGELOG.md#030-beta1---2026-12-27)
+[下载稳定版 v0.2.7](https://github.com/HowHaoChih/asterism/releases/tag/v0.2.7) · [v0.3.0-beta.2 预发行版说明](CHANGELOG.md#030-beta2---2026-12-27)
 
 [English](README.md) · [繁體中文](README.zh-TW.md) · **简体中文** · [日本語](README.ja.md) · [한국어](README.ko.md)
 
