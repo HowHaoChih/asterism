@@ -1,10 +1,13 @@
 import type { HttpPort } from "@asterism/core";
+import type { DiscoveredPrivateSyncGist } from "@asterism/core";
 
 export interface GitHubDeviceLoginActions {
   native: boolean;
   nativeFetch: typeof fetch;
   connect: (token: string, signal: AbortSignal) => Promise<string>;
   disconnect: () => Promise<void>;
+  discoverSyncGists?: (token: string) => Promise<DiscoveredPrivateSyncGist[]>;
+  selectSyncGist?: (id: string) => void;
 }
 
 export function deviceFetch(http: HttpPort): typeof fetch {

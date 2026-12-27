@@ -9,6 +9,7 @@ import {
   requestGitHubDeviceCode,
 } from "@asterism/core";
 import type { GitHubDeviceLoginActions } from "../../adapters/githubDeviceLogin";
+import type { DiscoveredPrivateSyncGist } from "@asterism/core";
 import { openExternalUrl } from "../../adapters/tauri";
 import type { Translator } from "./types";
 
@@ -62,6 +63,8 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [now, setNow] = useState(Date.now);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [discovered, setDiscovered] = useState<DiscoveredPrivateSyncGist[]>([]);
+  const [discoveryNote, setDiscoveryNote] = useState("");
   const attempt = useRef<AbortController | null>(null);
   const connected = connectedLogin !== null;
   const busy = step !== "idle";
@@ -105,6 +108,19 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
       setChallenge(null);
       setStep("connecting");
       await actions.connect(accessToken, controller.signal);
+      if (includeGist) {
+        try {
+          const found = await actions.discoverSyncGists?.(accessToken) ?? [];
+          if (!controller.signal.aborted) {
+            setDiscovered(found.length > 1 ? found : []);
+            if (found.length === 1) setDiscoveryNote(tr("settings.gist.discover.foundOne", {
+              time: found[0].updatedAt ? new Date(found[0].updatedAt).toLocaleString() : "—",
+            }));
+          }
+        } catch {
+          // A failed optional discovery does not turn a successful login into an error.
+        }
+      }
       setNotice(null);
     } catch (error) {
       const code = error instanceof GitHubDeviceFlowError ? error.code : null;
@@ -209,6 +225,19 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
       {!actions.native && !proxy && (
         <p className="m-0 text-[12px] text-[var(--ink-muted)]">{tr("settings.github.oauth.proxyRequired")}</p>
       )}
+      {discoveryNote && <p role="status" className="m-0 break-words text-[12.5px]">{discoveryNote}</p>}
+      {discovered.length > 1 && <div className="min-w-0 space-y-2" data-testid="gist-discovery-candidates">
+        <p className="m-0 text-[12.5px]">{tr("settings.gist.discover.foundMany", { count: discovered.length })}</p>
+        {discovered.map((gist) => <div key={gist.id} className="min-w-0 rounded-lg border border-[var(--divider)] p-3">
+          <p className="m-0 break-words text-[13px]">{gist.description || gist.filename}</p>
+          <p className="m-0 break-all font-mono-code text-[12px] text-[var(--ink-muted)]">{gist.id}</p>
+          <p className="m-0 text-[12px] text-[var(--ink-muted)]">{gist.updatedAt ? new Date(gist.updatedAt).toLocaleString() : "—"}</p>
+          <button type="button" className="btn-secondary mt-2 h-11 min-h-11 max-w-full whitespace-normal" onClick={() => {
+            actions.selectSyncGist?.(gist.id); setDiscovered([]);
+            setDiscoveryNote(tr("settings.gist.discover.foundOne", { time: gist.updatedAt ? new Date(gist.updatedAt).toLocaleString() : "—" }));
+          }}>{tr("settings.gist.discover.choose")}</button>
+        </div>)}
+      </div>}
       <details className="min-w-0 text-[12px] text-[var(--ink-muted)]">
         <summary className="min-h-11 cursor-pointer py-3">{tr("settings.github.oauth.advanced")}</summary>
         <label className="mt-2 block">

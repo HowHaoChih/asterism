@@ -11,6 +11,7 @@ import { GistSyncHealth } from "./GistSyncHealth";
 import type { PreferenceHandlers } from "./preferencesPackAccess";
 import { sectionAnchorId } from "./SettingsNav";
 import type { Translator } from "./types";
+import { GistDiscovery } from "../../components/GistDiscovery";
 
 const GistSyncHost = lazyView(() => import("./GistSyncHost").then((m) => m.GistSyncHost));
 
@@ -130,6 +131,7 @@ export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
             <ArrowsLeftRight size={14} weight="regular" aria-hidden />
             {gistId ? copy.open : copy.setUp}
           </button>
+          <GistDiscovery locale={locale} />
         </div>
         {open && (
           <AppErrorBoundary locale={locale} onClose={close}>

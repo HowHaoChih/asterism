@@ -1,0 +1,58 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { GIST_SYNC_FILENAME, type AsterismState, type GistSyncHttpPort } from "@asterism/core";
+import { GistDiscovery } from "../src/components/GistDiscovery";
+import { registerGistStudio } from "../src/store/gistStudioAccess";
+
+const locale = "en" as const;
+const rows = (ids: string[]) => ids.map((id, index) => ({
+  id, public: false, description: `Gist ${id}`, created_at: "2026-01-01T00:00:00Z",
+  updated_at: `2026-02-0${index + 1}T00:00:00Z`,
+  files: { [GIST_SYNC_FILENAME]: { filename: GIST_SYNC_FILENAME } },
+}));
+
+afterEach(() => { cleanup(); });
+
+function setup(found: object[]) {
+  const state = { config: {} } as AsterismState;
+  let updateState: (previous: AsterismState) => AsterismState = (previous) => previous;
+  const http: GistSyncHttpPort = { request: vi.fn(async () => ({ status: 200, headers: {}, text: JSON.stringify(found) })) };
+  const unregister = registerGistStudio({
+    http, token: "ghp_fixture", hasAuth: true, getState: () => state,
+    setState: (update) => { updateState = typeof update === "function" ? update : () => update; },
+    getGeneration: () => 0, runExclusive: async (_direction, task) => task(0),
+  });
+  return { unregister, http, selected: () => updateState(state) };
+}
+
+describe("private sync Gist discovery UI", () => {
+  it("links one result without pulling or pushing data", async () => {
+    const fixture = setup(rows(["one"]));
+    try {
+      render(<GistDiscovery locale={locale} />);
+      fireEvent.click(screen.getByRole("button", { name: "Find existing sync Gists" }));
+      expect((await screen.findByRole("status")).textContent).toContain("last updated");
+      expect(fixture.selected().config.gistSync?.gistId).toBe("one");
+      expect(fixture.http.request).toHaveBeenCalledTimes(1);
+      expect((fixture.http.request as ReturnType<typeof vi.fn>).mock.calls[0][0]).toMatchObject({
+        url: "https://api.github.com/gists?per_page=100", method: "GET",
+      });
+    } finally { fixture.unregister(); }
+  });
+
+  it("shows multiple results newest first and links only the chosen Gist", async () => {
+    const fixture = setup(rows(["older", "newer"]));
+    try {
+      render(<GistDiscovery locale={locale} />);
+      fireEvent.click(screen.getByRole("button", { name: "Find existing sync Gists" }));
+      await waitFor(() => expect(screen.getAllByRole("button", { name: "Use this Gist" })).toHaveLength(2));
+      const cards = screen.getByRole("list").querySelectorAll("li");
+      expect(cards[0].textContent).toContain("newer");
+      expect(cards[1].textContent).toContain("older");
+      expect(fixture.selected().config.gistSync?.gistId).toBeUndefined();
+      fireEvent.click(screen.getAllByRole("button", { name: "Use this Gist" })[1]);
+      expect(fixture.selected().config.gistSync?.gistId).toBe("older");
+    } finally { fixture.unregister(); }
+  });
+});

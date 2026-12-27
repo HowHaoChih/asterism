@@ -1827,6 +1827,59 @@ export interface GistSyncPullOptions {
   etag?: string;
 }
 
+export interface DiscoveredPrivateSyncGist {
+  id: string;
+  description: string;
+  updatedAt: string;
+  createdAt: string;
+  filename: string;
+}
+
+/** Lists only private Gists containing Asterism's sync file. The endpoint is intentionally fixed. */
+export async function discoverPrivateSyncGists(options: {
+  token: string;
+  fetchImpl?: typeof fetch;
+  signal?: AbortSignal;
+}): Promise<DiscoveredPrivateSyncGist[]> {
+  const token = options.token.trim();
+  if (!token) throw toError(GIST_SYNC_ERROR_CODES.unauthorized, "A GitHub token is required.");
+  const fetcher = options.fetchImpl ?? globalThis.fetch;
+  let response: Response;
+  try {
+    response = await fetcher(`${GIST_SYNC_API_URL}?per_page=100`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+      signal: options.signal,
+    });
+  } catch {
+    throw toError(GIST_SYNC_ERROR_CODES.networkError, "Could not reach GitHub while searching private Gists.");
+  }
+  const body = await response.text().catch(() => "");
+  const headers: Record<string, string> = {};
+  response.headers.forEach((value, key) => { headers[key.toLowerCase()] = value; });
+  const error = httpError(response.status, headers, body, "reading");
+  if (error) throw error;
+  const rows = parseObject(body);
+  if (!Array.isArray(rows)) throw toError(invalidPayload, "GitHub returned an invalid Gist list.", response.status);
+  return rows.flatMap((row): DiscoveredPrivateSyncGist[] => {
+    if (!row || typeof row !== "object") return [];
+    const gist = row as Record<string, unknown>;
+    if (gist.public !== false) return [];
+    const files = gist.files && typeof gist.files === "object" ? gist.files as Record<string, unknown> : {};
+    const file = files[GIST_SYNC_FILENAME];
+    if (!file || typeof file !== "object") return [];
+    const id = asString(gist.id);
+    if (!/^[A-Za-z0-9-]{1,64}$/.test(id)) return [];
+    return [{
+      id,
+      description: asString(gist.description),
+      updatedAt: asString(gist.updated_at),
+      createdAt: asString(gist.created_at),
+      filename: GIST_SYNC_FILENAME,
+    }];
+  }).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+}
+
 export type GistSyncPullResult =
   | { ok: true; payload: GistSyncPayload; etag?: string; version?: string; notModified?: false; error?: never }
   | { ok: true; notModified: true; etag: string; payload?: never; version?: never; error?: never }

@@ -12,6 +12,7 @@ import type { AppConfig, SupportedLocale } from "@asterism/core";
 import type { MessageKey } from "../../i18n";
 import type { GistSyncActionErrorCode, GistSyncActionResult } from "../../store/useStarManager";
 import type { SettingsHealth, Translator } from "./types";
+import { GistDiscovery } from "../../components/GistDiscovery";
 import { SettingsGroup, SettingsRow } from "./controls";
 import { SettingsFold, useFold } from "./SettingsFold";
 
@@ -164,6 +165,11 @@ export function GistSyncSection({
             className="field-input h-8 w-full py-0 font-mono-code placeholder:font-sans"
           />
         </SettingsRow>
+
+        {/** Uses the active OAuth or PAT credential and only sets the selected Gist id. */}
+        <div className="px-4 pb-2">
+          <GistDiscovery locale={locale} />
+        </div>
 
         <div className="px-4 py-2.5">
           <div className="settings-actions">
