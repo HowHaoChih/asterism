@@ -511,6 +511,8 @@ fn setup_desktop(app: &tauri::App) {
     // told apart from the user asking to quit.
     app.manage(tray::AppQuittingState::new());
     tray::init(app.handle());
+    #[cfg(target_os = "macos")]
+    notifications::init_macos();
     shortcut::init(app.handle());
 }
 
@@ -532,9 +534,10 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_plugin_dialog::init());
 
+    // macOS uses UserNotifications directly. Neither plugin has webview grants.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_notification::init());
     let builder = builder
-        // The webview has no plugin grants. The validated Rust commands call these plugins.
-        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .setup(|app| {
             // Tauri panics when this hook returns an error.

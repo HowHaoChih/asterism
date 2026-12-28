@@ -757,9 +757,16 @@ function AppShell() {
     // The demo snapshot carries a made-up sync time.
     app.state.config.mode === "live" ? app.state.config.lastSyncedAt : null,
   );
+  const pendingTraySummary = useRef(Promise.resolve());
   useEffect(() => {
-    if (app.hydrated) void setDesktopTraySummary(newCount, trayStatus);
-  }, [app.hydrated, newCount, trayStatus]);
+    if (!app.hydrated || !isTauriRuntime() || mobilePlatform()) return;
+    // Keep a native write already in flight from overwriting a newer language selection.
+    let current = true;
+    pendingTraySummary.current = pendingTraySummary.current.then(async () => {
+      if (current) await setDesktopTraySummary(newCount, trayStatus, locale);
+    });
+    return () => { current = false; };
+  }, [app.hydrated, newCount, trayStatus, locale]);
 
   // Rust registers no shortcut at launch, so the stored one is set again once per start. Later
   // changes are registered where they are made.

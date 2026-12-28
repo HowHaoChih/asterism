@@ -12,6 +12,7 @@ import {
   type SecretPort,
   type StoragePort,
   type StoredStateEnvelope,
+  type SupportedLocale,
 } from "@asterism/core";
 import { BrowserSecretPort, BrowserStoragePort, isNewer, unwrapStoredState } from "./browser";
 import type { LocalBridgeState, LocalFollowConfig } from "./bridge";
@@ -655,17 +656,18 @@ export async function setDesktopWindowTheme(
 }
 
 /**
- * Sets the tray tooltip from the unread count and an optional status line, which Rust sanitizes
- * and shortens. Outside the desktop shell this does nothing; it never rejects.
+ * Sets the tray tooltip and syncs the native macOS menu with the current app language.
+ * Outside the desktop shell this does nothing; it never rejects.
  */
 export async function setDesktopTraySummary(
   unreadCount: number,
   statusText?: string,
+  locale?: SupportedLocale,
   source?: InvokeSource,
 ): Promise<void> {
   await runShellCommand(
     "desktop_set_tray_summary",
-    { unreadCount: toU32(unreadCount), statusText: statusText ?? null },
+    { unreadCount: toU32(unreadCount), statusText: statusText ?? null, locale: locale ?? null },
     source,
   );
 }
@@ -1076,9 +1078,9 @@ export async function listenDesktopTrayActions(
 }
 
 /**
- * Shows a native notification about new signals. Outside the desktop shell this does nothing.
- * Rust sanitizes and truncates both texts. Resolves to whether the OS accepted it and never
- * rejects, so callers can fire and forget.
+ * Submits a native notification about new signals. Outside the desktop shell this does nothing.
+ * Rust sanitizes and truncates both texts. A true result means the native submission succeeded.
+ * Presentation is controlled by the OS. This function never rejects.
  */
 export async function notifyDesktopSignals(
   title: string,
@@ -1089,7 +1091,8 @@ export async function notifyDesktopSignals(
   try {
     const invoke = await makeInvoker(source)();
     const result = await invoke<boolean | { status: string }>("desktop_notify_signals", { title, body });
-    return result === true || (typeof result === "object" && result?.status === "sent");
+    return result === true || (typeof result === "object" &&
+      (result?.status === "sent" || result?.status === "scheduled"));
   } catch {
     return false;
   }

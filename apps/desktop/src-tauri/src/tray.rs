@@ -1,4 +1,4 @@
-//! Native system tray: unread tooltip, quick navigation menu, left-click show, and
+//! Native system tray: unread tooltip, quick navigation menu, and
 //! close-to-tray behaviour.
 //!
 //! The tray also owns the "close the window" decision. Closing the main window with the
@@ -16,6 +16,10 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow, WindowEvent};
 
 use crate::notifications::clean;
 use crate::window_state::WindowStateKeeper;
+
+#[cfg(any(target_os = "macos", test))]
+#[path = "tray_template.rs"]
+mod tray_template;
 
 const TRAY_ID: &str = "main-tray";
 const MAIN_WINDOW: &str = "main";
@@ -37,6 +41,8 @@ pub const MENU_LIBRARY_ID: &str = "nav_library";
 pub const MENU_PEOPLE_ID: &str = "nav_people";
 pub const MENU_SYNC_ID: &str = "sync_now";
 pub const MENU_QUIT_ID: &str = "quit";
+#[cfg(any(target_os = "macos", test))]
+const MENU_NOTIFICATIONS_ID: &str = "notifications_permission";
 
 /// The menu as `(id, label)` entries, with a separator between groups.
 const MENU_GROUPS: &[&[(&str, &str)]] = &[
@@ -54,10 +60,70 @@ const MENU_GROUPS: &[&[(&str, &str)]] = &[
 /// when it is, otherwise the user would have no way to bring the window back.
 static TRAY_AVAILABLE: AtomicBool = AtomicBool::new(false);
 
-/// The unread count the tooltip currently shows. Held while the tooltip is written so
-/// concurrent commands cannot interleave; never lock it on the main thread, which the
-/// tooltip update waits for.
-static SHOWN_UNREAD: Mutex<Option<u32>> = Mutex::new(None);
+struct TrayDisplay {
+    unread: Option<u32>,
+    #[cfg(target_os = "macos")]
+    menu_locale: &'static str,
+}
+
+// Serialize updates to the tooltip and menu. Never lock this on the main thread,
+// since the native updates wait for that thread.
+static TRAY_DISPLAY: Mutex<TrayDisplay> = Mutex::new(TrayDisplay {
+    unread: None,
+    #[cfg(target_os = "macos")]
+    menu_locale: "en",
+});
+
+#[cfg(any(target_os = "macos", test))]
+fn mac_menu_locale(locale: Option<&str>) -> &'static str {
+    match locale {
+        Some("zh-TW") => "zh-TW",
+        Some("zh-CN") => "zh-CN",
+        Some("ja") => "ja",
+        Some("ko") => "ko",
+        _ => "en",
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn mac_menu_label(locale: &str, id: &str, fallback: &'static str) -> &'static str {
+    match (locale, id) {
+        ("zh-TW", MENU_SHOW_ID) => "顯示 Asterism",
+        ("zh-TW", MENU_QUICK_CAPTURE_ID) => "快速捕捉",
+        ("zh-TW", MENU_EXPLORE_ID) => "探索訊號",
+        ("zh-TW", MENU_LIBRARY_ID) => "我的清單",
+        ("zh-TW", MENU_PEOPLE_ID) => "人物與星圖",
+        ("zh-TW", MENU_SYNC_ID) => "立即同步星標",
+        ("zh-TW", MENU_NOTIFICATIONS_ID) => "允許通知…",
+        ("zh-TW", MENU_QUIT_ID) => "結束 Asterism",
+        ("zh-CN", MENU_SHOW_ID) => "显示 Asterism",
+        ("zh-CN", MENU_QUICK_CAPTURE_ID) => "快速捕捉",
+        ("zh-CN", MENU_EXPLORE_ID) => "探索信号",
+        ("zh-CN", MENU_LIBRARY_ID) => "我的列表",
+        ("zh-CN", MENU_PEOPLE_ID) => "人物与星图",
+        ("zh-CN", MENU_SYNC_ID) => "立即同步星标",
+        ("zh-CN", MENU_NOTIFICATIONS_ID) => "允许通知…",
+        ("zh-CN", MENU_QUIT_ID) => "退出 Asterism",
+        ("ja", MENU_SHOW_ID) => "Asterism を表示",
+        ("ja", MENU_QUICK_CAPTURE_ID) => "クイックキャプチャ",
+        ("ja", MENU_EXPLORE_ID) => "シグナルを探索",
+        ("ja", MENU_LIBRARY_ID) => "マイライブラリ",
+        ("ja", MENU_PEOPLE_ID) => "人物と星図",
+        ("ja", MENU_SYNC_ID) => "スターを今すぐ同期",
+        ("ja", MENU_NOTIFICATIONS_ID) => "通知を許可…",
+        ("ja", MENU_QUIT_ID) => "Asterism を終了",
+        ("ko", MENU_SHOW_ID) => "Asterism 보기",
+        ("ko", MENU_QUICK_CAPTURE_ID) => "빠른 캡처",
+        ("ko", MENU_EXPLORE_ID) => "신호 탐색",
+        ("ko", MENU_LIBRARY_ID) => "내 라이브러리",
+        ("ko", MENU_PEOPLE_ID) => "사람 및 별자리",
+        ("ko", MENU_SYNC_ID) => "지금 스타 동기화",
+        ("ko", MENU_NOTIFICATIONS_ID) => "알림 허용…",
+        ("ko", MENU_QUIT_ID) => "Asterism 종료",
+        (_, MENU_NOTIFICATIONS_ID) => "Allow Notifications…",
+        _ => fallback,
+    }
+}
 
 /// A view the tray can open. Serialized as the view id the web app uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -231,14 +297,14 @@ pub fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Whether a tray icon event brings the window back: a released left click or a left double
-/// click. The right button opens the menu.
-fn opens_main_window(event: &TrayIconEvent) -> bool {
-    matches!(
-        event,
-        TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. }
-            | TrayIconEvent::DoubleClick { button: MouseButton::Left, .. }
-    )
+/// Platforms with a left-click menu restore the window through the Show menu item.
+fn opens_main_window(event: &TrayIconEvent, menu_on_left_click: bool) -> bool {
+    !menu_on_left_click
+        && matches!(
+            event,
+            TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. }
+                | TrayIconEvent::DoubleClick { button: MouseButton::Left, .. }
+        )
 }
 
 /// Writes the current window geometry out before the window is hidden or the app exits.
@@ -327,12 +393,12 @@ pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEven
 /// A no-op when the tray could not be created.
 pub fn set_unread<R: Runtime>(app: &AppHandle<R>, unread: u32) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else { return };
-    let mut shown = SHOWN_UNREAD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if *shown == Some(unread) {
+    let mut shown = TRAY_DISPLAY.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if shown.unread == Some(unread) {
         return;
     }
     match tray.set_tooltip(Some(format_tray_tooltip(unread, None))) {
-        Ok(()) => *shown = Some(unread),
+        Ok(()) => shown.unread = Some(unread),
         Err(e) => {
             crate::log_warning(
                 "tray",
@@ -343,21 +409,35 @@ pub fn set_unread<R: Runtime>(app: &AppHandle<R>, unread: u32) {
     }
 }
 
-/// Sets the tray tooltip to the unread count plus an optional status line. Succeeds without
-/// doing anything when there is no tray.
+/// Sets the tray tooltip and, on macOS, synchronizes the menu with the webview locale.
+/// Succeeds without doing anything when there is no tray.
 #[tauri::command]
 pub async fn desktop_set_tray_summary(
     app: AppHandle,
     unread_count: u32,
     status_text: Option<String>,
+    locale: Option<String>,
 ) -> Result<(), String> {
     let Some(tray) = app.tray_by_id(TRAY_ID) else { return Ok(()) };
-    let mut shown = SHOWN_UNREAD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut shown = TRAY_DISPLAY.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    #[cfg(target_os = "macos")]
+    if let Some(locale) = locale.as_deref() {
+        let locale = mac_menu_locale(Some(locale));
+        if shown.menu_locale != locale {
+            let result = build_menu(&app, locale)
+                .and_then(|menu| tray.set_menu(Some(menu)))
+                .map_err(|e| format!("set tray menu locale failed: {e}"));
+            crate::diagnostics::track("tray", "tray_menu_locale_failed", result)?;
+            shown.menu_locale = locale;
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = locale;
     let result = tray
         .set_tooltip(Some(format_tray_tooltip(unread_count, status_text.as_deref())))
         .map_err(|e| format!("set tray tooltip failed: {e}"));
     crate::diagnostics::track("tray", "tray_tooltip_failed", result)?;
-    *shown = Some(unread_count);
+    shown.unread = Some(unread_count);
     Ok(())
 }
 
@@ -382,40 +462,64 @@ fn tray_library_available() -> bool {
     true
 }
 
-fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+fn build_menu<R: Runtime>(app: &AppHandle<R>, locale: &str) -> tauri::Result<Menu<R>> {
+    #[cfg(not(target_os = "macos"))]
+    let _ = locale;
     let mut menu = MenuBuilder::new(app);
     for (index, group) in MENU_GROUPS.iter().enumerate() {
         if index > 0 {
             menu = menu.separator();
         }
         for (id, label) in *group {
+            #[cfg(target_os = "macos")]
+            let label = mac_menu_label(locale, id, label);
             // A single "&" marks a mnemonic, so a literal one has to be doubled.
             let text = label.replace('&', "&&");
             menu = menu.item(&MenuItem::with_id(app, *id, text, true, None::<&str>)?);
+            #[cfg(target_os = "macos")]
+            if *id == MENU_SYNC_ID {
+                menu = menu.item(&MenuItem::with_id(
+                    app,
+                    MENU_NOTIFICATIONS_ID,
+                    mac_menu_label(locale, MENU_NOTIFICATIONS_ID, ""),
+                    true,
+                    None::<&str>,
+                )?);
+            }
         }
     }
     menu.build()
 }
 
 fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    let menu = build_menu(app)?;
-    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
+    let menu = build_menu(app, "en")?;
+    let menu_on_left_click = cfg!(target_os = "macos");
+    let builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip(STARTUP_TOOLTIP)
         .menu(&menu)
-        .show_menu_on_left_click(false)
+        .show_menu_on_left_click(menu_on_left_click)
         .on_menu_event(|app, event| {
+            #[cfg(target_os = "macos")]
+            if event.id().as_ref() == MENU_NOTIFICATIONS_ID {
+                crate::notifications::request_macos_permission();
+                return;
+            }
             if let Some(action) = resolve_tray_action(event.id().as_ref()) {
                 run_tray_action(app, action);
             }
         })
-        .on_tray_icon_event(|tray, event| {
-            if opens_main_window(&event) {
+        .on_tray_icon_event(move |tray, event| {
+            if opens_main_window(&event, menu_on_left_click) {
                 show_main_window(tray.app_handle());
             }
         });
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
-    }
+    #[cfg(target_os = "macos")]
+    let builder = builder.icon(tray_template::icon()).icon_as_template(true);
+    #[cfg(not(target_os = "macos"))]
+    let builder = match app.default_window_icon() {
+        Some(icon) => builder.icon(icon.clone()),
+        None => builder,
+    };
     builder.build(app)?;
     Ok(())
 }
@@ -640,22 +744,31 @@ mod tests {
 
     #[test]
     fn a_left_click_opens_the_window_once_on_release() {
-        assert!(opens_main_window(&click(MouseButton::Left, MouseButtonState::Up)));
-        assert!(!opens_main_window(&click(MouseButton::Left, MouseButtonState::Down)));
-        assert!(opens_main_window(&double_click(MouseButton::Left)));
+        assert!(opens_main_window(&click(MouseButton::Left, MouseButtonState::Up), false));
+        assert!(!opens_main_window(&click(MouseButton::Left, MouseButtonState::Down), false));
+        assert!(opens_main_window(&double_click(MouseButton::Left), false));
+    }
+
+    #[test]
+    fn a_left_click_menu_does_not_also_restore_the_window() {
+        assert!(!opens_main_window(&click(MouseButton::Left, MouseButtonState::Up), true));
+        assert!(!opens_main_window(&double_click(MouseButton::Left), true));
     }
 
     #[test]
     fn other_buttons_and_hovering_do_not_open_the_window() {
         for button in [MouseButton::Right, MouseButton::Middle] {
-            assert!(!opens_main_window(&click(button, MouseButtonState::Up)));
-            assert!(!opens_main_window(&double_click(button)));
+            assert!(!opens_main_window(&click(button, MouseButtonState::Up), false));
+            assert!(!opens_main_window(&double_click(button), false));
         }
-        assert!(!opens_main_window(&TrayIconEvent::Enter {
-            id: TRAY_ID.into(),
-            position: Default::default(),
-            rect: Default::default(),
-        }));
+        assert!(!opens_main_window(
+            &TrayIconEvent::Enter {
+                id: TRAY_ID.into(),
+                position: Default::default(),
+                rect: Default::default(),
+            },
+            false
+        ));
     }
 
     #[test]
@@ -671,6 +784,29 @@ mod tests {
             &[("quit", "Quit Asterism")],
         ];
         assert_eq!(MENU_GROUPS, expected);
+    }
+
+    #[test]
+    fn mac_menu_covers_all_five_locales_without_changing_action_ids() {
+        for (locale, show) in [
+            ("en", "Show Asterism"),
+            ("zh-TW", "顯示 Asterism"),
+            ("zh-CN", "显示 Asterism"),
+            ("ja", "Asterism を表示"),
+            ("ko", "Asterism 보기"),
+        ] {
+            assert_eq!(mac_menu_locale(Some(locale)), locale);
+            assert_eq!(mac_menu_label(locale, MENU_SHOW_ID, "Show Asterism"), show);
+            for &(id, english) in MENU_GROUPS.iter().copied().flatten() {
+                let label = mac_menu_label(locale, id, english);
+                assert_eq!(label == english, locale == "en", "{locale}: {id}");
+                assert!(resolve_tray_action(id).is_some());
+            }
+            assert!(!mac_menu_label(locale, MENU_NOTIFICATIONS_ID, "").is_empty());
+        }
+        for locale in [None, Some(""), Some("fr")] {
+            assert_eq!(mac_menu_locale(locale), "en");
+        }
     }
 
     #[test]
