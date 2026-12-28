@@ -79,7 +79,12 @@ const pinned = (page: Page) =>
       main: main.top,
       header: box(".library-chrome").bottom,
       bar: { top: box(".library-bar").top, bottom: box(".library-bar").bottom },
-      filters: { top: box(".library-filters").top, bottom: box(".library-filters").bottom },
+      // The same test id on both layouts: a row of its own, or the chips on a phone's toolbar.
+      filters: {
+        top: box('[data-testid="library-filters"]').top,
+        bottom: box('[data-testid="library-filters"]').bottom,
+        height: box('[data-testid="library-filters"]').height,
+      },
       search: box(".library-search").top,
       title: box(".library-header-row h1").bottom,
     };
@@ -139,6 +144,7 @@ for (const device of [
       const now = await pinned(page);
       expect(now.search).toBeGreaterThanOrEqual(now.main);
       expect(Math.abs(now.bar.top - now.header)).toBeLessThanOrEqual(0.5);
+      expect(now.filters.height).toBeGreaterThan(0);
       if (device.touch) {
         // A phone shows the chips inside the toolbar line.
         expect(now.filters.top).toBeGreaterThanOrEqual(now.bar.top - 0.5);
@@ -148,6 +154,7 @@ for (const device of [
           .getByRole("button")
           .first()
           .click({ trial: true });
+        await expect(page.locator('.library-bar [data-testid="library-filters"]')).toBeInViewport();
       } else {
         expect(Math.abs(now.filters.top - now.bar.bottom)).toBeLessThanOrEqual(0.5);
       }
