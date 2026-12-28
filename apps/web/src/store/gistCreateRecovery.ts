@@ -7,27 +7,53 @@ export const GIST_CREATE_PENDING_KEY = "asterism:gist-create-pending";
 export const GIST_CREATE_UNKNOWN = "gist_sync.create_unknown" as const;
 export const GIST_REVIEW_REQUIRED = "gist_sync.review_required" as const;
 
+type UnknownAttempt = { id: string; session: AbortSignal; isCurrent: () => boolean };
+let unknownAttempt: UnknownAttempt | undefined;
 let inFlight = false;
-const emptySearches = new WeakMap<AbortSignal, () => boolean>();
+let searchRevision = 0;
+let authorizationRevision = 0;
+let retry: { attempt: UnknownAttempt; isCurrent: () => boolean } | undefined;
+
 const blocked = {
   ok: false,
   error: { code: GIST_CREATE_UNKNOWN, message: "Search for the private Gist before creating another one." },
 } as const;
 
-export const gistCreateInFlight = () => inFlight;
+const pendingMarker = (id: string) => "pending:" + id;
+const unknownMarker = (id: string) => "unknown:" + id;
 
 export function rememberUncertainGistCreate(): void {
-  try { localStorage.setItem(GIST_CREATE_PENDING_KEY, "pending"); }
-  catch { /* Starting a POST requires writable storage. */ }
+  try {
+    if (!localStorage.getItem(GIST_CREATE_PENDING_KEY)) {
+      localStorage.setItem(GIST_CREATE_PENDING_KEY, "legacy");
+    }
+  } catch { /* Starting a POST requires writable storage. */ }
 }
 
-export function clearGistCreateRetry(signal: AbortSignal | undefined): void {
-  if (signal) emptySearches.delete(signal);
+export function invalidateGistCreateRetry(): void {
+  retry = undefined;
+  unknownAttempt = undefined;
+  searchRevision++;
+  authorizationRevision++;
 }
 
-/** An empty, complete search permits a deliberate retry in this credential session. */
-export function noteEmptyGistSearch(signal: AbortSignal | undefined, isCurrent: () => boolean): void {
-  if (signal && isCurrent() && !inFlight) emptySearches.set(signal, isCurrent);
+/** Capture an already-unknown attempt before issuing the first GET. */
+export function beginGistRecoverySearch(session: AbortSignal | undefined, isCurrent: () => boolean): () => void {
+  retry = undefined;
+  const revision = ++searchRevision;
+  const attempt = unknownAttempt;
+  if (!attempt || inFlight || attempt.session !== session || !attempt.isCurrent()) return () => {};
+  try {
+    if (localStorage.getItem(GIST_CREATE_PENDING_KEY) !== unknownMarker(attempt.id)) return () => {};
+  } catch {
+    return () => {};
+  }
+  return () => {
+    if (searchRevision === revision && unknownAttempt === attempt && !inFlight &&
+      !session?.aborted && isCurrent() && attempt.isCurrent()) {
+      retry = { attempt, isCurrent };
+    }
+  };
 }
 
 export async function createPrivateGist(
@@ -37,40 +63,61 @@ export async function createPrivateGist(
   session?: AbortSignal,
   isCurrent: () => boolean = () => true,
 ): Promise<GistSyncPushResult | typeof blocked> {
-  if (inFlight || session?.aborted) return blocked;
+  if (inFlight || session?.aborted || !isCurrent()) return blocked;
   let previous: string | null;
+  let id: string;
   try {
     previous = localStorage.getItem(GIST_CREATE_PENDING_KEY);
+    if (previous && (!retry || retry.attempt.session !== session ||
+      previous !== unknownMarker(retry.attempt.id) || !retry.isCurrent() || !retry.attempt.isCurrent())) return blocked;
+    id = crypto.randomUUID();
   } catch {
     return blocked;
   }
-  if (previous && (!session || !emptySearches.get(session)?.())) return blocked;
+  const priorAttempt = retry?.attempt;
+  // Consume consent at entry. The next scan must follow the outcome of this new ID.
+  invalidateGistCreateRetry();
+  const authorization = authorizationRevision;
   inFlight = true;
   let attempted = false;
   try {
     const result = await pushToPrivateGist({
       async request(request) {
-        // Write before dispatch so a crash or reload during POST cannot silently repeat it.
-        localStorage.setItem(GIST_CREATE_PENDING_KEY, "pending");
+        if (localStorage.getItem(GIST_CREATE_PENDING_KEY) !== previous || !isCurrent()) {
+          throw new Error("The Gist create attempt was superseded.");
+        }
+        // Keep only this non-secret ID and its phase across reloads.
+        localStorage.setItem(GIST_CREATE_PENDING_KEY, pendingMarker(id));
         attempted = true;
-        clearGistCreateRetry(session);
         return http.request(request);
       },
     }, payload, { token });
     if (!attempted) {
+      if (authorization === authorizationRevision && priorAttempt?.isCurrent()) unknownAttempt = priorAttempt;
       return result.error?.code === GIST_SYNC_ERROR_CODES.networkError ? blocked : result;
     }
+
     const status = result.error?.status;
     const refused = status !== undefined && [400, 401, 403, 404, 405, 413, 422, 429].includes(status);
-    if ((result.ok || refused) && !session?.aborted && isCurrent()) {
-      // An older unresolved create may belong to another account. Only a fresh search in
-      // the current session authorizes a retry, even after another account writes a Gist.
-      try {
-        if (!previous) localStorage.removeItem(GIST_CREATE_PENDING_KEY);
-      } catch {
-        // Keep the conservative barrier if local storage cannot be changed.
+    const current = !session?.aborted && isCurrent();
+    try {
+      if (localStorage.getItem(GIST_CREATE_PENDING_KEY) !== pendingMarker(id)) return blocked;
+      if ((result.ok || refused) && current) {
+        if (refused && previous && priorAttempt) {
+          // The earlier request is still uncertain. Require another search for it.
+          localStorage.setItem(GIST_CREATE_PENDING_KEY, previous);
+          if (authorization === authorizationRevision) unknownAttempt = priorAttempt;
+        } else {
+          localStorage.removeItem(GIST_CREATE_PENDING_KEY);
+        }
+        return result;
       }
-      return result;
+      localStorage.setItem(GIST_CREATE_PENDING_KEY, unknownMarker(id));
+      // A newer search may have started during POST. It cannot authorize recovery,
+      // but it also must not prevent a fresh search after this outcome.
+      if (session && current && authorization === authorizationRevision) unknownAttempt = { id, session, isCurrent };
+    } catch {
+      // A storage failure leaves the durable pending marker in place.
     }
     return blocked;
   } finally {

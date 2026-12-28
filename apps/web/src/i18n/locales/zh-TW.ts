@@ -486,7 +486,7 @@ export const MESSAGES_ZH_TW = {
   "settings.gist.error.busy": "另一項同步仍在進行，完成後再試。",
   "settings.gist.error.superseded": "同步期間本機資料已重置或被取代，結果已捨棄，請再試一次。",
   "settings.gist.error.reviewRequired": "Gist 同步需要重新確認。請預覽目前的 Gist 並確認差異。本機資料仍保留。",
-  "settings.gist.error.createUnknown": "GitHub 可能已建立 Gist。請先搜尋既有同步 Gist，完整搜尋確認沒有結果後，才可再次選擇建立。",
+  "settings.gist.error.createUnknown": "GitHub 可能已建立 Gist。請先搜尋既有同步 Gist。只有在原登入工作階段完成完整搜尋且沒有結果時，才能再次建立。",
   "settings.gist.error.discoveryFailed": "未能完成 Gist 搜尋。請檢查連線後再試。",
   "settings.gist.error.unknown": "同步失敗，沒有變更任何資料。請再試一次；若持續失敗，請檢查網路連線與 Token 的 Gist 權限。",
 

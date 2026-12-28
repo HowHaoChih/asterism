@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { GithubLogo } from "@phosphor-icons/react";
 import {
   GITHUB_DEVICE_CODE_URL,
@@ -9,6 +9,7 @@ import {
   requestGitHubDeviceCode,
 } from "@asterism/core";
 import type { GitHubDeviceLoginActions } from "../../adapters/githubDeviceLogin";
+import { getGistDiscoveryRevision, subscribeGistStudio } from "../../store/gistStudioAccess";
 import type { DiscoveredPrivateSyncGist } from "@asterism/core";
 import { openExternalUrl } from "../../adapters/tauri";
 import type { Translator } from "./types";
@@ -64,6 +65,8 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
   const [now, setNow] = useState(Date.now);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [discovered, setDiscovered] = useState<DiscoveredPrivateSyncGist[]>([]);
+  useSyncExternalStore(subscribeGistStudio, getGistDiscoveryRevision, () => 0);
+  const candidates = actions.canSelectSyncGist?.() === false ? [] : discovered;
   const [discoveryNote, setDiscoveryNote] = useState("");
   const attempt = useRef<AbortController | null>(null);
   const connected = connectedLogin !== null;
@@ -236,9 +239,9 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
         <p className="m-0 text-[12px] text-[var(--ink-muted)]">{tr("settings.github.oauth.proxyRequired")}</p>
       )}
       {discoveryNote && <p role="status" className="m-0 break-words text-[12.5px]">{discoveryNote}</p>}
-      {discovered.length > 1 && <div className="min-w-0 space-y-2" data-testid="gist-discovery-candidates">
-        <p className="m-0 text-[12.5px]">{tr("settings.gist.discover.foundMany", { count: discovered.length })}</p>
-        {discovered.map((gist) => <div key={gist.id} className="min-w-0 rounded-lg border border-[var(--divider)] p-3">
+      {candidates.length > 1 && <div className="min-w-0 space-y-2" data-testid="gist-discovery-candidates">
+        <p className="m-0 text-[12.5px]">{tr("settings.gist.discover.foundMany", { count: candidates.length })}</p>
+        {candidates.map((gist) => <div key={gist.id} className="min-w-0 rounded-lg border border-[var(--divider)] p-3">
           <p className="m-0 break-words text-[13px]">{gist.description || gist.filename}</p>
           <p className="m-0 break-all font-mono-code text-[12px] text-[var(--ink-muted)]">{gist.id}</p>
           <p className="m-0 text-[12px] text-[var(--ink-muted)]">{gist.updatedAt ? new Date(gist.updatedAt).toLocaleString() : "—"}</p>

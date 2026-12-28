@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import {
   buildHeuristicBrief,
@@ -176,7 +177,7 @@ import { setSyncBudgetSource } from "./syncBudgetSource";
 import { useStarManager } from "./useStarManager";
 import { gistAutoPending, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
 import { createGithubCredentialStore } from "./githubCredentialStore";
-import { discoverSyncGists, type GistDiscoveryResult } from "./gistStudioAccess";
+import { discoverSyncGists, getGistStudioAccess, type GistDiscoveryResult } from "./gistStudioAccess";
 import { rememberUncertainGistCreate } from "./gistCreateRecovery";
 import { clearGistSyncJournal, readGistSyncJournal } from "./gistSyncJournal";
 import { requireGistReview, removeLegacyGistPushes, withoutGist } from "./gistSyncMeta";
@@ -494,7 +495,6 @@ export function useAsterism() {
     allowInjected: false,
   }));
   const liveGistCredentialRef = useRef(gistCredential);
-  const deviceGistReplacesLinkRef = useRef(false);
   const deviceGistChoicesRef = useRef<GistDiscoveryResult | null>(null);
   const [llmApiKey, setLlmApiKeyState] = useState("");
   const [localBridge, setLocalBridge] = useState<LocalBridgeState>(INITIAL_LOCAL_BRIDGE_STATE);
@@ -988,10 +988,9 @@ export function useAsterism() {
         rememberGistAutoHistoryReview();
         if (unlink) clearGistSyncJournal();
       }
-      deviceGistReplacesLinkRef.current = Boolean(login && unlink);
       liveGithubTokenRef.current = token;
       setGithubTokenState(token);
-      setStateNow((prev) => {
+      flushSync(() => setStateNow((prev) => {
         const next = unlink ? withoutGist(prev)
           : (changed || login) ? requireGistReview(removeLegacyGistPushes(prev)) : prev;
         if (!login) return next;
@@ -999,7 +998,7 @@ export function useAsterism() {
           ...next,
           config: { ...next.config, mode: "live", me: login },
         };
-      });
+      }));
     },
     [bumpGeneration, setStateNow],
   );
@@ -1074,17 +1073,18 @@ export function useAsterism() {
     const epoch = generationRef.current;
     const selectedToken = token.trim();
     if (!selectedToken || liveGithubTokenRef.current !== selectedToken) return [];
-    const replacingLink = deviceGistReplacesLinkRef.current;
-    deviceGistReplacesLinkRef.current = false;
     deviceGistChoicesRef.current = null;
     const result = await discoverSyncGists({
       http, token: selectedToken, signal: session.controller.signal,
       getGeneration: () => generationRef.current,
+      getLinkGeneration: () => getGistStudioAccess()?.getLinkGeneration?.() ?? 0,
       getState: () => stateRef.current,
       setState: setStateNow,
-    }, { onlyUnlinked: true, replacingLink });
+    }, { onlyUnlinked: true });
     if (generationRef.current !== epoch || session !== liveGistCredentialRef.current) return [];
-    if (result.gists.length === 1) result.select(result.gists[0].id);
+    if (result.gists.length === 1 && !result.select(result.gists[0].id)) {
+      throw { code: "gist_sync.superseded" };
+    }
     if (result.gists.length > 1) deviceGistChoicesRef.current = result;
     return result.gists;
   };
@@ -2631,6 +2631,7 @@ export function useAsterism() {
       connect: connectGitHubDevice,
       disconnect: () => setGithubToken("", true),
       discoverSyncGists: discoverDeviceSyncGists,
+      canSelectSyncGist: () => deviceGistChoicesRef.current?.isCurrent() ?? false,
       selectSyncGist: selectDeviceSyncGist,
     },
     llmApiKey,

@@ -480,7 +480,7 @@ export const MESSAGES_KO: MessageDict = {
   "settings.gist.error.busy": "다른 동기화가 진행 중입니다. 끝난 뒤 다시 시도하세요.",
   "settings.gist.error.superseded": "동기화 중 로컬 데이터가 초기화되거나 교체되어 결과를 버렸습니다. 다시 시도하세요.",
   "settings.gist.error.reviewRequired": "Gist 동기화를 다시 검토해야 합니다. 현재 Gist를 미리 보고 변경 사항을 확인하세요. 기기 데이터는 그대로 있습니다.",
-  "settings.gist.error.createUnknown": "GitHub에서 Gist를 만들었을 수 있습니다. 먼저 기존 동기화 Gist를 검색하세요. 검색이 완료되어 결과가 없으면 다시 만들기를 선택할 수 있습니다.",
+  "settings.gist.error.createUnknown": "GitHub에서 Gist를 만들었을 수 있습니다. 기존 동기화 Gist를 검색하세요. 처음 로그인한 세션에서 검색을 완료하고 결과가 없을 때만 다시 만들 수 있습니다.",
   "settings.gist.error.discoveryFailed": "Gist 검색을 완료하지 못했습니다. 연결을 확인하고 다시 시도하세요.",
   "settings.gist.error.unknown": "동기화에 실패했고 아무것도 바뀌지 않았습니다. 다시 시도하세요. 계속 실패하면 연결과 토큰의 Gist 권한을 확인하세요.",
 

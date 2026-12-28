@@ -15,6 +15,7 @@ import {
 import { BrowserSecretPort, SECRET_PREFIX } from "../src/adapters/browser";
 import { TauriHttpPort, TauriSecretPort, type TauriInvoke } from "../src/adapters/tauri";
 import { createGithubCredentialStore } from "../src/store/githubCredentialStore";
+import { GIST_CREATE_PENDING_KEY } from "../src/store/gistCreateRecovery";
 import { createGist, previewGist, syncGist } from "../src/store/gistStudio";
 import { discoverSyncGists } from "../src/store/gistStudioAccess";
 import { migrateAndNormalizeState } from "../src/store/stateMigrations";
@@ -110,6 +111,12 @@ const open = async () => {
 };
 type App = Awaited<ReturnType<typeof open>>;
 const gistCalls = () => requests.filter(({ req }) => req.url.startsWith(GISTS));
+const posts = () => gistCalls().filter(({ req }) => req.method === "POST");
+const deferredResponse = () => {
+  let release!: (response: HttpResponse) => void;
+  const response = new Promise<HttpResponse>((resolve) => { release = resolve; });
+  return { response, release };
+};
 const signIn = async (app: App, token: string) =>
   act(async () => { await app.result.current.githubDeviceLogin.connect(token, new AbortController().signal); });
 
@@ -456,6 +463,190 @@ describe("GitHub device login and Gist transport", () => {
     expect(gistCalls().filter(({ req }) => req.method === "POST")).toHaveLength(1);
     await act(async () => { expect(await createGist()).toMatchObject({ ok: true, gistId: GIST }); });
     expect(gistCalls().filter(({ req }) => req.method === "POST")).toHaveLength(2);
+  });
+
+  it("does not let an earlier empty list authorize a retry after the POST response was lost", async () => {
+    await open();
+    const oldList = deferredResponse();
+    const lostPost = deferredResponse();
+    override = (req) => req.url === LIST ? oldList.response : req.method === "POST" ? lostPost.response : undefined;
+    const oldSearch = discoverSyncGists();
+    await waitFor(() => expect(gistCalls().map(({ req }) => req.method)).toEqual(["GET"]));
+    let first!: ReturnType<typeof createGist>;
+    act(() => { first = createGist(); });
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const pending = localStorage.getItem(GIST_CREATE_PENDING_KEY);
+    expect(pending).toMatch(/^pending:[a-f0-9-]+$/);
+    await act(async () => {
+      lostPost.release(reply(500));
+      expect(await first).toMatchObject({ code: "gist_sync.create_unknown" });
+    });
+    expect(localStorage.getItem(GIST_CREATE_PENDING_KEY)).toBe(pending?.replace("pending:", "unknown:"));
+    oldList.release(reply(200, []));
+    expect((await oldSearch).gists).toEqual([]);
+    await expect(createGist()).resolves.toMatchObject({ code: "gist_sync.create_unknown" });
+    expect(posts()).toHaveLength(1);
+
+    const newPost = deferredResponse();
+    override = (req) => req.method === "POST" ? newPost.response : undefined;
+    await discoverSyncGists();
+    expect(posts()).toHaveLength(1);
+    let second!: ReturnType<typeof createGist>;
+    act(() => { second = createGist(); });
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(localStorage.getItem(GIST_CREATE_PENDING_KEY)).not.toBe(pending);
+    await expect(createGist()).resolves.toMatchObject({ code: "gist_sync.busy" });
+    await act(async () => {
+      newPost.release(reply(201, row()));
+      expect(await second).toMatchObject({ ok: true });
+    });
+    expect(posts()).toHaveLength(2);
+  });
+
+  it("rejects a late empty list from a previous attempt and a partial paginated search", async () => {
+    await open();
+    const oldList = deferredResponse();
+    override = (req) => req.method === "POST" ? reply(500) : req.url === LIST ? oldList.response : undefined;
+    await act(async () => { expect(await createGist()).toMatchObject({ code: "gist_sync.create_unknown" }); });
+    const previous = localStorage.getItem(GIST_CREATE_PENDING_KEY);
+    const delayed = discoverSyncGists();
+    await waitFor(() => expect(gistCalls().map(({ req }) => req.method)).toEqual(["POST", "GET"]));
+    override = (req) => req.method === "POST" ? reply(500) : undefined;
+    expect((await discoverSyncGists()).gists).toEqual([]);
+    await act(async () => { expect(await createGist()).toMatchObject({ code: "gist_sync.create_unknown" }); });
+    expect(localStorage.getItem(GIST_CREATE_PENDING_KEY)).not.toBe(previous);
+    oldList.release(reply(200, []));
+    await delayed;
+    await expect(createGist()).resolves.toMatchObject({ code: "gist_sync.create_unknown" });
+
+    override = (req) => req.url === LIST ? reply(200, [], continuation)
+      : req.url === LIST + "&page=2" ? reply(403, {}, { "x-ratelimit-remaining": "0" }) : undefined;
+    await expect(discoverSyncGists()).rejects.toMatchObject({ code: "gist_sync.rate_limit" });
+    await expect(createGist()).resolves.toMatchObject({ code: "gist_sync.create_unknown" });
+    expect(posts()).toHaveLength(2);
+  });
+
+  it.each(["switch", "restart", "legacy"] as const)("an empty search cannot reauthorize an unbound attempt after %s", async (transition) => {
+    let app = await open();
+    if (transition === "legacy") {
+      localStorage.setItem(GIST_CREATE_PENDING_KEY, "pending");
+    } else {
+      await signIn(app, OAUTH_A);
+      override = (req) => req.method === "POST" ? reply(500) : undefined;
+      await act(async () => { expect(await createGist()).toMatchObject({ code: "gist_sync.create_unknown" }); });
+      expect((await discoverSyncGists()).gists).toEqual([]);
+      if (transition === "switch") await signIn(app, OAUTH_B);
+      else {
+        app.unmount();
+        app = await open();
+      }
+      override = () => undefined;
+    }
+    expect((await discoverSyncGists()).gists).toEqual([]);
+    await expect(createGist()).resolves.toMatchObject({ code: "gist_sync.create_unknown" });
+    expect(posts()).toHaveLength(transition === "legacy" ? 0 : 1);
+  });
+
+  it("revokes current list authorization in both entries and stops an accepted preview from writing", async () => {
+    const app = await open();
+    await signIn(app, OAUTH_A);
+    override = (req) => req.url === LIST ? reply(200, [row(GIST), row(OTHER_GIST)]) : undefined;
+    const device = app.result.current.githubDeviceLogin;
+    expect(await device.discoverSyncGists?.(OAUTH_A)).toHaveLength(2);
+    const manual = await discoverSyncGists();
+    const preview = await previewGist(GIST);
+    if (!("gistId" in preview)) throw new Error("Fixture preview failed.");
+    override = (req) => req.url === LIST ? reply(401) : undefined;
+    await act(async () => {
+      await expect(discoverSyncGists()).rejects.toMatchObject({ code: "gist_sync.unauthorized", status: 401 });
+    });
+    expect(device.canSelectSyncGist?.()).toBe(false);
+    expect(device.selectSyncGist?.(GIST)).toBe(false);
+    expect(manual.isCurrent()).toBe(false);
+    expect(manual.select(GIST)).toBe(false);
+    expect(app.result.current.state.config.gistSync).toBeUndefined();
+    await expect(syncGist({ preview, mode: "push", acknowledged: true })).resolves.toMatchObject({ code: "gist_sync.superseded" });
+    expect(gistCalls().every(({ req }) => req.method === "GET")).toBe(true);
+  });
+
+  it("keeps a verified link on a rate limit and drops permission on a real list 401", async () => {
+    storedState.config.gistSync = { gistId: GIST, writeVerified: true, etag: '"verified"' };
+    storedState.config.autoGistSync = true;
+    const app = await open();
+    const gate = deferredResponse();
+    override = (req) => req.url === LIST ? reply(403, {}, { "x-ratelimit-remaining": "0" }) : gate.response;
+    await expect(discoverSyncGists()).rejects.toMatchObject({ code: "gist_sync.rate_limit" });
+    expect(app.result.current.state.config.gistSync?.writeVerified).toBe(true);
+    expect(app.result.current.state.config.autoGistSync).toBe(true);
+
+    let old!: ReturnType<App["result"]["current"]["pushGistSync"]>;
+    act(() => { old = app.result.current.pushGistSync(); });
+    await waitFor(() => expect(gistCalls()).toHaveLength(2));
+    const refusedLookup = deferredResponse();
+    override = (req) => req.url === LIST ? refusedLookup.response : undefined;
+    const listing = discoverSyncGists().catch((error) => error);
+    await waitFor(() => expect(gistCalls()).toHaveLength(3));
+    act(() => app.result.current.updateConfig((cfg) => ({
+      ...cfg, gistSync: { ...cfg.gistSync, etag: '"new-validator"' },
+    })));
+    await act(async () => {
+      refusedLookup.release(reply(401));
+      expect(await listing).toMatchObject({ status: 401 });
+      gate.release(reply(200, row()));
+      expect(await old).toMatchObject({ code: "gist_sync.superseded" });
+    });
+    expect(app.result.current.state.config.gistSync).toMatchObject({
+      gistId: GIST, writeVerified: false, etag: undefined, reviewRequired: true,
+    });
+    expect(app.result.current.state.config.autoGistSync).toBe(false);
+    expect(gistCalls().every(({ req }) => req.method === "GET")).toBe(true);
+  });
+
+  it.each(["account", "link"])("a late list 401 cannot revoke the new %s", async (changed) => {
+    const app = await open();
+    await signIn(app, OAUTH_A);
+    const gate = deferredResponse();
+    override = (req) => req.url === LIST ? gate.response : undefined;
+    const stale = discoverSyncGists().catch((err) => err);
+    await waitFor(() => expect(gistCalls()).toHaveLength(1));
+    override = () => undefined;
+    if (changed === "account") {
+      await signIn(app, OAUTH_B);
+      await act(async () => { expect(await createGist()).toMatchObject({ ok: true }); });
+    } else {
+      act(() => app.result.current.updateConfig((cfg) => ({ ...cfg, gistSync: { gistId: OTHER_GIST } })));
+      const preview = await previewGist(OTHER_GIST);
+      if (!("gistId" in preview)) throw new Error("Fixture preview failed.");
+      await act(async () => {
+        expect(await syncGist({ preview, mode: "push", acknowledged: true })).toMatchObject({ ok: true });
+      });
+    }
+    act(() => app.result.current.updateConfig((cfg) => ({ ...cfg, autoGistSync: true })));
+    const before = app.result.current.state.config.gistSync;
+    const count = gistCalls().length;
+    await act(async () => {
+      gate.release(reply(401));
+      expect(await stale).toMatchObject({ code: "gist_sync.superseded" });
+    });
+    expect(app.result.current.state.config.gistSync).toBe(before);
+    expect(app.result.current.state.config.gistSync?.writeVerified).toBe(true);
+    expect(app.result.current.state.config.autoGistSync).toBe(true);
+    expect(gistCalls()).toHaveLength(count);
+  });
+
+  it("discards a lone device-login match when another link is selected during lookup", async () => {
+    const app = await open();
+    await signIn(app, OAUTH_A);
+    const gate = deferredResponse();
+    override = (req) => req.url === LIST ? gate.response : undefined;
+    const device = app.result.current.githubDeviceLogin;
+    const lookup = device.discoverSyncGists?.(OAUTH_A).catch((error) => error);
+    await waitFor(() => expect(gistCalls()).toHaveLength(1));
+    act(() => app.result.current.updateConfig((cfg) => ({ ...cfg, gistSync: { gistId: OTHER_GIST } })));
+    gate.release(reply(200, [row(GIST)]));
+    expect(await lookup).toMatchObject({ code: "gist_sync.superseded" });
+    expect(app.result.current.state.config.gistSync?.gistId).toBe(OTHER_GIST);
+    expect(gistCalls().map(({ req }) => req.method)).toEqual(["GET"]);
   });
 
   it("keeps browser OAuth in memory and blocks injected auth on reload", async () => {

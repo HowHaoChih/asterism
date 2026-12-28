@@ -60,7 +60,7 @@ import {
 } from "./bookmarkImport";
 import { isDemoSession } from "./demoCleanup";
 import { applyQuickCapture, blankRepo, isBlankRepo, type QuickCaptureInput } from "./quickCapture";
-import { invalidateGistDiscovery, registerGistStudio } from "./gistStudioAccess";
+import { getGistAuthorizationRevision, registerGistStudio, revokeGistWrite } from "./gistStudioAccess";
 import { createPrivateGist, GIST_CREATE_UNKNOWN, GIST_REVIEW_REQUIRED } from "./gistCreateRecovery";
 import { forgetOtherGist, recordRemovedRow, rememberGistContent, removeLegacyGistPushes, requireGistReview } from "./gistSyncMeta";
 import {
@@ -776,7 +776,10 @@ export function useStarManager(deps: StarManagerDeps) {
         const now = new Date().toISOString();
         const initialLink = stateRef.current.config.gistSync;
         const storedId = initialLink?.gistId;
+        const authorization = getGistAuthorizationRevision();
+        const linkGeneration = gistLinkRef.current.generation;
         const current = () => !gistCredentialSignal?.aborted && generationRef.current === epoch &&
+          getGistAuthorizationRevision() === authorization && gistLinkRef.current.generation === linkGeneration &&
           stateRef.current.config.gistSync === initialLink;
         if (initialLink?.reviewRequired) {
           return { ok: false, code: GIST_REVIEW_REQUIRED, message: "Preview and confirm the current Gist before uploading." };
@@ -784,10 +787,8 @@ export function useStarManager(deps: StarManagerDeps) {
         const failed = (error: { code: GistSyncActionErrorCode; message: string; status?: number } | undefined, fallback: string, afterWrite = false) => {
           const code = error?.code ?? GIST_SYNC_ERROR_CODES.invalidPayload;
           if (code === GIST_SYNC_ERROR_CODES.unauthorized || code === GIST_SYNC_ERROR_CODES.missingScope) {
-            invalidateGistDiscovery();
-          }
-          if (storedId && (code === GIST_SYNC_ERROR_CODES.unauthorized || code === GIST_SYNC_ERROR_CODES.missingScope ||
-            (afterWrite && code === GIST_SYNC_ERROR_CODES.networkError))) {
+            revokeGistWrite({ setState, getState: () => stateRef.current }, initialLink, current);
+          } else if (storedId && afterWrite && code === GIST_SYNC_ERROR_CODES.networkError) {
             setState((prev) => current() && prev.config.gistSync === initialLink
               ? requireGistReview(removeLegacyGistPushes(prev)) : prev);
           }
@@ -848,7 +849,10 @@ export function useStarManager(deps: StarManagerDeps) {
       runGistSync<GistSyncActionResult>("pull", async (epoch) => {
         if (gistCredentialSignal?.aborted) return GIST_SUPERSEDED;
         const initialLink = stateRef.current.config.gistSync;
+        const authorization = getGistAuthorizationRevision();
+        const linkGeneration = gistLinkRef.current.generation;
         const current = () => !gistCredentialSignal?.aborted && generationRef.current === epoch &&
+          getGistAuthorizationRevision() === authorization && gistLinkRef.current.generation === linkGeneration &&
           stateRef.current.config.gistSync === initialLink;
         const gistId = gistIdOverride?.trim() || initialLink?.gistId;
         if (!gistId) {
@@ -865,9 +869,7 @@ export function useStarManager(deps: StarManagerDeps) {
         const { payload } = res;
         if (!res.ok || !payload) {
           if (res.error?.code === GIST_SYNC_ERROR_CODES.unauthorized || res.error?.code === GIST_SYNC_ERROR_CODES.missingScope) {
-            invalidateGistDiscovery();
-            setState((prev) => current() && prev.config.gistSync === initialLink
-              ? requireGistReview(removeLegacyGistPushes(prev)) : prev);
+            revokeGistWrite({ setState, getState: () => stateRef.current }, initialLink, current);
           }
           return {
             ok: false,

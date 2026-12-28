@@ -14,16 +14,18 @@ const rows = (ids: string[]) => ids.map((id, index) => ({
 
 afterEach(() => { cleanup(); });
 
-function setup(found: object[]) {
-  const state = { config: {} } as AsterismState;
-  let updateState: (previous: AsterismState) => AsterismState = (previous) => previous;
+function setup(found: object[], beforeUpdate?: (state: AsterismState) => AsterismState) {
+  let state = { config: {} } as AsterismState;
   const http: GistSyncHttpPort = { request: vi.fn(async () => ({ status: 200, headers: {}, text: JSON.stringify(found) })) };
   const unregister = registerGistStudio({
     http, token: "ghp_fixture", hasAuth: true, getState: () => state,
-    setState: (update) => { updateState = typeof update === "function" ? update : () => update; },
+    setState: (update) => {
+      const previous = beforeUpdate?.(state) ?? state;
+      state = typeof update === "function" ? update(previous) : update;
+    },
     getGeneration: () => 0, runExclusive: async (_direction, task) => task(0),
   });
-  return { unregister, http, selected: () => updateState(state) };
+  return { unregister, http, selected: () => state };
 }
 
 describe("private sync Gist discovery UI", () => {
@@ -81,6 +83,21 @@ describe("private sync Gist discovery UI", () => {
       expect((await screen.findByRole("status")).textContent).toContain("Could not complete");
       expect(screen.queryByText("No existing private sync Gist was found.")).toBeNull();
       expect(fixture.selected().config.gistSync).toBeUndefined();
+    } finally { act(fixture.unregister); }
+  });
+
+
+  it("shows no success if a concurrent link causes the selection updater to skip", async () => {
+    const fixture = setup(rows(["account-a-gist"]), (state) => ({
+      ...state, config: { ...state.config, gistSync: { gistId: "latest-link" } },
+    }));
+    const selected = vi.fn();
+    try {
+      render(<GistDiscovery locale={locale} onSelected={selected} />);
+      fireEvent.click(screen.getByRole("button", { name: "Find existing sync Gists" }));
+      expect((await screen.findByRole("status")).textContent).toContain("needs a fresh review");
+      expect(fixture.selected().config.gistSync?.gistId).toBe("latest-link");
+      expect(selected).not.toHaveBeenCalled();
     } finally { act(fixture.unregister); }
   });
 

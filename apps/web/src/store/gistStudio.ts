@@ -52,7 +52,7 @@ import {
 } from "./gistCompanions";
 import { applyConflictChoices } from "./gistConflicts";
 import { createPrivateGist } from "./gistCreateRecovery";
-import { getGistStudioAccess, invalidateGistDiscovery, type GistStudioAccess } from "./gistStudioAccess";
+import { getGistAuthorizationRevision, getGistStudioAccess, revokeGistWrite, type GistStudioAccess } from "./gistStudioAccess";
 import { clearGistSyncJournal, recordGistSyncEvent } from "./gistSyncJournal";
 import { hasVerifiedGistWrite, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
 import {
@@ -66,7 +66,6 @@ import {
   withGistSyncMeta,
   withoutGist,
   removeLegacyGistPushes,
-  requireGistReview,
 } from "./gistSyncMeta";
 import { applyGistPull, buildGistPushPayload, buildLocalGistPayload, recordGistSync } from "./starManager";
 import type { GistSyncActionErrorCode } from "./useStarManager";
@@ -621,7 +620,7 @@ function sideOf(access: GistStudioAccess, gistId: string, preferences?: GistPref
 }
 
 const previewSessions = new WeakMap<GistStudioPreview, {
-  signal: AbortSignal; link?: string; linkGeneration?: number; dataGeneration: number;
+  signal: AbortSignal; link?: string; linkGeneration?: number; dataGeneration: number; authorization: number;
 }>();
 
 function buildSessionPreview(
@@ -633,24 +632,12 @@ function buildSessionPreview(
     link: linkedId(access),
     linkGeneration: access.getLinkGeneration?.(),
     dataGeneration: access.getGeneration(),
+    authorization: getGistAuthorizationRevision(),
   });
   return preview;
 }
 
 const linkedId = (access: GistStudioAccess) => access.getState().config.gistSync?.gistId;
-
-function revokeGistWrite(
-  access: GistStudioAccess,
-  link: AsterismState["config"]["gistSync"],
-  current: () => boolean,
-): void {
-  if (!current() || access.getState().config.gistSync !== link) return;
-  invalidateGistDiscovery();
-  rememberGistAutoPending();
-  rememberGistAutoHistoryReview();
-  access.setState((prev) => current() && prev.config.gistSync === link
-    ? requireGistReview(removeLegacyGistPushes(prev)) : prev);
-}
 
 const isAuthRefusal = (code: unknown) =>
   code === GIST_SYNC_ERROR_CODES.unauthorized || code === GIST_SYNC_ERROR_CODES.missingScope;
@@ -666,7 +653,9 @@ async function run<T>(
   try {
     const result = await access.runExclusive(direction, async (generation) => {
       const link = access.getState().config.gistSync;
-      const stale = () => Boolean(access.credentialSignal?.aborted) || access.getGeneration() !== generation;
+      const authorization = getGistAuthorizationRevision();
+      const stale = () => Boolean(access.credentialSignal?.aborted) || access.getGeneration() !== generation ||
+        getGistAuthorizationRevision() !== authorization;
       const outcome = await task(access, stale);
       if (outcome && typeof outcome === "object" && "code" in outcome && isAuthRefusal(outcome.code)) {
         revokeGistWrite(access, link, () => !stale());
@@ -720,8 +709,10 @@ export function createGist(preferences?: GistPreferenceAccess): Promise<GistStud
     const now = new Date().toISOString();
     const side = sideOf(access, "", preferences);
     const upload = localPayload(side, now);
-    const pushed = await createPrivateGist(access.http, upload, access.token, access.credentialSignal, () => !isStale() && !linkedId(access));
-    if (isStale() || linkedId(access)) return fail("gist_sync.superseded");
+    const linkGeneration = access.getLinkGeneration?.();
+    const current = () => !isStale() && !linkedId(access) && access.getLinkGeneration?.() === linkGeneration;
+    const pushed = await createPrivateGist(access.http, upload, access.token, access.credentialSignal, current);
+    if (!current()) return fail("gist_sync.superseded");
     if (!pushed.ok || !pushed.gistId) {
       const failure = fail(pushed.error?.code ?? GIST_SYNC_ERROR_CODES.invalidPayload);
       // GitHub answers 404, not 403, when a classic token without the scope creates a gist.
@@ -774,7 +765,8 @@ export function syncGist(
     const original = linkedId(access);
     const generation = access.getLinkGeneration?.();
     if (previewSession && (previewSession.signal.aborted || previewSession.link !== original ||
-      previewSession.linkGeneration !== generation || previewSession.dataGeneration !== access.getGeneration())) {
+      previewSession.linkGeneration !== generation || previewSession.dataGeneration !== access.getGeneration() ||
+      previewSession.authorization !== getGistAuthorizationRevision())) {
       return fail("gist_sync.superseded");
     }
     // Linked to another gist in the meantime.

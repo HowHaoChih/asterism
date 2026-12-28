@@ -480,7 +480,7 @@ export const MESSAGES_EN: MessageDict = {
   "settings.gist.error.busy": "Another sync is still running. Try again when it finishes.",
   "settings.gist.error.superseded": "Local data was reset or replaced during the sync, so the result was discarded. Try again.",
   "settings.gist.error.reviewRequired": "Gist sync needs a fresh review. Preview the current Gist and confirm the changes. Your local data is still here.",
-  "settings.gist.error.createUnknown": "GitHub may have created the Gist. Search for existing sync Gists first. If the complete search is empty, you can choose to create one again.",
+  "settings.gist.error.createUnknown": "GitHub may have created the Gist. Search for an existing sync Gist. Creating again requires a complete, empty search in the original sign-in session.",
   "settings.gist.error.discoveryFailed": "Could not complete the Gist search. Check your connection and try again.",
   "settings.gist.error.unknown": "Sync failed and nothing was changed. Try again; if it keeps failing, check your connection and that the token still has Gist permission.",
 

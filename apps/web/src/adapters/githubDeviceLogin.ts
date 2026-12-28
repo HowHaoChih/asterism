@@ -7,6 +7,7 @@ export interface GitHubDeviceLoginActions {
   connect: (token: string, signal: AbortSignal) => Promise<string>;
   disconnect: () => Promise<void>;
   discoverSyncGists?: (token: string) => Promise<DiscoveredPrivateSyncGist[]>;
+  canSelectSyncGist?: () => boolean;
   selectSyncGist?: (id: string) => boolean | void;
 }
 
