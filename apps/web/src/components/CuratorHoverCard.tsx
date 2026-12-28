@@ -966,6 +966,12 @@ export function CuratorHoverCard({
       target instanceof Node && Boolean(rootRef.current?.contains(target));
     // Capture phase: Escape closes the card alone, not the drawer around it as well.
     const onKeyDown = (ev: KeyboardEvent) => {
+      const modal = ev.target instanceof Element ? ev.target.closest('[aria-modal="true"]') : null;
+      if (modal && !modal.contains(rootRef.current)) {
+        // A separate dialog (for example, external-link recovery) owns its own Escape.
+        machine.closeNow();
+        return;
+      }
       if (ev.key === "Escape") {
         if (ev.defaultPrevented) return;
         ev.preventDefault();

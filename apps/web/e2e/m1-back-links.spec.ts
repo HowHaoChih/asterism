@@ -116,21 +116,31 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 412, height: 915 }
 
     test("weekly digest and radar fill the phone and return focus", async ({ page }) => {
       await page.goto("/");
+      await expect(page.getByTestId("repo-row").first()).toBeVisible();
       for (const [triggerId, dialogId] of [
         ["open-weekly-digest", "weekly-digest"],
         ["open-contribution-radar", "contribution-radar-dialog"],
       ]) {
         const opener = page.getByTestId(triggerId);
+        const overflow = !(await opener.isVisible());
+        if (overflow) {
+          await page.getByTestId("explore-more-button").tap();
+          await expect.poll(() => markers(page)).toBe(1);
+        }
         await opener.tap();
         const dialog = page.getByTestId(dialogId);
         await expect(dialog).toBeVisible();
         const bounds = await dialog.boundingBox();
         expect(bounds!.width).toBe(viewport.width);
         expect(bounds!.height).toBe(viewport.height);
-        await expect.poll(() => markers(page)).toBe(1);
+        await expect.poll(() => markers(page)).toBe(overflow ? 2 : 1);
         expect(await page.evaluate(() => window.asterismDispatchBack?.())).toBe(true);
         await expect(dialog).toBeHidden();
         await expect(opener).toBeFocused();
+        if (overflow) {
+          await expect.poll(() => markers(page)).toBe(1);
+          await page.goBack();
+        }
         await expect.poll(() => markers(page)).toBe(0);
       }
     });
