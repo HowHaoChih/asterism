@@ -193,6 +193,77 @@ for (const colorScheme of ["light", "dark"] as const) {
   }
 }
 
+/** The full-page tools: how a finger opens each, and what has the focus once it is closed again. */
+const fromSearch = (key: string) => async (page: Page) => {
+  await search(page).tap();
+  await palette(page).locator(`[data-key="${key}"]`).tap();
+  return page.locator("main");
+};
+const fromExplore = (testId: string) => async (page: Page) => {
+  const opener = page.getByTestId(testId);
+  if (!(await opener.isVisible())) await page.getByTestId("explore-more-button").tap();
+  await opener.tap();
+  return opener;
+};
+const TOOL_PAGES: Record<string, (page: Page) => Promise<Locator>> = {
+  "weekly-digest": fromExplore("open-weekly-digest"),
+  "contribution-radar-dialog": fromExplore("open-contribution-radar"),
+  "curation-habit-studio-modal": fromSearch("habit-studio"),
+  "weekly-review-modal": fromSearch("weekly-review"),
+  "since-last-visit-modal": fromSearch("since-last-visit"),
+  "signal-watchlist-dialog": fromSearch("watchlist"),
+  "retrospective-modal": fromSearch("recap"),
+  "curator-digest-studio": async (page) => {
+    await tab(page, "people").tap();
+    await page.getByRole("tab").nth(2).tap();
+    const opener = page.getByTestId("open-curator-digest");
+    await opener.tap();
+    return opener;
+  },
+  "focus-session-planner-modal": async (page) => {
+    await fromSearch("queue")(page);
+    const drawer = page.getByTestId("reading-queue-drawer");
+    await drawer.getByTestId("reading-queue-add").getByRole("combobox").fill("facebook/react");
+    await page.keyboard.press("Enter");
+    await expect(drawer.getByTestId("reading-queue-item")).toHaveCount(1);
+    const opener = drawer.getByRole("button", { name: "時間盒排程" });
+    await opener.tap();
+    return opener;
+  },
+};
+
+for (const viewport of PHONES) {
+  test.describe(`${viewport.width}px full-page tools`, () => {
+    test.use({ viewport, isMobile: true, hasTouch: true });
+
+    for (const [testId, open] of Object.entries(TOOL_PAGES)) {
+      test(`${testId} fills the screen and one step back leaves it`, async ({ page }) => {
+        const layers = () =>
+          page.evaluate(() => (history.state as { asterismBack?: number } | null)?.asterismBack ?? 0);
+        await openApp(page);
+        const opener = await open(page);
+        const dialog = page.getByTestId(testId);
+        await expect(dialog).toBeVisible();
+        // Without insets the page is the whole window, with no strip of the view above it.
+        const whole = { x: 0, y: 0, ...viewport };
+        expect(await settledBox(dialog)).toEqual(whole);
+        await setInsets(page);
+        await expect
+          .poll(() => dialog.boundingBox())
+          .toEqual({ ...whole, y: 47, height: viewport.height - 47 - 34 });
+        expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
+        const depth = await layers();
+        expect(depth).toBeGreaterThan(0);
+        await page.goBack();
+        await expect(dialog).toHaveCount(0);
+        await expect(opener).toBeFocused();
+        await expect.poll(layers).toBe(depth - 1);
+      });
+    }
+  });
+}
+
 test.describe("touch", () => {
   test.use({ viewport: PHONES[0], isMobile: true, hasTouch: true });
 

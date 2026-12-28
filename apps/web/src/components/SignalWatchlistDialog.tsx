@@ -81,6 +81,7 @@ export function SignalWatchlistDialog({
         data-testid="signal-watchlist-dialog"
         lang={locale}
         tabIndex={-1}
+        data-mobile="page"
         className="dialog-surface relative flex max-h-full w-full max-w-[720px] flex-col overflow-hidden"
       >
         <div className="flex h-12 shrink-0 items-center gap-3 border-0 border-b border-solid border-[var(--divider)] pl-4 pr-3 sm:pl-6">
