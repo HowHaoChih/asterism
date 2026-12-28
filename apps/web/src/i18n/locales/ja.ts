@@ -480,7 +480,8 @@ export const MESSAGES_JA: MessageDict = {
   "settings.gist.error.busy": "別の同期が実行中です。完了後に再試行してください。",
   "settings.gist.error.superseded": "同期中にローカルデータがリセットまたは置換されたため、結果を破棄しました。再試行してください。",
   "settings.gist.error.reviewRequired": "Gist 同期には再確認が必要です。現在の Gist をプレビューして差分を確認してください。端末のデータは保持されています。",
-  "settings.gist.error.createUnknown": "GitHub に Gist が作成された可能性があります。既存の同期 Gist を検索してください。再作成できるのは、元のサインインセッションで検索を完了し、結果がなかった場合だけです。",
+  "settings.gist.error.createUnknown": "GitHub に Gist が作成された可能性があります。先に探してください。同じアカウントで最後まで探しても見つからず、もう一度確認した場合だけ、再作成します。",
+  "settings.gist.error.writeUnconfirmed": "アップロードは送信されましたが、結果が届く前にログインまたはこの端末のデータが変わりました。Gist は更新済みの可能性があり、自動では再試行しません。元のアカウントでログインし、先に Gist の内容を比較してください。",
   "settings.gist.error.discoveryFailed": "Gist の検索を完了できませんでした。接続を確認して再試行してください。",
   "settings.gist.error.unknown": "同期に失敗し、何も変更されていません。もう一度お試しください。失敗が続く場合は、接続とトークンの Gist 権限を確認してください。",
 

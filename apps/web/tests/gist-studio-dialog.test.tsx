@@ -391,6 +391,64 @@ describe("the dialog", () => {
       expect(onCreate).not.toHaveBeenCalled();
     });
 
+    it("asks before it repeats a creation another window left without an answer", async () => {
+      let status: GistCreateStatus = "clear";
+      const onCreate = vi.fn<GistSyncDialogProps["onCreate"]>(async () => ({ ...DONE, mode: "create" }));
+      open({ onCreate, creationStatus: () => status });
+      await settled("none");
+      status = "retry";
+      click("create");
+      await screen.findByTestId("gist-sync-unsure");
+      expect(onCreate).not.toHaveBeenCalled();
+      click("create-anyway");
+      click("create");
+      await screen.findByTestId("gist-sync-done");
+      expect(onCreate).toHaveBeenCalledExactlyOnceWith(true);
+    });
+
+    it.each(["preview", "creation"])("offers a new sign-in when the %s is refused, but not to the next account", async (step) => {
+      let current = true;
+      const first = new AbortController().signal;
+      const refuse = async () => {
+        current = false;
+        return { ok: false, code: "gist_sync.unauthorized" } as const;
+      };
+      const onFind = async (): Promise<GistSearchResult> => {
+        const result = found(...(step === "preview" ? [GIST_ID] : []));
+        return { ...result, isCurrent: () => current } as GistSearchResult;
+      };
+      const props = { oauth: true, canSignIn: true, session: first, onFind, onPreview: refuse, onCreate: refuse };
+      const owner = open(props);
+      await settled(step === "preview" ? "one" : "none");
+      click(step === "preview" ? "preview-gist" : "create");
+      await settled("failed");
+      expect(el("state").textContent).toContain(s.problems.signIn);
+      expect(none("retry")).toBe(true);
+      click("fix-token");
+      expect(owner.onSignIn).toHaveBeenCalledTimes(1);
+
+      owner.rerender({ ...props, session: new AbortController().signal });
+      expect(el("dialog").textContent).not.toContain(s.problems.signIn);
+      expect(none("fix-token")).toBe(true);
+      expect(el("retry")).toBeTruthy();
+    });
+
+    it("says that an upload may have arrived when its sign-in ended", async () => {
+      const onSync = vi.fn<GistSyncDialogProps["onSync"]>(async () => ({ ok: false, code: "gist_sync.write_unconfirmed" }));
+      const owner = open({ onFind: async () => found(GIST_ID), onSync });
+      await settled("one");
+      click("preview-gist");
+      await screen.findByTestId("gist-sync-preview");
+      click("confirm");
+      await settled("failed");
+      expect(el("state").textContent).toContain("error gist_sync.write_unconfirmed");
+      expect(none("preview")).toBe(true);
+      click("retry");
+      await settled("one");
+      expect(onSync).toHaveBeenCalledTimes(1);
+      expect(owner.onPreview).toHaveBeenCalledTimes(1);
+    });
+
     it("has no doubt after a clear refusal", async () => {
       open({ onCreate: async () => ({ ok: false, code: "gist_sync.rate_limit" }) });
       await settled("none");

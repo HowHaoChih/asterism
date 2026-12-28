@@ -52,7 +52,7 @@ import {
 } from "./gistCompanions";
 import { applyConflictChoices } from "./gistConflicts";
 import { createPrivateGist } from "./gistCreateRecovery";
-import { captureGistWriteAuthorization, getGistAuthorizationRevision, getGistStudioAccess, type GistDiscoveryResult, type GistStudioAccess } from "./gistStudioAccess";
+import { captureGistWriteAuthorization, getGistAuthorizationRevision, getGistStudioAccess, mayHaveWrittenGist, type GistDiscoveryResult, type GistStudioAccess } from "./gistStudioAccess";
 import { clearGistSyncJournal, recordGistSyncEvent } from "./gistSyncJournal";
 import { hasVerifiedGistWrite, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
 import {
@@ -702,8 +702,13 @@ function settle(
   return lists ? withGistSyncMeta(next, { companions: commonRows(shared, lists) }) : next;
 }
 
-/** Creates a private gist with the data of this device and links it. */
-export function createGist(preferences?: GistPreferenceAccess): Promise<GistStudioDone | GistStudioFailure> {
+/**
+ * Creates a private gist with the data of this device and links it. After a creation without a clear
+ * answer this needs a new search and `acceptDuplicate`, the reader's yes to a possible second one.
+ */
+export function createGist(
+  preferences?: GistPreferenceAccess, acceptDuplicate = false,
+): Promise<GistStudioDone | GistStudioFailure> {
   return run<GistStudioDone>("push", async (access, isStale) => {
     if (linkedId(access)) return fail("gist_sync.superseded");
     const now = new Date().toISOString();
@@ -712,7 +717,7 @@ export function createGist(preferences?: GistPreferenceAccess): Promise<GistStud
     const linkGeneration = access.getLinkGeneration?.();
     const current = () => !isStale() && !linkedId(access) && access.getLinkGeneration?.() === linkGeneration;
     const authorization = captureGistWriteAuthorization(access, current);
-    const pushed = await createPrivateGist(access.http, upload, access.token, access.credentialSignal, current);
+    const pushed = await createPrivateGist(access.http, upload, access.token, access.credentialSignal, current, acceptDuplicate);
     if (authorization.revokeIfRefused(pushed.error)) return fail(pushed.error?.code ?? GIST_SYNC_ERROR_CODES.invalidPayload);
     if (!current()) return fail("gist_sync.superseded");
     if (!pushed.ok || !pushed.gistId) {
@@ -842,7 +847,8 @@ export function syncGist(
       const authorizedLink = access.getState().config.gistSync;
       const writeAuthorization = captureGistWriteAuthorization(access, () => !isStale());
       const currentLink = () => writeAuthorization.isCurrent() && access.getState().config.gistSync === authorizedLink;
-      if (!currentLink() || authorizedLink?.gistId !== (mode === "push" ? original : gistId)) {
+      if (!currentLink() || authorizedLink?.gistId !== (mode === "push" ? original : gistId) ||
+        (mode === "push" && choice && !choice.isCurrent())) {
         return fail("gist_sync.superseded");
       }
       const { upload } = plan;
@@ -853,7 +859,9 @@ export function syncGist(
         knownPrivate: true,
       });
       const revoked = writeAuthorization.revokeIfRefused(pushed.error);
-      if (!revoked && !currentLink()) return fail("gist_sync.superseded");
+      if (!revoked && !currentLink()) {
+        return fail(mayHaveWrittenGist(pushed) ? "gist_sync.write_unconfirmed" : "gist_sync.superseded");
+      }
       if (!pushed.ok) {
         const failure = readError(pushed.error);
         // It could be read just now, so it exists: the token may not write to it.
@@ -861,7 +869,7 @@ export function syncGist(
         return { ...fail(code), localApplied: mode === "merge" };
       }
       url = pushed.url;
-      if (choice && mode === "push" && !choice.select(gistId)) return fail("gist_sync.superseded");
+      if (choice && mode === "push" && !choice.select(gistId)) return fail("gist_sync.write_unconfirmed");
       const link = access.getState().config.gistSync;
       access.setState((prev) => !isStale() && prev.config.gistSync === link
         ? recordGistSync(
@@ -898,7 +906,9 @@ function recordManualSync<T extends GistStudioDone | GistStudioFailure | GistStu
       device,
       gist,
     });
-  } else if (result.code !== "outdated" && result.code !== "gist_sync.superseded") {
+  } else if (result.code !== "outdated" && result.code !== "gist_sync.superseded" &&
+    // The log belongs to the sign-in that is active now, not to the one that uploaded.
+    result.code !== "gist_sync.write_unconfirmed") {
     recordGistSyncEvent({ trigger: "manual", outcome: "failed", device: 0, gist: 0, reason: result.code });
   }
   return result;

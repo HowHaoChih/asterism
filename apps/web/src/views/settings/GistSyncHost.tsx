@@ -68,6 +68,7 @@ export function GistSyncHost(props: GistSyncHostProps) {
       shared={shared}
       linkedId={state.config.gistSync?.gistId}
       hasAuth={access?.hasAuth ?? false}
+      session={access?.credentialSignal}
       oauth={isGitHubOAuthToken(access?.token ?? "")}
       canSignIn={canSignInForGist()}
       initialGistId={props.initialGistId}
@@ -79,7 +80,7 @@ export function GistSyncHost(props: GistSyncHostProps) {
       onFind={searchSyncGists}
       onPreview={onPreview}
       creationStatus={() => getGistCreateStatus(getGistStudioAccess()?.credentialSignal)}
-      onCreate={() => createGist(preferences)}
+      onCreate={(acceptDuplicate) => createGist(preferences, acceptDuplicate)}
       onSync={(request) => syncGist(request, preferences)}
       onUnlink={unlinkGist}
       onOpenGithubSettings={onOpenGithubSettings}

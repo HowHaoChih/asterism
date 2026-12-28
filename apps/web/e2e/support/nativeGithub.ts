@@ -100,7 +100,11 @@ export class NativeGithub {
     }
     const header = Object.entries(request.headers ?? {}).find(([name]) => name.toLowerCase() === "authorization");
     const login = this.accounts[(header?.[1] ?? "").replace(/^Bearer /, "")];
-    if (url === "https://api.github.com/user") return login ? answer(200, { login }) : answer(401, {});
+    if (url === "https://api.github.com/user") {
+      // Every sign-in of an account has its number.
+      const id = [...new Set(Object.values(this.accounts))].indexOf(login) + 1;
+      return login ? answer(200, { login, id }) : answer(401, {});
+    }
     const { origin, pathname, searchParams } = new URL(url);
     if (origin !== "https://api.github.com" || !/^\/gists(\/|$)/.test(pathname)) {
       this.unexpected.push(`${method} ${url}`);

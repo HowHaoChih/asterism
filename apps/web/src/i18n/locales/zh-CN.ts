@@ -480,7 +480,8 @@ export const MESSAGES_ZH_CN: MessageDict = {
   "settings.gist.error.busy": "另一项同步仍在进行，完成后再试。",
   "settings.gist.error.superseded": "同步期间本机数据已重置或被替换，结果已丢弃，请重试。",
   "settings.gist.error.reviewRequired": "Gist 同步需要重新确认。请预览当前 Gist 并确认差异。本机数据仍然保留。",
-  "settings.gist.error.createUnknown": "GitHub 可能已创建 Gist。请先搜索已有同步 Gist。只有在原登录会话中完成完整搜索且没有结果时，才能再次创建。",
+  "settings.gist.error.createUnknown": "GitHub 可能已创建 Gist，请先重新查找。只有同一个账号完整查找后仍没有结果，并由你再次确认，才会再创建一次。",
+  "settings.gist.error.writeUnconfirmed": "上传已发出，但期间登录或本机数据有变更，无法确认结果。Gist 可能已经更新，不会自动重试。请用原来的账号登录，先比对 Gist 的内容。",
   "settings.gist.error.discoveryFailed": "未能完成 Gist 搜索。请检查连接后重试。",
   "settings.gist.error.unknown": "同步失败，没有更改任何数据。请再试一次；如果持续失败，请检查网络连接和 Token 的 Gist 权限。",
 

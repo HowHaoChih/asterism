@@ -363,7 +363,15 @@ test.describe("phone", () => {
     expect(JSON.parse(github.uploads[0]).public).toBe(false);
   });
 
-  test("a reload keeps the doubt about a creation, and nothing is created again", async ({ page }) => {
+  const writes = (github: NativeGithub) => github.calls.filter((call) => !call.startsWith("GET "));
+  const reopen = async (page: Page) => {
+    await page.reload();
+    await page.getByTestId("nav-settings-mobile").tap();
+    await page.getByTestId("settings-mobile-gist").tap();
+    await openSync(page);
+  };
+
+  test("after a reload the same account can create again, once, after a search and a yes", async ({ page }) => {
     const github = account();
     await openSettings(page, github, { token: "gho_reader" });
     await openSync(page);
@@ -371,33 +379,89 @@ test.describe("phone", () => {
     github.loseCreateAnswer = true;
     await sync(page, "create").tap();
     await view(page, "unsure");
+    github.gists = [];
+    github.loseCreateAnswer = false;
+    github.refuse = () => "offline";
+    await reopen(page);
+    await view(page, "failed");
+    await expect(sync(page, "create")).toHaveCount(0);
+    github.refuse = null;
+    await sync(page, "retry").tap();
+    await expect(sync(page, "unsure")).toContainText("可能會有兩份");
+    await expect(sync(page, "create")).toHaveCount(0);
+    await expectLayout(page, "after a reload");
+    expect(writes(github)).toEqual(["POST /gists"]);
+    await sync(page, "create-anyway").tap();
+    await sync(page, "create").dblclick();
+    await expect(sync(page, "done")).toBeVisible();
+    expect(writes(github)).toEqual(["POST /gists", "POST /gists"]);
+    expect(await page.evaluate(() => localStorage.getItem("asterism:gist-create-pending"))).toBeNull();
+  });
+
+  test("a reload during the creation leads to the gist it made", async ({ page }) => {
+    const github = account();
+    await openSettings(page, github, { token: "gho_reader" });
+    await openSync(page);
+    await view(page, "none");
+    github.loseCreateAnswer = true;
+    // GitHub gets the request, and the page is gone before the answer.
+    const handle = github.handle.bind(github);
+    github.handle = async (request) => {
+      const response = await handle(request);
+      if (request.method === "POST" && request.url.endsWith("/gists")) await new Promise(() => {});
+      return response;
+    };
+    await sync(page, "create").tap();
+    await expect.poll(() => writes(github)).toEqual(["POST /gists"]);
+    github.handle = handle;
     const created = github.gists;
     github.gists = [];
-    const reopen = async () => {
-      await page.reload();
-      await page.getByTestId("nav-settings-mobile").tap();
-      await page.getByTestId("settings-mobile-gist").tap();
-      await openSync(page);
-    };
-    await reopen();
+    await reopen(page);
     await view(page, "unsure");
-    await expect(sync(page, "state")).toContainText("這台裝置不會再建立新的 Gist");
+    await expect(sync(page, "state")).toContainText("一分鐘");
     await expect(sync(page, "create")).toHaveCount(0);
-    await expect(sync(page, "create-anyway")).toHaveCount(0);
-    await expectLayout(page, "after a reload");
-    await sync(page, "retry").tap();
-    await view(page, "unsure");
-    await expect(sync(page, "create")).toHaveCount(0);
-
-    // GitHub lists it by now.
     github.gists = created;
-    await reopen();
+    await sync(page, "retry").tap();
     await view(page, "one");
     await expect(sync(page, "candidate")).toContainText(CREATED);
     await sync(page, "preview-gist").tap();
     await expect(sync(page, "preview")).toBeVisible();
     await expect(linkedId(page)).toHaveCount(0);
-    expect(github.calls.filter((call) => !call.startsWith("GET "))).toEqual(["POST /gists"]);
+    expect(writes(github)).toEqual(["POST /gists"]);
+  });
+
+  test("another account cannot repeat the creation of the first", async ({ page }) => {
+    const github = account();
+    github.accounts.gho_other = "other";
+    await openSettings(page, github, { token: "gho_reader" });
+    await openSync(page);
+    await view(page, "none");
+    github.loseCreateAnswer = true;
+    await sync(page, "create").tap();
+    await view(page, "unsure");
+    await page.evaluate(() => sessionStorage.setItem("test:github-token", "gho_other"));
+    await reopen(page);
+    await view(page, "unsure");
+    await expect(sync(page, "state")).toContainText("請用當時的帳號登入");
+    await expect(sync(page, "dialog")).not.toContainText(/reader|c{32}/);
+    await expect(sync(page, "create")).toHaveCount(0);
+    await expect(sync(page, "create-anyway")).toHaveCount(0);
+    expect(writes(github)).toEqual(["POST /gists"]);
+  });
+
+  test("a classic token without the gist scope is not an empty account", async ({ page }) => {
+    const github = account();
+    github.accounts = { ghp_classic: "reader" };
+    github.refuse = () => ({ status: 200, headers: { "x-oauth-scopes": "repo" }, text: "[]" });
+    await openSettings(page, github, { token: "ghp_classic" });
+    await openSync(page);
+    await view(page, "failed");
+    await expect(sync(page, "state")).toContainText("gist scope");
+    await expect(sync(page, "create")).toHaveCount(0);
+    await expectLayout(page, "missing scope");
+    await sync(page, "fix-token").tap();
+    await expect(page.locator("#settings-section-github")).toBeFocused();
+    expect(writes(github)).toEqual([]);
   });
 
   test("creates again only after a complete empty search and another yes", async ({ page }) => {
@@ -486,6 +550,53 @@ test.describe("phone", () => {
 });
 
 for (const { name, viewport } of DEVICES.filter(({ touch }) => touch)) {
+  for (const step of ["preview", "creation"] as const) {
+    test.describe(`${name} ${step}`, () => {
+      test.use({ viewport, hasTouch: true, isMobile: true });
+      test("a 401 offers the sign-in, and coming back only searches", async ({ page }, testInfo) => {
+        const github = account(...(step === "preview" ? [gist(ONE)] : []));
+        github.accounts.gho_renewed = "reader";
+        github.nextToken = "gho_renewed";
+        const refused = step === "preview" ? `GET /gists/${ONE}` : "POST /gists";
+        await openSettings(page, github, { token: "gho_reader" });
+        await openSync(page);
+        await view(page, step === "preview" ? "one" : "none");
+        github.refuse = ({ url, method = "GET" }) =>
+          `${method} ${new URL(url).pathname}` === refused ? { status: 401, headers: {}, text: "{}" } : null;
+        await sync(page, step === "preview" ? "preview-gist" : "create").tap();
+        await view(page, "failed");
+        await expect(sync(page, "state")).toContainText("GitHub 登入已失效（401）");
+        await expect(sync(page, "retry")).toHaveCount(0);
+        await expect(sync(page, "fix-token")).toBeInViewport();
+        await expectLayout(page, `${step} 401`);
+        await page.screenshot({ path: testInfo.outputPath(`${step}-401.png`) });
+
+        github.refuse = null;
+        github.codePending = true;
+        const before = github.calls.length;
+        await sync(page, "fix-token").tap();
+        await expect(page.getByTestId("github-device-code")).toBeInViewport();
+        await expect(page.locator("#settings-section-github")).toBeFocused();
+        await page.goBack();
+        await expect(page.getByTestId("gist-studio-open")).toBeFocused();
+        expect(github.calls).toHaveLength(before);
+        github.codePending = false;
+        await view(page, step === "preview" ? "one" : "none");
+        expect(github.calls.slice(before)).toEqual(["GET /gists"]);
+        await expect(linkedId(page)).toHaveCount(0);
+        expect(github.calls.filter((call) => !call.startsWith("GET "))).toEqual(step === "preview" ? [] : [refused]);
+
+        // The next yes goes through, once.
+        if (step === "preview") {
+          await sync(page, "preview-gist").tap();
+          await sync(page, "confirm").tap();
+        } else await sync(page, "create").tap();
+        await expect(sync(page, "done")).toBeVisible();
+        expect(github.calls.filter((call) => !call.startsWith("GET ")))
+          .toEqual(step === "preview" ? [`PATCH /gists/${ONE}`] : [refused, refused]);
+      });
+    });
+  }
   for (const theme of ["light", "dark"]) {
     for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
       test.describe(`${name} ${theme} ${locale}`, () => {

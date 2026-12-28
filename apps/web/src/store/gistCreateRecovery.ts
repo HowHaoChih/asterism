@@ -1,26 +1,44 @@
 import {
-  GIST_SYNC_ERROR_CODES, pushToPrivateGist,
-  type GistSyncHttpPort, type GistSyncPayload, type GistSyncPushResult,
+  GIST_SYNC_ERROR_CODES, pushToPrivateGist, readGistAccount,
+  type GistSyncError, type GistSyncHttpPort, type GistSyncPayload, type GistSyncPushResult,
 } from "@asterism/core";
 
 export const GIST_CREATE_PENDING_KEY = "asterism:gist-create-pending";
 export const GIST_CREATE_UNKNOWN = "gist_sync.create_unknown" as const;
 export const GIST_REVIEW_REQUIRED = "gist_sync.review_required" as const;
 
-type UnknownAttempt = { id: string; session: AbortSignal; isCurrent: () => boolean };
-let unknownAttempt: UnknownAttempt | undefined;
+/** A native request may outlive the page that sent it. It has timed out long before this. */
+const IN_FLIGHT_MS = 60_000;
+
+/** The stored attempt this holds for, and the sign-in and data it was found out with. */
+type Finding = { marker: string; session: AbortSignal | undefined; isCurrent: () => boolean };
+/** A complete empty search of the same account came after the attempt. */
+let retry: Finding | undefined;
+/** The attempt belongs to another account. */
+let foreign: Finding | undefined;
 let inFlight = false;
 let searchRevision = 0;
-let authorizationRevision = 0;
-let retry: { attempt: UnknownAttempt; isCurrent: () => boolean } | undefined;
 
 const blocked = {
   ok: false,
   error: { code: GIST_CREATE_UNKNOWN, message: "Search for the private Gist before creating another one." },
 } as const;
 
-const pendingMarker = (id: string) => "pending:" + id;
-const unknownMarker = (id: string) => "unknown:" + id;
+/** `pending`: no answer yet. `unknown`: the request is over without a clear one. */
+type Phase = "pending" | "unknown";
+const markerOf = (phase: Phase, id: string, account: string, startedAt: number) =>
+  [phase, id, account, startedAt].join(":");
+
+/** Null for a marker that does not say whose attempt it was. */
+function readMarker(marker: string): { account: string; settled: boolean } | null {
+  const [, phase, account, startedAt] = /^(pending|unknown):[0-9a-f-]+:([1-9]\d*):(\d+)$/.exec(marker) ?? [];
+  if (!phase) return null;
+  return { account, settled: phase === "unknown" || Math.abs(Date.now() - Number(startedAt)) > IN_FLIGHT_MS };
+}
+
+const holds = (finding: Finding | undefined, marker: string, session: AbortSignal | undefined) =>
+  finding !== undefined && finding.marker === marker && finding.session === session &&
+  !session?.aborted && finding.isCurrent();
 
 export function rememberUncertainGistCreate(): void {
   try {
@@ -32,34 +50,46 @@ export function rememberUncertainGistCreate(): void {
 
 export function invalidateGistCreateRetry(): void {
   retry = undefined;
-  unknownAttempt = undefined;
+  foreign = undefined;
   searchRevision++;
-  authorizationRevision++;
 }
 
-/** Capture an already-unknown attempt before issuing the first GET. */
-export function beginGistRecoverySearch(session: AbortSignal | undefined, isCurrent: () => boolean): () => void {
-  retry = undefined;
-  const revision = ++searchRevision;
-  const attempt = unknownAttempt;
-  if (!attempt || inFlight || attempt.session !== session || !attempt.isCurrent()) return () => {};
+/**
+ * Call before the first GET of a search, and the result once that search was complete and empty.
+ * Only then, and only for the account that made the attempt, may it be repeated.
+ */
+export async function beginGistRecoverySearch(
+  { http, token, signal: session }: { http: GistSyncHttpPort; token: string; signal?: AbortSignal },
+  isCurrent: () => boolean,
+): Promise<() => void> {
+  invalidateGistCreateRetry();
+  const revision = searchRevision;
+  const nothing = () => {};
+  let marker: string | null;
   try {
-    if (localStorage.getItem(GIST_CREATE_PENDING_KEY) !== unknownMarker(attempt.id)) return () => {};
+    marker = localStorage.getItem(GIST_CREATE_PENDING_KEY);
   } catch {
-    return () => {};
+    return nothing;
   }
+  const attempt = marker && !inFlight ? readMarker(marker) : null;
+  if (!marker || !attempt) return nothing;
+  const account = await readGistAccount(http, { token, signal: session });
+  const finding: Finding = { marker, session, isCurrent };
+  if (!account.ok || searchRevision !== revision || !isCurrent()) return nothing;
+  if (account.id !== attempt.account) {
+    foreign = finding;
+    return nothing;
+  }
+  if (!attempt.settled) return nothing;
   return () => {
-    if (searchRevision === revision && unknownAttempt === attempt && !inFlight &&
-      !session?.aborted && isCurrent() && attempt.isCurrent()) {
-      retry = { attempt, isCurrent };
-    }
+    if (searchRevision === revision && !inFlight && isCurrent()) retry = finding;
   };
 }
 
 /**
  * `search`: the last creation has no clear answer, and only a search from now on may allow another.
- * `retry`: that search was complete and empty. `locked`: a reload or another sign-in came between,
- * so no search of this device can tell any more.
+ * `retry`: that search was complete and empty. `locked`: the attempt is not known to be one of this
+ * account, so no search with it can tell.
  */
 export type GistCreateStatus = "clear" | "search" | "retry" | "locked";
 
@@ -71,50 +101,58 @@ export function getGistCreateStatus(session: AbortSignal | undefined): GistCreat
     return "locked";
   }
   if (!marker) return "clear";
-  const live = (attempt: UnknownAttempt | undefined) =>
-    attempt !== undefined && attempt.session === session && marker === unknownMarker(attempt.id) && attempt.isCurrent();
-  if (retry && live(retry.attempt) && retry.isCurrent()) return "retry";
-  return inFlight || live(unknownAttempt) ? "search" : "locked";
+  if (holds(retry, marker, session)) return "retry";
+  return !readMarker(marker) || holds(foreign, marker, session) ? "locked" : "search";
 }
 
+/** These leave open who the account is, but not whether the token works. */
+const UNNAMED: ReadonlySet<string> = new Set([
+  GIST_SYNC_ERROR_CODES.missingScope, GIST_SYNC_ERROR_CODES.notFound, GIST_SYNC_ERROR_CODES.invalidPayload,
+]);
+
+/** `acceptDuplicate`: the reader was told that an earlier attempt may still show up, and said yes. */
 export async function createPrivateGist(
   http: GistSyncHttpPort,
   payload: GistSyncPayload,
   token: string,
   session?: AbortSignal,
   isCurrent: () => boolean = () => true,
-): Promise<GistSyncPushResult | typeof blocked> {
+  acceptDuplicate = false,
+): Promise<GistSyncPushResult | typeof blocked | { ok: false; error: GistSyncError }> {
   if (inFlight || session?.aborted || !isCurrent()) return blocked;
   let previous: string | null;
-  let id: string;
   try {
     previous = localStorage.getItem(GIST_CREATE_PENDING_KEY);
-    if (previous && (!retry || retry.attempt.session !== session ||
-      previous !== unknownMarker(retry.attempt.id) || !retry.isCurrent() || !retry.attempt.isCurrent())) return blocked;
-    id = crypto.randomUUID();
   } catch {
     return blocked;
   }
-  const priorAttempt = retry?.attempt;
-  // Consume consent at entry. The next scan must follow the outcome of this new ID.
+  if (previous && !(acceptDuplicate && holds(retry, previous, session))) return blocked;
+  // Consume consent at entry. The next search must follow the outcome of this attempt.
   invalidateGistCreateRetry();
-  const authorization = authorizationRevision;
   inFlight = true;
-  let attempted = false;
   try {
+    const owner = await readGistAccount(http, { token, signal: session });
+    if (session?.aborted || !isCurrent()) return blocked;
+    if (!owner.ok && !UNNAMED.has(owner.error.code)) return owner;
+    const account = owner.ok ? owner.id : "";
+    if (previous && readMarker(previous)?.account !== account) return blocked;
+    // Without a named account this attempt cannot be repeated from here if its answer gets lost.
+    const id = crypto.randomUUID();
+    const startedAt = Date.now();
+    const pending = markerOf("pending", id, account, startedAt);
+    let attempted = false;
     const result = await pushToPrivateGist({
       async request(request) {
         if (localStorage.getItem(GIST_CREATE_PENDING_KEY) !== previous || !isCurrent()) {
           throw new Error("The Gist create attempt was superseded.");
         }
-        // Keep only this non-secret ID and its phase across reloads.
-        localStorage.setItem(GIST_CREATE_PENDING_KEY, pendingMarker(id));
+        // Across reloads, keep only this ID, the public number of the account, the phase and the time.
+        localStorage.setItem(GIST_CREATE_PENDING_KEY, pending);
         attempted = true;
         return http.request(request);
       },
     }, payload, { token });
     if (!attempted) {
-      if (authorization === authorizationRevision && priorAttempt?.isCurrent()) unknownAttempt = priorAttempt;
       return result.error?.code === GIST_SYNC_ERROR_CODES.networkError ? blocked : result;
     }
 
@@ -122,24 +160,22 @@ export async function createPrivateGist(
     const refused = status !== undefined && [400, 401, 403, 404, 405, 413, 422, 429].includes(status);
     const current = !session?.aborted && isCurrent();
     try {
-      if (localStorage.getItem(GIST_CREATE_PENDING_KEY) !== pendingMarker(id)) return blocked;
+      if (localStorage.getItem(GIST_CREATE_PENDING_KEY) !== pending) return blocked;
       if ((result.ok || refused) && current) {
-        if (refused && previous && priorAttempt) {
-          // The earlier request is still uncertain. Require another search for it.
-          localStorage.setItem(GIST_CREATE_PENDING_KEY, previous);
-          if (authorization === authorizationRevision) unknownAttempt = priorAttempt;
-        } else {
-          localStorage.removeItem(GIST_CREATE_PENDING_KEY);
-        }
+        // After a refusal the earlier request is still uncertain. Require another search for it.
+        if (refused && previous) localStorage.setItem(GIST_CREATE_PENDING_KEY, previous);
+        else localStorage.removeItem(GIST_CREATE_PENDING_KEY);
         return result;
       }
-      localStorage.setItem(GIST_CREATE_PENDING_KEY, unknownMarker(id));
-      // A newer search may have started during POST. It cannot authorize recovery,
-      // but it also must not prevent a fresh search after this outcome.
-      if (session && current && authorization === authorizationRevision) unknownAttempt = { id, session, isCurrent };
+      // A request that was only given up on here may still arrive, so it stays pending.
+      if (!session?.aborted) {
+        localStorage.setItem(GIST_CREATE_PENDING_KEY, markerOf("unknown", id, account, startedAt));
+      }
     } catch {
       // A storage failure leaves the durable pending marker in place.
     }
+    return blocked;
+  } catch {
     return blocked;
   } finally {
     inFlight = false;

@@ -15,9 +15,9 @@ import {
 import { BrowserSecretPort, SECRET_PREFIX } from "../src/adapters/browser";
 import { TauriHttpPort, TauriSecretPort, type TauriInvoke } from "../src/adapters/tauri";
 import { createGithubCredentialStore } from "../src/store/githubCredentialStore";
-import { GIST_CREATE_PENDING_KEY } from "../src/store/gistCreateRecovery";
+import { GIST_CREATE_PENDING_KEY, getGistCreateStatus } from "../src/store/gistCreateRecovery";
 import { createGist, previewGist, syncGist, syncGistAutomatically } from "../src/store/gistStudio";
-import { discoverSyncGists, getGistAuthorizationRevision } from "../src/store/gistStudioAccess";
+import { discoverSyncGists, getGistAuthorizationRevision, getGistStudioAccess } from "../src/store/gistStudioAccess";
 import { gistAutoPending, rememberGistAutoPending } from "../src/store/gistAutoStatus";
 import { noteGistPending, readGistSyncJournal } from "../src/store/gistSyncJournal";
 import { migrateAndNormalizeState } from "../src/store/stateMigrations";
@@ -29,9 +29,11 @@ const GIST = "abc123def456";
 const OTHER_GIST = "cde234f01234";
 const OAUTH_A = "gho_fixture_acct_a000000";
 const OAUTH_B = "gho_fixture_acct_b000000";
+/** Another sign-in of the first account. */
+const OAUTH_A2 = "gho_fixture_acct_a111111";
 const PAT = "ghp_fixture_local000000";
 const ENV = "ghp_fixture_injected000";
-const haveBoth = new Set([OAUTH_A, OAUTH_B, PAT, ENV]);
+const haveBoth = new Set([OAUTH_A, OAUTH_A2, OAUTH_B, PAT, ENV]);
 
 let storedState: AsterismState;
 let nativeToken: string;
@@ -77,7 +79,7 @@ async function fakeIpc(cmd: string, args: Record<string, unknown> = {}) {
     return reply(200, { access_token: OAUTH_A, token_type: "bearer", scope: "gist,read:user" });
   }
   if (req.url === API + "/user") {
-    return haveBoth.has(token) ? reply(200, { login: token === OAUTH_B ? "account-b" : "account-a" }) : reply(401);
+    return haveBoth.has(token) ? reply(200, token === OAUTH_B ? { login: "account-b", id: 22 } : { login: "account-a", id: 11 }) : reply(401);
   }
   if (req.url.startsWith(GISTS)) {
     if (!haveBoth.has(token)) return reply(401);
@@ -381,7 +383,7 @@ describe("GitHub device login and Gist transport", () => {
     act(() => app.result.current.updateConfig((cfg) => ({ ...cfg, gistSync: { ...cfg.gistSync, gistId: OTHER_GIST } })));
     await act(async () => {
       release();
-      expect(await old).toMatchObject({ ok: false, code: "gist_sync.superseded" });
+      expect(await old).toMatchObject({ ok: false, code: method === "GET" ? "gist_sync.superseded" : "gist_sync.write_unconfirmed" });
     });
     expect(app.result.current.state.config.gistSync).toEqual({
       gistId: OTHER_GIST, writeVerified: false, reviewRequired: true, etag: undefined,
@@ -455,16 +457,18 @@ describe("GitHub device login and Gist transport", () => {
   });
 
   it("requires both a successful empty search and a separate explicit action before retrying creation", async () => {
-    await open();
+    const app = await open();
     override = (req) => req.method === "POST" ? reply(500) : req.url === LIST ? reply(429) : undefined;
     await act(async () => { expect(await createGist()).toMatchObject({ code: "gist_sync.create_unknown" }); });
     await expect(discoverSyncGists()).rejects.toMatchObject({ code: "gist_sync.rate_limit" });
     await expect(createGist()).resolves.toMatchObject({ code: "gist_sync.create_unknown" });
     override = () => undefined;
     expect((await discoverSyncGists()).gists).toEqual([]);
-    expect(gistCalls().filter(({ req }) => req.method === "POST")).toHaveLength(1);
-    await act(async () => { expect(await createGist()).toMatchObject({ ok: true, gistId: GIST }); });
-    expect(gistCalls().filter(({ req }) => req.method === "POST")).toHaveLength(2);
+    await expect(createGist()).resolves.toMatchObject({ code: "gist_sync.create_unknown" });
+    await expect(app.result.current.pushGistSync()).resolves.toMatchObject({ code: "gist_sync.create_unknown" });
+    expect(posts()).toHaveLength(1);
+    await act(async () => { expect(await createGist(undefined, true)).toMatchObject({ ok: true, gistId: GIST }); });
+    expect(posts()).toHaveLength(2);
   });
 
   it("does not let an earlier empty list authorize a retry after the POST response was lost", async () => {
@@ -478,7 +482,7 @@ describe("GitHub device login and Gist transport", () => {
     act(() => { first = createGist(); });
     await waitFor(() => expect(posts()).toHaveLength(1));
     const pending = localStorage.getItem(GIST_CREATE_PENDING_KEY);
-    expect(pending).toMatch(/^pending:[a-f0-9-]+$/);
+    expect(pending).toMatch(/^pending:[a-f0-9-]+:11:\d+$/);
     await act(async () => {
       lostPost.release(reply(500));
       expect(await first).toMatchObject({ code: "gist_sync.create_unknown" });
@@ -494,7 +498,7 @@ describe("GitHub device login and Gist transport", () => {
     await discoverSyncGists();
     expect(posts()).toHaveLength(1);
     let second!: ReturnType<typeof createGist>;
-    act(() => { second = createGist(); });
+    act(() => { second = createGist(undefined, true); });
     await waitFor(() => expect(posts()).toHaveLength(2));
     expect(localStorage.getItem(GIST_CREATE_PENDING_KEY)).not.toBe(pending);
     await expect(createGist()).resolves.toMatchObject({ code: "gist_sync.busy" });
@@ -515,38 +519,244 @@ describe("GitHub device login and Gist transport", () => {
     await waitFor(() => expect(gistCalls().map(({ req }) => req.method)).toEqual(["POST", "GET"]));
     override = (req) => req.method === "POST" ? reply(500) : undefined;
     expect((await discoverSyncGists()).gists).toEqual([]);
-    await act(async () => { expect(await createGist()).toMatchObject({ code: "gist_sync.create_unknown" }); });
+    await act(async () => { expect(await createGist(undefined, true)).toMatchObject({ code: "gist_sync.create_unknown" }); });
     expect(localStorage.getItem(GIST_CREATE_PENDING_KEY)).not.toBe(previous);
     oldList.release(reply(200, []));
     await delayed;
-    await expect(createGist()).resolves.toMatchObject({ code: "gist_sync.create_unknown" });
+    await expect(createGist(undefined, true)).resolves.toMatchObject({ code: "gist_sync.create_unknown" });
 
     override = (req) => req.url === LIST ? reply(200, [], continuation)
       : req.url === LIST + "&page=2" ? reply(403, {}, { "x-ratelimit-remaining": "0" }) : undefined;
     await expect(discoverSyncGists()).rejects.toMatchObject({ code: "gist_sync.rate_limit" });
-    await expect(createGist()).resolves.toMatchObject({ code: "gist_sync.create_unknown" });
+    await expect(createGist(undefined, true)).resolves.toMatchObject({ code: "gist_sync.create_unknown" });
     expect(posts()).toHaveLength(2);
   });
 
-  it.each(["switch", "restart", "legacy"] as const)("an empty search cannot reauthorize an unbound attempt after %s", async (transition) => {
-    let app = await open();
-    if (transition === "legacy") {
-      localStorage.setItem(GIST_CREATE_PENDING_KEY, "pending");
-    } else {
+  describe("a creation without a clear answer", () => {
+    const unknown = { ok: false, code: "gist_sync.create_unknown" };
+    const lose = async (app: App) => {
       await signIn(app, OAUTH_A);
       override = (req) => req.method === "POST" ? reply(500) : undefined;
-      await act(async () => { expect(await createGist()).toMatchObject({ code: "gist_sync.create_unknown" }); });
-      expect((await discoverSyncGists()).gists).toEqual([]);
-      if (transition === "switch") await signIn(app, OAUTH_B);
-      else {
-        app.unmount();
-        app = await open();
-      }
+      await act(async () => { expect(await createGist()).toEqual(unknown); });
       override = () => undefined;
-    }
+    };
+    /** Even a yes from the reader does not create anything. */
+    const expectBlocked = async (count = 1) => {
+      await act(async () => { expect(await createGist(undefined, true)).toEqual(unknown); });
+      expect(posts()).toHaveLength(count);
+    };
+
+    it.each(["a restart", "the same sign-in", "another sign-in"] as const)(
+      "can be repeated once by the same account after %s, a new empty search and a yes", async (transition) => {
+        let app = await open();
+        await lose(app);
+        // Permission from before does not carry over.
+        await discoverSyncGists();
+        if (transition === "a restart") {
+          app.unmount();
+          app = await open();
+        } else await signIn(app, transition === "the same sign-in" ? OAUTH_A : OAUTH_A2);
+        await expectBlocked();
+
+        expect((await discoverSyncGists()).gists).toEqual([]);
+        expect(await createGist()).toEqual(unknown);
+        expect(await app.result.current.pushGistSync()).toMatchObject(unknown);
+        expect(posts()).toHaveLength(1);
+        await act(async () => {
+          const twice = await Promise.all([createGist(undefined, true), createGist(undefined, true)]);
+          expect(twice).toMatchObject([{ ok: true, gistId: GIST }, { ok: false, code: "gist_sync.busy" }]);
+        });
+        expect(posts()).toHaveLength(2);
+        expect(posts()[1].token).toBe(transition === "another sign-in" ? OAUTH_A2 : OAUTH_A);
+        expect(localStorage.getItem(GIST_CREATE_PENDING_KEY)).toBeNull();
+      },
+    );
+
+    it("needs another search and another yes when the second try gets no answer either", async () => {
+      await lose(await open());
+      await discoverSyncGists();
+      override = (req) => req.method === "POST" ? reply(500) : undefined;
+      await expectBlocked(2);
+      await expectBlocked(2);
+      await discoverSyncGists();
+      override = () => undefined;
+      await act(async () => { expect(await createGist(undefined, true)).toMatchObject({ ok: true }); });
+      expect(posts()).toHaveLength(3);
+    });
+
+    it("stays with its account: another one gets nothing, and the first can go on", async () => {
+      const app = await open();
+      await lose(app);
+      await signIn(app, OAUTH_B);
+      expect((await discoverSyncGists()).gists).toEqual([]);
+      expect(getGistCreateStatus(getGistStudioAccess()?.credentialSignal)).toBe("locked");
+      await expectBlocked();
+      await signIn(app, OAUTH_A2);
+      expect(getGistCreateStatus(getGistStudioAccess()?.credentialSignal)).toBe("search");
+      await discoverSyncGists();
+      expect(getGistCreateStatus(getGistStudioAccess()?.credentialSignal)).toBe("retry");
+      await act(async () => { expect(await createGist(undefined, true)).toMatchObject({ ok: true }); });
+      expect(posts().map(({ token }) => token)).toEqual([OAUTH_A, OAUTH_A2]);
+    });
+
+    it.each([
+      ["a refused account", (req: HttpRequest) => req.url.endsWith("/user") ? reply(401) : undefined],
+      ["an account without an id", (req: HttpRequest) => req.url.endsWith("/user") ? reply(200, { login: "account-a" }) : undefined],
+      ["a refused list", (req: HttpRequest) => req.url === LIST ? reply(401) : undefined],
+      ["a missing scope", (req: HttpRequest) => req.url === LIST ? reply(200, [], { "X-OAuth-Scopes": "repo" }) : undefined],
+      ["a rate limit", (req: HttpRequest) => req.url === LIST ? reply(429) : undefined],
+      ["an unread page", (req: HttpRequest) => req.url === LIST ? reply(200, [], continuation) : req.url.includes("page=2") ? reply(502) : undefined],
+      ["a lost connection", (req: HttpRequest) => { if (req.url === LIST) throw new Error("offline"); return undefined; }],
+      ["a match", (req: HttpRequest) => req.url === LIST ? reply(200, [row()]) : undefined],
+    ])("is not lifted by a search with %s", async (_name, answer) => {
+      const app = await open();
+      await lose(app);
+      app.unmount();
+      await open();
+      override = answer;
+      await act(async () => { await discoverSyncGists().catch(() => {}); });
+      override = () => undefined;
+      await expectBlocked();
+    });
+
+    it("is checked against the account again right before the second creation", async () => {
+      await lose(await open());
+      await discoverSyncGists();
+      override = (req) => req.url === API + "/user" ? reply(200, { login: "account-a", id: 33 }) : undefined;
+      await expectBlocked();
+    });
+
+    it("is not lifted by a search from before a new sign-in", async () => {
+      const app = await open();
+      await lose(app);
+      const list = deferredResponse();
+      override = (req) => req.url === LIST ? list.response : undefined;
+      const late = discoverSyncGists().catch((error: unknown) => error);
+      await waitFor(() => expect(gistCalls().at(-1)?.req.url).toBe(LIST));
+      override = () => undefined;
+      await signIn(app, OAUTH_A2);
+      list.release(reply(200, []));
+      expect(await late).toMatchObject({ code: "gist_sync.superseded" });
+      await expectBlocked();
+    });
+
+    it("may still arrive for a minute when the app was closed meanwhile", async () => {
+      const app = await open();
+      await signIn(app, OAUTH_A);
+      const lost = deferredResponse();
+      override = (req) => req.method === "POST" ? lost.response : undefined;
+      act(() => { void createGist(); });
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      await signIn(app, OAUTH_A2);
+      await act(async () => { lost.release(reply(500)); });
+      override = () => undefined;
+      await discoverSyncGists();
+      await expectBlocked();
+      const now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now + 61_000);
+      await discoverSyncGists();
+      await act(async () => { expect(await createGist(undefined, true)).toMatchObject({ ok: true }); });
+      clock.mockRestore();
+      expect(posts()).toHaveLength(2);
+    });
+
+    it.each(["pending", "legacy", "unknown:earlier", "unknown:earlier::1"])("without an account (%s) stays blocked", async (marker) => {
+      await open();
+      localStorage.setItem(GIST_CREATE_PENDING_KEY, marker);
+      expect((await discoverSyncGists()).gists).toEqual([]);
+      expect(getGistCreateStatus(getGistStudioAccess()?.credentialSignal)).toBe("locked");
+      await expectBlocked(0);
+      expect(localStorage.getItem(GIST_CREATE_PENDING_KEY)).toBe(marker);
+    });
+
+    it("keeps the id of the account and no credential", async () => {
+      await lose(await open());
+      expect(localStorage.getItem(GIST_CREATE_PENDING_KEY)).toMatch(/^unknown:[a-f0-9-]+:11:\d+$/);
+      expect(JSON.stringify({ ...localStorage })).not.toContain(OAUTH_A);
+    });
+  });
+
+  it("does not create anything while the account cannot be checked", async () => {
+    const app = await open();
+    await signIn(app, OAUTH_A);
+    override = (req) => req.url === API + "/user" ? reply(429) : undefined;
+    await act(async () => { expect(await createGist()).toEqual({ ok: false, code: "gist_sync.rate_limit" }); });
+    expect(posts()).toHaveLength(0);
+    expect(localStorage.getItem(GIST_CREATE_PENDING_KEY)).toBeNull();
+    // A token GitHub does not name an account for can still create.
+    override = (req) => req.url === API + "/user" ? reply(403) : undefined;
+    await act(async () => { expect(await createGist()).toMatchObject({ ok: true }); });
+    expect(posts()).toHaveLength(1);
+  });
+
+  it.each([["a classic token", PAT], ["the injected token", ""]])("says when %s lacks the gist scope", async (_name, token) => {
+    nativeToken = token;
+    await open();
+    override = (req) => req.url === LIST ? reply(200, [], { "X-OAuth-Scopes": "repo, read:user" }) : undefined;
+    await expect(discoverSyncGists()).rejects.toMatchObject({ code: "gist_sync.missing_scope" });
+    override = () => undefined;
     expect((await discoverSyncGists()).gists).toEqual([]);
-    await expect(createGist()).resolves.toMatchObject({ code: "gist_sync.create_unknown" });
-    expect(posts()).toHaveLength(transition === "legacy" ? 0 : 1);
+  });
+
+  describe("an overwrite whose sign-in ends", () => {
+    const start = async () => {
+      const app = await open();
+      await signIn(app, OAUTH_A);
+      override = (req) => req.url === LIST ? reply(200, [row()]) : undefined;
+      const found = await discoverSyncGists();
+      const preview = await previewGist(GIST);
+      if (!("gistId" in preview)) throw new Error("Fixture preview failed.");
+      return { app, found, preview };
+    };
+    const patches = () => gistCalls().filter(({ req }) => req.method === "PATCH");
+
+    it("before the upload writes nothing", async () => {
+      const { found, preview } = await start();
+      let reads = 0;
+      const once = { ...found, isCurrent: () => (reads += 1) === 1 };
+      await act(async () => {
+        expect(await syncGist({ preview, mode: "push", acknowledged: true, found: once })).toEqual({ ok: false, code: "gist_sync.superseded" });
+      });
+      expect(patches()).toHaveLength(0);
+    });
+
+    it.each([200, null])("during the upload says that it may have arrived (%s), and leaves the next account alone", async (status) => {
+      const { app, found, preview } = await start();
+      const sent = deferredResponse();
+      override = (req) => req.method === "PATCH" ? sent.response.then((answer) => {
+        if (status === null) throw new Error("offline");
+        return answer;
+      }) : undefined;
+      let result!: ReturnType<typeof syncGist>;
+      act(() => { result = syncGist({ preview, mode: "push", acknowledged: true, found }); });
+      await waitFor(() => expect(patches()).toHaveLength(1));
+      await signIn(app, OAUTH_B);
+      await act(async () => {
+        sent.release(reply(200, row()));
+        expect(await result).toEqual({ ok: false, code: "gist_sync.write_unconfirmed" });
+      });
+      expect(patches()).toHaveLength(1);
+      expect(app.result.current.state.config.gistSync).toBeUndefined();
+      expect(readGistSyncJournal().history).toEqual([]);
+      expect(gistCalls().filter(({ token }) => token === OAUTH_B)).toEqual([]);
+    });
+
+    it("is reported by the quick upload as well", async () => {
+      storedState.config.gistSync = { gistId: GIST, writeVerified: true };
+      const app = await open();
+      const sent = deferredResponse();
+      override = (req) => req.method === "PATCH" ? sent.response : undefined;
+      let result!: ReturnType<typeof app.result.current.pushGistSync>;
+      act(() => { result = app.result.current.pushGistSync(); });
+      await waitFor(() => expect(patches()).toHaveLength(1));
+      await signIn(app, OAUTH_B);
+      await act(async () => {
+        sent.release(reply(200, row()));
+        expect(await result).toMatchObject({ ok: false, code: "gist_sync.write_unconfirmed" });
+      });
+      expect(patches()).toHaveLength(1);
+      expect(app.result.current.state.config.gistSync).toBeUndefined();
+    });
   });
 
   it("revokes current list authorization in both entries and stops an accepted preview from writing", async () => {
@@ -586,7 +796,7 @@ describe("GitHub device login and Gist transport", () => {
       expect(await syncGist({ preview, mode, acknowledged: true, found: { ...stale, isCurrent: () => false } }))
         .toMatchObject({ ok: false, code: "gist_sync.superseded" });
       expect(await syncGist({ preview, mode, acknowledged: true, found: { ...stale, select: refused } }))
-        .toMatchObject({ ok: false, code: "gist_sync.superseded" });
+        .toMatchObject({ ok: false, code: mode === "push" ? "gist_sync.write_unconfirmed" : "gist_sync.superseded" });
     });
     expect(refused).toHaveBeenCalledExactlyOnceWith(GIST);
     expect(link()).toBeUndefined();

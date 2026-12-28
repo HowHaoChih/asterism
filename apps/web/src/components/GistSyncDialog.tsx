@@ -68,6 +68,8 @@ export interface GistSyncDialogProps {
   /** The id of the linked gist. */
   linkedId?: string;
   hasAuth: boolean;
+  /** Changes with every sign-in. A failure of an earlier one is not shown to the next. */
+  session?: AbortSignal;
   /** Signed in with GitHub instead of a token that was typed in. */
   oauth?: boolean;
   /** Signing in works right here, without a setup. */
@@ -87,7 +89,8 @@ export interface GistSyncDialogProps {
   /** Lists the sync gists of the account. Changes nothing. */
   onFind: () => Promise<GistSearchResult>;
   onPreview: (gistId?: string) => Promise<GistStudioPreview | GistStudioFailure>;
-  onCreate: () => Promise<GistStudioDone | GistStudioFailure>;
+  /** `acceptDuplicate`: the reader confirmed a second try after one without a clear answer. */
+  onCreate: (acceptDuplicate: boolean) => Promise<GistStudioDone | GistStudioFailure>;
   onSync: (request: GistSyncRequest) => Promise<GistStudioDone | GistStudioFailure | GistStudioOutdated>;
   onUnlink: () => Promise<{ ok: true } | GistStudioFailure>;
   onOpenGithubSettings: () => void;
@@ -116,6 +119,7 @@ export function GistSyncDialog({
   shared,
   linkedId,
   hasAuth,
+  session,
   oauth = false,
   canSignIn = false,
   initialGistId,
@@ -147,7 +151,8 @@ export function GistSyncDialog({
   /** The search the compared gist was picked from. */
   const [found, setFound] = useState<GistDiscoveryResult>();
   const [createAnyway, setCreateAnyway] = useState(false);
-  const [failure, setFailure] = useState<GistStudioFailure | null>(null);
+  const [lastFailure, setFailure] = useState<{ result: GistStudioFailure; session?: AbortSignal } | null>(null);
+  const failure = lastFailure?.session === session ? (lastFailure?.result ?? null) : null;
   const [preview, setPreview] = useState<GistStudioPreview | null>(null);
   const [outdated, setOutdated] = useState(false);
   const [mode, setMode] = useState<GistStudioMode>("merge");
@@ -196,14 +201,14 @@ export function GistSyncDialog({
       setBusy(null);
       if (!("ok" in result) || result.ok) onSuccess(result as T);
       else if (result.code === "outdated") show(result.preview, true);
-      else if (result.code === "gist_sync.superseded") {
+      else if (result.code === "gist_sync.superseded" || result.code === "gist_sync.write_unconfirmed") {
         // The account or the data was replaced: what is on screen no longer belongs to it.
         setPreview(null);
         setSearch(result);
       }
-      else setFailure(result);
+      else setFailure({ result, session });
     },
-    [show],
+    [session, show],
   );
 
   const compare = useCallback(
@@ -262,7 +267,9 @@ export function GistSyncDialog({
   const gists = search?.ok ? search.gists : [];
   const chosenGist = gists.find((gist) => gist.id === selected) ?? gists[0];
   // The failure that keeps this step from going on; others are shown beside what still works.
-  const blocker = linkedId ? (failure ?? (search?.ok === false ? search : null)) : search?.ok === false ? search : null;
+  const unusable = search?.ok === false ? search : null;
+  // A refusal also ends the search it came after. What GitHub said then counts, not the old search.
+  const blocker = linkedId || (unusable && lastSearch?.ok) ? (failure ?? unusable) : unusable;
   const view: GistStartView = !hasAuth
     ? "signIn"
     : busy === "find"
@@ -300,12 +307,13 @@ export function GistSyncDialog({
     if (!result) return;
     const status = creationStatus();
     setSearch(result);
-    if (!result.ok || result.gists.length > 0 || (status !== "clear" && status !== "retry")) {
+    const mayCreate = status === "clear" || (status === "retry" && createAnyway);
+    if (!result.ok || result.gists.length > 0 || !mayCreate) {
       setAppeared(result.ok && result.gists.length > 0);
       return;
     }
     setCreateAnyway(false);
-    await perform("create", onCreate, (created: GistStudioDone) => setDone(created));
+    await perform("create", () => onCreate(status === "retry"), (created: GistStudioDone) => setDone(created));
   };
   const sync = (request: GistSyncRequest) =>
     void perform("sync", () => onSync(request), (result: GistStudioDone) => setDone(result));

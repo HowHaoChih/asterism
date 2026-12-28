@@ -108,6 +108,10 @@ function revokeGistWrite(
   return true;
 }
 
+/** An upload that went out may have changed the Gist, unless GitHub clearly refused it. */
+export const mayHaveWrittenGist = ({ ok, error }: { ok: boolean; error?: { code: string } }): boolean =>
+  ok || error?.code === GIST_SYNC_ERROR_CODES.networkError || error?.code === GIST_SYNC_ERROR_CODES.publicGist;
+
 /** Link identity and credential generation outlive mutable ETags and auto-sync preferences. */
 export function captureGistWriteAuthorization(
   access: Pick<GistStudioAccess, "getState" | "setState" | "getGeneration" | "getLinkGeneration" | "credentialSignal">,
@@ -151,7 +155,7 @@ export async function discoverSyncGists(
   const isCurrent = () => writeAuthorization.isCurrent() && current.getState().config.gistSync === original;
   if (options.onlyUnlinked && original?.gistId) return { gists: [], isCurrent, select: () => false };
 
-  const completeEmptySearch = beginGistRecoverySearch(signal, isCurrent);
+  const completeEmptySearch = await beginGistRecoverySearch({ http: current.http, token: current.token, signal }, isCurrent);
   let gists: DiscoveredPrivateSyncGist[];
   try {
     gists = await discoverPrivateSyncGists({ token: current.token, http: current.http, signal });
