@@ -479,6 +479,9 @@ export const MESSAGES_JA: MessageDict = {
   "settings.gist.error.invalidGistId": "Gist ID の形式が正しくありません。URL ではなく ID だけを貼り付けてください。",
   "settings.gist.error.busy": "別の同期が実行中です。完了後に再試行してください。",
   "settings.gist.error.superseded": "同期中にローカルデータがリセットまたは置換されたため、結果を破棄しました。再試行してください。",
+  "settings.gist.error.reviewRequired": "Gist 同期には再確認が必要です。現在の Gist をプレビューして差分を確認してください。端末のデータは保持されています。",
+  "settings.gist.error.createUnknown": "GitHub に Gist が作成された可能性があります。既存の同期 Gist を検索してください。再作成できるのは、元のサインインセッションで検索を完了し、結果がなかった場合だけです。",
+  "settings.gist.error.discoveryFailed": "Gist の検索を完了できませんでした。接続を確認して再試行してください。",
   "settings.gist.error.unknown": "同期に失敗し、何も変更されていません。もう一度お試しください。失敗が続く場合は、接続とトークンの Gist 権限を確認してください。",
 
   "provider.note.openai": "公式 Responses API（/responses）とネイティブツール呼び出しに対応。ローカルでは Local Bridge 経由で CORS 回避。",

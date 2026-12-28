@@ -393,6 +393,33 @@ export function forgetOtherGist(state: AsterismState, gistId: string | undefined
   return next;
 }
 
+/** Keep repository, following and list operations intact when retiring unsafe Gist writes. */
+export function removeLegacyGistPushes(state: AsterismState): AsterismState {
+  const { syncQueue } = state;
+  if (!syncQueue?.items.some((item) => item.kind === "push_gist")) return state;
+  const items = syncQueue.items.filter((item) => item.kind !== "push_gist");
+  return { ...state, syncQueue: { ...syncQueue, items } };
+}
+
+export function requireGistReview(state: AsterismState): AsterismState {
+  const { config } = state;
+  if (!config.gistSync?.gistId) return state;
+  return {
+    ...state,
+    config: {
+      ...config,
+      autoGistSync: false,
+      gistSync: { ...config.gistSync, etag: undefined, writeVerified: false, reviewRequired: true },
+    },
+  };
+}
+
+/** The state without its gist link. */
+export function withoutGist(state: AsterismState): AsterismState {
+  const { gistSync: _gistSync, ...config } = state.config;
+  return removeLegacyGistPushes(forgetOtherGist({ ...state, config: { ...config, autoGistSync: false } }, ""));
+}
+
 /** Remembers `payload` as the current content of the gist. */
 export function rememberGistContent(state: AsterismState, payload: GistSyncPayload): AsterismState {
   const seenRows = { ...getGistSyncMeta(state).seenRows };

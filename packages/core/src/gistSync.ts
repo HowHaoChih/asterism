@@ -1767,6 +1767,7 @@ export interface GistSyncHttpPort {
     headers?: Record<string, string>;
     body?: string;
     timeoutMs?: number;
+    signal?: AbortSignal;
   }): Promise<HttpResponse>;
 }
 
@@ -1835,49 +1836,85 @@ export interface DiscoveredPrivateSyncGist {
   filename: string;
 }
 
-/** Lists only private Gists containing Asterism's sync file. The endpoint is intentionally fixed. */
+const GIST_DISCOVERY_MAX_PAGES = 10;
+
+function hasNextGistPage(link: string | undefined): boolean {
+  for (const [, params] of (link ?? "").matchAll(/<[^<>]*>([^<]*)/g)) {
+    const rel = /;\s*rel\s*=\s*(?:"([^"]*)"|([^\s;,"]+))/i.exec(params);
+    if ((rel?.[1] ?? rel?.[2] ?? "").toLowerCase().split(/\s+/).includes("next")) return true;
+  }
+  return false;
+}
+
+/** Lists only private Gists containing Asterism's sync file using a bounded set of API pages. */
 export async function discoverPrivateSyncGists(options: {
-  token: string;
+  token?: string;
+  /** A trusted app port may inject local GitHub credentials when no token is passed. */
+  http?: GistSyncHttpPort;
+  /** Alternate transport, which may supply authentication itself. */
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
 }): Promise<DiscoveredPrivateSyncGist[]> {
-  const token = options.token.trim();
-  if (!token) throw toError(GIST_SYNC_ERROR_CODES.unauthorized, "A GitHub token is required.");
-  const fetcher = options.fetchImpl ?? globalThis.fetch;
-  let response: Response;
-  try {
-    response = await fetcher(`${GIST_SYNC_API_URL}?per_page=100`, {
-      method: "GET",
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
-      signal: options.signal,
-    });
-  } catch {
-    throw toError(GIST_SYNC_ERROR_CODES.networkError, "Could not reach GitHub while searching private Gists.");
+  const token = options.token?.trim();
+  if (!token && !options.http && !options.fetchImpl) {
+    throw toError(GIST_SYNC_ERROR_CODES.unauthorized, "A GitHub token is required.");
   }
-  const body = await response.text().catch(() => "");
-  const headers: Record<string, string> = {};
-  response.headers.forEach((value, key) => { headers[key.toLowerCase()] = value; });
-  const error = httpError(response.status, headers, body, "reading");
-  if (error) throw error;
-  const rows = parseObject(body);
-  if (!Array.isArray(rows)) throw toError(invalidPayload, "GitHub returned an invalid Gist list.", response.status);
-  return rows.flatMap((row): DiscoveredPrivateSyncGist[] => {
-    if (!row || typeof row !== "object") return [];
-    const gist = row as Record<string, unknown>;
-    if (gist.public !== false) return [];
-    const files = gist.files && typeof gist.files === "object" ? gist.files as Record<string, unknown> : {};
-    const file = files[GIST_SYNC_FILENAME];
-    if (!file || typeof file !== "object") return [];
-    const id = asString(gist.id);
-    if (!/^[A-Za-z0-9-]{1,64}$/.test(id)) return [];
-    return [{
-      id,
-      description: asString(gist.description),
-      updatedAt: asString(gist.updated_at),
-      createdAt: asString(gist.created_at),
-      filename: GIST_SYNC_FILENAME,
-    }];
-  }).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  const headers = authHeaders(token);
+  const candidates = new Map<string, DiscoveredPrivateSyncGist>();
+  for (let page = 1; page <= GIST_DISCOVERY_MAX_PAGES; page++) {
+    // Read the continuation flag only. Never send credentials to a URL from a response header.
+    const base = GIST_SYNC_API_URL + "?per_page=100";
+    const url = page === 1 ? base : base + "&page=" + page;
+    let response: HttpResponse;
+    try {
+      options.signal?.throwIfAborted();
+      if (options.http) {
+        response = await options.http.request({
+          url, method: "GET", headers, timeoutMs: 15_000, signal: options.signal,
+        });
+      } else {
+        const fetcher = options.fetchImpl ?? globalThis.fetch;
+        const raw = await fetcher(url, { method: "GET", headers, signal: options.signal, redirect: "error" });
+        response = {
+          status: raw.status,
+          headers: Object.fromEntries(raw.headers.entries()),
+          text: await raw.text(),
+        };
+      }
+      options.signal?.throwIfAborted();
+    } catch {
+      throw toError(GIST_SYNC_ERROR_CODES.networkError, "Could not reach GitHub while searching private Gists.");
+    }
+    const received = lowerCaseHeaders(response.headers);
+    const error = httpError(response.status, received, response.text, "reading");
+    if (error) throw error;
+    const granted = received["x-oauth-scopes"];
+    if (token?.startsWith("gho_") && granted !== undefined && !granted.split(",").some((scope) => scope.trim() === "gist")) {
+      throw toError(GIST_SYNC_ERROR_CODES.missingScope, "GitHub did not grant the 'gist' scope.");
+    }
+    const rows = parseObject(response.text);
+    if (!Array.isArray(rows)) {
+      throw toError(invalidPayload, "GitHub returned an invalid Gist list.", response.status);
+    }
+    for (const row of rows) {
+      if (!row || typeof row !== "object" || row.public !== false) continue;
+      const id = asString(row.id);
+      if (!/^[A-Za-z0-9-]{1,64}$/.test(id) || candidates.has(id)) continue;
+      const file = row.files?.[GIST_SYNC_FILENAME];
+      if (!file || typeof file !== "object") continue;
+      candidates.set(id, {
+        id,
+        description: asString(row.description),
+        updatedAt: asString(row.updated_at),
+        createdAt: asString(row.created_at),
+        filename: GIST_SYNC_FILENAME,
+      });
+    }
+    if (!hasNextGistPage(received.link)) {
+      return [...candidates.values()].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+    }
+  }
+  throw toError(invalidPayload, "GitHub Gist discovery reached its page limit before the search was complete.");
 }
 
 export type GistSyncPullResult =
@@ -1893,6 +1930,10 @@ function authHeaders(token?: string): Record<string, string> {
   };
   if (token && token.trim()) headers.authorization = `Bearer ${token.trim()}`;
   return headers;
+}
+
+function lowerCaseHeaders(headers: HttpResponse["headers"]): Record<string, string> {
+  return Object.fromEntries(Object.entries(headers ?? {}).map(([key, value]) => [key.toLowerCase(), value]));
 }
 
 function isRateLimited(status: number, headers: Record<string, string>, body: string): boolean {
@@ -1996,10 +2037,7 @@ async function send(
   }
   try {
     const response = await http.request(req);
-    const headers: Record<string, string> = {};
-    for (const [key, value] of Object.entries(response.headers ?? {})) {
-      headers[key.toLowerCase()] = value;
-    }
+    const headers = lowerCaseHeaders(response.headers);
     if (response.status === 304 && req.method === "GET" && isGistSyncETag(req.headers?.["if-none-match"])) {
       return { ok: true, status: 304, text: "" };
     }
@@ -2008,10 +2046,9 @@ async function send(
     return error ? { ok: false, error } : {
       ok: true, status: response.status, text, etag: isGistSyncETag(headers.etag) ? headers.etag : undefined,
     };
-  } catch (err) {
-    // Some HTTP stacks quote the request, including its headers.
-    const reason = redactPrivateText(err instanceof Error ? err.message : String(err));
-    return failure(GIST_SYNC_ERROR_CODES.networkError, `Could not reach GitHub: ${reason}`);
+  } catch {
+    // Transport errors can quote caller credentials or the upload body.
+    return failure(GIST_SYNC_ERROR_CODES.networkError, "Could not reach GitHub.");
   }
 }
 

@@ -35,8 +35,8 @@ export function notifyGistContentChange(): void {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(GIST_CONTENT_CHANGE));
 }
 
-export function hasVerifiedGistWrite(link: { writeVerified?: boolean; lastDirection?: string } | undefined): boolean {
-  return link?.writeVerified ?? link?.lastDirection === "push";
+export function hasVerifiedGistWrite(link: { writeVerified?: boolean; reviewRequired?: boolean; lastDirection?: string } | undefined): boolean {
+  return !link?.reviewRequired && (link?.writeVerified ?? link?.lastDirection === "push");
 }
 
 function hasGistFlag(key: string, gistId: string): boolean {

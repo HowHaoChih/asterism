@@ -120,8 +120,6 @@ export interface SyncQueueExecutorDeps extends StarCredentials {
   canSyncFollows?: () => boolean;
   /** Pulls and pushes the native Star Lists; resolves true when it succeeded. */
   runListsSync?: () => Promise<{ ok: boolean; rateLimited?: boolean; error?: string }>;
-  /** Pushes the private gist; resolves true when it succeeded. */
-  runGistPush?: () => Promise<{ ok: boolean; rateLimited?: boolean; error?: string }>;
 }
 
 function toOutcome(
@@ -200,17 +198,9 @@ export async function executeSyncQueueItem(
         error: res.error ?? "unknown_error",
       };
     }
-    case "push_gist": {
-      if (!deps.runGistPush) return { ok: false, retryable: false, error: "gist_unsupported" };
-      const res = await deps.runGistPush();
-      if (res.ok) return { ok: true };
-      return {
-        ok: false,
-        retryable: isTransientSyncFailure("gist", res.error),
-        ...(res.rateLimited ? { rateLimited: true } : {}),
-        error: res.error ?? "unknown_error",
-      };
-    }
+    case "push_gist":
+      // Global entries contain no GitHub account, Gist ID or consent to write under this session.
+      return { ok: false, retryable: false, error: "gist_sync.review_required" };
     default:
       return { ok: false, retryable: false, error: "unknown_kind" };
   }
