@@ -381,7 +381,7 @@ test.describe("390px phone layout", () => {
             }),
           );
         const actions = await boxes("button, select");
-        expect(actions).toHaveLength(8);
+        expect(actions).toHaveLength(5);
         for (const box of actions) {
           expect(box.left).toBeGreaterThanOrEqual(0);
           expect(box.right).toBeLessThanOrEqual(390);

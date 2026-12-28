@@ -163,7 +163,7 @@ for (const theme of ["dark", "light"] as const) {
       root.style.setProperty("--safe-top", "47px");
       root.style.setProperty("--safe-bottom", "34px");
     });
-    expect((await box(page.getByTestId("shell-topbar"))).y).toBe(47);
+    expect((await box(page.locator("main"))).y).toBe(47);
     // The skip link slides out of sight; it must not peek out below the notch.
     await expect(page.getByTestId("skip-to-main")).not.toBeInViewport();
     const bar = await box(page.getByTestId("shell-tabbar"));

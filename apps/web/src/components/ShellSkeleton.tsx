@@ -56,13 +56,10 @@ export function AppShellSkeleton({ label }: { label: string }) {
         </div>
       </div>
       <div className="contents md:hidden" aria-hidden="true">
-        <div className="shell-topbar">
-          <div className="skeleton-line" style={{ width: 96, height: 14 }} />
-        </div>
         <div className="shell-tabbar">
-          {[0, 1, 2, 3].map((i) => (
+          {[0, 1, 2, 3, 4].map((i) => (
             <div key={i} className="shell-tab">
-              <div className="skeleton-line" style={{ width: 36 }} />
+              <div className="skeleton-line" style={{ width: 32 }} />
             </div>
           ))}
         </div>

@@ -1,5 +1,5 @@
 /*
- * Shell chrome: the rail from 768px on, the top bar and the tab bar below it, the skip link.
+ * Shell chrome: the rail from 768px on, the tab bar below it, the skip link.
  * Unlayered, like triageDrawer.css, so these rules win over Tailwind utilities wherever the file
  * ends up in the bundle.
  */
@@ -10,31 +10,39 @@
   --shell-bottom: var(--shell-tabbar-height);
 }
 
+.app-frame:has(.shell-sync-strip) {
+  --shell-bottom: calc(var(--shell-tabbar-height) + 44px);
+}
+
 @media (min-width: 48rem) {
-  .app-frame {
+  .app-frame,
+  .app-frame:has(.shell-sync-strip) {
     --shell-bottom: 0px;
   }
 }
 
 /* Focus rings are cut out in the colour behind them, and here that is the frame. */
 .shell-rail,
-.shell-topbar,
+.shell-sync-strip,
 .shell-tabbar {
   --bg: var(--frame-bg);
 }
 
 /* ---------------------------------------------------------------- Bars (below 768px) */
 
-.shell-topbar {
+/* Only while a sync runs. Above the tab bar, so the page only loses height at its end. */
+.shell-sync-strip {
   display: flex;
-  height: 49px;
+  height: 44px;
   flex-shrink: 0;
+  order: 1;
   align-items: center;
-  gap: 8px;
-  padding-inline: 14px 4px;
-  border-bottom: 1px solid var(--divider);
+  gap: 10px;
+  padding-inline: 20px 6px;
+  border-top: 1px solid var(--divider);
   background-color: var(--frame-bg);
-  color: var(--ink);
+  color: var(--ink-secondary);
+  font-size: 13px;
 }
 
 /* Before the page in reading order, below it on screen. */
@@ -58,8 +66,8 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 3px 4px 0;
+  gap: 2px;
+  padding: 3px 1px 0;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -73,6 +81,42 @@
 
 .shell-tab[aria-current="page"] {
   color: var(--ink);
+}
+
+/* One box for every icon, so the labels share a line. */
+.shell-tab-icon {
+  position: relative;
+  display: inline-flex;
+  width: 44px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Search opens over the view instead of replacing it: a key among the tabs, never the current one. */
+.shell-tab-search {
+  color: var(--ink);
+}
+
+.shell-tab-search .shell-tab-icon {
+  border-radius: 9999px;
+  background-color: var(--control-bg);
+  box-shadow:
+    inset 0 0 0 1px var(--border-strong),
+    var(--shadow-control);
+}
+
+/* The last sync failed; Settings is where it is put right. */
+.shell-tab-dot {
+  position: absolute;
+  top: 1px;
+  right: 9px;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--frame-bg);
+  border-radius: 9999px;
+  background-color: var(--status-danger);
+  box-sizing: content-box;
 }
 
 .shell-tab-label {

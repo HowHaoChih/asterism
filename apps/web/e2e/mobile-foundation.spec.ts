@@ -1,0 +1,311 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+/**
+ * The phone shell every view builds on: five tabs with search in the middle, the three shapes of
+ * a dialog, the toast, and no keycaps for a finger. Measured on the rendered page, fully offline.
+ */
+const LOCAL_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
+const TARGET = 43.99;
+const PHONES = [
+  { width: 390, height: 844 },
+  { width: 412, height: 915 },
+];
+let pageErrors: string[] = [];
+
+test.beforeEach(async ({ page }) => {
+  pageErrors = [];
+  page.on("pageerror", (err) => pageErrors.push(String(err)));
+  await page.route("**/*", (route) => {
+    const url = route.request().url();
+    if (/^(data|blob|about):/.test(url)) return route.continue();
+    const { hostname, pathname } = new URL(url);
+    if (!LOCAL_HOSTS.includes(hostname)) return route.abort();
+    if (pathname === "/api/local/bootstrap") return route.fulfill({ json: { available: false } });
+    return pathname.startsWith("/api/local/") ? route.abort() : route.continue();
+  });
+});
+
+test.afterEach(() => expect(pageErrors, "the page must not throw").toEqual([]));
+
+async function openApp(page: Page): Promise<void> {
+  await page.goto("/");
+  await expect(page.getByTestId("repo-row").first()).toBeVisible();
+}
+
+const tab = (page: Page, view: string) => page.getByTestId(`nav-${view}-mobile`);
+const search = (page: Page) => page.getByTestId("open-command-palette-mobile");
+const palette = (page: Page) => page.getByTestId("command-palette");
+const scrollTop = (page: Page) => page.locator("main").evaluate((el) => el.scrollTop);
+
+/** The box once entrance animations are over. */
+async function settledBox(locator: Locator) {
+  await expect(locator).toBeVisible();
+  await locator.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+  return (await locator.boundingBox())!;
+}
+
+/** Chromium cannot emulate env(), so the variables stand in for a notch and a gesture bar. */
+const setInsets = (page: Page) =>
+  page.evaluate(() => {
+    document.documentElement.style.setProperty("--safe-top", "47px");
+    document.documentElement.style.setProperty("--safe-bottom", "34px");
+  });
+
+async function openSafetyConfirm(page: Page) {
+  // Applying a pack over the demo replaces it, so the app asks first.
+  await page.getByTestId("coldstart-pack-ai-infra").getByRole("button", { name: "套用此組合" }).click();
+  const dialog = page.getByTestId("safety-confirm-dialog");
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+test("a key pressed the moment the list appears is not lost", async ({ page }) => {
+  await page.addInitScript(() => {
+    // Runs right after the list enters the document, before the browser can paint it.
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector('[data-testid="repo-row"]')) return;
+      observer.disconnect();
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await openApp(page);
+  await expect(page.getByTestId("triage-drawer")).toBeVisible();
+});
+
+for (const colorScheme of ["light", "dark"] as const) {
+  for (const viewport of PHONES) {
+    test.describe(`${viewport.width}px ${colorScheme}`, () => {
+      test.use({ viewport, colorScheme, isMobile: true, hasTouch: true });
+
+      test("the page starts at the top edge and five tabs hold the bottom", async ({ page }) => {
+        await openApp(page);
+        const main = (await page.locator("main").boundingBox())!;
+        expect(main.y).toBe(0);
+        const boxes = await page
+          .getByTestId("shell-tabbar")
+          .getByRole("button")
+          .evaluateAll((els) =>
+            els.map((el) => {
+              const { x, width, height } = el.getBoundingClientRect();
+              return { id: (el as HTMLElement).dataset.testid, x, width, height };
+            }),
+          );
+        expect(boxes.map(({ id }) => id)).toEqual([
+          "nav-explore-mobile",
+          "nav-library-mobile",
+          "open-command-palette-mobile",
+          "nav-people-mobile",
+          "nav-settings-mobile",
+        ]);
+        for (const { width, height } of boxes) expect(Math.min(width, height)).toBeGreaterThanOrEqual(TARGET);
+        expect(boxes[2].x + boxes[2].width / 2).toBeCloseTo(viewport.width / 2, 0);
+
+        // The bar of the browser goes on with the colour of the page below it.
+        const [meta, canvas] = await page.evaluate(() => [
+          document.querySelector('meta[name="theme-color"]')!.getAttribute("content"),
+          getComputedStyle(document.documentElement).getPropertyValue("--surface-canvas").trim(),
+        ]);
+        expect(meta).toBe(canvas);
+      });
+
+      test("search takes the whole screen and gives the view back as it was", async ({ page }) => {
+        await openApp(page);
+        await setInsets(page);
+        await tab(page, "library").tap();
+        await expect(page.locator(".library-row").first()).toBeVisible();
+        await page.locator("main").evaluate((el) => el.scrollTo({ top: 240 }));
+        const before = await scrollTop(page);
+        expect(before).toBeGreaterThan(0);
+
+        const closings = [
+          () => page.goBack().then(() => {}),
+          () => palette(page).getByRole("button", { name: "關閉命令面板" }).tap(),
+          () => page.keyboard.press("Escape"),
+        ];
+        for (const close of closings) {
+          await search(page).tap();
+          await expect(palette(page).getByRole("combobox")).toBeFocused();
+          await expect(tab(page, "library")).toHaveAttribute("aria-current", "page");
+          const box = await settledBox(palette(page).locator(".dialog-surface"));
+          expect(box).toEqual({ x: 0, y: 47, width: viewport.width, height: viewport.height - 47 - 34 });
+          await close();
+          await expect(palette(page)).toHaveCount(0);
+          await expect(tab(page, "library")).toHaveAttribute("aria-current", "page");
+          expect(await scrollTop(page)).toBe(before);
+          // After a tap the focus is on the page, so no ring is left on the tab.
+          await expect(page.locator("main")).toBeFocused();
+        }
+
+        // From the keyboard the tab keeps its place.
+        await search(page).focus();
+        await page.keyboard.press("Enter");
+        await expect(palette(page)).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(search(page)).toBeFocused();
+      });
+
+      test("short tasks come from the bottom edge, with the toast out of their way", async ({ page }) => {
+        await openApp(page);
+        await setInsets(page);
+        await page.getByTestId("repo-row").first().getByRole("button", { name: /^收錄/ }).tap();
+        const pill = page.locator(".toast-pill:not([inert])");
+        const bar = (await page.getByTestId("shell-tabbar").boundingBox())!;
+        const resting = await settledBox(pill);
+        expect(resting.y + resting.height).toBeLessThanOrEqual(bar.y - 12);
+
+        await page.keyboard.press("?");
+        const sheet = page.getByRole("dialog").locator(".dialog-surface");
+        const box = await settledBox(sheet);
+        expect(box.x).toBe(0);
+        expect(box.width).toBe(viewport.width);
+        // The strip of the gesture bar below it is painted, but holds nothing.
+        expect(box.y + box.height).toBe(viewport.height - 34);
+        await expect(sheet).toHaveCSS("border-bottom-left-radius", "0px");
+        const raised = (await pill.boundingBox())!;
+        expect(raised.y).toBe(47 + 8);
+      });
+
+      test("a decision that cannot be undone waits in the middle for a button", async ({ page }) => {
+        await openApp(page);
+        await tab(page, "people").tap();
+        const dialog = await openSafetyConfirm(page);
+        const box = await settledBox(dialog);
+        expect(Math.abs(box.y + box.height / 2 - viewport.height / 2)).toBeLessThanOrEqual(1);
+        expect(box.x).toBeGreaterThanOrEqual(16);
+
+        // A brush of the scrim answers nothing, above or below.
+        await page.touchscreen.tap(viewport.width / 2, box.y / 2);
+        await page.touchscreen.tap(viewport.width / 2, viewport.height - 40);
+        await expect(dialog).toBeVisible();
+
+        const cancel = (await page.getByTestId("safety-confirm-cancel").boundingBox())!;
+        const confirm = (await page.getByTestId("safety-confirm-ok").boundingBox())!;
+        for (const button of [cancel, confirm]) expect(button.height).toBeGreaterThanOrEqual(48);
+        expect(confirm.x - (cancel.x + cancel.width)).toBeGreaterThanOrEqual(12);
+
+        await page.goBack();
+        await expect(dialog).toHaveCount(0);
+        await expect(tab(page, "people")).toHaveAttribute("aria-current", "page");
+      });
+    });
+  }
+}
+
+test.describe("touch", () => {
+  test.use({ viewport: PHONES[0], isMobile: true, hasTouch: true });
+
+  test("sync, appearance and language are still within reach", async ({ page }) => {
+    await openApp(page);
+    await tab(page, "settings").tap();
+    await expect(page.locator("main select").first()).toBeAttached();
+    await search(page).tap();
+    for (const key of ["sync", "theme"]) {
+      await expect(palette(page).locator(`[data-key="${key}"]`)).toBeVisible();
+    }
+    await palette(page).locator('[data-key="theme"]').tap();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", /dark|light/);
+    await page.locator("main select").filter({ hasText: "English" }).first().selectOption("en");
+    await expect(search(page)).toHaveText("Search");
+  });
+
+  test("a running sync shows above the tabs and can be stopped there", async ({ page }) => {
+    // The answer never comes, so the sync keeps running until it is cancelled.
+    await page.route("https://api.github.com/**", () => {});
+    await openApp(page);
+    const strip = page.getByTestId("shell-sync-strip");
+    await expect(strip).toHaveCount(0);
+    const heading = (await page.locator("main h1").boundingBox())!;
+
+    await search(page).tap();
+    await palette(page).locator('[data-key="sync"]').tap();
+    await expect(strip).toBeVisible();
+    const box = (await strip.boundingBox())!;
+    const bar = (await page.getByTestId("shell-tabbar").boundingBox())!;
+    const main = (await page.locator("main").boundingBox())!;
+    expect(box.y + box.height).toBeCloseTo(bar.y, 0);
+    expect(main.y + main.height).toBeCloseTo(box.y, 0);
+    expect((await page.locator("main h1").boundingBox())!.y).toBe(heading.y);
+
+    const cancel = page.getByTestId("cancel-sync-mobile");
+    const size = (await cancel.boundingBox())!;
+    expect(Math.min(size.width, size.height)).toBeGreaterThanOrEqual(TARGET);
+    await cancel.tap();
+    await expect(strip).toHaveCount(0);
+  });
+
+  test("the tab of the current view leads back to its top", async ({ page }) => {
+    await openApp(page);
+    await page.locator("main").evaluate((el) => el.scrollTo({ top: 600 }));
+    await tab(page, "explore").tap();
+    await expect.poll(() => scrollTop(page)).toBe(0);
+  });
+
+  test("nothing on screen names a key", async ({ page }) => {
+    await openApp(page);
+    const keycaps = page.locator(".kbd-key:visible, .kbd-chip:visible");
+    for (const view of ["library", "people", "settings", "explore"]) {
+      await tab(page, view).tap();
+      await expect(tab(page, view)).toHaveAttribute("aria-current", "page");
+      await expect(page.locator("main h1")).toBeVisible();
+      await expect(keycaps, view).toHaveCount(0);
+    }
+    await page.locator("[data-row-open]").first().tap();
+    await expect(page.getByTestId("triage-drawer")).toBeVisible();
+    await expect(keycaps).toHaveCount(0);
+    expect((await settledBox(page.getByTestId("triage-drawer"))).width).toBe(390);
+    await page.goBack();
+    // The list of the keys is the one place that is about them.
+    await page.keyboard.press("?");
+    expect(await keycaps.count()).toBeGreaterThan(10);
+  });
+
+  test("an undo stays for eight seconds", async ({ page }) => {
+    await page.clock.install();
+    await openApp(page);
+    await page.getByTestId("repo-row").first().getByRole("button", { name: /^收錄/ }).tap();
+    const pill = page.locator(".toast-pill:not([inert])");
+    await expect(pill).toBeVisible();
+    await page.clock.runFor(7000);
+    await expect(pill).toBeVisible();
+    await page.clock.runFor(1500);
+    await expect(pill).toHaveCount(0);
+  });
+
+  test("a sheet does not slide under reduced motion", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openApp(page);
+    await page.keyboard.press("?");
+    const sheet = page.getByRole("dialog").locator(".dialog-surface");
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toHaveCSS("animation-name", "none");
+  });
+});
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 2560, height: 1440 },
+]) {
+  test.describe(`${viewport.width}px`, () => {
+    test.use({ viewport });
+
+    test("the desktop keeps its dialogs, its keys and the click beside a dialog", async ({ page }) => {
+      await openApp(page);
+      await expect(page.getByTestId("shell-tabbar")).toBeHidden();
+      await expect(page.locator("aside .kbd-chip")).toBeVisible();
+
+      await page.keyboard.press("Control+k");
+      const box = await settledBox(palette(page).locator(".dialog-surface"));
+      expect(box.width).toBe(600);
+      expect(box.y).toBeCloseTo(viewport.height * 0.14, 0);
+      await page.keyboard.press("Escape");
+
+      await page.getByTestId("nav-people").click();
+      const dialog = await openSafetyConfirm(page);
+      expect((await settledBox(dialog)).width).toBe(440);
+      await page.mouse.click(20, 20);
+      await expect(dialog).toHaveCount(0);
+    });
+  });
+}

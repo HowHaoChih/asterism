@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * The app shell: rail, top bar, tab bar, skip link and loading state. Measured on the rendered
+ * The app shell: rail, tab bar, skip link and loading state. Measured on the rendered
  * page, fully offline, on the demo snapshot.
  */
 const LOCAL_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
@@ -70,7 +70,6 @@ for (const colorScheme of ["light", "dark"] as const) {
     test("the rail marks the current view and moves nothing", async ({ page }) => {
       await openApp(page);
       await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
-      await expect(page.getByTestId("shell-topbar")).toBeHidden();
       await expect(page.getByTestId("shell-tabbar")).toBeHidden();
       const measure = () => Promise.all(VIEWS.map((view) => boxOf(page, `nav-${view}`)));
       const before = await measure();
@@ -163,7 +162,7 @@ for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
       for (const width of [390, 320]) {
         await page.setViewportSize({ width, height: 844 });
         const boxes = await measure();
-        expect(boxes).toHaveLength(8);
+        expect(boxes).toHaveLength(5);
         for (const box of boxes) {
           expect(box.size, `${width}px`).toBeGreaterThanOrEqual(TARGET);
           expect(box.left).toBeGreaterThanOrEqual(0);
@@ -276,7 +275,7 @@ for (const [width, isMobile] of [
             column: [document.querySelector(".workspace-scroll")!.clientWidth],
             rail: rects(".shell-rail"),
             search: rects(".shell-rail .search-well").map(([x, y, , height]) => [x, y, height]),
-            bars: rects(".shell-topbar, .shell-tabbar, .shell-tab"),
+            bars: rects(".shell-tabbar, .shell-tab"),
           };
         };
         const store = window as unknown as { shell: Record<string, unknown> };
