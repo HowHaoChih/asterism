@@ -507,6 +507,17 @@ function ToastAction({
   );
 }
 
+/**
+ * Runs the effects of the view it is mounted with before that view is painted. React would leave
+ * them for later, and a key pressed in between found the list on screen but nobody listening.
+ * A state change made in a layout effect makes React run all waiting effects first.
+ */
+function EffectsBeforePaint() {
+  const [, settle] = useState(false);
+  useLayoutEffect(() => settle(true), []);
+  return null;
+}
+
 /** The outer boundary covers the shell itself; the ones inside keep it usable. */
 export function App() {
   return (
@@ -1519,6 +1530,7 @@ function AppShell() {
                 </div>
               }
             >
+              <EffectsBeforePaint key={activeTab} />
               {activeTab === "explore" && (
                 <ExploreView
                   state={app.state}
