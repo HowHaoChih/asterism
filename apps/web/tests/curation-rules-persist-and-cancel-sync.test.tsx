@@ -567,26 +567,29 @@ describe("cancelling a sync from the sidebar", () => {
     }
   });
 
-  it("adds no ninth control to the phone header", () => {
+  it("adds one control to the phone shell, and only while a sync runs", () => {
     const { container, rerender } = render(sidebar("idle", noop));
     const controls = () => container.querySelectorAll("header button, header select").length;
-    expect(controls()).toBe(8);
+    expect(controls()).toBe(5);
     rerender(sidebar("running", noop));
-    expect(controls()).toBe(8);
+    expect(controls()).toBe(6);
+    rerender(sidebar("done", noop));
+    expect(controls()).toBe(5);
   });
 
   it.each([
-    ["cancel-sync", "aside"],
-    ["cancel-sync-mobile", "header"],
-  ])("hands the focus of %s back to the sync button", (id, region) => {
+    ["cancel-sync", 'aside button[aria-label="Sync Stars"]'],
+    // The tab bar has no sync button: the current view is the nearest place to go on from.
+    ["cancel-sync-mobile", 'header [aria-current="page"]'],
+  ])("hands the focus of %s on when it disappears", (id, target) => {
     const { container, rerender } = render(sidebar("running", noop));
     const button = screen.getByTestId(id);
     button.focus();
     fireEvent.click(button);
     rerender(sidebar("idle", noop));
-    expect(document.activeElement).toBe(
-      container.querySelector(`${region} button[aria-label="Sync Stars"]`),
-    );
+    const next = container.querySelector(target);
+    expect(next).not.toBeNull();
+    expect(document.activeElement).toBe(next);
   });
 
   it("stops the running sync of the app without an error", async () => {

@@ -1,11 +1,10 @@
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type RefObject } from "react";
 import {
   ArrowsClockwise,
   Binoculars,
   BookOpen,
   BookmarkSimple,
   CaretUpDown,
-  CircleNotch,
   Compass,
   GearSix,
   Globe,
@@ -82,7 +81,10 @@ interface SidebarProps {
   theme: "dark" | "light";
   onToggleTheme: () => void;
   onOpenShortcuts: () => void;
-  onOpenSearch: () => void;
+  /** `viaPointer` as in `onSelect`. */
+  onOpenSearch: (viaPointer: boolean) => void;
+  /** The search is open over the current view. */
+  searchOpen?: boolean;
   /** Opens Quick Capture. Without it the + button is left out. */
   onQuickCapture?: () => void;
   /** Opens the reading queue. Without it the entry is left out. */
@@ -104,11 +106,12 @@ const NAV_ITEMS: Array<{ id: NavTab; labelKey: MessageKey; icon: typeof Compass 
   { id: "settings", labelKey: "nav.settings", icon: GearSix },
 ];
 
+/** The tab bar puts search in the middle, where either thumb reaches it. */
+const SEARCH_TAB_POSITION = 2;
+
 /** `.btn-ghost` is unlayered, so its padding is reset inline (NO_PADDING) at each use. */
 const RAIL_ICON_BUTTON =
   "btn-ghost h-7 w-7 shrink-0 [@media(hover:none)]:h-11 [@media(hover:none)]:w-11";
-/** Four of these, the mark and the wordmark fit a 320px screen. */
-const TOPBAR_ICON_BUTTON = "btn-ghost h-11 w-11 shrink-0";
 const RAIL_ITEM =
   "btn-press nav-item flex h-8 w-full cursor-pointer items-center gap-2.5 px-2.5 text-left text-[13px] [@media(hover:none)]:h-11";
 const NO_PADDING = { padding: 0 } as const;
@@ -149,7 +152,15 @@ const RING_SIZE = 14;
 const RING_STROKE = 1.5;
 
 /** Sync progress as an orbit: fills clockwise from the top, or drifts while no total is known. */
-function OrbitRing({ completed, total }: { completed: number; total: number }) {
+function OrbitRing({
+  completed,
+  total,
+  testId,
+}: {
+  completed: number;
+  total: number;
+  testId?: string;
+}) {
   const indeterminate = total <= 0;
   const filled = indeterminate ? 0.28 : Math.min(1, Math.max(0, completed / total));
   const circle = {
@@ -165,7 +176,7 @@ function OrbitRing({ completed, total }: { completed: number; total: number }) {
       height={RING_SIZE}
       viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
       aria-hidden="true"
-      data-testid="sync-orbit"
+      data-testid={testId}
       data-indeterminate={indeterminate}
       className="orbit-ring"
     >
@@ -260,6 +271,7 @@ export function Sidebar({
   onToggleTheme,
   onOpenShortcuts,
   onOpenSearch,
+  searchOpen = false,
   onQuickCapture,
   onOpenReadingQueue,
   readingQueueCount = 0,
@@ -269,6 +281,7 @@ export function Sidebar({
   onSetUiLanguage,
 }: SidebarProps) {
   const followUpId = useId();
+  const syncFailedId = useId();
   const isSyncing = syncProgress.phase === "running";
   const hasSyncError = Boolean(syncError) && !isSyncing;
   const relativeSync = formatRelativeTime(lastSyncedAt, locale);
@@ -280,8 +293,9 @@ export function Sidebar({
   const syncButtonLabel = t(locale, isSyncing ? "sidebar.syncingButton" : "sidebar.syncButton");
   const cancelLabel = CANCEL_SYNC_LABEL[locale] ?? CANCEL_SYNC_LABEL.en;
   const syncRef = useRef<HTMLButtonElement>(null);
-  const mobileSyncRef = useRef<HTMLButtonElement>(null);
-  /** The sync button that takes the focus over from a cancel button about to disappear. */
+  /** The tab bar has no sync button, so the tab of the current view stands in for it. */
+  const currentTabRef = useRef<HTMLButtonElement>(null);
+  /** The button that takes the focus over from a cancel button about to disappear. */
   const returnFocusRef = useRef<typeof syncRef | null>(null);
   useEffect(() => {
     if (!isSyncing) returnFocusRef.current?.current?.focus();
@@ -342,7 +356,7 @@ export function Sidebar({
             <button
               type="button"
               data-testid="open-command-palette"
-              onClick={onOpenSearch}
+              onClick={() => onOpenSearch(false)}
               aria-keyshortcuts={searchKeys}
               className="btn-press search-well flex h-[34px] [@media(hover:none)]:h-11 min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-sm)] pl-2.5 pr-1.5 text-[12.5px]"
             >
@@ -452,7 +466,11 @@ export function Sidebar({
             {/* One 14px slot for ring and dot, so the text beside it never moves. */}
             <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
               {isSyncing ? (
-                <OrbitRing completed={syncProgress.completed} total={syncProgress.total} />
+                <OrbitRing
+                  testId="sync-orbit"
+                  completed={syncProgress.completed}
+                  total={syncProgress.total}
+                />
               ) : (
                 <span
                   className="status-dot"
@@ -586,128 +604,90 @@ export function Sidebar({
         </div>
       </aside>
 
-      {/* Below 768px: a top bar with the tools and a tab bar with the views, one banner for both */}
+      {/* Below 768px: one tab bar. Sync, language and appearance live in Settings; a running sync
+          gets a strip of its own, above the tabs, so nothing on the page moves. */}
       <header data-app-chrome className="contents md:hidden">
-        <div className="shell-topbar" data-testid="shell-topbar">
-          <AsterismLogo size={20} />
-          <span className="mr-auto text-[14.5px] font-semibold leading-none tracking-[-0.022em]">
-            Asterism
-          </span>
-          <div className="flex shrink-0 items-center">
-            <button
-              type="button"
-              data-testid="open-command-palette-mobile"
-              onClick={onOpenSearch}
-              className={TOPBAR_ICON_BUTTON}
-              style={NO_PADDING}
-              aria-label={searchLabel}
-              aria-keyshortcuts={searchKeys}
-              title={`${searchLabel} (${paletteShortcutLabel()})`}
-            >
-              <MagnifyingGlass size={18} weight="regular" />
-            </button>
-            {/* The native select lies, invisible, over its icon */}
-            <span
-              className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--ink-secondary)] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[var(--accent)]"
-              title={t(locale, "sidebar.uiLanguageAria")}
-            >
-              <Globe size={18} weight="regular" aria-hidden="true" />
-              <select
-                aria-label={t(locale, "sidebar.uiLanguageAria")}
-                value={locale}
-                onChange={(e) => onSetUiLanguage(normalizeLocale(e.target.value, locale))}
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-              >
-                {LOCALE_OPTIONS.map((opt) => (
-                  <option
-                    key={opt.code}
-                    value={opt.code}
-                    style={{
-                      background: "var(--surface-elevated)",
-                      color: "var(--ink)",
-                    }}
-                  >
-                    {opt.nativeLabel}
-                  </option>
-                ))}
-              </select>
+        {isSyncing && (
+          <div data-testid="shell-sync-strip" className="shell-sync-strip">
+            <OrbitRing completed={syncProgress.completed} total={syncProgress.total} />
+            <span className="min-w-0 flex-1 truncate">
+              {t(locale, "sidebar.syncing")}
+              {syncProgress.currentLogin && (
+                <span className="font-mono-code"> @{syncProgress.currentLogin}</span>
+              )}
             </span>
-            {/* Cancel takes the place of sync, so the bar keeps its four controls. */}
-            {isSyncing && onCancelSync ? (
+            {syncProgress.total > 0 && (
+              <span className="tabular shrink-0">
+                {syncProgress.completed}/{syncProgress.total}
+              </span>
+            )}
+            {onCancelSync && (
               <button
-                key="cancel-sync"
                 type="button"
                 data-testid="cancel-sync-mobile"
-                onClick={cancelFrom(mobileSyncRef)}
-                className={`${TOPBAR_ICON_BUTTON} relative`}
+                onClick={cancelFrom(currentTabRef)}
+                className="btn-ghost h-11 w-11 shrink-0"
                 style={NO_PADDING}
                 aria-label={cancelLabel}
                 title={cancelLabel}
               >
-                <CircleNotch
-                  size={22}
-                  weight="regular"
-                  aria-hidden="true"
-                  className="absolute motion-safe:animate-spin"
-                />
-                <X size={11} weight="bold" aria-hidden="true" />
-              </button>
-            ) : (
-              <button
-                key="sync"
-                ref={mobileSyncRef}
-                type="button"
-                disabled={isSyncing}
-                onClick={onSync}
-                className={TOPBAR_ICON_BUTTON}
-                style={hasSyncError ? { ...NO_PADDING, color: "var(--status-danger)" } : NO_PADDING}
-                aria-label={syncButtonLabel}
-                title={hasSyncError ? syncText : syncButtonLabel}
-              >
-                <ArrowsClockwise
-                  size={18}
-                  weight="regular"
-                  className={isSyncing ? "motion-safe:animate-spin" : ""}
-                />
+                <X size={16} weight="regular" aria-hidden="true" />
               </button>
             )}
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              className={TOPBAR_ICON_BUTTON}
-              style={NO_PADDING}
-              aria-label={t(locale, "sidebar.toggleThemeAria")}
-            >
-              {theme === "dark" ? (
-                <Sun size={18} weight="regular" />
-              ) : (
-                <Moon size={18} weight="regular" />
-              )}
-            </button>
           </div>
-        </div>
+        )}
         <nav
           data-testid="shell-tabbar"
           className="shell-nav shell-tabbar"
           aria-label={t(locale, "nav.mainAria")}
         >
-          {NAV_ITEMS.map(({ id, labelKey, icon: Icon }) => {
+          {NAV_ITEMS.map(({ id, labelKey, icon: Icon }, position) => {
             const isActive = active === id;
+            const failed = id === "settings" && hasSyncError;
             return (
-              <button
-                key={id}
-                type="button"
-                data-testid={`nav-${id}-mobile`}
-                onClick={(ev) => onSelect(id, ev.detail > 0)}
-                aria-current={isActive ? "page" : undefined}
-                className="btn-press shell-tab"
-              >
-                <Icon size={20} weight={isActive ? "fill" : "regular"} aria-hidden="true" />
-                <span className="shell-tab-label">{t(locale, labelKey)}</span>
-              </button>
+              <Fragment key={id}>
+                {position === SEARCH_TAB_POSITION && (
+                  <button
+                    type="button"
+                    data-testid="open-command-palette-mobile"
+                    onClick={(ev) => onOpenSearch(ev.detail > 0)}
+                    aria-haspopup="dialog"
+                    aria-expanded={searchOpen}
+                    aria-keyshortcuts={searchKeys}
+                    className="btn-press shell-tab shell-tab-search"
+                  >
+                    <span className="shell-tab-icon">
+                      <MagnifyingGlass size={20} weight="regular" aria-hidden="true" />
+                    </span>
+                    <span className="shell-tab-label">{searchLabel}</span>
+                  </button>
+                )}
+                <button
+                  ref={isActive ? currentTabRef : undefined}
+                  type="button"
+                  data-testid={`nav-${id}-mobile`}
+                  onClick={(ev) => onSelect(id, ev.detail > 0)}
+                  aria-current={isActive ? "page" : undefined}
+                  aria-describedby={failed ? syncFailedId : undefined}
+                  className="btn-press shell-tab"
+                >
+                  <span className="shell-tab-icon">
+                    <Icon size={20} weight={isActive ? "fill" : "regular"} aria-hidden="true" />
+                    {failed && (
+                      <span aria-hidden="true" data-testid="sync-failed-dot" className="shell-tab-dot" />
+                    )}
+                  </span>
+                  <span className="shell-tab-label">{t(locale, labelKey)}</span>
+                </button>
+              </Fragment>
             );
           })}
         </nav>
+        {hasSyncError && (
+          <span id={syncFailedId} hidden>
+            {syncText}
+          </span>
+        )}
       </header>
     </>
   );

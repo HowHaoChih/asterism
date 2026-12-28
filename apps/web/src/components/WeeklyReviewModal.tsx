@@ -246,6 +246,7 @@ function WeeklyReviewPanel({
         data-testid="weekly-review-modal"
         tabIndex={-1}
         // One height for every step, so that "Next" stays under the pointer.
+        data-mobile="page"
         className={`dialog-surface relative flex max-h-full w-full max-w-[680px] flex-col overflow-hidden ${
           plan.actions.length > 0 ? "h-[720px]" : ""
         }`}
