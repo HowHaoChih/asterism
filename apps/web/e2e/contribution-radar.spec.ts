@@ -130,7 +130,8 @@ for (const width of [1440, 390]) {
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       await expectFits(page, "explore");
 
-      // By keyboard only.
+      // By keyboard only. A phone keeps the tools behind "more".
+      if (width < 768) await page.getByTestId("explore-more-button").press("Enter");
       const opener = page.getByTestId("open-contribution-radar");
       await opener.focus();
       await page.keyboard.press("Enter");
@@ -213,6 +214,7 @@ for (const [locale, title] of [
     await seedLive(page, locale);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
+    await page.getByTestId("explore-more-button").click();
     const opener = page.getByTestId("open-contribution-radar");
     await expect(opener).toHaveText(title);
     await expectFits(page, "explore");

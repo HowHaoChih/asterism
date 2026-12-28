@@ -226,6 +226,7 @@ export function ExploreFilterBar({
           <input
             ref={searchInputRef}
             type="search"
+            enterKeyHint="search"
             value={query}
             onChange={(e) => onQueryChange(e.target.value)}
             onKeyDown={(e) => {

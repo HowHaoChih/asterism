@@ -59,6 +59,7 @@ import { buildTastePeriods, TasteTimelineChart } from "./people/TasteTimelineCha
 import { listShortcutKey, useKeyboardList, useWindowKeydown } from "./library/useKeyboardList";
 import { CelestialEmptyState } from "../components/CelestialEmptyState";
 import { TopicTrendPanel } from "./people/TopicTrendPanel";
+import { PHONE_QUERY } from "./people/useMediaQuery";
 import "./people/people.css";
 import "./people/peopleLayout.css";
 
@@ -345,6 +346,8 @@ function PeopleViewInner({
   const followSyncEnabled = syncFollowToGithub !== false;
   const [subTab, setSubTab] = useState<PeopleSubTab>("following");
   const rootRef = useRef<HTMLDivElement>(null);
+  /** The one group of the taste profile a phone shows. */
+  const [segment, setSegment] = useState<TasteGroupId>("map");
   const [followingSyncBusy, setFollowingSyncBusy] = useState(false);
   const [followingSyncNotice, setFollowingSyncNotice] = useState<string | null>(null);
 
@@ -362,6 +365,8 @@ function PeopleViewInner({
       );
     const star = find(".cg-node[data-login]");
     if (star) {
+      // The chart may sit in a group a phone is not showing.
+      if (window.matchMedia?.(PHONE_QUERY)?.matches) flushSync(() => setSegment("trajectory"));
       // A click on a pinned star releases it, unless the panel shows a pair instead.
       const pinned =
         star.getAttribute("aria-pressed") === "true" &&
@@ -1016,8 +1021,8 @@ function PeopleViewInner({
 
         {/* Taste profile: the star chart, the reader's own taste, the curators, the rules */}
         {subTab === "taste" && (
-          <div className="min-w-0">
-            <PeopleSectionNav locale={locale} />
+          <div className="people-taste min-w-0" data-segment={segment}>
+            <PeopleSectionNav locale={locale} segment={segment} onSegmentChange={setSegment} />
             <TasteGroup id="map">
               <TasteConstellationMap
                 locale={locale}
