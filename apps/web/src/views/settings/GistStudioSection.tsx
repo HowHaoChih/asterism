@@ -76,6 +76,15 @@ export interface GistStudioSectionProps extends PreferenceHandlers {
   onUpdateConfig: (updater: (config: AppConfig) => AppConfig) => void;
 }
 
+/** On a phone each section is a page of its own, which the settings shell opens by its fragment. */
+function openSettingsPage(id: string): void {
+  const { href } = window.location;
+  window.history.replaceState(window.history.state, "", `#${sectionAnchorId(id)}`);
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+  // Read by now. Left in place, the fragment would open this page again after a reload.
+  window.history.replaceState(window.history.state, "", href);
+}
+
 /** Exposes the background setting and loads the manual studio on demand. */
 export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
   const { state, locale } = props;
@@ -100,6 +109,10 @@ export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
     // After the dialog has given the focus back.
     window.setTimeout(() => {
       const section = document.getElementById(sectionAnchorId("github"));
+      if (section?.hidden) {
+        openSettingsPage("github");
+        return;
+      }
       section?.focus({ preventScroll: true });
       section?.scrollIntoView({ block: "start" });
     });

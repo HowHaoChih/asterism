@@ -63,11 +63,11 @@ export function BatchActionBar({
         className="mr-1 h-5 w-px shrink-0"
         style={{ background: "var(--border)" }}
       />
-      <button type="button" onClick={onKeep} className="btn-primary h-[30px] shrink-0">
+      <button type="button" onClick={onKeep} disabled={count === 0} className="btn-primary h-[30px] shrink-0">
         <BookmarkSimple size={14} weight="regular" />
         {t(locale, "explore.batch.keep")}
       </button>
-      <button type="button" onClick={onSkip} className="btn-ghost h-[30px] shrink-0">
+      <button type="button" onClick={onSkip} disabled={count === 0} className="btn-ghost h-[30px] shrink-0">
         {t(locale, "explore.batch.skip")}
       </button>
       <button

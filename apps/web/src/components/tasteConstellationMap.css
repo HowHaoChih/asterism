@@ -68,6 +68,40 @@
   .taste-map__detail-main { min-width:100%; }
   .taste-map__help { padding:0 14px 10px; }
 }
+.taste-map__controls,.taste-map__tap,.taste-map__list,.taste-map__nearby { display:none; }
+
+/* A finger or a narrow window: previews, 44px controls, a list and zoom. */
+@media (hover:none), (max-width:639.98px) {
+  .taste-map__controls { display:flex; justify-content:flex-end; gap:8px; padding:4px 14px; }
+  .taste-map__controls button, .taste-map__nearby button {
+    min-width:44px; min-height:44px; padding:0 12px; border:1px solid var(--map-line); border-radius:10px;
+    background:transparent; color:var(--map-ink); font:inherit; font-size:13px; touch-action:manipulation;
+  }
+  .taste-map__controls button:first-child { margin-right:auto; }
+  .taste-map__controls button:disabled { opacity:.4; }
+  .taste-map__controls button[aria-pressed="true"], .taste-map__nearby button[aria-pressed="true"] { background:var(--surface-active); border-color:var(--map-accent); }
+  .taste-map__controls button:active, .taste-map__nearby button:active, .taste-map__item:active { background:var(--surface-active); }
+  .taste-map__svg { touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
+  .taste-map__svg.is-zoomed { overflow:hidden; }
+  .taste-map__svg.is-behind-list { display:none; }
+  /* Scaled to a phone, every name at once is unreadable: only the chosen star keeps its own. */
+  .taste-map__node:not(.is-active) .taste-map__label { display:none; }
+  .taste-map__label { font-size:22px; }
+  .taste-map__svg.is-zoomed .taste-map__label { font-size:12px; }
+  .taste-map__help { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); padding:0; }
+  .taste-map__tap { display:block; margin:0; padding:0 14px 8px; color:var(--map-muted); font-size:12px; }
+  .taste-map__nearby { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:0 14px 12px; }
+  .taste-map__nearby span { width:100%; color:var(--map-muted); font-size:12px; }
+  .taste-map__list { display:block; max-height:50dvh; margin:0; padding:0 14px 8px; overflow-y:auto; list-style:none; }
+  .taste-map__item {
+    display:flex; width:100%; min-height:44px; align-items:center; justify-content:space-between; gap:12px;
+    padding:0 10px; border:0; border-bottom:1px solid var(--map-line); background:transparent; color:var(--map-ink); font:inherit; font-size:13px; text-align:left;
+  }
+  .taste-map__item small { flex:0 0 auto; color:var(--map-muted); font-size:11px; }
+  .taste-map__item[aria-pressed="true"] { background:var(--surface-active); }
+  .taste-map__action { min-height:44px; padding:0 14px; font-size:13px; }
+}
+
 @media (prefers-reduced-motion:reduce) {
   .taste-map *, .taste-map *::before, .taste-map *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; }
 }

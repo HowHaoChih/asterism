@@ -39,11 +39,18 @@ const sync = (page: Page, name: string) => page.getByTestId(`gist-sync-${name}`)
 const view = (page: Page, name: string) =>
   expect(sync(page, "state")).toHaveAttribute("data-view", name);
 
-async function openSettings(page: Page, github: NativeGithub, seed: Parameters<NativeGithub["install"]>[1]) {
+async function openSettings(
+  page: Page,
+  github: NativeGithub,
+  seed: Parameters<NativeGithub["install"]>[1],
+  section: "gist" | "github" = "gist",
+) {
   await github.install(page, { state: stateWith(), ...seed });
   await page.goto("/");
   await page.locator('[data-testid="nav-settings"]:visible, [data-testid="nav-settings-mobile"]:visible').first().click();
-  await expect(page.getByTestId("gist-studio")).toBeVisible();
+  // On a phone each section of the settings is a page of its own.
+  if (page.viewportSize()!.width < 768) await page.getByTestId(`settings-mobile-${section}`).click();
+  await expect(page.getByTestId(section === "gist" ? "gist-studio" : "github-device-login")).toBeVisible();
 }
 async function openSync(page: Page) {
   await page.getByTestId("gist-studio-open").click();
@@ -193,7 +200,7 @@ test.describe("phone", () => {
 
   test("leads from the sign-in card to the preview", async ({ page }) => {
     const github = account(gist(ONE));
-    await openSettings(page, github, {});
+    await openSettings(page, github, {}, "github");
     await page.getByTestId("github-device-login").getByRole("button", { name: "使用 GitHub 登入" }).click();
     const next = page.getByTestId("gist-next-step");
     await expect(next).toContainText("找到你的同步 Gist");
@@ -289,7 +296,7 @@ test.describe("phone", () => {
   test("an answer for the first account is dropped after signing in as another", async ({ page }) => {
     const github = account(gist(ONE), gist(TWO, { owner: "other" }));
     github.accounts.gho_other = "other";
-    await openSettings(page, github, {});
+    await openSettings(page, github, {}, "github");
     let release = () => {};
     github.gate = new Promise((resolve) => (release = resolve));
     const login = page.getByTestId("github-device-login");

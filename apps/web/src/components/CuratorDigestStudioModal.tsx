@@ -18,6 +18,7 @@ import {
   type DigestLocale,
 } from "@asterism/core";
 import { useDialogFocus } from "../hooks/useDialogFocus";
+import "./mobile-tool-workspace.css";
 import { downloadTextFile } from "../lib/download";
 import { TabList, tabPanelProps } from "./TabList";
 
@@ -368,7 +369,7 @@ export function CuratorDigestStudioModal({
   );
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
+    <div className="mobile-tool-workspace fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
       <div className="drawer-backdrop fixed inset-0" onClick={onClose} aria-hidden="true" />
       <div
         ref={panelRef}
