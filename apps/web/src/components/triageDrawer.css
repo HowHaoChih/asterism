@@ -322,6 +322,69 @@
   }
 }
 
+/* ---------------------------------------------------------------- Touch and phones */
+
+.triage-footer-bar:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
+@media (hover: none) {
+  .triage-footer .kbd-key {
+    display: none;
+  }
+}
+
+/* iOS zooms the page into any smaller field. */
+@media (max-width: 639.98px), (pointer: coarse) {
+  .triage-panel .field-input {
+    font-size: 16px;
+  }
+}
+
+/* A page of its own: no strip of the list beside it, and the decision under the thumb. */
+@media (max-width: 639.98px) {
+  .drawer-panel.triage-panel,
+  .triage-panel[data-reading-mode] {
+    max-width: none;
+    box-shadow: none;
+  }
+
+  .triage-footer-bar {
+    gap: 6px;
+    padding: 6px 12px;
+  }
+
+  /* Stronger than the 44px that mobile.css gives every button under a finger. */
+  :root .triage-footer .triage-footer-bar button {
+    min-height: 48px;
+  }
+
+  .triage-skip {
+    flex: 1 1 auto;
+  }
+
+  .triage-skip-key {
+    flex: 1 0 auto;
+  }
+
+  /* One word on one line, in every language. */
+  .triage-skip-key .triage-footer-label {
+    white-space: nowrap;
+  }
+
+  .triage-keep-key {
+    flex: 3 1 auto;
+  }
+
+  /* Measured from the footer, as the keys no longer hold the menu. */
+  .triage-skip-menu {
+    right: 12px;
+    left: 12px;
+    width: auto;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .drawer-panel.triage-panel {
     animation: none;
