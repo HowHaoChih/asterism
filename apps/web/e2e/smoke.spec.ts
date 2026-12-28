@@ -761,8 +761,9 @@ test.describe("Asterism web smoke", () => {
     await expect(page.getByRole("button", { name: "立即掃描最新版本" })).toBeEnabled();
 
     await page.getByTestId("nav-settings").click();
-    await page.getByTestId("settings-gist-form-toggle").click();
-    await expect(page.getByTestId("gist-push")).toBeVisible();
+    await page.getByTestId("gist-studio-open").click();
+    await expect(page.getByTestId("gist-sync-dialog")).toBeVisible();
+    await page.getByTestId("gist-sync-close").click();
 
     // A repository of the star chart opens in the drawer, with the people who starred it.
     // The local bridge answers on localhost, so keep the brief from calling a real model.

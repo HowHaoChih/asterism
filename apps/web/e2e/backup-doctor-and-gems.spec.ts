@@ -82,6 +82,7 @@ for (const width of [1440, 390]) {
 
       if (width < 768) await page.keyboard.press("Escape");
       await page.getByTestId(width < 640 ? "nav-settings-mobile" : "nav-settings").click();
+      if (width < 768) await page.getByTestId("settings-mobile-data").click();
       await page.getByTestId("backup-doctor-open").click();
       const dialog = page.getByTestId("backup-doctor-dialog");
       const secret = ["gh", "p_", "Q7w8".repeat(9)].join("");

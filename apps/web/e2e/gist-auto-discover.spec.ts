@@ -55,6 +55,7 @@ async function nativeApp(page: Page, options: { oauth?: boolean; gists?: object[
   }, { oauth, gists, theme, token: TOKEN });
   await page.goto("/");
   await page.locator('[data-testid="nav-settings"]:visible, [data-testid="nav-settings-mobile"]:visible').first().click();
+  if (page.viewportSize()!.width < 768) await page.getByTestId("settings-mobile-gist").click();
 }
 
 test("OAuth links one private sync Gist without pulling or pushing local data", async ({ page }) => {
