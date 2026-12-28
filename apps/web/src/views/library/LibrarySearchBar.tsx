@@ -125,6 +125,7 @@ export function LibrarySearchBar({
         placeholder={tr("library.searchPlaceholder")}
         aria-label={ariaLabel}
         autoComplete="off"
+        enterKeyHint="search"
         spellCheck={false}
         className={`field-input h-8 py-0 pl-8 text-[13px] ${onSave ? "pr-[60px] sm:pr-[86px]" : "pr-[62px]"}`}
       />

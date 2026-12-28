@@ -173,6 +173,7 @@ export function SettingsView({
               sections={phone ? phoneItems : navItems}
               rootRef={sectionsRef}
               onChoose={phone ? (match) => pages.visit(match.section, match.element) : undefined}
+              restoringFocus={pages.restoringFocus}
             />
           </div>
         </div>

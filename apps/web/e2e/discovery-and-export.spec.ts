@@ -715,7 +715,7 @@ test.describe("Library toolbar at 1024x768", () => {
 
 test.describe("Library search on a phone", () => {
   for (const [width, minimum] of [[360, 180], [390, 200]] as const) {
-    test(`has a line of its own with room for a query at ${width}px`, async ({ page }) => {
+    test(`has room for a query at ${width}px`, async ({ page }) => {
       await openLibrary(page, { width, height: 844 });
       const header = page.locator(".page-header-row");
       const search = header.getByRole("searchbox");
@@ -732,8 +732,10 @@ test.describe("Library search on a phone", () => {
           item.boundingBox(),
         ),
       );
-      expect(Math.abs(title!.y + title!.height / 2 - exporter!.y - exporter!.height / 2)).toBeLessThan(2);
-      expect(field!.y).toBeGreaterThanOrEqual(exporter!.y + exporter!.height);
+      // The title is for screen readers only; the field and the export share one line.
+      expect(title!.width).toBeLessThanOrEqual(1);
+      expect(Math.abs(field!.y + field!.height / 2 - exporter!.y - exporter!.height / 2)).toBeLessThan(2);
+      expect(field!.x + field!.width).toBeLessThanOrEqual(exporter!.x);
       await expectNoPageOverflow(page);
     });
   }

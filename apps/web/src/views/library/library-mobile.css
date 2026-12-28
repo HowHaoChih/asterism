@@ -1,0 +1,336 @@
+/*
+ * The Library on phones and touch screens. Loaded after library.css, whose rules it overrides.
+ * Heights of the pinned chrome: a 52px search line and the tabs, then the 48px list bar.
+ */
+
+@media (max-width: 639px) {
+  .library-view {
+    --library-tuck: 0px;
+    --library-chrome: 92px;
+    --library-bar: 48px;
+  }
+
+  /* One line: the search and the buttons. The title stays for screen readers. */
+  .page-header-row.library-header-row {
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding-block: 4px;
+  }
+
+  .library-header-row > .heading-page {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .library-header-row > .library-header-tools {
+    display: flex;
+    gap: 6px;
+  }
+
+  .library-header-row .library-search {
+    order: 0;
+    flex: 1 1 auto;
+  }
+
+  /* While there is a query the field takes the room of the buttons that add projects. */
+  .library-header-tools:has(input[role="searchbox"]:not(:placeholder-shown)) > button,
+  .library-header-tools:has(input[role="searchbox"]:not(:placeholder-shown)) .library-search > svg,
+  .library-header-tools:has(input[role="searchbox"]:not(:placeholder-shown))
+    [data-testid="library-export"]
+    > svg
+    + svg {
+    display: none;
+  }
+
+  .library-view .library-search:has(input:not(:placeholder-shown)) input {
+    padding-left: 12px;
+  }
+
+  .library-chrome .page-tabs-row {
+    scroll-padding-inline-end: 112px;
+  }
+
+  .library-view .page-shell {
+    padding-inline: 16px;
+  }
+
+  .library-view #library-panel-saved {
+    padding-top: 4px;
+  }
+
+  .library-section {
+    --library-pinned: calc(var(--library-chrome) + var(--library-bar));
+  }
+
+  /* A long menu ends above the tab bar and scrolls. */
+  .library-view .library-header-tools .library-popover {
+    max-height: calc(100dvh - 112px - var(--shell-bottom, 0px)) !important;
+  }
+
+  .library-view .library-bar-tools .library-popover {
+    max-height: calc(100dvh - 200px - var(--shell-bottom, 0px)) !important;
+  }
+
+  .library-bar {
+    margin-bottom: 2px;
+  }
+
+  /* The buttons keep their size; the name or the chips take what is left. */
+  .library-bar > .library-bar-heading {
+    flex: 1 1 0;
+  }
+
+  .library-bar > .library-bar-tools:not(:has(.library-bar-progress)) {
+    flex: 0 0 auto;
+  }
+
+  /* While filters are on, their chips stand where the name of the list was. */
+  .library-bar-heading[data-chips="true"] > h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .library-bar-heading[data-chips="true"] > :is([data-testid="library-visible-count"], span, button:not([data-testid="library-clear-filters"])) {
+    display: none;
+  }
+
+  .library-bar-chips {
+    flex: 1 1 auto;
+    gap: 8px;
+  }
+
+  .library-filter-button[data-active="true"] {
+    background-color: var(--surface-active);
+    border-color: var(--ink-faint);
+  }
+
+  .library-batch-bar.library-batch-bar {
+    bottom: 8px;
+    width: 100%;
+    justify-content: center;
+  }
+
+  .library-row .library-row-extra form :is(input, textarea),
+  .library-sheet input[type="text"] {
+    font-size: 16px;
+  }
+}
+
+.library-bar-check[hidden] {
+  display: none;
+}
+
+/* A calm list until selection mode is asked for. */
+.library-list[data-select-mode="off"] .library-row-check {
+  visibility: hidden;
+  width: 0;
+  overflow: hidden;
+}
+
+.library-list[data-select-mode="off"] .library-row {
+  grid-template-columns: 0 minmax(0, 1fr) auto;
+  padding-left: 8px;
+}
+
+.library-list[data-select-mode="on"] .library-row {
+  cursor: pointer;
+}
+
+/* A picked row keeps its stars and date: there are no actions to show in their place. */
+.library-list[data-select-mode="on"] .library-row .library-row-facts {
+  opacity: 1;
+}
+
+.library-list[data-select-mode="on"] .library-row-menu {
+  visibility: hidden;
+}
+
+/* ---- Bottom sheet ---- */
+
+.library-sheet-backdrop {
+  padding: 0;
+}
+
+.dialog-surface.library-sheet {
+  display: flex;
+  width: 100%;
+  max-width: 640px;
+  max-height: 85dvh;
+  flex-direction: column;
+  overflow: hidden;
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.library-sheet-head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--divider);
+  padding: 4px 8px 4px 16px;
+}
+
+.library-sheet-close.btn-ghost {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.library-sheet-body {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px 16px;
+  font-size: 13px;
+}
+
+.library-sheet-foot {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+  border-top: 1px solid var(--divider);
+  padding: 10px 16px;
+}
+
+.library-sheet-foot > .btn-ghost,
+.library-sheet-foot > .btn-primary {
+  height: 44px;
+}
+
+.library-sheet-apply {
+  flex: 1 1 auto;
+}
+
+.library-sheet-section + .library-sheet-section {
+  margin-top: 12px;
+  border-top: 1px solid var(--divider);
+  padding-top: 12px;
+}
+
+.library-sheet-section > h3 {
+  margin: 0 0 6px;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.library-sheet-section .library-menu-item,
+.library-sheet-link {
+  min-height: 44px;
+}
+
+.library-sheet-link {
+  display: flex;
+  align-items: center;
+  color: var(--ink);
+}
+
+.library-sheet-tags .library-filters-group {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.library-sheet-tags .library-chip {
+  min-height: 40px;
+}
+
+/* The rail as a column of 44px rows, with its headings */
+.library-sheet .library-rail-lists {
+  display: block;
+  overflow: visible;
+  -webkit-mask-image: none;
+  mask-image: none;
+  animation: none;
+}
+
+.library-sheet .library-rail-lists h2 {
+  display: block;
+}
+
+.library-sheet .library-rail-item,
+.library-sheet .library-rail-removed {
+  width: 100%;
+  height: 44px;
+}
+
+/* The score is read, not hovered. */
+.library-sheet .library-health {
+  display: grid;
+}
+
+.library-sheet .library-health-tooltip {
+  position: static;
+  box-shadow: none;
+  padding: 0;
+  opacity: 1;
+}
+
+/* ---- Tag tokens ---- */
+
+.library-tokens {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-block: 4px;
+}
+
+.library-tokens:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.library-token {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  padding: 0 8px;
+  background-color: var(--accent-soft);
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.library-tokens > input {
+  min-width: 96px;
+  flex: 1 1 96px;
+  border: 0;
+  outline: none;
+  padding: 4px 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+@media (hover: none) {
+  .library-token {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .library-tokens > input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}
+
+@media (hover: none) and (max-width: 639px) {
+  .library-view {
+    --library-tuck: 0px;
+    --library-chrome: 96px;
+  }
+}

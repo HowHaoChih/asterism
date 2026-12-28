@@ -188,6 +188,7 @@ for (const width of [1440, 390]) {
       await expect(studio).toHaveCount(0);
 
       await nav(page, "settings").click();
+      if (width < 768) await page.getByTestId("settings-mobile-backup").click();
       await expect(page.getByTestId("storage-health-cache")).toContainText("1.5 MB");
       await page.getByTestId("storage-compact").click();
       await expect(page.getByTestId("maintenance-status")).toHaveText("已釋放 1.5 MB，清理了 12 個檔案。");

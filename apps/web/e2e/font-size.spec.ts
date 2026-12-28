@@ -134,12 +134,20 @@ for (const viewport of [
   test(`nothing overflows at the largest size, ${viewport.width}px`, async ({ page }) => {
     await store(page, "large");
     await open(page, viewport);
+    await expect(page.locator("html")).toHaveAttribute("data-font-size", "large");
     const phone = viewport.width < 768;
     for (const view of ["explore", "library", "people", "settings"]) {
       await page.getByTestId(phone ? `nav-${view}-mobile` : `nav-${view}`).click();
       await expect(page.locator("main h1").first()).toBeVisible();
-      if (view === "settings") await expect(page.getByTestId("appearance-studio")).toBeVisible();
+      if (view === "settings") {
+        await expect(page.getByTestId(phone ? "settings-mobile-root" : "appearance-studio")).toBeVisible();
+      }
       expect(await layoutFaults(page), view).toEqual([]);
+      if (view === "settings" && phone) {
+        await page.getByTestId("settings-mobile-general").click();
+        await expect(page.getByTestId("appearance-studio")).toBeVisible();
+        expect(await layoutFaults(page), "general settings").toEqual([]);
+      }
     }
     await page.getByTestId(phone ? "nav-explore-mobile" : "nav-explore").click();
     await page.getByTestId("repo-row").first().locator("[data-row-open]").click();

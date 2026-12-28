@@ -82,7 +82,8 @@ for (const width of [1440, 390]) {
 
       if (width < 768) await page.keyboard.press("Escape");
       await page.getByTestId(width < 640 ? "nav-settings-mobile" : "nav-settings").click();
-      if (width < 768) await page.getByTestId("settings-mobile-data").click();
+      const backupPage = page.getByTestId("settings-mobile-backup");
+      if (width < 768) await backupPage.click();
       await page.getByTestId("backup-doctor-open").click();
       const dialog = page.getByTestId("backup-doctor-dialog");
       const secret = ["gh", "p_", "Q7w8".repeat(9)].join("");
@@ -108,8 +109,13 @@ for (const width of [1440, 390]) {
       await dialog.getByTestId("backup-doctor-import").click();
       await expect(dialog).toHaveCount(0);
       await expect(page.getByTestId("backup-doctor-status")).toContainText("已匯入修復後的備份");
-      await expect(page.getByTestId("restore-pre-import")).toBeVisible();
       await expect(page.getByTestId("backup-doctor-open")).toBeFocused();
+      if (width < 768) {
+        await page.getByTestId("settings-mobile-back").click();
+        await expect(backupPage).toBeFocused();
+        await page.getByTestId("settings-mobile-data").click();
+      }
+      await expect(page.getByTestId("restore-pre-import")).toBeVisible();
     });
   }
 }

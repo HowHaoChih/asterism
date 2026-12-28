@@ -30,6 +30,7 @@ export function useSettingsPages(phone: boolean, sections: RefObject<HTMLDivElem
   const active = phone ? pages.at(-1)?.id : undefined;
   const location = useRef<{ id: string; target?: HTMLElement } | null>(null);
   const restore = useRef<Page["restore"] | null>(null);
+  const restoringFocus = useRef(false);
   const scrollArea = () => sections.current?.closest<HTMLElement>(".workspace-scroll")
     ?? document.scrollingElement;
   const visit = (id: string, target?: HTMLElement, trigger?: HTMLElement) => {
@@ -77,6 +78,8 @@ export function useSettingsPages(phone: boolean, sections: RefObject<HTMLDivElem
     if (restore.current) {
       const previous = restore.current;
       restore.current = null;
+      // Focus events from this return should not open the finder's results.
+      restoringFocus.current = true;
       if (previous.focus?.isConnected && previous.focus !== document.body) {
         if (previous.focus.matches("[data-setting]")) focusSetting(previous.focus);
         else previous.focus.focus({ preventScroll: true });
@@ -86,6 +89,7 @@ export function useSettingsPages(phone: boolean, sections: RefObject<HTMLDivElem
           : document.getElementById("settings-finder-input");
         fallback?.focus({ preventScroll: true });
       }
+      restoringFocus.current = false;
       const area = scrollArea();
       if (area) area.scrollTop = previous.top;
     } else if (location.current && location.current.id === active) {
@@ -114,7 +118,7 @@ export function useSettingsPages(phone: boolean, sections: RefObject<HTMLDivElem
     return () => window.removeEventListener("hashchange", navigate);
   }, [phone]);
 
-  return { active, depth: phone ? pages.length : 0, visit, back };
+  return { active, depth: phone ? pages.length : 0, visit, back, restoringFocus };
 }
 
 // Each pushed page gets a marker on the existing browser/native back stack.
