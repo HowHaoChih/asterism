@@ -6,6 +6,38 @@
   animation: fade-enter 100ms var(--ease-out) backwards;
 }
 
+/* Wherever the shell has its tab bar (below 768px): a page of its own. While a keyboard is open, mobile.css shrinks the frame to what the
+ * keyboard leaves visible; the page then fills that, so its last row is never behind the keys. */
+@media (max-width: 767.98px) {
+  .fixed.inset-0.palette-frame[aria-modal="true"][data-testid="command-palette"] {
+    padding: 0;
+    border-color: var(--surface-elevated);
+  }
+
+  :root .palette-frame[data-testid="command-palette"] > .dialog-surface.palette-surface {
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .palette-frame .palette-option {
+    height: auto;
+    min-height: 48px;
+    padding-block: 6px;
+    font-size: 14px;
+  }
+
+  /* The name gets the whole width, and what it is about a line of its own. */
+  .palette-frame .palette-note {
+    display: block;
+    overflow: hidden;
+    margin: 2px 0 0;
+    text-overflow: ellipsis;
+  }
+}
+
 /* Command palette rows. The selection arrives at once and only its trace fades, so holding an
  * arrow key never lags behind. "Reduce motion" in Settings is handled for every element in app.css. */
 @layer components {
