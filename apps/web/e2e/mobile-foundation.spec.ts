@@ -628,7 +628,7 @@ test.describe("touch", () => {
     const menu = page.locator(".library-popover-sheet");
     await expect(menu).toBeVisible();
     const gapTo = async (edge: number) => {
-      const box = (await menu.boundingBox())!;
+      const box = await settledBox(menu);
       return Math.round(edge - (box.y + box.height));
     };
     const top = async (locator: Locator) => (await locator.boundingBox())!.y;
