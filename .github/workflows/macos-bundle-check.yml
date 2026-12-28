@@ -1,0 +1,66 @@
+name: macOS bundle check
+
+# Builds the DMG without any secret and checks the app inside it. Never publishes anything.
+on:
+  pull_request:
+    paths:
+      - apps/desktop/scripts/macos-bundle*.mjs
+      - apps/desktop/scripts/verify-macos-bundle.mjs
+      - apps/desktop/src-tauri/Info.plist
+      - apps/desktop/src-tauri/tauri.conf.json
+      - apps/desktop/src-tauri/tauri.macos.conf.json
+      - .github/workflows/macos-bundle-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Package and verify the DMG (macOS arm64)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the DMG
+        run: pnpm --filter @asterism/desktop build --bundles dmg
+
+      - name: Checksum and verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd apps/desktop/src-tauri/target/release/bundle/dmg
+          shasum -a 256 -- *.dmg > SHA256SUMS.txt
+          for dmg in *.dmg; do
+            node "$GITHUB_WORKSPACE/apps/desktop/scripts/verify-macos-bundle.mjs" "$dmg"
+          done
