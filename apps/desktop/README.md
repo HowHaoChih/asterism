@@ -514,7 +514,8 @@ Ubuntu, macOS and Windows, and treats warnings as errors. The JS `verify` job st
   `icon.ico` ships 16/24/32/48/64/128/256 frames, and the 16/24/32 frames use a
   small-size-optimised redraw (bolder trails, no field dust) so the taskbar icon stays legible.
   The set also includes macOS `icon.icns`, PNG sizes, and Windows Store logos.
-- Windows installers and macOS DMGs are distributed without publisher signing or notarization.
+- Windows installers have no publisher signature. macOS builds are ad-hoc signed and not notarized,
+  so Gatekeeper blocks a downloaded copy; see [the release guide](../../docs/releasing.md#macos-signing-and-gatekeeper).
   The Android release job signs the arm64 APK with the project's release key. Updates install
   manually. See the [release guide](../../docs/releasing.md).
 
