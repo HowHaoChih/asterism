@@ -84,6 +84,17 @@ async function openLibrary(page: Page, viewport: { width: number; height: number
   await page.getByRole("tab", { name: /^相似工具/ }).click();
 }
 
+async function clickCompare(page: Page, count: number): Promise<void> {
+  for (const cluster of await page.getByTestId("library-cluster").all()) {
+    const expand = cluster.getByRole("button", { name: /再顯示/ });
+    if ((await expand.count()) > 0) await expand.click();
+    if ((await cluster.locator("li").count()) < count) continue;
+    await cluster.getByRole("button", { name: "並排比較" }).click();
+    return;
+  }
+  throw new Error(`No similar tools group has at least ${count} repositories`);
+}
+
 async function compareGroup(page: Page, count: 6): Promise<Locator> {
   const clusters = page.getByTestId("library-cluster");
   for (const cluster of await clusters.all()) {
@@ -128,6 +139,30 @@ const viewports = [
 for (const viewport of viewports) {
   test(`matrix stays usable at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await openLibrary(page, viewport);
+    if (viewport.width < 640) {
+      // A phone shows one repository after another instead of a table.
+      await clickCompare(page, 6);
+      const cards = page.getByTestId("compare-cards");
+      await expect(cards.locator(":scope > li")).toHaveCount(6);
+      await expect(cards.locator(":scope > li").first().locator("dt")).toHaveCount(5);
+      expect(await cards.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      // One column: every card starts at the same edge, below the one before it.
+      const boxes = await cards
+        .locator(":scope > li")
+        .evaluateAll((items) => items.map((item) => item.getBoundingClientRect()));
+      expect(new Set(boxes.map((box) => Math.round(box.x))).size).toBe(1);
+      for (let i = 1; i < boxes.length; i += 1) {
+        expect(boxes[i].y).toBeGreaterThanOrEqual(boxes[i - 1].y + boxes[i - 1].height - 1);
+      }
+      // Every card has its values, and the most starred one, listed first, is marked as such.
+      for (const value of await cards.locator("dd").allInnerTexts()) expect(value.trim()).not.toBe("");
+      const stars = cards.getByTestId("compare-stars");
+      await expect(stars).toHaveCount(6);
+      for (const value of await stars.locator("dd").allInnerTexts()) expect(value).toMatch(/\d/);
+      await expect(stars.first().locator(".badge-subtle")).toBeVisible();
+      await expect(stars.locator(".badge-subtle")).toHaveCount(1);
+      return;
+    }
     const dialog = await compareGroup(page, 6);
     const region = dialog.getByRole("region");
     await expect(region).toHaveAttribute("tabindex", "0");

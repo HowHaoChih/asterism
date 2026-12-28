@@ -79,7 +79,12 @@ const pinned = (page: Page) =>
       main: main.top,
       header: box(".library-chrome").bottom,
       bar: { top: box(".library-bar").top, bottom: box(".library-bar").bottom },
-      filters: { top: box(".library-filters").top, bottom: box(".library-filters").bottom },
+      // The same test id on both layouts: a row of its own, or the chips on a phone's toolbar.
+      filters: {
+        top: box('[data-testid="library-filters"]').top,
+        bottom: box('[data-testid="library-filters"]').bottom,
+        height: box('[data-testid="library-filters"]').height,
+      },
       search: box(".library-search").top,
       title: box(".library-header-row h1").bottom,
     };
@@ -139,12 +144,24 @@ for (const device of [
       const now = await pinned(page);
       expect(now.search).toBeGreaterThanOrEqual(now.main);
       expect(Math.abs(now.bar.top - now.header)).toBeLessThanOrEqual(0.5);
-      expect(Math.abs(now.filters.top - now.bar.bottom)).toBeLessThanOrEqual(0.5);
-      // A phone gives the title line back to the list.
-      if (device.touch) expect(now.title).toBeLessThanOrEqual(now.main);
-      else expect(now.title).toBeGreaterThan(now.main);
+      expect(now.filters.height).toBeGreaterThan(0);
+      if (device.touch) {
+        // A phone shows the chips inside the toolbar line.
+        expect(now.filters.top).toBeGreaterThanOrEqual(now.bar.top - 0.5);
+        expect(now.filters.bottom).toBeLessThanOrEqual(now.bar.bottom + 0.5);
+        await page
+          .getByRole("group", { name: "使用中的篩選條件" })
+          .getByRole("button")
+          .first()
+          .click({ trial: true });
+        await expect(page.locator('.library-bar [data-testid="library-filters"]')).toBeInViewport();
+      } else {
+        expect(Math.abs(now.filters.top - now.bar.bottom)).toBeLessThanOrEqual(0.5);
+      }
+      // A phone has no title line to scroll away.
+      if (!device.touch) expect(now.title).toBeGreaterThan(now.main);
       // Never more than a third of the window.
-      expect(now.filters.bottom).toBeLessThan(device.viewport.height / 3);
+      expect(Math.max(now.bar.bottom, now.filters.bottom)).toBeLessThan(device.viewport.height / 3);
 
       // Nothing shines through or lies on top of the pinned controls.
       for (const control of [
@@ -159,7 +176,10 @@ for (const device of [
       // A new result starts at its first row, right below the filters.
       await page.getByTestId("library-sort").selectOption("name");
       await expect
-        .poll(async () => Math.round((await top(page, ROW)) - (await pinned(page)).filters.bottom))
+        .poll(async () => {
+          const { bar, filters } = await pinned(page);
+          return Math.round((await top(page, ROW)) - (device.touch ? bar : filters).bottom);
+        })
         .toBe(2);
       await expectNoSidewaysScroll(page, "pinned");
     });
@@ -168,6 +188,7 @@ for (const device of [
       await openLibrary(page, { skip: 1 });
       const toast = page.locator(".toast-pill");
       await expect(toast).toBeVisible();
+      if (device.touch) await page.getByTestId("library-select-mode").click();
       await page.locator(`${ROW} .library-checkbox`).first().click();
       const bar = page.getByRole("toolbar");
       await expect(bar).toBeInViewport({ ratio: 1 });
@@ -321,18 +342,16 @@ test.describe("390px touch", () => {
     expect(checked).toBeGreaterThan(20);
   });
 
-  test("a control of the hidden title line comes back with the focus", async ({ page }) => {
+  test("the buttons beside the search stay in reach while the list scrolls", async ({ page }) => {
     await openLibrary(page);
     await scrollTo(page, 600);
-    const title = page.getByRole("heading", { level: 1 });
-    await expect(title).not.toBeInViewport();
     await page.getByRole("searchbox").focus();
     await page.keyboard.press("Tab");
-    // The search has its help button; the next stop is in the title line.
+    // The search has its help button; the next stop is beside the field.
     await page.keyboard.press("Tab");
     await expect(page.getByTestId("library-quick-capture")).toBeFocused();
     await expect(page.getByTestId("library-quick-capture")).toBeInViewport({ ratio: 1 });
-    await expect(title).toBeInViewport();
+    await expect(page.getByTestId("library-export")).toBeInViewport({ ratio: 1 });
   });
 });
 
@@ -342,10 +361,14 @@ for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
 
     test("toolbar and filters are one line each and menus fit", async ({ page }) => {
       await openLibrary(page);
+      // Without a filter the name of the list is not squeezed out by the tools.
+      const heading = page.locator(".library-bar h2");
+      expect(await heading.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
       await page.getByRole("searchbox").fill("stars:>100");
       await expect(page.getByTestId("library-clear-filters")).toBeVisible();
+      await expectNoSidewaysScroll(page, "filtered");
       const layout = await page.evaluate(() =>
-        [".library-bar", ".library-filters"].map((selector) => {
+        [".library-bar", ".library-header-row"].map((selector) => {
           const row = document.querySelector(selector)!;
           const { top, bottom } = row.getBoundingClientRect();
           const outside = [...row.querySelectorAll("button, select, h2")].filter((el) => {
@@ -363,9 +386,9 @@ for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
         { outside: 0, excess: 0 },
         { outside: 0, excess: 0 },
       ]);
-      // The name of the list is not squeezed out by the tools.
-      const heading = page.locator(".library-bar h2");
-      expect(await heading.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      // The way out of the filters is not squeezed out by the tools.
+      await expect(page.getByTestId("library-clear-filters")).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId("library-sort")).toBeInViewport({ ratio: 1 });
 
       await page.getByTestId("library-export").click();
       const menu = page.locator(".library-popover");

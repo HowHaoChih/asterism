@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
@@ -11,6 +12,7 @@ import {
   ArrowsDownUp,
   Broom,
   CaretDown,
+  FadersHorizontal,
   FolderSimpleMinus,
   ListChecks,
   PencilSimple,
@@ -34,6 +36,7 @@ import {
 import { ListDensityToggle, type ListDensity } from "../../components/ListDensityToggle";
 import { repoKey } from "../../store/starCollections";
 import type { StarSyncStatus } from "../../store/githubStarSync";
+import { useBackLayer } from "../../hooks/useBackNavigation";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useProgressiveWindow } from "../../lib/useProgressiveWindow";
 import { useRowWindow } from "../../lib/useRowWindow";
@@ -45,11 +48,15 @@ import { CLEAR_FILTERS_LABEL, ClearFiltersButton, FilterBar } from "./FilterBar"
 import { HealthSummary } from "./HealthSummary";
 import { LibraryEmpty } from "./LibraryEmpty";
 import { LibraryRow } from "./LibraryRow";
+import { QueryChips } from "./LibrarySearchBar";
+import { LibrarySheet } from "./LibrarySheet";
+import { LIBRARY_MOBILE_COPY } from "./mobileStrings";
 import {
   ALL_SCOPE,
   auditLibrary,
   countRailLists,
   findRailList,
+  queryChips,
   railListName,
   type LibraryEntry,
   type LibraryScope,
@@ -66,6 +73,8 @@ import {
   TAGS_GROUP_LABEL,
 } from "./organizeLabels";
 import { MENU_ITEM_CLASS, Popover } from "./Popover";
+import { TagFilter } from "./TagFilter";
+import { PHONE_QUERY, SELECT_MODE_QUERY, useMediaQuery } from "./useMediaQuery";
 import { findViewByQuery, NO_VIEWS, suggestViews } from "./savedViews";
 import { RowGap } from "./RowGap";
 import { SMART_COLLECTION_LABELS, type SmartCollectionPanel } from "./smartCollections";
@@ -149,6 +158,8 @@ interface StarsPanelProps {
   onImport?: () => void;
   /** Collections filled by rules. */
   smart?: SmartCollectionPanel;
+  /** More ways to narrow the list, shown in the filter sheet of a phone. */
+  sheetExtra?: ReactNode;
 }
 
 /** The star workspace: lists on the left, the filtered repositories on the right. */
@@ -188,12 +199,19 @@ export function StarsPanel({
   onOpenCleanup,
   onImport,
   smart,
+  sheetExtra,
 }: StarsPanelProps) {
   const sectionRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const selectionRef = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState("");
+  const phone = useMediaQuery(PHONE_QUERY);
+  const touchSelect = useMediaQuery(SELECT_MODE_QUERY);
+  /** Selection mode was asked for; a mouse or the keyboard can pick rows without it. */
+  const [selectAsked, setSelectAsked] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const copy = LIBRARY_MOBILE_COPY[locale];
   const [collectionAction, setCollectionAction] = useState<"rename" | "delete" | null>(null);
   const [renamingView, setRenamingView] = useState<string | null>(null);
   // Tied to the current filter, so any new result list starts at its first page.
@@ -262,9 +280,17 @@ export function StarsPanel({
   // Only what is on screen can be acted on: a filter must never hide part of a selection.
   const picked = visible.filter((entry) => selected.has(entry.fullName)).map((e) => e.fullName);
   const allPicked = visible.length > 0 && picked.length === visible.length;
+  const selecting = touchSelect && (selectAsked || picked.length > 0);
+  const exitSelection = () => {
+    setSelected(new Set());
+    setSelectAsked(false);
+  };
+  // An open menu holds its own, newer place on the back stack, so it closes first.
+  useBackLayer(selecting, exitSelection);
 
   const selectScope = (next: LibraryScope) => {
-    setSelected(new Set());
+    exitSelection();
+    setFiltersOpen(false);
     setCollectionAction(null);
     // Its query is what makes the view; choosing a list leaves it.
     if (activeView) onQueryChange("");
@@ -291,7 +317,8 @@ export function StarsPanel({
       };
 
   const selectView = (view: SavedLibraryView) => {
-    setSelected(new Set());
+    exitSelection();
+    setFiltersOpen(false);
     setCollectionAction(null);
     onScopeChange(ALL_SCOPE);
     onTagChange(null);
@@ -321,9 +348,9 @@ export function StarsPanel({
       const target = ev.target as HTMLElement | null;
       if ((key === "Enter" || key === " ") && isInteractiveTarget(target)) return;
       if (key === "Escape") {
-        if (picked.length === 0) return;
+        if (picked.length === 0 && !selecting) return;
         ev.preventDefault();
-        setSelected(new Set());
+        exitSelection();
         setAnnouncement(tr("library.select.count", { count: 0 }));
         return;
       }
@@ -408,51 +435,72 @@ export function StarsPanel({
     }
   };
 
+  const railSmart = smart && {
+    ...smart,
+    onCreate:
+      smart.onCreate &&
+      (() => {
+        setFiltersOpen(false);
+        smart.onCreate?.();
+      }),
+  };
+  const rail = (
+    <SmartListRail
+      footer={
+        health.total > 0 && (
+          <HealthSummary
+            tr={tr}
+            health={health}
+            stale={counts.stale ?? 0}
+            archived={counts.archived ?? 0}
+            disabled={readOnly || tagging}
+            onOrganize={() => tagInstantly()}
+          />
+        )
+      }
+      tr={tr}
+      locale={locale}
+      scope={scope}
+      counts={counts}
+      collections={collections}
+      collectionCounts={collectionCounts}
+      onSelect={selectScope}
+      savedViews={{
+        views: savedViews,
+        counts: viewCounts,
+        activeId: activeView?.id,
+        suggestions,
+        onSelect: selectView,
+        onCreate: starManager?.createSavedLibraryView,
+        onDelete: starManager?.deleteSavedLibraryView,
+        onOpenKits:
+          onOpenViewKits &&
+          (() => {
+            setFiltersOpen(false);
+            onOpenViewKits();
+          }),
+      }}
+      onCreate={
+        starManager &&
+        ((name) => {
+          const id = starManager.createStarCollection(name);
+          if (id) selectScope({ kind: "collection", id });
+          return id !== null;
+        })
+      }
+      onSyncGithubLists={onSyncGithubLists}
+      listsSyncEnabled={listsSyncEnabled}
+      syncingGithubLists={syncingGithubLists}
+      smart={railSmart}
+    />
+  );
+
+  const activeFilters = queryChips(query).length + (tag !== null ? 1 : 0);
+  const listChosen = scope.kind !== ALL_SCOPE.kind || scope.id !== ALL_SCOPE.id;
+
   return (
     <div className="grid gap-y-1.5 lg:grid-cols-[180px_minmax(0,1fr)] lg:gap-x-5 xl:grid-cols-[212px_minmax(0,1fr)] xl:gap-x-7 min-[1680px]:grid-cols-[200px_minmax(0,1fr)]">
-      <SmartListRail
-        footer={
-          health.total > 0 && (
-            <HealthSummary
-              tr={tr}
-              health={health}
-              stale={counts.stale ?? 0}
-              archived={counts.archived ?? 0}
-              disabled={readOnly || tagging}
-              onOrganize={() => tagInstantly()}
-            />
-          )
-        }
-        tr={tr}
-        locale={locale}
-        scope={scope}
-        counts={counts}
-        collections={collections}
-        collectionCounts={collectionCounts}
-        onSelect={selectScope}
-        savedViews={{
-          views: savedViews,
-          counts: viewCounts,
-          activeId: activeView?.id,
-          suggestions,
-          onSelect: selectView,
-          onCreate: starManager?.createSavedLibraryView,
-          onDelete: starManager?.deleteSavedLibraryView,
-          onOpenKits: onOpenViewKits,
-        }}
-        onCreate={
-          starManager &&
-          ((name) => {
-            const id = starManager.createStarCollection(name);
-            if (id) selectScope({ kind: "collection", id });
-            return id !== null;
-          })
-        }
-        onSyncGithubLists={onSyncGithubLists}
-        listsSyncEnabled={listsSyncEnabled}
-        syncingGithubLists={syncingGithubLists}
-        smart={smart}
-      />
+      {!phone && rail}
 
       <section
         ref={sectionRef}
@@ -462,9 +510,12 @@ export function StarsPanel({
         aria-label={title}
       >
         <div ref={barRef} className="library-bar" data-testid="library-bar">
-          <div className="library-bar-heading">
+          <div className="library-bar-heading" data-chips={phone && filtered && !selecting}>
             {/* Sits in the checkbox column of the rows, so the title lines up with their names. */}
-            <span className="mr-1 inline-flex w-9 shrink-0 pl-4">
+            <span
+              className="library-bar-check mr-1 inline-flex w-9 shrink-0 pl-4"
+              hidden={touchSelect && !selecting}
+            >
               <input
                 type="checkbox"
                 checked={allPicked}
@@ -481,6 +532,23 @@ export function StarsPanel({
               />
             </span>
             <h2 className="heading-section m-0 truncate">{title}</h2>
+            {phone && filtered && !selecting && (
+              <>
+              <div className="library-scroll-x library-bar-chips" data-testid="library-filters">
+                <QueryChips tr={tr} query={query} onChange={onQueryChange} />
+                {tag !== null && (
+                  <TagFilter
+                    ariaLabel={tr("library.tags.filterAria")}
+                    allLabel={tr("library.tags.all")}
+                    tags={tags.filter((item) => item.tag === tag)}
+                    active={tag}
+                    onChange={onTagChange}
+                  />
+                )}
+              </div>
+              <ClearFiltersButton label={CLEAR_FILTERS_LABEL[locale]} onClear={clearFilters} />
+              </>
+            )}
             <span
               data-testid="library-visible-count"
               aria-live="polite"
@@ -557,7 +625,36 @@ export function StarsPanel({
           </div>
 
           <div className="library-bar-tools">
-            {tagging && starManager ? (
+            {phone && !selecting && (
+              <button
+                type="button"
+                data-testid="library-filter-button"
+                aria-haspopup="dialog"
+                aria-label={
+                  activeFilters > 0 ? copy.filtersActive(activeFilters) : copy.filters
+                }
+                data-active={activeFilters > 0 || listChosen}
+                onClick={() => setFiltersOpen(true)}
+                className="btn-secondary library-tool library-filter-button"
+                style={TOOL_BUTTON}
+              >
+                <FadersHorizontal size={16} weight="regular" aria-hidden="true" />
+              </button>
+            )}
+            {touchSelect && (
+              <button
+                type="button"
+                data-testid="library-select-mode"
+                aria-pressed={selecting}
+                disabled={!selecting && visible.length === 0}
+                onClick={() => (selecting ? exitSelection() : setSelectAsked(true))}
+                className="btn-ghost library-tool library-select-mode"
+                style={TOOL_BUTTON}
+              >
+                {selecting ? copy.done : copy.select}
+              </button>
+            )}
+            {phone && selecting ? null : tagging && starManager ? (
               <span className="library-bar-progress inline-flex min-w-0 items-center gap-2 text-[12.5px] tabular text-[var(--ink-secondary)]">
                 <span role="status" className="truncate">
                   {tr("library.autotag.running", {
@@ -658,7 +755,7 @@ export function StarsPanel({
               </Popover>
             )}
             <span aria-hidden="true" className="library-bar-rule" />
-            <span className="library-sort" data-active={sort !== DEFAULT_SORT}>
+            <span hidden={phone && selecting} className="library-sort" data-active={sort !== DEFAULT_SORT}>
               <ArrowsDownUp size={14} weight="regular" aria-hidden="true" />
               <SelectField
                 value={sort}
@@ -676,7 +773,7 @@ export function StarsPanel({
                 ))}
               </SelectField>
             </span>
-            {density && onDensityChange && (
+            {!phone && density && onDensityChange && (
               <span className="library-density">
                 <ListDensityToggle
                   iconOnly
@@ -805,7 +902,7 @@ export function StarsPanel({
           )}
         </div>
 
-        {entries.length > 0 && (
+        {!phone && entries.length > 0 && (
           <FilterBar
             tr={tr}
             query={query}
@@ -872,6 +969,7 @@ export function StarsPanel({
             <div
               className="card-surface library-list"
               data-selecting={picked.length > 0}
+              data-select-mode={touchSelect ? (selecting ? "on" : "off") : undefined}
               data-density={density}
             >
               <ul
@@ -901,6 +999,8 @@ export function StarsPanel({
                           starManager={starManager}
                           syncStatus={starSyncStatus?.[fullName]}
                           selected={selected.has(fullName)}
+                          selecting={selecting}
+                          phone={phone}
                           current={i === index}
                           position={i + 1}
                           listSize={visible.length}
@@ -943,7 +1043,7 @@ export function StarsPanel({
             ref={selectionRef}
             role="toolbar"
             aria-label={tr("library.select.count", { count: picked.length })}
-            className="sticky bottom-4 z-10 mx-auto mt-4 flex w-fit max-w-full flex-wrap items-center gap-1 rounded-[var(--radius-md)] bg-[var(--surface-elevated)] px-3 py-1.5 shadow-[var(--shadow-toast)]"
+            className="library-batch-bar sticky bottom-4 z-10 mx-auto mt-4 flex w-fit max-w-full flex-wrap items-center gap-1 rounded-[var(--radius-md)] bg-[var(--surface-elevated)] px-3 py-1.5 shadow-[var(--shadow-toast)]"
           >
             <span className="mr-1 text-[12.5px] font-medium tabular">
               {tr("library.select.count", { count: picked.length })}
@@ -1010,7 +1110,7 @@ export function StarsPanel({
             </button>
             <button
               type="button"
-              onClick={() => setSelected(new Set())}
+              onClick={exitSelection}
               aria-label={tr("library.select.clear")}
               title={tr("library.select.clear")}
               className="btn-ghost library-tool library-tool-sm w-7"
@@ -1021,6 +1121,62 @@ export function StarsPanel({
           </div>
         )}
       </section>
+
+      {phone && filtersOpen && (
+        <LibrarySheet
+          tr={tr}
+          title={copy.filters}
+          testId="library-filter-sheet"
+          onClose={() => setFiltersOpen(false)}
+          footer={
+            <>
+              {filtered && (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => {
+                    onQueryChange("");
+                    onTagChange(null);
+                  }}
+                >
+                  {CLEAR_FILTERS_LABEL[locale]}
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-primary library-sheet-apply"
+                onClick={() => setFiltersOpen(false)}
+              >
+                {copy.show(visible.length)}
+              </button>
+            </>
+          }
+        >
+          {tags.length > 0 && (
+            <section className="library-sheet-section library-sheet-tags">
+              <TagFilter
+                ariaLabel={tr("library.tags.filterAria")}
+                allLabel={tr("library.tags.all")}
+                tags={tags}
+                active={tag}
+                onChange={onTagChange}
+              />
+            </section>
+          )}
+          <section className="library-sheet-section">{rail}</section>
+          {onSyncGithubLists && !listsSyncEnabled && (
+            <p className="m-0 text-[12px] text-[var(--ink-muted)]">
+              {`${tr("settings.github.listsSyncLabel")} · ${tr("settings.desktop.shortcutOff")}`}
+            </p>
+          )}
+          {sheetExtra && <section className="library-sheet-section">{sheetExtra}</section>}
+          {density && onDensityChange && (
+            <section className="library-sheet-section library-density">
+              <ListDensityToggle value={density} onChange={onDensityChange} locale={locale} />
+            </section>
+          )}
+        </LibrarySheet>
+      )}
     </div>
   );
 }
