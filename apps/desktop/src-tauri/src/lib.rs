@@ -528,6 +528,8 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
         tray::show_main_window(app);
     }));
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_plugin_dialog::init());
 
     let builder = builder
         // The webview has no plugin grants. The validated Rust commands call these plugins.
@@ -572,6 +574,8 @@ pub fn run() {
             sync_folder::get_sync_folder_status,
             #[cfg(desktop)]
             sync_folder::configure_sync_folder,
+            #[cfg(target_os = "macos")]
+            sync_folder::pick_sync_folder,
             #[cfg(desktop)]
             sync_folder::read_sync_folder,
             #[cfg(desktop)]
@@ -772,6 +776,10 @@ mod tests {
             let share: Value = serde_json::from_str(include_str!("../capabilities/android-share.json")).unwrap();
             assert_eq!(share["platforms"], serde_json::json!(["android"]));
             assert_eq!(share["windows"], serde_json::json!(["main"]));
+            let picker: Value = serde_json::from_str(include_str!("../capabilities/macos-sync-folder.json")).unwrap();
+            assert_eq!(picker["platforms"], serde_json::json!(["macOS"]));
+            assert_eq!(picker["windows"], serde_json::json!(["main"]));
+            assert_eq!(picker["permissions"], serde_json::json!(["allow-pick-sync-folder"]));
             let capability: Value = serde_json::from_str(config).unwrap();
             assert_eq!(capability["platforms"], platforms);
             assert_eq!(capability["windows"], serde_json::json!(["main"]));
@@ -784,11 +792,15 @@ mod tests {
                 if android {
                     granted.extend(share["permissions"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()));
                 }
+                let macos = *target == "macos";
+                if macos {
+                    granted.push(picker["permissions"][0].as_str().unwrap());
+                }
                 let mut expected: Vec<_> = commands::commands_for(target)
                     .iter()
                     .map(|name| format!("allow-{}", name.replace('_', "-")))
                     .collect();
-                assert_eq!(expected.len(), 21 + usize::from(android) + 12 * usize::from(desktop));
+                assert_eq!(expected.len(), 21 + usize::from(android) + usize::from(macos) + 12 * usize::from(desktop));
                 if desktop || android {
                     expected.extend(["core:event:allow-listen", "core:event:allow-unlisten"].map(String::from));
                 }
@@ -808,7 +820,7 @@ mod tests {
         ];
         for (file, text) in docs {
             assert!(text.contains("21 shared commands") && text.contains("12 desktop-only commands"), "{file}");
-            for name in commands::commands_for("windows").into_iter().chain(["take_pending_share_intent"]) {
+            for name in commands::commands_for("macos").into_iter().chain(["take_pending_share_intent"]) {
                 assert!(text.contains(&format!("`{name}`")), "{file} does not mention {name}");
             }
         }
