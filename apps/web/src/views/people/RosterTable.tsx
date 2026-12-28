@@ -1,5 +1,5 @@
-import { useId, type ReactNode, type RefObject } from "react";
-import { ArrowClockwise, ArrowUpRight, CircleNotch, Trash } from "@phosphor-icons/react";
+import { useId, useState, type ReactNode, type RefObject } from "react";
+import { ArrowClockwise, ArrowUpRight, CaretDown, CircleNotch, Trash } from "@phosphor-icons/react";
 import type { Affinity, SupportedLocale, Tastemaker } from "@asterism/core";
 import type { FollowSyncEntry, FollowSyncState } from "../../store/githubFollowSync";
 import { UserAvatar } from "../../components/UserAvatar";
@@ -19,6 +19,8 @@ interface InsightCopy {
   /** Explains the layered bar. */
   signalHint: string;
   keepRateHint: string;
+  /** Names the button that unfolds one person on a phone. */
+  details: (login: string) => string;
 }
 
 const INSIGHT_COPY: Record<SupportedLocale, InsightCopy> = {
@@ -31,6 +33,7 @@ const INSIGHT_COPY: Record<SupportedLocale, InsightCopy> = {
     keepRate: (pct) => `收錄率 ${pct}%`,
     signalHint: "底軌是訊號（星標數），實心是共識：其他追蹤對象也星標了同一專案。",
     keepRateHint: "收錄率 = 收錄 ÷（收錄 + 略過）。",
+    details: (login) => `@${login} 詳細資料`,
   },
   "zh-CN": {
     sortLabel: "排序",
@@ -41,6 +44,7 @@ const INSIGHT_COPY: Record<SupportedLocale, InsightCopy> = {
     keepRate: (pct) => `收录率 ${pct}%`,
     signalHint: "底轨是信号（星标数），实心是共识：其他关注对象也星标了同一项目。",
     keepRateHint: "收录率 = 收录 ÷（收录 + 略过）。",
+    details: (login) => `@${login} 详细资料`,
   },
   en: {
     sortLabel: "Sort by",
@@ -51,6 +55,7 @@ const INSIGHT_COPY: Record<SupportedLocale, InsightCopy> = {
     keepRate: (pct) => `${pct}% keep rate`,
     signalHint: "Track: signals (stars). Solid: consensus, where another person you follow starred the same repo.",
     keepRateHint: "Keep rate = kept ÷ (kept + skipped).",
+    details: (login) => `Details for @${login}`,
   },
   ja: {
     sortLabel: "並び替え",
@@ -61,6 +66,7 @@ const INSIGHT_COPY: Record<SupportedLocale, InsightCopy> = {
     keepRate: (pct) => `保存率 ${pct}%`,
     signalHint: "下地はシグナル（スター数）、塗りは一致：フォロー中の別の人も同じリポジトリにスター。",
     keepRateHint: "保存率 = 保存 ÷（保存 + スキップ）。",
+    details: (login) => `@${login} の詳細`,
   },
   ko: {
     sortLabel: "정렬",
@@ -71,6 +77,7 @@ const INSIGHT_COPY: Record<SupportedLocale, InsightCopy> = {
     keepRate: (pct) => `보관율 ${pct}%`,
     signalHint: "바탕은 신호(스타 수), 채움은 공통: 팔로우하는 다른 사람도 같은 저장소에 스타.",
     keepRateHint: "보관율 = 보관 ÷ (보관 + 건너뜀).",
+    details: (login) => `@${login} 상세 정보`,
   },
 };
 
@@ -215,6 +222,7 @@ export function RosterTable({
 }: RosterTableProps) {
   const copy = INSIGHT_COPY[locale];
   const hintId = useId();
+  const [openLogin, setOpenLogin] = useState<string | null>(null);
   const maxSignals = Math.max(1, ...tastemakers.map((t) => insights.get(t.login)?.signals ?? 0));
   const numeric = "whitespace-nowrap text-right tabular text-[12.5px]";
 
@@ -313,6 +321,7 @@ export function RosterTable({
                   aria-current={current || undefined}
                   onFocus={() => onActivate?.(t.login)}
                   onClick={() => onActivate?.(t.login)}
+                  data-open={openLogin === t.login ? "" : undefined}
                   className={`group ${current ? "row-selected" : "row-interactive"} h-[60px] border-b last:border-b-0`}
                   style={{ borderColor: "var(--border-subtle)" }}
                 >
@@ -370,6 +379,19 @@ export function RosterTable({
                           </div>
                         )}
                       </div>
+                      <span className="rt-weight-now tabular" aria-hidden="true">
+                        {t.weight}×
+                      </span>
+                      <button
+                        type="button"
+                        className="rt-expand"
+                        aria-expanded={openLogin === t.login}
+                        aria-label={copy.details(t.login)}
+                        onClick={() => setOpenLogin((open) => (open === t.login ? null : t.login))}
+                        data-testid={`people-expand-${t.login}`}
+                      >
+                        <CaretDown size={16} aria-hidden="true" />
+                      </button>
                     </div>
                   </td>
 
