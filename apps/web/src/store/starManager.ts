@@ -1147,7 +1147,10 @@ export function recordGistSync(
         ...(direction === "push"
           ? { writeVerified: true }
           : state.config.gistSync?.gistId === gistId
-            ? { writeVerified: state.config.gistSync.writeVerified ?? state.config.gistSync.lastDirection === "push" }
+            ? {
+              writeVerified: state.config.gistSync.writeVerified ?? state.config.gistSync.lastDirection === "push",
+              ...(state.config.gistSync.reviewRequired && { reviewRequired: true }),
+            }
             : {}),
       },
     },

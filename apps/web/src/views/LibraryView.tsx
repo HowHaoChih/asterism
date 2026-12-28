@@ -66,8 +66,10 @@ import {
 } from "./library/smartCollections";
 import type { LibrarySortKey } from "./library/sortStats";
 import { StarsPanel as StarsPanelImpl } from "./library/StarsPanel";
+import { PHONE_QUERY, useMediaQuery } from "./library/useMediaQuery";
 import { listShortcutKey, useWindowKeydown } from "./library/useKeyboardList";
 import "./library/library.css";
+import "./library/library-mobile.css";
 
 /** Memoized, so typing re-renders the search field and not the rows. */
 const StarsPanel = memo(StarsPanelImpl);
@@ -224,6 +226,7 @@ function LibraryViewInner({
   const savedViews = slice.savedViews ?? NO_VIEWS;
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const phone = useMediaQuery(PHONE_QUERY);
   const listRef = useRef<HTMLUListElement>(null);
   const sessionIdentity: LibrarySessionIdentity | null = (() => {
     const config = slice.getConfig?.();
@@ -522,6 +525,28 @@ function LibraryViewInner({
     [locale, showingGrowth],
   );
 
+  /** Above the list on a wide screen; in the filter sheet on a phone. */
+  const spectrum = (
+    <LanguageSpectrumBar
+      locale={locale}
+      entries={entries}
+      query={queryInput}
+      onQueryChange={setQuery}
+      action={phone ? undefined : spectrumAction}
+    />
+  );
+  const hasGrowth = entries.length >= MIN_SPECTRUM_REPOS;
+  // Folded it takes no space: its button is in the legend, or on a phone beside the tabs.
+  const growth = hasGrowth && (
+    <div id={GROWTH_PANEL_ID} hidden={!showingGrowth}>
+      {showingGrowth && (
+        <Suspense fallback={<div aria-hidden="true" className="card-surface library-panel-wait" />}>
+          <LibraryGrowthHost entries={entries} locale={locale} />
+        </Suspense>
+      )}
+    </div>
+  );
+
   // Every tab has the search field; the other list keys belong to StarsPanel.
   useWindowKeydown((ev) => {
     if (listShortcutKey(ev) !== "/") return;
@@ -632,31 +657,16 @@ function LibraryViewInner({
                 <Stack size={14} weight="regular" />
                 <span className="hidden lg:inline">{MATCH_STACK_LABEL[locale]}</span>
               </button>
+              {/* Last in the header, so Tab goes on from it into the chart. */}
+              {phone && hasGrowth && subTab === "saved" && spectrumAction}
             </span>
           </div>
         </div>
       </header>
 
       <div {...tabPanelProps("library", subTab)} className="page-shell pb-16 pt-5">
-        {subTab === "saved" && (
-          <LanguageSpectrumBar
-            locale={locale}
-            entries={entries}
-            query={queryInput}
-            onQueryChange={setQuery}
-            action={spectrumAction}
-          />
-        )}
-        {subTab === "saved" && entries.length >= MIN_SPECTRUM_REPOS && (
-          // Folded it takes no space: its button is in the legend above.
-          <div id={GROWTH_PANEL_ID} hidden={!showingGrowth}>
-            {showingGrowth && (
-              <Suspense fallback={<div aria-hidden="true" className="card-surface library-panel-wait" />}>
-                <LibraryGrowthHost entries={entries} locale={locale} />
-              </Suspense>
-            )}
-          </div>
-        )}
+        {!phone && subTab === "saved" && spectrum}
+        {subTab === "saved" && growth}
         {subTab === "saved" && (
           // The rail starts below the spectrum bar: shorter by its height, its footer stays in view.
           <div
@@ -700,6 +710,7 @@ function LibraryViewInner({
               onOpenViewKits={
                 entries.length > 0 && starManager?.createSavedLibraryView ? openViewKits : undefined
               }
+              sheetExtra={phone ? spectrum : undefined}
               onOrganizeTags={openTagStudio}
               onOpenRules={openRules}
               onOpenCleanup={openCleanup}

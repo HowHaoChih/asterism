@@ -33,12 +33,15 @@ interface GitHubSectionProps {
   onUpdateConfig: (updater: (cfg: AppConfig) => AppConfig) => void;
   onSetGithubToken: (val: string) => Promise<void>;
   githubDeviceLogin?: GitHubDeviceLoginActions;
+  manualSetupLabel?: string;
   onVerifyGitHub: () => Promise<{
     login: string | null;
     remaining: number | null;
     limit: number | null;
   }>;
   onSync: () => void;
+  syncingGithubStars?: boolean;
+  syncStarsLabel?: string;
   /** Runs the two-way sync with the native GitHub Star Lists. */
   onSyncStarLists?: () => Promise<GithubListsSyncResult>;
   /** True while the Star Lists sync is running. */
@@ -65,8 +68,11 @@ export function GitHubSection({
   onUpdateConfig,
   onSetGithubToken,
   githubDeviceLogin,
+  manualSetupLabel,
   onVerifyGitHub,
   onSync,
+  syncingGithubStars,
+  syncStarsLabel,
   onSyncStarLists,
   syncingStarLists,
   pendingSyncCount,
@@ -128,7 +134,8 @@ export function GitHubSection({
   const configured = config.mode === "live" && Boolean(storedLogin) && hasCredential;
   const failed =
     ghStatus?.ok === false || listsStatus?.ok === false || followingError !== null;
-  const fold = useFold(configured, dirty || failed || ghChecking || followingPreview !== null);
+  const offerOAuthFirst = Boolean(manualSetupLabel && githubDeviceLogin);
+  const fold = useFold(configured || offerOAuthFirst, dirty || failed || ghChecking || followingPreview !== null);
 
   const health: SettingsHealth =
     failed || (pendingSyncCount?.deadLetter ?? 0) > 0 ? "error" : configured ? "ok" : "off";
@@ -314,8 +321,9 @@ export function GitHubSection({
         id="settings-github-form"
         title={tr("settings.github.title")}
         fold={fold}
+        openLabel={offerOAuthFirst ? manualSetupLabel : undefined}
         summary={
-          <>
+          storedLogin ? <>
             <UserAvatar login={storedLogin} size={28} />
             <div className="min-w-0">
               <p className="m-0 truncate font-mono-code text-[13px] font-medium">@{storedLogin}</p>
@@ -323,7 +331,7 @@ export function GitHubSection({
                 {summaryText}
               </p>
             </div>
-          </>
+          </> : <span>{summaryText}</span>
         }
       >
         {desktopNative && (
@@ -601,12 +609,24 @@ export function GitHubSection({
           </div>
         </div>
 
-        <div {...SETTING} className="settings-actions min-h-[52px] px-4 py-2.5">
-          <button {...SETTING_LABEL} type="button" onClick={onSync} className="btn-primary">
-            {tr("settings.github.syncNow")}
-          </button>
-        </div>
       </SettingsFold>
+
+      <div {...SETTING} className="settings-actions min-h-[52px] px-4 py-2.5">
+        <button
+          type="button"
+          data-testid="github-stars-sync-now"
+          className="btn-primary"
+          disabled={syncingGithubStars}
+          aria-busy={syncingGithubStars}
+          onClick={onSync}
+        >
+          <span {...SETTING_LABEL}>{syncStarsLabel ?? tr("settings.github.syncNow")}</span>
+          {syncingGithubStars && (
+            <ArrowsClockwise size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />
+          )}
+        </button>
+        {syncingGithubStars && <span role="status">{tr("sidebar.syncingButton")}</span>}
+      </div>
 
       {/* The offline outbox stays outside the fold, so waiting or failed writes are never hidden. */}
       {(pendingSyncCount?.total ?? 0) > 0 && (

@@ -12,6 +12,7 @@ import {
   type SecretPort,
   type StoragePort,
   type StoredStateEnvelope,
+  type SupportedLocale,
 } from "@asterism/core";
 import { BrowserSecretPort, BrowserStoragePort, isNewer, unwrapStoredState } from "./browser";
 import type { LocalBridgeState, LocalFollowConfig } from "./bridge";
@@ -23,7 +24,7 @@ import {
   removeUnloadJournal,
   writeUnloadJournal,
 } from "./unloadJournal";
-import { mobilePlatform } from "../lib/platform";
+import { isApplePlatform, mobilePlatform } from "../lib/platform";
 
 /**
  * Tauri v2 desktop runtime adapter.
@@ -53,6 +54,10 @@ export function isTauriRuntime(target: unknown = typeof window === "undefined" ?
 
 export function signalNotificationsAvailable(): boolean {
   return isTauriRuntime() && mobilePlatform() !== "ios";
+}
+
+export function usesMacSignalNotifications(): boolean {
+  return isTauriRuntime() && !mobilePlatform() && isApplePlatform();
 }
 
 let defaultInvokePromise: Promise<TauriInvoke> | null = null;
@@ -549,13 +554,15 @@ export class TauriSecretPort implements SecretPort {
     this.fallback = fallback;
   }
 
-  async getSecret(key: string): Promise<string> {
+  async getSecret(key: string, nativeOnly = false): Promise<string> {
     try {
       const invoke = await this.getInvoke();
       const value = await invoke<string>("secret_get", { key });
-      return typeof value === "string" ? value : "";
+      if (typeof value === "string") return value;
+      if (nativeOnly) throw new Error("Native credential storage returned an invalid result.");
+      return "";
     } catch (err) {
-      if (!this.useFallback()) throw err;
+      if (nativeOnly || !this.useFallback()) throw err;
       warn("secret_get", err);
       return this.fallback.getSecret(key);
     }
@@ -655,17 +662,18 @@ export async function setDesktopWindowTheme(
 }
 
 /**
- * Sets the tray tooltip from the unread count and an optional status line, which Rust sanitizes
- * and shortens. Outside the desktop shell this does nothing; it never rejects.
+ * Sets the tray tooltip and syncs the native macOS menu with the current app language.
+ * Outside the desktop shell this does nothing; it never rejects.
  */
 export async function setDesktopTraySummary(
   unreadCount: number,
   statusText?: string,
+  locale?: SupportedLocale,
   source?: InvokeSource,
 ): Promise<void> {
   await runShellCommand(
     "desktop_set_tray_summary",
-    { unreadCount: toU32(unreadCount), statusText: statusText ?? null },
+    { unreadCount: toU32(unreadCount), statusText: statusText ?? null, locale: locale ?? null },
     source,
   );
 }
@@ -1076,9 +1084,9 @@ export async function listenDesktopTrayActions(
 }
 
 /**
- * Shows a native notification about new signals. Outside the desktop shell this does nothing.
- * Rust sanitizes and truncates both texts. Resolves to whether the OS accepted it and never
- * rejects, so callers can fire and forget.
+ * Submits a native notification about new signals. Outside the desktop shell this does nothing.
+ * Rust sanitizes and truncates both texts. A true result means the native submission succeeded.
+ * Presentation is controlled by the OS. This function never rejects.
  */
 export async function notifyDesktopSignals(
   title: string,
@@ -1089,9 +1097,52 @@ export async function notifyDesktopSignals(
   try {
     const invoke = await makeInvoker(source)();
     const result = await invoke<boolean | { status: string }>("desktop_notify_signals", { title, body });
-    return result === true || (typeof result === "object" && result?.status === "sent");
+    return result === true || (typeof result === "object" &&
+      (result?.status === "sent" || result?.status === "scheduled"));
   } catch {
     return false;
+  }
+}
+
+const MAC_NOTIFICATION_STATUSES = [
+  "scheduled",
+  "permission-granted",
+  "permission-not-determined",
+  "permission-denied",
+  "permission-unavailable",
+  "outcome-unknown",
+] as const;
+export type MacNotificationStatus = (typeof MAC_NOTIFICATION_STATUSES)[number];
+
+/** Without a payload this checks authorization. Only the native tray can request permission. */
+export async function macSignalNotification(
+  payload?: { title: string; body: string },
+): Promise<MacNotificationStatus> {
+  if (!usesMacSignalNotifications()) return "permission-unavailable";
+  try {
+    const invoke = await loadTauriInvoke();
+    const result = await invoke<{ status?: unknown } | null>(
+      "desktop_notify_signals",
+      payload ?? { title: "", body: "", checkPermission: true },
+    );
+    const status = MAC_NOTIFICATION_STATUSES.find((known) => known === result?.status);
+    if ((payload && status === "permission-granted") || (!payload && status === "scheduled")) {
+      return "outcome-unknown";
+    }
+    return status ?? "outcome-unknown";
+  } catch {
+    return "outcome-unknown";
+  }
+}
+
+export async function listenMacNotificationPermissionChanged(handler: () => void): Promise<() => void> {
+  if (!usesMacSignalNotifications()) return () => {};
+  try {
+    const { listen } = await import("@tauri-apps/api/event");
+    return await listen("asterism:notification-permission-changed", handler);
+  } catch {
+    // The next window focus still refreshes the permission.
+    return () => {};
   }
 }
 

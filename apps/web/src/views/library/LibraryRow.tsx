@@ -13,6 +13,8 @@ interface LibraryRowProps
     | "starManager"
     | "syncStatus"
     | "selected"
+    | "selecting"
+    | "phone"
     | "current"
     | "position"
     | "listSize"

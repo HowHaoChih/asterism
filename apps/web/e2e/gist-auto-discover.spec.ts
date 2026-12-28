@@ -9,27 +9,28 @@ const t = (id: string, updatedAt: string, isPublic: boolean, hasFile = true) => 
   updated_at: updatedAt, files: hasFile ? { [FILE]: { filename: FILE } } : { "other.json": { filename: "other.json" } },
 });
 
-async function nativeApp(page: Page, options: { oauth?: boolean; gists?: object[]; theme?: "light" | "dark" }) {
-  const { oauth = false, gists = [], theme = "light" } = options;
+async function nativeApp(page: Page, options: { oauth?: boolean; injected?: boolean; gists?: object[]; theme?: "light" | "dark" }) {
+  const { oauth = false, injected = false, gists = [], theme = "light" } = options;
   await page.route("**/*", (route) => {
     const host = new URL(route.request().url()).hostname;
     return ["127.0.0.1", "localhost", "[::1]"].includes(host) ? route.continue() : route.abort();
   });
-  await page.addInitScript(({ oauth, gists, theme, token }) => {
+  await page.addInitScript(({ oauth, injected, gists, theme, token }) => {
     localStorage.setItem("asterism_theme", theme);
     localStorage.setItem("asterism_ui_language", "en");
-    if (!oauth) localStorage.setItem("asterism_secret_github_token", token);
+    let nativeToken = oauth || injected ? "" : token;
     let polls = 0;
     Object.assign(window, {
       __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
       __TAURI_INTERNALS__: {
         transformCallback: () => 0,
         invoke: async (command: string, args: Record<string, unknown> = {}) => {
-          const req = args.req as { url?: string; headers?: Record<string, string>; body?: string } | undefined;
+          const req = args.req as { url?: string; auth?: { kind?: string }; headers?: Record<string, string>; body?: string } | undefined;
           if (command === "desktop_bootstrap") return { available: true, hasGithubToken: !oauth };
-          if (command === "secret_get") return args.key === "github_token" && !oauth ? token : "";
+          if (command === "secret_get") return args.key === "github_token" ? nativeToken : "";
           if (command === "secret_set" && args.key === "github_token") {
-            localStorage.setItem("asterism_secret_github_token", String(args.value)); return null;
+            nativeToken = String(args.value);
+            return null;
           }
           if (command === "desktop_http_request" && req?.url) {
             const response = (body: unknown) => ({ status: 200, headers: {}, text: JSON.stringify(body) });
@@ -39,7 +40,12 @@ async function nativeApp(page: Page, options: { oauth?: boolean; gists?: object[
               return response({ access_token: token, token_type: "bearer", scope: "read:user,gist" });
             }
             if (req.url === "https://api.github.com/user") return response({ login: "sync-reader" });
-            if (req.url.startsWith("https://api.github.com/gists?per_page=100")) return response(gists);
+            if (req.url.startsWith("https://api.github.com/gists?per_page=100")) {
+              if (injected && (req.auth?.kind !== "github" || new Headers(req.headers).has("authorization"))) {
+                return { status: 401, headers: {}, text: "{}" };
+              }
+              return response(gists);
+            }
             if (req.url.startsWith("https://api.github.com/gists/")) {
               sessionStorage.setItem("test:gist-pull", "true");
               return response({
@@ -52,9 +58,10 @@ async function nativeApp(page: Page, options: { oauth?: boolean; gists?: object[
         },
       },
     });
-  }, { oauth, gists, theme, token: TOKEN });
+  }, { oauth, injected, gists, theme, token: TOKEN });
   await page.goto("/");
   await page.locator('[data-testid="nav-settings"]:visible, [data-testid="nav-settings-mobile"]:visible').first().click();
+  if (page.viewportSize()!.width < 768) await page.getByTestId("settings-mobile-gist").click();
 }
 
 test("OAuth links one private sync Gist without pulling or pushing local data", async ({ page }) => {
@@ -70,7 +77,7 @@ test("OAuth links one private sync Gist without pulling or pushing local data", 
 
 test("shows multiple Gists newest first and applies the selected id", async ({ page }) => {
   const gists = [t(TWO, "2026-02-01T00:00:00Z", false), t(ONE, "2026-01-01T00:00:00Z", false)];
-  await nativeApp(page, { gists });
+  await nativeApp(page, { injected: true, gists });
   const finder = page.getByRole("button", { name: "Find existing sync Gists" });
   await finder.click();
   const list = page.getByRole("list", { name: "Find existing sync Gists" });

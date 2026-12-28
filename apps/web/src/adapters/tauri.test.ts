@@ -637,21 +637,23 @@ describe("setDesktopTraySummary", () => {
     expect(invokeMock).not.toHaveBeenCalled();
   });
 
-  it("sends the count with the status, or null without one", async () => {
+  it("sends the selected tray language with or without a status", async () => {
     vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
     invokeMock.mockResolvedValue(undefined);
-    await setDesktopTraySummary(12, "Sync failed");
+    await setDesktopTraySummary(12, "Sync failed", "en");
+    await setDesktopTraySummary(12, undefined, "ja");
     await setDesktopTraySummary(0);
     expect(invokeMock.mock.calls).toEqual([
-      ["desktop_set_tray_summary", { unreadCount: 12, statusText: "Sync failed" }],
-      ["desktop_set_tray_summary", { unreadCount: 0, statusText: null }],
+      ["desktop_set_tray_summary", { unreadCount: 12, statusText: "Sync failed", locale: "en" }],
+      ["desktop_set_tray_summary", { unreadCount: 12, statusText: null, locale: "ja" }],
+      ["desktop_set_tray_summary", { unreadCount: 0, statusText: null, locale: null }],
     ]);
   });
 
   it("sanitizes counts and swallows native failures", async () => {
     const { fn, calls } = fakeInvoke({});
     for (const value of [-3, 2.9, Number.NaN, 1e12]) {
-      await expect(setDesktopTraySummary(value, undefined, fn)).resolves.toBeUndefined();
+      await expect(setDesktopTraySummary(value, undefined, undefined, fn)).resolves.toBeUndefined();
     }
     expect(calls.map((c) => c.args?.unreadCount)).toEqual([0, 2, 0, 0xffff_ffff]);
   });
@@ -726,9 +728,11 @@ describe("notifyDesktopSignals", () => {
 
   it.each([
     ["sent", true],
+    ["scheduled", true],
+    ["permission-not-determined", false],
     ["permission-denied", false],
     ["permission-unavailable", false],
-  ])("handles Android's %s status", async (status, sent) => {
+  ])("handles the native %s status", async (status, sent) => {
     vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
     invokeMock.mockResolvedValueOnce({ status });
     await expect(notifyDesktopSignals("Asterism", "2 new signals")).resolves.toBe(sent);

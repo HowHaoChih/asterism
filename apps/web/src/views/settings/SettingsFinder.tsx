@@ -56,11 +56,15 @@ export function SettingsFinder({
   locale,
   sections,
   rootRef,
+  onChoose,
+  restoringFocus,
 }: {
   locale: SupportedLocale;
   sections: readonly SettingsNavItem[];
   /** The sections that are searched. */
   rootRef: RefObject<HTMLElement | null>;
+  onChoose?: (match: SettingMatch) => void;
+  restoringFocus?: RefObject<boolean>;
 }) {
   const copy = SETTINGS_FINDER_COPY[locale] ?? SETTINGS_FINDER_COPY.en;
   const [query, setQuery] = useState("");
@@ -93,7 +97,16 @@ export function SettingsFinder({
 
   useEffect(() => {
     if (!hasMatches) return;
-    listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" });
+    const panel = listRef.current;
+    const option = panel?.querySelector('[aria-selected="true"]');
+    if (!panel || !option) return;
+    // An active result can move the search panel's scroll area without shifting the settings page.
+    const frame = panel.getBoundingClientRect();
+    const row = option.getBoundingClientRect();
+    const top = frame.top + panel.clientTop;
+    const bottom = top + panel.clientHeight;
+    if (row.top < top) panel.scrollTop += row.top - top;
+    else if (row.bottom > bottom) panel.scrollTop += row.bottom - bottom;
   }, [active, hasMatches]);
 
   /** Reads the page anew each time: rows come and go with the settings. */
@@ -104,8 +117,13 @@ export function SettingsFinder({
     setOpen(true);
   };
 
-  const go = ({ element }: SettingMatch) => {
+  const go = (match: SettingMatch) => {
     setOpen(false);
+    if (onChoose) {
+      onChoose(match);
+      return;
+    }
+    const { element } = match;
     unfoldSetting(element);
     // The fold opens with the next render.
     requestAnimationFrame(() => {
@@ -146,6 +164,7 @@ export function SettingsFinder({
     <div className="settings-finder" data-testid="settings-finder">
       <MagnifyingGlass size={14} aria-hidden className="settings-finder-icon" />
       <input
+        id="settings-finder-input"
         ref={inputRef}
         type="text"
         role="combobox"
@@ -163,7 +182,13 @@ export function SettingsFinder({
         data-testid="settings-finder-input"
         className="field-input h-8 py-0 pl-8 pr-8 text-[13px]"
         onChange={(event) => search(event.target.value)}
-        onFocus={() => search(query)}
+        onFocus={() => {
+          if (!restoringFocus?.current) search(query);
+        }}
+        onClick={() => {
+          // The phone's Back action may have already focused this field.
+          if (onChoose && !open) search(query);
+        }}
         onBlur={() => setOpen(false)}
         onKeyDown={onKeyDown}
       />

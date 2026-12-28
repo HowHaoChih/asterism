@@ -71,7 +71,7 @@ async function openPack(page: Page, theme: "light" | "dark" = "light"): Promise<
   await expect(page.getByTestId("repo-row").first()).toBeVisible();
   const phone = page.viewportSize()!.width < 768;
   await page.getByTestId(phone ? "nav-settings-mobile" : "nav-settings").click();
-  await expect(page.getByTestId("appearance-studio")).toBeVisible();
+  if (phone) await page.getByTestId("settings-mobile-data").click();
   await pack(page, "open").click();
   const dialog = pack(page, "modal");
   await expect(dialog).toBeVisible();

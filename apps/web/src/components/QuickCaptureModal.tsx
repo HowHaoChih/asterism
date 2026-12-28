@@ -16,6 +16,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ClipboardEvent as ReactClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
@@ -32,10 +33,12 @@ import {
   type SupportedLocale,
 } from "@asterism/core";
 import { useDialogFocus } from "../hooks/useDialogFocus";
+import { PHONE_LAYOUT, TOUCH_INPUT, useMediaQuery } from "../hooks/useMediaQuery";
 import { QUICK_CAPTURE_LABEL } from "../lib/curationLabels";
 import { MAX_READING_QUEUE_GOAL_NOTE_LENGTH } from "../lib/readingQueue";
 import { useProgressiveWindow } from "../lib/useProgressiveWindow";
 import { QUICK_CAPTURE_STRINGS, type QuickCaptureStrings } from "./quickCaptureStrings";
+import "./quickCapture.css";
 
 /** Kept in the library, waiting in Explore for a decision, or lined up in the reading queue. */
 export type QuickCaptureDestination = "library" | "explore" | "queue";
@@ -331,6 +334,7 @@ export function QuickCaptureModal({
   // Declared before the effect that focuses the text field: the hook has to record the opener.
   const panelRef = useDialogFocus<HTMLDivElement>(true, { onClose });
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const pasteRef = useRef<HTMLButtonElement>(null);
   const sharedTagsRef = useRef<HTMLInputElement>(null);
   const pressedBackdrop = useRef(false);
 
@@ -340,10 +344,13 @@ export function QuickCaptureModal({
   const [sharedNote, setSharedNote] = useState("");
   const [edits, setEdits] = useState<ReadonlyMap<string, Edit>>(() => new Map());
   const [openKeys, setOpenKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const [problem, setProblem] = useState<"paste" | "add" | null>(null);
+  const [problem, setProblem] = useState<"paste" | "clipboardEmpty" | "add" | null>(null);
+  const phone = useMediaQuery(PHONE_LAYOUT);
+  const touch = useMediaQuery(TOUCH_INPUT);
 
   useEffect(() => {
-    inputRef.current?.focus({ preventScroll: true });
+    // Pasting comes first: with a finger, a focused field would raise the keyboard over the preview.
+    (touch ? pasteRef : inputRef).current?.focus({ preventScroll: true });
   }, []);
 
   // A long text takes a moment to read; typing goes first.
@@ -394,6 +401,10 @@ export function QuickCaptureModal({
       return next;
     });
 
+  const append = (clip: string) =>
+    changeText(text.trim() ? `${text.replace(/\n?$/, "\n")}${clip}` : clip);
+
+  /** The clipboard is read here only, when the button is pressed. */
   const paste = async () => {
     let clip: string;
     try {
@@ -403,8 +414,18 @@ export function QuickCaptureModal({
       inputRef.current?.focus();
       return;
     }
-    if (clip) changeText(text.trim() ? `${text.replace(/\n?$/, "\n")}${clip}` : clip);
-    inputRef.current?.focus();
+    if (clip.trim()) append(clip);
+    else setProblem("clipboardEmpty");
+    if (!touch) inputRef.current?.focus();
+  };
+
+  // A paste shortcut also works while a button has the focus.
+  const handlePaste = (event: ReactClipboardEvent) => {
+    if ((event.target as HTMLElement).closest("input, textarea")) return;
+    const clip = event.clipboardData.getData("text/plain");
+    if (!clip.trim()) return;
+    event.preventDefault();
+    append(clip);
   };
 
   const add = () => {
@@ -457,7 +478,7 @@ export function QuickCaptureModal({
 
   return createPortal(
     <div
-      className="drawer-backdrop fixed inset-0 z-50 flex items-center justify-center p-3"
+      className="quick-capture-frame drawer-backdrop fixed inset-0 z-50 flex items-center justify-center p-3"
       data-testid="quick-capture-backdrop"
       // Selecting text and releasing outside the panel is not a request to close.
       onMouseDown={(event) => {
@@ -478,7 +499,8 @@ export function QuickCaptureModal({
         data-testid="quick-capture"
         tabIndex={-1}
         onKeyDown={handleKeyDown}
-        className="dialog-surface flex max-h-full w-full min-w-0 max-w-[720px] flex-col overflow-hidden"
+        onPaste={handlePaste}
+        className="quick-capture-surface dialog-surface flex max-h-full w-full min-w-0 max-w-[720px] flex-col overflow-hidden"
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-0 border-b border-solid border-[var(--divider)] py-2.5 pl-4 pr-3">
           <div className="min-w-0">
@@ -503,17 +525,17 @@ export function QuickCaptureModal({
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-3 text-[13px]">
           <div className="flex min-w-0 flex-col gap-1.5">
-            <div className="flex min-w-0 items-center justify-between gap-2">
+            <div className="quick-capture-source flex min-w-0 items-center justify-between gap-2">
               <label htmlFor={`${id}-input`} className={LABEL}>
                 {copy.input}
               </label>
-              <div className="flex shrink-0 items-center gap-1">
+              <div className="flex shrink-0 items-center gap-1 max-sm:contents">
                 {text !== "" && (
                   <button
                     type="button"
                     onClick={() => {
                       changeText("");
-                      inputRef.current?.focus();
+                      (touch ? pasteRef : inputRef).current?.focus();
                     }}
                     data-testid="quick-capture-clear"
                     className={`btn-ghost ${TOUCH} ${FOCUS}`}
@@ -522,12 +544,13 @@ export function QuickCaptureModal({
                   </button>
                 )}
                 <button
+                  ref={pasteRef}
                   type="button"
                   onClick={() => void paste()}
                   data-testid="quick-capture-paste"
-                  className={`btn-secondary ${TOUCH} ${FOCUS}`}
+                  className={`quick-capture-paste ${phone && !hasText ? "btn-primary" : "btn-secondary"} ${TOUCH} ${FOCUS}`}
                 >
-                  <ClipboardText size={14} aria-hidden="true" />
+                  <ClipboardText size={phone ? 18 : 14} aria-hidden="true" />
                   {copy.paste}
                 </button>
               </div>
@@ -539,7 +562,7 @@ export function QuickCaptureModal({
               onChange={(event) => changeText(event.target.value)}
               placeholder={copy.inputPlaceholder}
               aria-describedby={`${id}-input-hint`}
-              rows={5}
+              rows={phone ? 3 : 5}
               spellCheck={false}
               autoComplete="off"
               data-testid="quick-capture-input"
@@ -554,7 +577,11 @@ export function QuickCaptureModal({
                 data-testid="quick-capture-problem"
                 className="m-0 text-[12.5px] text-[var(--status-danger)]"
               >
-                {problem === "paste" ? copy.pasteFailed : copy.failed}
+                {
+                  { paste: copy.pasteFailed, clipboardEmpty: copy.clipboardEmpty, add: copy.failed }[
+                    problem
+                  ]
+                }
               </p>
             )}
           </div>
@@ -752,11 +779,11 @@ export function QuickCaptureModal({
           </section>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-0 border-t border-solid border-[var(--divider)] px-4 py-2.5">
+        <div className="quick-capture-footer flex shrink-0 flex-wrap items-center justify-between gap-2 border-0 border-t border-solid border-[var(--divider)] px-4 py-2.5">
           <span className="text-[12px] text-[var(--ink-muted)] max-sm:hidden [@media(hover:none)]:hidden">
             {copy.shortcut}
           </span>
-          <div className="ml-auto flex min-w-0 items-center gap-2">
+          <div className="ml-auto flex min-w-0 items-center gap-2 max-sm:w-full">
             <button type="button" onClick={onClose} className={`btn-secondary ${TOUCH} ${FOCUS}`}>
               {copy.cancel}
             </button>
@@ -765,7 +792,7 @@ export function QuickCaptureModal({
               onClick={add}
               disabled={addable === 0}
               data-testid="quick-capture-add"
-              className={`btn-primary tabular ${TOUCH} ${FOCUS}`}
+              className={`btn-primary tabular max-sm:flex-1 ${TOUCH} ${FOCUS}`}
             >
               {addLabel(format(addable))}
             </button>

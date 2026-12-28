@@ -152,6 +152,7 @@ test.describe("390px with touch", () => {
     await digest.getByRole("button", { name: "Close", exact: true }).click();
 
     await page.getByTestId("nav-settings-mobile").click();
+    await page.getByTestId("settings-mobile-data").click();
     await page.getByRole("button", { name: "Share or export JSON backup" }).click();
     await expect.poll(() => page.evaluate(() => sessionStorage.getItem("e2e:shared")))
       .toMatch(/^asterism-backup-\d{4}-\d{2}-\d{2}\.json$/);
