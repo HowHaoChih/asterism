@@ -216,8 +216,9 @@ for (const width of [390, 412]) {
 
       const finder = page.getByTestId("settings-finder-input");
       await finder.fill("GitHub");
-      await expect(page.getByRole("listbox")).toBeVisible();
-      await page.getByRole("option").first().click();
+      const results = page.getByRole("listbox");
+      await expect(results).toBeVisible();
+      await results.getByRole("option").first().click({ timeout: 10000 });
       await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest("[data-setting]")))).toBe(true);
       await expect(page.locator(".settings-anchor:visible")).toHaveCount(1);
       await expectNoOverflow(page);
@@ -264,11 +265,21 @@ test("settings Back restores the previous page scroll and the search trigger", a
   })).toBe(150);
   const finder = page.getByTestId("settings-finder-input");
   await finder.fill("GitHub");
-  await page.getByRole("option").filter({ hasText: "GitHub" }).first().click();
-  await expect(page.locator("#settings-section-data")).not.toBeVisible();
+  await page.getByRole("listbox").getByRole("option").filter({ hasText: "GitHub" }).first().click({ timeout: 10000 });
+  await expect(page.locator('.settings-anchor[data-section="data"]')).not.toBeVisible();
   await page.goBack();
   await expect(finder).toBeFocused();
   await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(150);
   await page.getByTestId("settings-mobile-back").click();
   await expect(data).toBeFocused();
+});
+
+
+test("a settings fragment opens its field from another view", async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 844 });
+  await page.goto("/");
+  await expect(page.getByTestId("repo-row").first()).toBeVisible();
+  await page.evaluate(() => { window.location.hash = "settings-language-select"; });
+  await expect(page.getByTestId("settings-language")).toBeFocused();
+  await expect(page.locator(".settings-anchor:visible")).toHaveCount(1);
 });

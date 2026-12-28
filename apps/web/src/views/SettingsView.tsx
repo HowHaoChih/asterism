@@ -124,7 +124,9 @@ export function SettingsView({
   const activeProtocol = resolveLlmProtocol(config.llm);
   const phoneItems = PHONE_SECTIONS.flatMap((id) => {
     const item = navItems.find((candidate) => candidate.id === id);
-    return item ? [{ ...item, label: id === "general" ? phoneCopy.appearance : item.label }] : [];
+    if (!item) return [];
+    const label = id === "github" ? phoneCopy.account : id === "general" ? phoneCopy.appearance : item.label;
+    return [{ ...item, label }];
   });
   const currentLabel = phoneItems.find((item) => item.id === pages.active)?.label;
   const languageLabel = LOCALE_OPTIONS.find((option) => option.code === locale)?.nativeLabel ?? locale;
