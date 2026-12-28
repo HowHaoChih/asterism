@@ -28,7 +28,12 @@ async function openApp(page: Page) {
   await page.goto("/");
   await expect(page.getByTestId("repo-row").first()).toBeVisible();
   // A phone keeps the tools behind "more".
-  if (page.viewportSize()!.width < 768) await page.getByTestId("explore-more-button").click();
+  if (page.viewportSize()!.width < 768) {
+    await page.getByTestId("explore-more-button").click();
+    await page
+      .getByTestId("explore-more-sheet")
+      .evaluate((el) => Promise.allSettled(el.getAnimations().map((animation) => animation.finished)));
+  }
   await expect(page.getByTestId("onboarding-checklist-card")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
 }
@@ -152,8 +157,13 @@ for (const [width, height] of [
         await expect(page.getByTestId("cross-community-gem-card").first()).toBeVisible();
         await expect(gems).toBeFocused();
         expect(await topOf(page, "cross-community-gems-toggle")).toBeCloseTo(before, 0);
-        // The panel is below the whole row, not between two buttons.
-        const [row, panel] = await boxesOf(page, ["open-contribution-radar", "cross-community-gems-panel"]);
+        // The panel is below the whole row, not between two buttons. In the list of a phone it is
+        // right below its own button.
+        const phone = width < 768;
+        const [row, panel] = await boxesOf(page, [
+          phone ? "cross-community-gems-toggle" : "open-contribution-radar",
+          "cross-community-gems-panel",
+        ]);
         expect(panel!.top).toBeGreaterThanOrEqual(row!.top + row!.height);
         await expectFits(page);
 
@@ -162,7 +172,7 @@ for (const [width, height] of [
         await page.getByTestId("daily-brief-toggle").click();
         await expect(page.getByTestId("daily-brief-card")).toBeVisible();
         const [last, brief, second] = await boxesOf(page, [
-          "open-contribution-radar",
+          phone ? "daily-brief-toggle" : "open-contribution-radar",
           "daily-brief-card",
           "cross-community-gems-panel",
         ]);
@@ -251,6 +261,7 @@ for (const [width, height] of [
       test("the first card starts high and everything suits a finger", async ({ page }, info) => {
         const first = (await page.getByTestId("repo-row").first().boundingBox())!;
         info.annotations.push({ type: "first card y", description: String(first.y) });
+        console.log(`first card at ${width}px: y=${first.y}`);
         expect(first.y).toBeLessThanOrEqual(205);
 
         const search = page.getByTestId("explore-toolbar").getByRole("searchbox");
