@@ -1,5 +1,5 @@
-import type { ReactNode, SelectHTMLAttributes, InputHTMLAttributes } from "react";
-import { CaretUpDown } from "@phosphor-icons/react";
+import { useId, useState, type ReactNode, type SelectHTMLAttributes, type InputHTMLAttributes } from "react";
+import { CaretUpDown, Info } from "@phosphor-icons/react";
 import { SETTING, SETTING_DESC, SETTING_LABEL } from "../../lib/settingsSearch";
 
 /** Native select with one shared caret and padding recipe. `className` sizes the control. */
@@ -137,6 +137,7 @@ export function SettingsRow({
   htmlFor,
   desc,
   descId,
+  detail,
   children,
   testId,
   control = "field",
@@ -145,30 +146,54 @@ export function SettingsRow({
   htmlFor?: string;
   desc?: ReactNode;
   descId?: string;
+  /** Supplementary technical information. Keep requirements and warnings in desc. */
+  detail?: { text: ReactNode; label: string };
   children?: ReactNode;
   testId?: string;
   control?: keyof typeof ROW_CLASSES;
 }) {
+  const detailId = useId();
+  const [detailOpen, setDetailOpen] = useState(false);
   return (
     <div {...SETTING} className={ROW_CLASSES[control]} data-testid={testId}>
       <div className="min-w-0">
-        {htmlFor ? (
-          <label {...SETTING_LABEL} htmlFor={htmlFor} className="text-[13px] font-medium">
-            {label}
-          </label>
-        ) : (
-          <span {...SETTING_LABEL} className="text-[13px] font-medium">
-            {label}
-          </span>
-        )}
-        {desc && (
+        <div className={detail ? "flex items-center gap-1" : undefined}>
+          {htmlFor ? (
+            <label {...SETTING_LABEL} htmlFor={htmlFor} className="min-w-0 text-[13px] font-medium">
+              {label}
+            </label>
+          ) : (
+            <span {...SETTING_LABEL} className="min-w-0 text-[13px] font-medium">
+              {label}
+            </span>
+          )}
+          {detail && (
+            <button
+              type="button"
+              aria-label={detail.label}
+              title={detail.label}
+              aria-expanded={detailOpen}
+              aria-controls={detailId}
+              onClick={() => setDetailOpen((open) => !open)}
+              className="btn-press inline-grid size-7 shrink-0 place-items-center rounded text-[var(--ink-muted)] hover:text-[var(--ink-primary)] [@media(hover:none)]:size-11"
+            >
+              <Info size={16} aria-hidden />
+            </button>
+          )}
+        </div>
+        {(desc || detail) && (
           <div
             {...SETTING_DESC}
-            id={descId}
-            className="mt-0.5 text-[12px] leading-[1.5]"
+            className="text-[12px] leading-[1.5]"
             style={{ color: "var(--ink-muted)" }}
           >
-            {desc}
+            {desc && <div id={descId} className="mt-0.5">{desc}</div>}
+            {desc && detail && " "}
+            {detail && (
+              <div id={detailId} hidden={!detailOpen} className="mt-0.5">
+                {detail.text}
+              </div>
+            )}
           </div>
         )}
       </div>

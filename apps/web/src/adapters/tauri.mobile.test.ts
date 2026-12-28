@@ -33,7 +33,7 @@ describe.each(["Mozilla/5.0 (Linux; Android 15)", "Mozilla/5.0 (iPhone; CPU iPho
       const invoke = vi.fn(async () => undefined) as unknown as TauriInvoke;
       await expect(setDesktopUnreadBadge(3, invoke)).resolves.toBe(false);
       await setDesktopWindowTheme("dark", invoke);
-      await setDesktopTraySummary(3, "synced", invoke);
+      await setDesktopTraySummary(3, "synced", "en", invoke);
       expect(invoke).not.toHaveBeenCalled();
     });
 
