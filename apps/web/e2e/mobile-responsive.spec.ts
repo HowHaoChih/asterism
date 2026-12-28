@@ -127,7 +127,9 @@ for (const device of [
         }
 
         await goTo(page, "settings");
-        await expect(page.getByTestId("settings-nav")).toBeAttached();
+        await expect(
+          page.getByTestId(device.name === "phone" ? "settings-mobile-root" : "settings-nav"),
+        ).toBeVisible();
         await expectNoOverflow(page, "settings");
       });
     }

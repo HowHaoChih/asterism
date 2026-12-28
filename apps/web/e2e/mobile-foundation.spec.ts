@@ -268,6 +268,27 @@ for (const width of [390, 700]) {
   test.describe(`${width}px page tabs`, () => {
     test.use({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
 
+    test("the first card of Explore starts below the search, which sticks right under the tabs", async ({
+      page,
+    }) => {
+      await openApp(page);
+      const chrome = page.locator(".explore-chrome");
+      const toolbar = page.locator(".explore-toolbar");
+      const gap = async () => {
+        const [head, bar] = [(await chrome.boundingBox())!, (await toolbar.boundingBox())!];
+        return Math.abs(bar.y - (head.y + head.height));
+      };
+      expect((await chrome.locator(".page-tabs-row").boundingBox())!.height).toBeGreaterThanOrEqual(TARGET);
+      const bar = (await toolbar.boundingBox())!;
+      const card = (await page.getByTestId("repo-row").first().boundingBox())!;
+      expect(card.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+      // Half of the screen is the most the header, the search and notices may take.
+      expect(card.y).toBeLessThan(844 / 2);
+      await page.locator("main").evaluate((el) => el.scrollTo({ top: 600, behavior: "instant" }));
+      expect(await scrollTop(page)).toBeGreaterThan(300);
+      expect(await gap()).toBeLessThanOrEqual(0.5);
+    });
+
     test("what sticks below the tabs of People sits right under them", async ({ page }) => {
       await openApp(page);
       await tab(page, "people").tap();
@@ -291,18 +312,50 @@ test.describe("touch", () => {
   test.use({ viewport: PHONES[0], isMobile: true, hasTouch: true });
 
   test("sync, appearance and language are still within reach", async ({ page }) => {
+    const html = page.locator("html");
+    const flipped = async () => ((await html.getAttribute("data-theme")) === "dark" ? "light" : "dark");
     await openApp(page);
     await tab(page, "settings").tap();
-    await expect(page.locator("main select").first()).toBeAttached();
+    const root = page.getByTestId("settings-mobile-root");
+    await expect(root).toBeVisible();
+
+    // From the search: sync, and the switch between light and dark.
     await search(page).tap();
     for (const key of ["sync", "theme"]) {
       await expect(palette(page).locator(`[data-key="${key}"]`)).toBeVisible();
     }
-    const before = await page.locator("html").getAttribute("data-theme");
+    const bySearch = await flipped();
     await palette(page).locator('[data-key="theme"]').tap();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", before === "dark" ? "light" : "dark");
-    await page.locator("main select").filter({ hasText: "English" }).first().selectOption("en");
+    await expect(html).toHaveAttribute("data-theme", bySearch);
+
+    // From Settings: the same switch, and the language, which the search does not have.
+    const general = page.getByTestId("settings-mobile-general");
+    await general.tap();
+    await expect(root).toBeHidden();
+    const theme = page.locator("#settings-phone-theme");
+    await expect(theme).toHaveValue(bySearch);
+    const bySetting = await flipped();
+    await theme.selectOption(bySetting);
+    await expect(html).toHaveAttribute("data-theme", bySetting);
+    const language = page.getByTestId("settings-language");
+    await expect(language).toBeVisible();
+    await language.selectOption("en");
+    await expect(html).toHaveAttribute("lang", "en");
     await expect(search(page)).toHaveText("Search");
+
+    // One step back is the list of settings, and every tab still answers from a page inside it.
+    await page.goBack();
+    await expect(root).toBeVisible();
+    await expect(general).toBeFocused();
+    for (const view of ["explore", "library", "people"]) {
+      await general.tap();
+      await expect(root).toBeHidden();
+      await tab(page, view).tap();
+      await expect(tab(page, view)).toHaveAttribute("aria-current", "page");
+      await tab(page, "settings").tap();
+      await expect(root).toBeVisible();
+    }
+    await expect(html).toHaveAttribute("data-theme", bySetting);
   });
 
   test("a running sync shows above the tabs and can be stopped there", async ({ page }) => {
