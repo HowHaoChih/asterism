@@ -51,7 +51,8 @@ import {
   type LocalLists,
 } from "./gistCompanions";
 import { applyConflictChoices } from "./gistConflicts";
-import { getGistStudioAccess, type GistStudioAccess } from "./gistStudioAccess";
+import { createPrivateGist } from "./gistCreateRecovery";
+import { getGistStudioAccess, invalidateGistDiscovery, type GistStudioAccess } from "./gistStudioAccess";
 import { clearGistPendingQueue, clearGistSyncJournal, recordGistSyncEvent } from "./gistSyncJournal";
 import { hasVerifiedGistWrite, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
 import {
@@ -64,6 +65,8 @@ import {
   wasSeen,
   withGistSyncMeta,
   withoutGist,
+  removeLegacyGistPushes,
+  requireGistReview,
 } from "./gistSyncMeta";
 import { applyGistPull, buildGistPushPayload, buildLocalGistPayload, recordGistSync } from "./starManager";
 import type { GistSyncActionErrorCode } from "./useStarManager";
@@ -544,6 +547,7 @@ export async function syncGistAutomatically(
     const pushed = await pushToPrivateGist(access.http, upload, { gistId, token: access.token, knownPrivate: true });
     if (!current()) return fail("gist_sync.superseded");
     if (!pushed.ok) {
+      if (isAuthRefusal(pushed.error?.code)) revokeGistWrite(access, access.getState().config.gistSync, current);
       return pushed.error?.code === GIST_SYNC_ERROR_CODES.notFound
         ? fail("gist_sync.not_writable")
         : readError(pushed.error);
@@ -616,17 +620,40 @@ function sideOf(access: GistStudioAccess, gistId: string, preferences?: GistPref
   };
 }
 
-const previewSessions = new WeakMap<GistStudioPreview, AbortSignal>();
+const previewSessions = new WeakMap<GistStudioPreview, {
+  signal: AbortSignal; link?: string; linkGeneration?: number; dataGeneration: number;
+}>();
 
 function buildSessionPreview(
   access: GistStudioAccess, side: LocalSide, payload: GistSyncPayload, gistId: string,
 ): GistStudioPreview {
   const preview = buildPreview(side, payload, gistId, linkedId(access) === gistId);
-  if (access.credentialSignal) previewSessions.set(preview, access.credentialSignal);
+  if (access.credentialSignal) previewSessions.set(preview, {
+    signal: access.credentialSignal,
+    link: linkedId(access),
+    linkGeneration: access.getLinkGeneration?.(),
+    dataGeneration: access.getGeneration(),
+  });
   return preview;
 }
 
 const linkedId = (access: GistStudioAccess) => access.getState().config.gistSync?.gistId;
+
+function revokeGistWrite(
+  access: GistStudioAccess,
+  link: AsterismState["config"]["gistSync"],
+  current: () => boolean,
+): void {
+  if (!current() || access.getState().config.gistSync !== link) return;
+  invalidateGistDiscovery();
+  rememberGistAutoPending();
+  rememberGistAutoHistoryReview();
+  access.setState((prev) => current() && prev.config.gistSync === link
+    ? requireGistReview(removeLegacyGistPushes(prev)) : prev);
+}
+
+const isAuthRefusal = (code: unknown) =>
+  code === GIST_SYNC_ERROR_CODES.unauthorized || code === GIST_SYNC_ERROR_CODES.missingScope;
 
 /** Runs a task with the store and the lock; any surprise becomes a failure value. */
 async function run<T>(
@@ -637,9 +664,15 @@ async function run<T>(
   if (!access) return fail("unknown");
   if (!access.hasAuth) return fail(GIST_SYNC_ERROR_CODES.unauthorized);
   try {
-    const result = await access.runExclusive(direction, (generation) =>
-      task(access, () => Boolean(access.credentialSignal?.aborted) || access.getGeneration() !== generation),
-    );
+    const result = await access.runExclusive(direction, async (generation) => {
+      const link = access.getState().config.gistSync;
+      const stale = () => Boolean(access.credentialSignal?.aborted) || access.getGeneration() !== generation;
+      const outcome = await task(access, stale);
+      if (outcome && typeof outcome === "object" && "code" in outcome && isAuthRefusal(outcome.code)) {
+        revokeGistWrite(access, link, () => !stale());
+      }
+      return outcome;
+    });
     // The lock answers in the store's own shape, whose message is not for the reader.
     return result;
   } catch {
@@ -656,11 +689,15 @@ export function previewGist(
   preferences?: GistPreferenceAccess,
 ): Promise<GistStudioPreview | GistStudioFailure> {
   return run("pull", async (access, isStale) => {
-    const id = gistId ?? linkedId(access);
+    const original = linkedId(access);
+    const generation = access.getLinkGeneration?.();
+    const id = gistId ?? original;
     if (!id) return fail("gist_sync.not_configured");
     if (!GIST_ID_RE.test(id)) return fail("gist_sync.invalid_gist_id");
     const pulled = await pullFromPrivateGist(access.http, { gistId: id, token: access.token });
-    if (isStale()) return fail("gist_sync.superseded");
+    if (isStale() || linkedId(access) !== original || access.getLinkGeneration?.() !== generation) {
+      return fail("gist_sync.superseded");
+    }
     if (!pulled.ok || !pulled.payload) return readError(pulled.error);
     return buildSessionPreview(access, sideOf(access, id, preferences), pulled.payload, id);
   });
@@ -683,10 +720,10 @@ export function createGist(preferences?: GistPreferenceAccess): Promise<GistStud
     const now = new Date().toISOString();
     const side = sideOf(access, "", preferences);
     const upload = localPayload(side, now);
-    const pushed = await pushToPrivateGist(access.http, upload, { token: access.token });
+    const pushed = await createPrivateGist(access.http, upload, access.token, access.credentialSignal, () => !isStale() && !linkedId(access));
     if (isStale() || linkedId(access)) return fail("gist_sync.superseded");
     if (!pushed.ok || !pushed.gistId) {
-      const failure = readError(pushed.error);
+      const failure = fail(pushed.error?.code ?? GIST_SYNC_ERROR_CODES.invalidPayload);
       // GitHub answers 404, not 403, when a classic token without the scope creates a gist.
       return failure.code === GIST_SYNC_ERROR_CODES.notFound ? fail(GIST_SYNC_ERROR_CODES.missingScope) : failure;
     }
@@ -734,11 +771,18 @@ export function syncGist(
   const { gistId } = preview;
   const result = run<GistStudioDone | GistStudioOutdated>(mode === "pull" ? "pull" : "push", async (access, isStale) => {
     const previewSession = previewSessions.get(preview);
-    if (previewSession?.aborted) return fail("gist_sync.superseded");
+    const original = linkedId(access);
+    const generation = access.getLinkGeneration?.();
+    if (previewSession && (previewSession.signal.aborted || previewSession.link !== original ||
+      previewSession.linkGeneration !== generation || previewSession.dataGeneration !== access.getGeneration())) {
+      return fail("gist_sync.superseded");
+    }
     // Linked to another gist in the meantime.
     if ((linkedId(access) ?? gistId) !== gistId) return fail("gist_sync.superseded");
     const pulled = await pullFromPrivateGist(access.http, { gistId, token: access.token });
-    if (isStale()) return fail("gist_sync.superseded");
+    if (isStale() || linkedId(access) !== original || access.getLinkGeneration?.() !== generation) {
+      return fail("gist_sync.superseded");
+    }
     if (!pulled.ok || !pulled.payload) return readError(pulled.error);
     const remote = pulled.payload;
     const now = new Date().toISOString();
@@ -779,10 +823,12 @@ export function syncGist(
     }
     if (mode !== "push") {
       stored = writeLocalLists(plan.lists);
-      access.setState((prev) => {
-        const next = plan.state(resolve.state(forgetOtherGist(prev, gistId)));
+      flushSync(() => access.setState((prev) => {
+        if (isStale() || prev.config.gistSync?.gistId !== original) return prev;
+        const target = original === gistId ? prev : withoutGist(prev);
+        const next = plan.state(resolve.state(forgetOtherGist(target, gistId)));
         return recordGistSync(settle(next, remote, stored ? plan.lists : null), gistId, "pull", now);
-      });
+      }));
       if (preferences && Object.keys(applied).length > 0) {
         stored = preferences.apply(applied) && stored;
       }
@@ -790,6 +836,11 @@ export function syncGist(
 
     let url: string | undefined;
     if (plan.upload) {
+      const authorizedLink = access.getState().config.gistSync;
+      const currentLink = () => !isStale() && access.getState().config.gistSync === authorizedLink;
+      if (!currentLink() || authorizedLink?.gistId !== (mode === "push" ? original : gistId)) {
+        return fail("gist_sync.superseded");
+      }
       const { upload } = plan;
       const pushed = await pushToPrivateGist(access.http, upload, {
         gistId,
@@ -797,22 +848,20 @@ export function syncGist(
         // Downloaded a moment ago, which a public gist would have refused.
         knownPrivate: true,
       });
-      if (isStale()) return fail("gist_sync.superseded");
+      if (!currentLink()) return fail("gist_sync.superseded");
       if (!pushed.ok) {
+        if (isAuthRefusal(pushed.error?.code)) revokeGistWrite(access, authorizedLink, currentLink);
         const failure = readError(pushed.error);
         // It could be read just now, so it exists: the token may not write to it.
         const code = failure.code === GIST_SYNC_ERROR_CODES.notFound ? "gist_sync.not_writable" : failure.code;
         return { ...fail(code), localApplied: mode === "merge" };
       }
       url = pushed.url;
-      access.setState((prev) =>
-        recordGistSync(
-          settle(forgetOtherGist(prev, gistId), upload, stored ? plan.lists : null),
-          gistId,
-          "push",
-          now,
-        ),
-      );
+      access.setState((prev) => currentLink() && prev.config.gistSync === authorizedLink
+        ? recordGistSync(
+          settle(forgetOtherGist(removeLegacyGistPushes(prev), gistId), upload, stored ? plan.lists : null),
+          gistId, "push", now,
+        ) : prev);
     }
     return {
       ok: true,

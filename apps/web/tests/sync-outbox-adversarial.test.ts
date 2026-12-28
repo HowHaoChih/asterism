@@ -838,12 +838,12 @@ describe("Star Lists sync", () => {
   });
 });
 
-describe("queuing failed Gist updates", () => {
+describe("failed Gist updates", () => {
   it.each([
-    [true, false, [["push_gist", "global"]]],
-    [true, true, []],
-    [false, false, []],
-  ])("queues a failed update only for the data it started with (linked: %s, reset: %s)", async (linked, reset, queued) => {
+    [true, false],
+    [true, true],
+    [false, false],
+  ])("never enqueues an unbound write (linked: %s, reset: %s)", async (linked, reset) => {
     const store = renderLists(linked ? { gistSync: { gistId: "abc123def456" } } : {});
     const slow = gate();
     store.port.answer = async () => (await slow.opened, OFFLINE);
@@ -854,7 +854,7 @@ describe("queuing failed Gist updates", () => {
     if (reset) store.generation.current += 1;
     slow.open();
     await act(async () => void (await pending));
-    expect(store.onTransientFailure.mock.calls).toEqual(queued);
+    expect(store.onTransientFailure).not.toHaveBeenCalled();
     expect(store.view.result.current.manager.gistSyncing).toBeNull();
   });
 });

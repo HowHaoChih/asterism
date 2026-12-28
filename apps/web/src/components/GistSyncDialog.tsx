@@ -305,7 +305,7 @@ export function GistSyncDialog({
       body = (
         <div className={BODY} data-testid="gist-sync-preview" aria-busy={busy !== null}>
           {linkedPanel}
-          {hasAuth && <GistDiscovery locale={locale} onSelected={(gist) => setReference(gist.id)} />}
+          {hasAuth && <GistDiscovery locale={locale} onSelected={(gist) => { setReference(gist.id); setPreview(null); setFailure(null); }} />}
           {linkedId && autoSync}
           {outdated && (
             <Notice tone="warn" testId="gist-sync-outdated">
@@ -486,7 +486,7 @@ export function GistSyncDialog({
             </p>
           )}
           {linkedPanel ?? <p className={HINT}>{t.intro}</p>}
-          {hasAuth && <GistDiscovery locale={locale} onSelected={(gist) => setReference(gist.id)} />}
+          {hasAuth && <GistDiscovery locale={locale} onSelected={(gist) => { setReference(gist.id); setPreview(null); setFailure(null); }} />}
           {linkedId && autoSync}
           {!hasAuth && (
             <section data-testid="gist-sync-sign-in" className={`${CARD} p-3`}>

@@ -40,7 +40,7 @@ const requests: Array<{ req: HttpRequest; token: string }> = [];
 const reply = (status: number, body: unknown = {}, headers: HttpResponse["headers"] = {}): HttpResponse =>
   ({ status, headers, text: JSON.stringify(body) });
 const row = (id = GIST) => ({
-  id, public: false, files: { [GIST_SYNC_FILENAME]: { content: JSON.stringify(buildGistSyncPayload({})) } },
+  id, public: false, files: { [GIST_SYNC_FILENAME]: { content: JSON.stringify(buildGistSyncPayload({}, { now: "2026-01-02T00:00:00.000Z" })) } },
 });
 const continuation = { Link: '<https://external.invalid/please-continue>; rel="next"' };
 
@@ -222,7 +222,8 @@ describe("GitHub device login and Gist transport", () => {
       return reply(status, {}, headers);
     };
     await expect(discoverSyncGists()).rejects.toMatchObject({ code: error });
-    await act(async () => { expect(await createGist()).toEqual({ ok: false, code: error }); });
+    const writeCode = status === null ? "gist_sync.create_unknown" : error;
+    await act(async () => { expect(await createGist()).toEqual({ ok: false, code: writeCode }); });
     expect(gistCalls().map(({ token }) => token)).toEqual([OAUTH_A, OAUTH_A]);
     expect(JSON.stringify(app.result.current.state)).not.toContain(OAUTH_A);
   });
@@ -329,7 +330,11 @@ describe("GitHub device login and Gist transport", () => {
     storedState.config.autoGistSync = true;
     const app = await open();
     await signIn(app, OAUTH_A);
-    expect(app.result.current.state.config.gistSync).toMatchObject({ gistId: GIST, writeVerified: true });
+    expect(app.result.current.state.config.gistSync).toMatchObject({
+      gistId: GIST, writeVerified: false, reviewRequired: true,
+    });
+    await expect(app.result.current.pushGistSync()).resolves.toMatchObject({ code: "gist_sync.review_required" });
+    expect(gistCalls()).toHaveLength(0);
     act(() => app.result.current.updateConfig((config) => ({ ...config, me: "account-b" })));
     const device = app.result.current.githubDeviceLogin;
     override = (req, token) => req.url === LIST && token === OAUTH_B ? reply(200, [row(OTHER_GIST)]) : undefined;
@@ -351,6 +356,106 @@ describe("GitHub device login and Gist transport", () => {
     expect(nativeToken).toBe(PAT);
     expect(app.result.current.githubToken).toBe(PAT);
     expect(gistCalls()).toEqual([]);
+  });
+
+  it.each(["GET", "PATCH"])("discards a late %s after a same-account relink", async (method) => {
+    storedState.config.gistSync = { gistId: GIST, writeVerified: true, etag: '"old"' };
+    storedState.config.autoGistSync = true;
+    const app = await open();
+    let release!: () => void;
+    override = (req) => req.url === GISTS + "/" + GIST && req.method === method
+      ? new Promise<HttpResponse>((resolve) => { release = () => resolve(reply(200, row())); })
+      : undefined;
+    let old!: ReturnType<App["result"]["current"]["pushGistSync"]>;
+    act(() => { old = app.result.current.pushGistSync(); });
+    await waitFor(() => expect(release).toBeDefined());
+    act(() => app.result.current.updateConfig((cfg) => ({ ...cfg, gistSync: { ...cfg.gistSync, gistId: OTHER_GIST } })));
+    await act(async () => {
+      release();
+      expect(await old).toMatchObject({ ok: false, code: "gist_sync.superseded" });
+    });
+    expect(app.result.current.state.config.gistSync).toEqual({
+      gistId: OTHER_GIST, writeVerified: false, reviewRequired: true, etag: undefined,
+    });
+    expect(app.result.current.state.config.autoGistSync).toBe(false);
+    expect(gistCalls().filter(({ req }) => req.method === "PATCH")).toHaveLength(method === "PATCH" ? 1 : 0);
+    await expect(app.result.current.pushGistSync()).resolves.toMatchObject({ code: "gist_sync.review_required" });
+  });
+
+  it("retires restored legacy Gist jobs and preserves unrelated queued operations", async () => {
+    storedState.config.gistSync = { gistId: GIST, writeVerified: true };
+    storedState.config.autoGistSync = true;
+    const enqueuedAt = new Date().toISOString();
+    storedState.syncQueue = { updatedAt: enqueuedAt, items: [
+      { id: "old-gist", kind: "push_gist", target: "global", attempts: 0, enqueuedAt, status: "pending" },
+      { id: "other-op", kind: "star_repo", target: "owner/repo", attempts: 0, enqueuedAt, status: "pending" },
+    ] };
+    const app = await open();
+    expect(app.result.current.state.syncQueue?.items.map((item) => item.id)).toEqual(["other-op"]);
+    expect(app.result.current.state.config.gistSync?.reviewRequired).toBe(true);
+    expect(app.result.current.state.config.autoGistSync).toBe(false);
+    await act(async () => { await app.result.current.drainSyncQueueNow(); });
+    expect(gistCalls()).toEqual([]);
+    expect(requests).toContainEqual(expect.objectContaining({
+      req: expect.objectContaining({ method: "PUT", url: API + "/user/starred/owner/repo" }),
+    }));
+  });
+
+  it("retires write authorization and cached candidates when the current token is revoked", async () => {
+    storedState.config.gistSync = { gistId: GIST, writeVerified: true, etag: '"verified"' };
+    storedState.config.autoGistSync = true;
+    const app = await open();
+    override = (req) => req.url === LIST ? reply(200, [row(OTHER_GIST)]) : reply(401);
+    const candidates = await discoverSyncGists();
+    await act(async () => {
+      expect(await previewGist(GIST)).toEqual({ ok: false, code: "gist_sync.unauthorized" });
+    });
+    expect(candidates.select(OTHER_GIST)).toBe(false);
+    expect(app.result.current.state.config.gistSync).toMatchObject({
+      gistId: GIST, writeVerified: false, reviewRequired: true, etag: undefined,
+    });
+    expect(app.result.current.state.config.autoGistSync).toBe(false);
+    await expect(app.result.current.pushGistSync()).resolves.toMatchObject({ code: "gist_sync.review_required" });
+    expect(gistCalls().map(({ req }) => req.method)).toEqual(["GET", "GET"]);
+  });
+
+  it("searches after a lost POST response and links the existing result without another upload", async () => {
+    const app = await open();
+    override = (req) => {
+      if (req.method === "POST" && req.url === GISTS) throw new Error("connection lost after server commit");
+    };
+    await act(async () => {
+      expect(await createGist()).toEqual({ ok: false, code: "gist_sync.create_unknown" });
+    });
+    app.unmount();
+    const reopened = await open();
+    await expect(createGist()).resolves.toEqual({ ok: false, code: "gist_sync.create_unknown" });
+    override = (req) => req.url === LIST ? reply(200, [row()]) : undefined;
+    const scan = await discoverSyncGists();
+    expect(scan.gists.map(({ id }) => id)).toEqual([GIST]);
+    act(() => expect(scan.select(GIST)).toBe(true));
+    await expect(reopened.result.current.pushGistSync()).resolves.toMatchObject({ code: "gist_sync.review_required" });
+    const preview = await previewGist(GIST);
+    if (!("gistId" in preview)) throw new Error("Fixture preview failed.");
+    expect(gistCalls().filter(({ req }) => req.method === "POST" || req.method === "PATCH"))
+      .toHaveLength(1);
+    await act(async () => {
+      expect(await syncGist({ preview, mode: "push", acknowledged: true })).toMatchObject({ ok: true });
+    });
+    expect(gistCalls().map(({ req }) => req.method)).toEqual(["POST", "GET", "GET", "GET", "PATCH"]);
+  });
+
+  it("requires both a successful empty search and a separate explicit action before retrying creation", async () => {
+    await open();
+    override = (req) => req.method === "POST" ? reply(500) : req.url === LIST ? reply(429) : undefined;
+    await act(async () => { expect(await createGist()).toMatchObject({ code: "gist_sync.create_unknown" }); });
+    await expect(discoverSyncGists()).rejects.toMatchObject({ code: "gist_sync.rate_limit" });
+    await expect(createGist()).resolves.toMatchObject({ code: "gist_sync.create_unknown" });
+    override = () => undefined;
+    expect((await discoverSyncGists()).gists).toEqual([]);
+    expect(gistCalls().filter(({ req }) => req.method === "POST")).toHaveLength(1);
+    await act(async () => { expect(await createGist()).toMatchObject({ ok: true, gistId: GIST }); });
+    expect(gistCalls().filter(({ req }) => req.method === "POST")).toHaveLength(2);
   });
 
   it("keeps browser OAuth in memory and blocks injected auth on reload", async () => {

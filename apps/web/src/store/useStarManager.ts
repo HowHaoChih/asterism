@@ -20,7 +20,6 @@ import {
   type AsterismState,
   type CurationRule,
   type GistSyncDiff,
-  type GistSyncError,
   type GistSyncHttpPort,
   type GistSyncPayload,
   type GithubListsSyncPlan,
@@ -61,8 +60,9 @@ import {
 } from "./bookmarkImport";
 import { isDemoSession } from "./demoCleanup";
 import { applyQuickCapture, blankRepo, isBlankRepo, type QuickCaptureInput } from "./quickCapture";
-import { registerGistStudio } from "./gistStudioAccess";
-import { forgetOtherGist, recordRemovedRow, rememberGistContent } from "./gistSyncMeta";
+import { invalidateGistDiscovery, registerGistStudio } from "./gistStudioAccess";
+import { createPrivateGist, GIST_CREATE_UNKNOWN, GIST_REVIEW_REQUIRED } from "./gistCreateRecovery";
+import { forgetOtherGist, recordRemovedRow, rememberGistContent, removeLegacyGistPushes, requireGistReview } from "./gistSyncMeta";
 import {
   applyAutoTags,
   applyGistPull,
@@ -131,7 +131,9 @@ export type GistSyncActionErrorCode =
   /** Another push or pull is still running. */
   | "gist_sync.busy"
   /** The state was reset or replaced meanwhile; nothing was applied. */
-  | "gist_sync.superseded";
+  | "gist_sync.superseded"
+  | typeof GIST_CREATE_UNKNOWN
+  | typeof GIST_REVIEW_REQUIRED;
 
 export type GistSyncActionResult =
   | {
@@ -730,6 +732,12 @@ export function useStarManager(deps: StarManagerDeps) {
    * old copy would hide what another device has just written. `fetch` skips the cache when the
    * caller sets a condition, and this one never matches.
    */
+  const linkedId = stateRef.current.config.gistSync?.gistId;
+  const gistLinkRef = useRef({ id: linkedId, generation: 0 });
+  if (gistLinkRef.current.id !== linkedId) {
+    gistLinkRef.current = { id: linkedId, generation: gistLinkRef.current.generation + 1 };
+  }
+
   const gistHttp = useMemo<GistSyncHttpPort>(
     () => ({
       async request(req) {
@@ -766,17 +774,22 @@ export function useStarManager(deps: StarManagerDeps) {
           };
         }
         const now = new Date().toISOString();
-        const storedId = stateRef.current.config.gistSync?.gistId;
-        const failed = (error: GistSyncError | undefined, fallback: string) => {
+        const initialLink = stateRef.current.config.gistSync;
+        const storedId = initialLink?.gistId;
+        const current = () => !gistCredentialSignal?.aborted && generationRef.current === epoch &&
+          stateRef.current.config.gistSync === initialLink;
+        if (initialLink?.reviewRequired) {
+          return { ok: false, code: GIST_REVIEW_REQUIRED, message: "Preview and confirm the current Gist before uploading." };
+        }
+        const failed = (error: { code: GistSyncActionErrorCode; message: string; status?: number } | undefined, fallback: string, afterWrite = false) => {
           const code = error?.code ?? GIST_SYNC_ERROR_CODES.invalidPayload;
-          // After a reset the retry would upload the new data, possibly to a new gist.
-          if (
-            storedId &&
-            generationRef.current === epoch &&
-            (code === GIST_SYNC_ERROR_CODES.networkError ||
-              code === GIST_SYNC_ERROR_CODES.rateLimit)
-          ) {
-            onTransientFailure?.("push_gist", "global");
+          if (code === GIST_SYNC_ERROR_CODES.unauthorized || code === GIST_SYNC_ERROR_CODES.missingScope) {
+            invalidateGistDiscovery();
+          }
+          if (storedId && (code === GIST_SYNC_ERROR_CODES.unauthorized || code === GIST_SYNC_ERROR_CODES.missingScope ||
+            (afterWrite && code === GIST_SYNC_ERROR_CODES.networkError))) {
+            setState((prev) => current() && prev.config.gistSync === initialLink
+              ? requireGistReview(removeLegacyGistPushes(prev)) : prev);
           }
           return {
             ok: false as const,
@@ -795,7 +808,7 @@ export function useStarManager(deps: StarManagerDeps) {
         let diff: GistSyncDiff | undefined;
         if (storedId) {
           const pulled = await pullFromPrivateGist(gistHttp, { gistId: storedId, token: githubToken });
-          if (gistCredentialSignal?.aborted || generationRef.current !== epoch) return GIST_SUPERSEDED;
+          if (!current()) return GIST_SUPERSEDED;
           const { payload } = pulled;
           if (!pulled.ok || !payload) return failed(pulled.error, "The gist could not be read.");
           const merge = (state: AsterismState) =>
@@ -803,24 +816,21 @@ export function useStarManager(deps: StarManagerDeps) {
           ({ state: local, diff } = merge(stateRef.current));
           remote = payload;
           // Kept even if the upload fails.
-          setState((prev) => merge(prev).state);
+          setState((prev) => current() && prev.config.gistSync === initialLink ? merge(prev).state : prev);
         }
 
         const uploaded = buildGistPushPayload(local, remote, now);
-        const res = await pushToPrivateGist(gistHttp, uploaded, {
-          gistId: storedId,
-          token: githubToken,
-          // Just downloaded above, which a public gist would have refused.
-          knownPrivate: true,
-        });
-        if (gistCredentialSignal?.aborted || generationRef.current !== epoch) return GIST_SUPERSEDED;
+        if (!current()) return GIST_SUPERSEDED;
+        const res = storedId
+          ? await pushToPrivateGist(gistHttp, uploaded, { gistId: storedId, token: githubToken, knownPrivate: true })
+          : await createPrivateGist(gistHttp, uploaded, githubToken, gistCredentialSignal, current);
+        if (!current()) return GIST_SUPERSEDED;
         if (!res.ok || !res.gistId) {
-          return failed(res.error, "GitHub did not return the id of the new gist.");
+          return failed(res.error, "GitHub did not return the id of the new gist.", true);
         }
         const { gistId, url } = res;
-        setState((prev) =>
-          recordGistSync(rememberGistContent(prev, uploaded), gistId, "push", now),
-        );
+        setState((prev) => current() && prev.config.gistSync === initialLink
+          ? recordGistSync(rememberGistContent(prev, uploaded), gistId, "push", now) : prev);
         return {
           ok: true,
           direction: "push",
@@ -830,14 +840,17 @@ export function useStarManager(deps: StarManagerDeps) {
           ...(diff ? { diff } : {}),
         };
       }),
-    [generationRef, gistCredentialSignal, gistHttp, githubToken, hasGistAuth, onTransientFailure, runGistSync, setState, stateRef],
+    [generationRef, gistCredentialSignal, gistHttp, githubToken, hasGistAuth, runGistSync, setState, stateRef],
   );
 
   const pullGistSync = useCallback(
     (gistIdOverride?: string) =>
       runGistSync<GistSyncActionResult>("pull", async (epoch) => {
         if (gistCredentialSignal?.aborted) return GIST_SUPERSEDED;
-        const gistId = gistIdOverride?.trim() || stateRef.current.config.gistSync?.gistId;
+        const initialLink = stateRef.current.config.gistSync;
+        const current = () => !gistCredentialSignal?.aborted && generationRef.current === epoch &&
+          stateRef.current.config.gistSync === initialLink;
+        const gistId = gistIdOverride?.trim() || initialLink?.gistId;
         if (!gistId) {
           return { ok: false, code: "gist_sync.not_configured", message: "No gist id is configured." };
         }
@@ -848,9 +861,14 @@ export function useStarManager(deps: StarManagerDeps) {
           return { ok: false, code: GIST_SYNC_ERROR_CODES.unauthorized, message: "A GitHub credential is required." };
         }
         const res = await pullFromPrivateGist(gistHttp, { gistId, token: githubToken });
-        if (gistCredentialSignal?.aborted || generationRef.current !== epoch) return GIST_SUPERSEDED;
+        if (!current()) return GIST_SUPERSEDED;
         const { payload } = res;
         if (!res.ok || !payload) {
+          if (res.error?.code === GIST_SYNC_ERROR_CODES.unauthorized || res.error?.code === GIST_SYNC_ERROR_CODES.missingScope) {
+            invalidateGistDiscovery();
+            setState((prev) => current() && prev.config.gistSync === initialLink
+              ? requireGistReview(removeLegacyGistPushes(prev)) : prev);
+          }
           return {
             ok: false,
             code: res.error?.code ?? GIST_SYNC_ERROR_CODES.invalidPayload,
@@ -862,7 +880,12 @@ export function useStarManager(deps: StarManagerDeps) {
         const merge = (state: AsterismState) =>
           applyGistPull(forgetOtherGist(state, gistId), payload, now);
         const { diff } = merge(stateRef.current);
-        setState((prev) => recordGistSync(merge(prev).state, gistId, "pull", now));
+        setState((prev) => {
+          if (!current() || prev.config.gistSync !== initialLink) return prev;
+          const next = recordGistSync(merge(prev).state, gistId, "pull", now);
+          return initialLink?.gistId && initialLink.gistId !== gistId
+            ? requireGistReview(removeLegacyGistPushes(next)) : next;
+        });
         return { ok: true, direction: "pull", gistId, syncedAt: now, diff };
       }),
     [generationRef, gistCredentialSignal, gistHttp, githubToken, hasGistAuth, runGistSync, setState, stateRef],
@@ -878,6 +901,7 @@ export function useStarManager(deps: StarManagerDeps) {
         getState: () => stateRef.current,
         setState,
         getGeneration: () => generationRef.current,
+        getLinkGeneration: () => gistLinkRef.current.generation,
         runExclusive: runGistSync,
       }),
     [generationRef, gistCredentialSignal, gistHttp, githubToken, hasGistAuth, runGistSync, setState, stateRef],

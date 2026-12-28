@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GIST_SYNC_FILENAME, type AsterismState, type GistSyncHttpPort } from "@asterism/core";
 import { GistDiscovery } from "../src/components/GistDiscovery";
@@ -55,4 +55,33 @@ describe("private sync Gist discovery UI", () => {
       expect(fixture.selected().config.gistSync?.gistId).toBe("older");
     } finally { fixture.unregister(); }
   });
+
+  it("removes visible results when the credential session changes", async () => {
+    const old = setup(rows(["account-a-gist", "account-a-second"]));
+    try {
+      render(<GistDiscovery locale={locale} />);
+      fireEvent.click(screen.getByRole("button", { name: "Find existing sync Gists" }));
+      expect(await screen.findAllByRole("button", { name: "Use this Gist" })).toHaveLength(2);
+      let replacement!: ReturnType<typeof setup>;
+      act(() => { replacement = setup(rows(["account-b-gist"])); });
+      try {
+        expect(screen.queryByRole("button", { name: "Use this Gist" })).toBeNull();
+        expect(old.selected().config.gistSync).toBeUndefined();
+        expect(replacement.selected().config.gistSync).toBeUndefined();
+      } finally { act(replacement.unregister); }
+    } finally { old.unregister(); }
+  });
+
+  it("announces a failed search separately from a successful empty search", async () => {
+    const fixture = setup([]);
+    vi.mocked(fixture.http.request).mockResolvedValueOnce({ status: 500, headers: {}, text: "{}" });
+    try {
+      render(<GistDiscovery locale={locale} />);
+      fireEvent.click(screen.getByRole("button", { name: "Find existing sync Gists" }));
+      expect((await screen.findByRole("status")).textContent).toContain("Could not complete");
+      expect(screen.queryByText("No existing private sync Gist was found.")).toBeNull();
+      expect(fixture.selected().config.gistSync).toBeUndefined();
+    } finally { act(fixture.unregister); }
+  });
+
 });

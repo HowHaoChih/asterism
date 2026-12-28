@@ -7,7 +7,7 @@ export interface GitHubDeviceLoginActions {
   connect: (token: string, signal: AbortSignal) => Promise<string>;
   disconnect: () => Promise<void>;
   discoverSyncGists?: (token: string) => Promise<DiscoveredPrivateSyncGist[]>;
-  selectSyncGist?: (id: string) => void;
+  selectSyncGist?: (id: string) => boolean | void;
 }
 
 export function deviceFetch(http: HttpPort): typeof fetch {

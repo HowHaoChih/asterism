@@ -174,11 +174,12 @@ import { isBlankRepo } from "./quickCapture";
 import { reposToHydrate } from "./starManager";
 import { setSyncBudgetSource } from "./syncBudgetSource";
 import { useStarManager } from "./useStarManager";
-import { GIST_AUTO_QUEUE, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
+import { gistAutoPending, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
 import { createGithubCredentialStore } from "./githubCredentialStore";
 import { discoverSyncGists, type GistDiscoveryResult } from "./gistStudioAccess";
-import { clearGistSyncJournal } from "./gistSyncJournal";
-import { withoutGist } from "./gistSyncMeta";
+import { rememberUncertainGistCreate } from "./gistCreateRecovery";
+import { clearGistSyncJournal, readGistSyncJournal } from "./gistSyncJournal";
+import { requireGistReview, removeLegacyGistPushes, withoutGist } from "./gistSyncMeta";
 
 export interface ToastMessage {
   id: number;
@@ -861,11 +862,20 @@ export function useAsterism() {
         }
       }
 
-      // Hydration alone must never write when something was stored: sections filled from
-      // defaults could otherwise overwrite real values that failed to load. Persist only after
-      // a user-driven change. A store that is truly empty (first run) still saves the demo;
-      // the port's revision check refuses that write if data actually exists.
-      hydratedStateRef.current = saved ? nextState : null;
+      const linkedGist = nextState.config.gistSync?.gistId;
+      const legacyGistPush = nextState.syncQueue?.items.some((item) => item.kind === "push_gist");
+      const restoredGistWork = legacyGistPush || readGistSyncJournal().queue !== null ||
+        (linkedGist && gistAutoPending(linkedGist));
+      if (restoredGistWork) {
+        if (legacyGistPush && !linkedGist) rememberUncertainGistCreate();
+        // Restored jobs do not prove which credential authorized the write.
+        nextState = requireGistReview(removeLegacyGistPushes(nextState));
+        showErrorToast(t(normalizeLocale(nextState.config.uiLanguage, "zh-TW"), "settings.gist.error.reviewRequired"));
+      }
+
+      // Skip writing normal defaults after hydration. Persist the safety migration for
+      // unproven Gist work, or the first-run demo. The storage revision check still applies.
+      hydratedStateRef.current = saved && !restoredGistWork ? nextState : null;
       storage.acknowledgeHydratedState?.(nextState);
       if (credentialAttemptRef.current === credentialAttempt) {
         liveGithubTokenRef.current = ghTok ?? "";
@@ -962,6 +972,10 @@ export function useAsterism() {
       const unlink = login ? !sameLogin || unverifiedReplacement : changed;
       verifiedGithubLoginRef.current = login;
       if (changed || login) {
+        const before = stateRef.current;
+        if (!before.config.gistSync?.gistId && before.syncQueue?.items.some((item) => item.kind === "push_gist")) {
+          rememberUncertainGistCreate();
+        }
         bumpGeneration();
         liveGistCredentialRef.current.controller.abort();
         const session = { controller: new AbortController(), allowInjected: Boolean(token) };
@@ -976,13 +990,13 @@ export function useAsterism() {
       liveGithubTokenRef.current = token;
       setGithubTokenState(token);
       setStateNow((prev) => {
-        const next = unlink ? withoutGist(prev) : prev;
-        const { gistSync } = next.config;
-        const config = changed && gistSync?.gistId
-          ? { ...next.config, autoGistSync: false, gistSync: { ...gistSync, writeVerified: false, etag: undefined } }
-          : next.config;
-        if (login) return { ...next, config: { ...config, mode: "live", me: login } };
-        return config === next.config ? next : { ...next, config };
+        const next = unlink ? withoutGist(prev)
+          : (changed || login) ? requireGistReview(removeLegacyGistPushes(prev)) : prev;
+        if (!login) return next;
+        return {
+          ...next,
+          config: { ...next.config, mode: "live", me: login },
+        };
       });
     },
     [bumpGeneration, setStateNow],
@@ -1016,8 +1030,16 @@ export function useAsterism() {
   }, []);
 
   const updateConfig = useCallback((updater: (cfg: AppConfig) => AppConfig) => {
-    setStateNow((prev) => applyConfigUpdate(prev, updater));
-  }, []);
+    setStateNow((prev) => {
+      const next = applyConfigUpdate(prev, updater);
+      const id = next.config.gistSync?.gistId;
+      if (id === prev.config.gistSync?.gistId) return next;
+      const detached = withoutGist(next);
+      return id ? requireGistReview({
+        ...detached, config: { ...detached.config, gistSync: { gistId: id } },
+      }) : detached;
+    });
+  }, [setStateNow]);
 
   const connectGitHubDevice = async (rawToken: string, signal: AbortSignal): Promise<string> => {
     const token = rawToken.trim();
@@ -1065,7 +1087,7 @@ export function useAsterism() {
     return result.gists;
   };
 
-  const selectDeviceSyncGist = (id: string) => deviceGistChoicesRef.current?.select(id);
+  const selectDeviceSyncGist = (id: string) => deviceGistChoicesRef.current?.select(id) ?? false;
 
   const setSyncKeepToGithub = useCallback((enabled: boolean) => {
     setStateNow((prev) => applySyncKeepToGithub(prev, enabled));
@@ -1687,32 +1709,32 @@ export function useAsterism() {
             error: lists.error?.code,
           };
         },
-        runGistPush: async () => {
-          if (generationRef.current !== epoch) return { ok: false, error: "gist_sync.superseded" };
-          const { autoGistSync, gistSync } = stateRef.current.config;
-          // Older queues may contain an unlinked create whose response was lost.
-          if (!gistSync?.gistId) return { ok: true };
-          if (autoGistSync) {
-            rememberGistAutoPending(gistSync.gistId);
-            window.dispatchEvent(new Event(GIST_AUTO_QUEUE));
-            return { ok: true };
-          }
-          const pushed = await starManager.pushGistSync();
-          return {
-            ok: pushed.ok,
-            rateLimited: pushed.ok === false && pushed.code === "gist_sync.rate_limit",
-            error: pushed.ok === false ? pushed.code : undefined,
-          };
-        },
       });
       if (generationRef.current !== epoch) return null;
-      setState((prev) => ({ ...prev, syncQueue: result.state }));
+      const legacy = queue.items.some((item) => item.kind === "push_gist");
+      if (legacy) {
+        if (!stateRef.current.config.gistSync?.gistId) rememberUncertainGistCreate();
+        const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
+        showErrorToast(t(lang, "settings.gist.error.reviewRequired"));
+      }
+      const attempted = new Map(queue.items.map((item) => [item.id, item.enqueuedAt]));
+      const remaining = new Map(result.state.items.map((item) => [item.id, item]));
+      setState((prev) => {
+        const items = (prev.syncQueue?.items ?? []).flatMap((item) => {
+          if (attempted.get(item.id) !== item.enqueuedAt) return [item];
+          const settled = remaining.get(item.id);
+          return settled ? [settled] : [];
+        });
+        const next = { ...prev, syncQueue: { ...result.state, items } };
+        return items.some((item) => item.kind === "push_gist" && attempted.has(item.id))
+          ? requireGistReview(next) : next;
+      });
       return result;
     } finally {
       drainInFlightRef.current = false;
       setDrainingSyncQueue(false);
     }
-  }, [githubToken, http, localBridge.available, localBridge.hasGithubToken, starManager]);
+  }, [githubToken, http, localBridge.available, localBridge.hasGithubToken, showErrorToast, starManager]);
 
   /** Moves every failed operation back into the queue and tries again. */
   const retryDeadLetterSyncOps = useCallback(async (): Promise<DrainQueueResult | null> => {

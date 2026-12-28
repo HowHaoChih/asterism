@@ -84,6 +84,8 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
     if (attempt.current || !ready) return;
     const controller = new AbortController();
     attempt.current = controller;
+    setDiscovered([]);
+    setDiscoveryNote("");
     setNotice(null);
     setStep("requesting");
     const fetchImpl = actions.native ? actions.nativeFetch : globalThis.fetch;
@@ -117,8 +119,14 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
               time: found[0].updatedAt ? new Date(found[0].updatedAt).toLocaleString() : "—",
             }));
           }
-        } catch {
-          // A failed optional discovery does not turn a successful login into an error.
+        } catch (error) {
+          if (!controller.signal.aborted) {
+            const code = (error as { code?: string } | null)?.code;
+            setDiscoveryNote(tr(code === "gist_sync.superseded" ? "settings.gist.error.reviewRequired"
+              : code === "gist_sync.unauthorized" ? "settings.gist.error.unauthorized"
+              : code === "gist_sync.missing_scope" ? "settings.gist.error.missingScope"
+              : "settings.gist.error.discoveryFailed"));
+          }
         }
       }
       setNotice(null);
@@ -134,6 +142,8 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
   };
 
   const disconnect = async () => {
+    setDiscovered([]);
+    setDiscoveryNote("");
     setNotice(null);
     setStep("disconnecting");
     try {
@@ -233,7 +243,10 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
           <p className="m-0 break-all font-mono-code text-[12px] text-[var(--ink-muted)]">{gist.id}</p>
           <p className="m-0 text-[12px] text-[var(--ink-muted)]">{gist.updatedAt ? new Date(gist.updatedAt).toLocaleString() : "—"}</p>
           <button type="button" className="btn-secondary mt-2 h-11 min-h-11 max-w-full whitespace-normal" onClick={() => {
-            actions.selectSyncGist?.(gist.id); setDiscovered([]);
+            if (actions.selectSyncGist?.(gist.id) === false) {
+              setDiscoveryNote(tr("settings.gist.error.reviewRequired"));
+            }
+            setDiscovered([]);
             setDiscoveryNote(tr("settings.gist.discover.foundOne", { time: gist.updatedAt ? new Date(gist.updatedAt).toLocaleString() : "—" }));
           }}>{tr("settings.gist.discover.choose")}</button>
         </div>)}

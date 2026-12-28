@@ -479,6 +479,9 @@ export const MESSAGES_ZH_CN: MessageDict = {
   "settings.gist.error.invalidGistId": "Gist ID 格式不正确。请只粘贴 ID，而不是完整网址。",
   "settings.gist.error.busy": "另一项同步仍在进行，完成后再试。",
   "settings.gist.error.superseded": "同步期间本机数据已重置或被替换，结果已丢弃，请重试。",
+  "settings.gist.error.reviewRequired": "Gist 同步需要重新确认。请预览当前 Gist 并确认差异。本机数据仍然保留。",
+  "settings.gist.error.createUnknown": "GitHub 可能已创建 Gist。请先搜索已有同步 Gist，完整搜索确认没有结果后，才可再次选择创建。",
+  "settings.gist.error.discoveryFailed": "未能完成 Gist 搜索。请检查连接后重试。",
   "settings.gist.error.unknown": "同步失败，没有更改任何数据。请再试一次；如果持续失败，请检查网络连接和 Token 的 Gist 权限。",
 
   "provider.note.openai": "采用官方 Responses API（/responses），支持原生工具调用；本地通过 Local Bridge 自动代签免 CORS。",
