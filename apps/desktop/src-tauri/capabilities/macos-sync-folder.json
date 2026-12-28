@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "macos-sync-folder",
+  "description": "Allows the macOS main window to select a candidate sync folder.",
+  "windows": ["main"],
+  "platforms": ["macOS"],
+  "permissions": ["allow-pick-sync-folder"]
+}

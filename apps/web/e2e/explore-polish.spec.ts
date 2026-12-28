@@ -1,8 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type CDPSession, type Page } from "@playwright/test";
 
 /**
  * The part of Explore above the list: the checklist, one row of tools and the panels they fold
- * out. Geometry, focus and motion are measured on the rendered page. Fully offline.
+ * out, and the phone layout, where they wait in a sheet. Geometry, focus and motion are measured on the rendered page. Fully offline.
  */
 const LOCAL_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
 const LOCALES = ["zh-TW", "zh-CN", "en", "ja", "ko"] as const;
@@ -27,6 +27,13 @@ test.afterEach(() => expect(pageErrors, "the page must not throw").toEqual([]));
 async function openApp(page: Page) {
   await page.goto("/");
   await expect(page.getByTestId("repo-row").first()).toBeVisible();
+  // A phone keeps the tools behind "more".
+  if (page.viewportSize()!.width < 768) {
+    await page.getByTestId("explore-more-button").click();
+    await page
+      .getByTestId("explore-more-sheet")
+      .evaluate((el) => Promise.allSettled(el.getAnimations().map((animation) => animation.finished)));
+  }
   await expect(page.getByTestId("onboarding-checklist-card")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
 }
@@ -77,7 +84,7 @@ for (const locale of LOCALES) {
 
     test("the tools share one row, so the list starts at one height", async ({ page }) => {
       await openApp(page);
-      for (const width of [360, 390, 640, 768, 1024, 1440]) {
+      for (const width of [768, 1024, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         const where = `${locale} at ${width}px`;
         const [tools, card, ...buttons] = await boxesOf(page, [
@@ -106,8 +113,8 @@ for (const locale of LOCALES) {
         await openApp(page);
         const rows = await page
           .getByTestId("explore-toolbar")
-          .evaluate((el) => new Set([...el.querySelectorAll("button, select, input")].map((c) => Math.round(c.getBoundingClientRect().bottom / 20))).size);
-        expect(rows, "lines of the filter bar").toBeLessThanOrEqual(3);
+          .evaluate((el) => new Set([...el.querySelectorAll("button, select, input")].map((c) => Math.round(c.getBoundingClientRect().bottom))).size);
+        expect(rows, "lines of the filter bar").toBe(1);
         await openPanels(page);
         await expectFits(page);
         const small = await page.evaluate(() =>
@@ -116,11 +123,54 @@ for (const locale of LOCALES) {
               '[data-testid="explore-tools"] :is(.btn-primary, .btn-secondary, .btn-ghost), [data-testid="explore-toolbar"] :is(.btn-ghost, select, input)',
             ),
           ]
-            .filter((el) => el.getBoundingClientRect().height < 40 - 0.5)
+            .filter((el) => el.getBoundingClientRect().height < 44 - 0.5)
             .map((el) => `${el.getBoundingClientRect().height} ${el.outerHTML.slice(0, 100)}`),
         );
         expect(small).toEqual([]);
       });
+
+      for (const width of [360, 640]) {
+        test(`every tool is in reach at ${width}px, by finger and by keyboard`, async ({ page }) => {
+          await page.setViewportSize({ width, height: 844 });
+          await openApp(page);
+          const sheet = page.getByTestId("explore-more-sheet");
+          const where = `${locale} at ${width}px`;
+          for (const id of ["explore-undo-last", ...TOOLS]) {
+            const target = page.getByTestId(id);
+            await target.scrollIntoViewIfNeeded();
+            await expect(target, `${where}: ${id}`).toBeInViewport({ ratio: 1 });
+            // The whole 44px answer, not just the middle.
+            const misses = await target.evaluate((el) => {
+              const { left, right, top, bottom, height } = el.getBoundingClientRect();
+              const points = [[left + 4, top + 1], [right - 4, top + 1], [left + 4, bottom - 1], [right - 4, bottom - 1]];
+              return [
+                ...(height < 43.5 ? [`only ${height}px high`] : []),
+                ...points.filter(([x, y]) => !el.contains(document.elementFromPoint(x!, y!))).map(String),
+              ];
+            });
+            expect(misses, `${where}: ${id}`).toEqual([]);
+          }
+          const cut = await sheet.evaluate((el) =>
+            [...el.querySelectorAll<HTMLElement>(".explore-tool-label")]
+              .filter((label) => label.scrollWidth > label.clientWidth + 1)
+              .map((label) => label.textContent),
+          );
+          expect(cut, `${where}: names cut off`).toEqual([]);
+          await expectFits(page);
+
+          await page.getByTestId("onboarding-dismiss").focus();
+          for (const id of TOOLS) {
+            await page.keyboard.press("Tab");
+            await expect(page.getByTestId(id), where).toBeFocused();
+          }
+          // The last tool is the end of the sheet: the focus stays inside.
+          await page.keyboard.press("Tab");
+          expect(await sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+          await page.keyboard.press("Escape");
+          await expect(sheet).toHaveCount(0);
+          await expect(page.getByTestId("explore-more-button")).toBeFocused();
+        });
+      }
     });
   });
 }
@@ -150,8 +200,13 @@ for (const [width, height] of [
         await expect(page.getByTestId("cross-community-gem-card").first()).toBeVisible();
         await expect(gems).toBeFocused();
         expect(await topOf(page, "cross-community-gems-toggle")).toBeCloseTo(before, 0);
-        // The panel is below the whole row, not between two buttons.
-        const [row, panel] = await boxesOf(page, ["open-contribution-radar", "cross-community-gems-panel"]);
+        // The panel is below the whole row, not between two buttons. In the list of a phone it is
+        // right below its own button.
+        const phone = width < 768;
+        const [row, panel] = await boxesOf(page, [
+          phone ? "cross-community-gems-toggle" : "open-contribution-radar",
+          "cross-community-gems-panel",
+        ]);
         expect(panel!.top).toBeGreaterThanOrEqual(row!.top + row!.height);
         await expectFits(page);
 
@@ -160,7 +215,7 @@ for (const [width, height] of [
         await page.getByTestId("daily-brief-toggle").click();
         await expect(page.getByTestId("daily-brief-card")).toBeVisible();
         const [last, brief, second] = await boxesOf(page, [
-          "open-contribution-radar",
+          phone ? "daily-brief-toggle" : "open-contribution-radar",
           "daily-brief-card",
           "cross-community-gems-panel",
         ]);
@@ -174,7 +229,8 @@ for (const [width, height] of [
         await page.getByTestId("daily-brief-toggle").click();
         await expect(page.getByTestId("daily-brief-card")).toBeVisible();
         // Against the tools, because a click may scroll the page.
-        const start = async () => (await topOf(page, "explore-toolbar")) - (await topOf(page, "explore-tools"));
+        const next = width < 768 ? "open-contribution-radar" : "explore-toolbar";
+        const start = async () => (await topOf(page, next)) - (await topOf(page, "explore-tools"));
         const before = await start();
         await page.getByTestId("daily-brief-copy").click();
         await expect(page.getByTestId("daily-brief-message")).not.toBeEmpty();
@@ -210,7 +266,7 @@ test("a panel fades in, but not for readers who asked for less motion", async ({
 });
 
 test.describe("names", () => {
-  test.use({ locale: "en", viewport: { width: 390, height: 844 } });
+  test.use({ locale: "en", viewport: { width: 800, height: 900 } });
 
   test("a shortened name is still announced in full", async ({ page }) => {
     await openApp(page);
@@ -222,4 +278,265 @@ test.describe("names", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     expect((await lead.boundingBox())!.width).toBeGreaterThan(50);
   });
+
+  test("a phone shows and announces the whole name", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openApp(page);
+    for (const name of ["Daily brief", "Cross-community gems", "Contribution Radar"]) {
+      await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+    }
+    const lead = page.getByTestId("cross-community-gems-toggle").locator(".explore-tool-lead");
+    expect((await lead.boundingBox())!.width).toBeGreaterThan(50);
+  });
 });
+
+async function touch(session: CDPSession, type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) {
+  await session.send("Input.dispatchTouchEvent", {
+    type,
+    touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }],
+  });
+}
+
+for (const [width, height] of [
+  [390, 844],
+  [412, 915],
+] as const) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test.describe(`phone ${width}x${height} ${colorScheme}`, () => {
+      test.use({ viewport: { width, height }, colorScheme, hasTouch: true, isMobile: true });
+
+      test.beforeEach(async ({ page }) => {
+        await page.goto("/");
+        await expect(page.getByTestId("repo-row").first()).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+      });
+
+      test("the first card starts high and everything suits a finger", async ({ page }, info) => {
+        const first = (await page.getByTestId("repo-row").first().boundingBox())!;
+        info.annotations.push({ type: "first card y", description: String(first.y) });
+        console.log(`first card at ${width}px: y=${first.y}`);
+        expect(first.y).toBeLessThanOrEqual(205);
+
+        const search = page.getByTestId("explore-toolbar").getByRole("searchbox");
+        await expect(search).toHaveAttribute("enterkeyhint", "search");
+        expect(await search.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+        const small = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('[data-testid="explore-toolbar"] :is(button, input), .explore-chrome button, .explore-card-foot button')]
+            .filter((el) => el.getBoundingClientRect().height < 43.5)
+            .map((el) => `${el.getBoundingClientRect().height} ${el.outerHTML.slice(0, 100)}`),
+        );
+        expect(small).toEqual([]);
+        await page.screenshot({ path: info.outputPath("explore.png") });
+
+        await search.fill("zzzz");
+        await search.press("Enter");
+        await expect(search).not.toBeFocused();
+        await expect(page.getByTestId("repo-row")).toHaveCount(0);
+      });
+
+      test("the filters are a draft until they are applied", async ({ page }, info) => {
+        await page.getByRole("tab").nth(1).tap();
+        const opener = page.getByTestId("explore-filter-button");
+        const sheet = page.getByTestId("explore-filter-sheet");
+        const people = sheet.locator('[name="minTastemakers"]');
+        const stars = sheet.locator('[name="maxGemStars"]');
+        const typeInto = async (field: typeof people, text: string) => {
+          await field.fill("");
+          for (let i = 0; i < text.length; i += 1) {
+            await field.pressSequentially(text[i]!);
+            await expect(field).toHaveValue(text.slice(0, i + 1));
+          }
+        };
+
+        await opener.tap();
+        await sheet.evaluate((el) => Promise.allSettled(el.getAnimations().map((a) => a.finished)));
+        const box = (await sheet.boundingBox())!;
+        expect(box.y + box.height).toBeCloseTo(height, 0);
+        expect(box.width).toBeCloseTo(width, 0);
+        await page.screenshot({ path: info.outputPath("filters.png") });
+        const before = [await people.inputValue(), await stars.inputValue()];
+
+        await typeInto(people, "15");
+        await typeInto(stars, "800");
+        await sheet.getByRole("button", { name: "取消" }).tap();
+        await expect(sheet).toHaveCount(0);
+        await expect(opener).toHaveAccessibleName("篩選");
+        await opener.tap();
+        expect([await people.inputValue(), await stars.inputValue()]).toEqual(before);
+
+        await typeInto(people, "15");
+        await typeInto(stars, "8");
+        await sheet.getByRole("button", { name: "套用" }).tap();
+        await expect(sheet.getByRole("alert")).toHaveText("請輸入 50–50000");
+        await expect(stars).toBeFocused();
+        await typeInto(stars, "800");
+        await sheet.getByRole("button", { name: "套用" }).tap();
+        await expect(sheet).toHaveCount(0);
+        await expect(opener).toHaveAccessibleName("篩選，已套用 2 項");
+        await opener.tap();
+        await expect(people).toHaveValue("15");
+        await expect(stars).toHaveValue("800");
+      });
+
+      test("a decision can be undone long after its message", async ({ page }, info) => {
+        const row = page.getByTestId("repo-row").first();
+        const card = page.locator(`li[data-repo="${await row.getAttribute("data-repo")}"]`);
+        await card.getByRole("button", { name: /^略過/ }).tap();
+        await expect(card).toHaveCount(0);
+        await expect(page.locator(".toast-pill")).toHaveCount(0, { timeout: 20_000 });
+
+        await page.getByTestId("explore-more-button").tap();
+        await page.getByTestId("explore-more-sheet").evaluate((el) =>
+          Promise.allSettled(el.getAnimations().map((a) => a.finished)),
+        );
+        await page.screenshot({ path: info.outputPath("more.png") });
+        await page.getByTestId("explore-undo-last").tap();
+        await expect(page.getByTestId("explore-more-sheet")).toHaveCount(0);
+        await expect(card).toBeVisible();
+
+        await page.getByTestId("explore-more-button").tap();
+        await page.getByTestId("explore-undo-last").tap();
+        await expect(page.getByTestId("explore-undo-last")).toContainText("沒有可復原的操作");
+      });
+
+      test("selecting ends with Escape or back, ticked or not, one layer at a time", async ({ page }) => {
+        const boxes = page.getByTestId("row-checkbox");
+        const bar = page.getByTestId("batch-action-bar");
+        const more = page.getByTestId("explore-more-sheet");
+        const start = async () => {
+          await page.getByTestId("explore-more-button").tap();
+          await more.getByRole("button", { name: "選取多個" }).tap();
+          await expect(more).toHaveCount(0);
+          await expect(bar).toContainText("已選 0 個");
+        };
+        const ended = async () => {
+          await expect(bar).toHaveCount(0);
+          await expect(boxes).toHaveCount(0);
+          await expect(page.getByTestId("repo-row").first()).toBeVisible();
+        };
+        await expect(boxes).toHaveCount(0);
+        for (const leave of [
+          () => page.keyboard.press("Escape"),
+          () => page.goBack(),
+          // The entry point of the Android back key.
+          () => page.evaluate(() => window.asterismDispatchBack!()),
+        ]) {
+          for (const ticked of [false, true]) {
+            await start();
+            if (ticked) {
+              await boxes.first().tap();
+              await expect(bar).toContainText("已選 1 個");
+            }
+            await leave();
+            await ended();
+          }
+        }
+
+        // A sheet over the selection closes first and leaves the ticks alone.
+        await start();
+        await boxes.first().tap();
+        for (const leave of [
+          () => page.keyboard.press("Escape"),
+          () => page.evaluate(() => window.asterismDispatchBack!()),
+        ]) {
+          await page.getByTestId("explore-more-button").tap();
+          await expect(more).toBeVisible();
+          await leave();
+          await expect(more).toHaveCount(0);
+          await expect(bar).toContainText("已選 1 個");
+        }
+        await page.evaluate(() => window.asterismDispatchBack!());
+        await ended();
+      });
+
+      test("a check box answers on 44x44px and leaves the name alone", async ({ page }, info) => {
+        await page.getByTestId("explore-more-button").tap();
+        await page.getByRole("button", { name: "選取多個" }).tap();
+        await expect(page.getByTestId("explore-more-sheet")).toHaveCount(0);
+        for (const lead of [true, false]) {
+          const row = page
+            .locator(lead ? '[data-testid="repo-row"][data-lead]' : '[data-testid="repo-row"]:not([data-lead])')
+            .first();
+          await row.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+          const box = row.getByTestId("row-checkbox");
+          const name = row.locator("[data-row-open]");
+          const target = (await box.boundingBox())!;
+          const text = (await name.boundingBox())!;
+          expect(target.width).toBeGreaterThanOrEqual(44);
+          expect(target.height).toBeGreaterThanOrEqual(44);
+          expect(target.x).toBeGreaterThanOrEqual(0);
+          expect(text.x).toBeGreaterThanOrEqual(target.x + target.width);
+          let on = false;
+          for (const [x, y] of [[1, 1], [43, 1], [1, 43], [43, 43], [22, 22]] as const) {
+            await page.touchscreen.tap(target.x + x, target.y + y);
+            on = !on;
+            await expect(box, `${x},${y}`).toHaveAttribute("aria-checked", String(on));
+          }
+          if (lead) await page.screenshot({ path: info.outputPath("selecting.png") });
+          // The very start of the name opens the project and ticks nothing.
+          await page.touchscreen.tap(text.x + 1, text.y + text.height / 2);
+          await expect(page.getByTestId("triage-drawer")).toBeVisible();
+          await page.keyboard.press("Escape");
+          await expect(page.getByTestId("triage-drawer")).toHaveCount(0);
+          await expect(box).toHaveAttribute("aria-checked", "true");
+          await box.tap();
+        }
+      });
+
+      test("a card resists a long pull, and scrolling or turning back decides nothing", async ({ page, context }) => {
+        const session = await context.newCDPSession(page);
+        const row = page.getByTestId("repo-row").first();
+        const card = page.locator(`li[data-repo="${await row.getAttribute("data-repo")}"]`);
+        const box = (await card.boundingBox())!;
+        const x = 60;
+        const y = Math.round(box.y + 30);
+
+        await touch(session, "touchStart", x, y);
+        await touch(session, "touchMove", x + 40, y);
+        await touch(session, "touchMove", x + 300, y);
+        // The row has followed once it says so; the transform is set in the same commit.
+        await expect(card).toHaveAttribute("data-swipe-ready", "true");
+        const shift = await card.locator(".explore-swipe-content").evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).e);
+        expect(shift).toBeGreaterThan(88);
+        expect(shift).toBeLessThan(144);
+        await touch(session, "touchMove", x + 10, y);
+        await touch(session, "touchEnd");
+        await expect(card).toBeVisible();
+
+        await touch(session, "touchStart", x, y);
+        await touch(session, "touchMove", x + 20, y + 30);
+        await touch(session, "touchMove", x + 160, y + 40);
+        await expect(card).not.toHaveAttribute("data-swipe");
+        await touch(session, "touchEnd");
+        await expect(card).toBeVisible();
+      });
+    });
+  }
+}
+
+for (const [width, height] of [
+  [1440, 900],
+  [2560, 1440],
+] as const) {
+  test(`thresholds wait for the whole number at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    await openApp(page);
+    const toolbar = page.getByTestId("explore-toolbar");
+    await expect(page.getByTestId("explore-mobile-bar")).toHaveCount(0);
+    await toolbar.getByRole("button", { name: "門檻" }).click();
+    const [, people, stars] = await toolbar.getByRole("spinbutton").all();
+    for (const [field, text] of [[people!, "15"], [stars!, "800"]] as const) {
+      const old = await field.inputValue();
+      await field.fill("");
+      await field.pressSequentially(text);
+      await expect(field).toHaveValue(text);
+      await field.press("Escape");
+      await expect(field).toHaveValue(old);
+      await field.fill("");
+      await field.pressSequentially(text);
+      await field.press("Enter");
+      await expect(field).toHaveValue(text);
+    }
+    await page.screenshot({ path: info.outputPath("explore-wide.png") });
+  });
+}

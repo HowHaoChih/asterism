@@ -122,6 +122,17 @@ jobs:
           ls -lh "$out"
           cat "$out/SHA256SUMS.txt"
 
+      # Checks the app inside the final DMG: checksum, identifier, versions and signature seal.
+      # An ad-hoc signature passes here but is not trusted by Gatekeeper.
+      - name: Verify the macOS bundle
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for dmg in dist-desktop/*.dmg; do
+            node apps/desktop/scripts/verify-macos-bundle.mjs "$dmg"
+          done
+
       - name: Stage installers and checksums (Linux)
         if: runner.os == 'Linux'
         shell: bash

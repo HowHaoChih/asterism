@@ -58,6 +58,7 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   `configure_sync_folder`, `read_sync_folder`, `write_sync_folder`, `desktop_set_window_badge`,
   `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_open_data_dir`,
   `desktop_set_global_shortcut`.
+  - macOS only — `pick_sync_folder` selects and validates a candidate directory for the Sync Folder path field.
   - Android only — `take_pending_share_intent` consumes the latest pending text share.
 
   `capabilities/desktop.json` grants the 33 native commands and `core:event:allow-listen` /
@@ -514,7 +515,8 @@ Ubuntu, macOS and Windows, and treats warnings as errors. The JS `verify` job st
   `icon.ico` ships 16/24/32/48/64/128/256 frames, and the 16/24/32 frames use a
   small-size-optimised redraw (bolder trails, no field dust) so the taskbar icon stays legible.
   The set also includes macOS `icon.icns`, PNG sizes, and Windows Store logos.
-- Windows installers and macOS DMGs are distributed without publisher signing or notarization.
+- Windows installers have no publisher signature. macOS builds are ad-hoc signed and not notarized,
+  so Gatekeeper blocks a downloaded copy; see [the release guide](../../docs/releasing.md#macos-signing-and-gatekeeper).
   The Android release job signs the arm64 APK with the project's release key. Updates install
   manually. See the [release guide](../../docs/releasing.md).
 

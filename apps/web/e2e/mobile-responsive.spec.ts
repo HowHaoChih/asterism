@@ -180,14 +180,36 @@ for (const device of [
       await openApp(page);
       const toolbar = page.getByTestId("explore-toolbar");
       const search = toolbar.getByRole("searchbox");
-      const thresholds = toolbar.getByRole("button", { name: "門檻" });
+      const isPhone = device.name === "phone";
+      const thresholds = toolbar.getByRole("button", { name: isPhone ? "篩選" : "門檻" });
       await expect(search).toBeInViewport({ ratio: 1 });
       await expect(thresholds).toBeInViewport({ ratio: 1 });
 
       await thresholds.tap();
       await expect(thresholds).toHaveAttribute("aria-expanded", "true");
       await expectNoOverflow(page, "explore with the thresholds open");
-      await thresholds.tap();
+      if (isPhone) {
+        // A phone has the thresholds and the language in a sheet.
+        const sheet = page.getByRole("dialog", { name: "篩選" });
+        await expectFits(sheet, sheet.locator(".explore-sheet-body"));
+        for (const name of ["共識視窗", "共識至少", "寶藏星數上限"]) {
+          const field = sheet.getByRole("textbox", { name });
+          await field.tap();
+          await expect(field).toBeFocused();
+          await expect(field).toBeInViewport({ ratio: 1 });
+        }
+        const language = sheet.getByRole("combobox", { name: "程式語言" });
+        const choice = (await language.locator("option").nth(1).getAttribute("value"))!;
+        await language.selectOption(choice);
+        await sheet.getByRole("button", { name: "套用" }).tap();
+        await expect(sheet).toHaveCount(0);
+        await expect(thresholds).toHaveAccessibleName("篩選，已套用 1 項");
+        await thresholds.tap();
+        await expect(language).toHaveValue(choice);
+        await sheet.getByRole("button", { name: "取消" }).tap();
+      } else {
+        await thresholds.tap();
+      }
       await expect(thresholds).toHaveAttribute("aria-expanded", "false");
 
       await search.tap();
@@ -200,7 +222,7 @@ for (const device of [
       );
       await expect(search).toBeInViewport({ ratio: 1 });
       await thresholds.tap({ trial: true });
-      await toolbar.getByRole("combobox").tap({ trial: true });
+      if (!isPhone) await toolbar.getByRole("combobox").tap({ trial: true });
       await expectNoOverflow(page, "explore with the search focused");
     });
 

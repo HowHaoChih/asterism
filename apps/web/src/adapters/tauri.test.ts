@@ -21,9 +21,11 @@ import {
   type DesktopDiagnosticsReport,
   exportDesktopDiagnosticsReport,
   exportMarkdownVault,
+  EXTERNAL_LINK_FAILED,
   fetchTauriBootstrap,
   getDesktopRuntimeInfo,
   getDesktopStorageHealth,
+  getExternalLinkFailure,
   type DesktopStorageHealth,
   installTauriExternalLinkHandler,
   isTauriRuntime,
@@ -1264,5 +1266,30 @@ describe("external links", () => {
   it("reports native failures without rejecting", async () => {
     const { fn } = fakeInvoke({});
     await expect(openExternalUrl("https://github.com", fn)).resolves.toBe(false);
+  });
+
+  it("announces a failed link without its URL and allows one retry", async () => {
+    uninstall();
+    ({ fn: invoke, calls } = fakeInvoke({
+      [COMMAND]: () => { throw new Error("fixture URL and query"); },
+    }));
+    uninstall = installTauriExternalLinkHandler(target, invoke);
+    const notices: Event[] = [];
+    target.addEventListener(EXTERNAL_LINK_FAILED, (event) => notices.push(event));
+
+    const url = "https://example.invalid/?fixture=test-only";
+    target.open(url, "_blank");
+    target.open(url, "_blank");
+    await flush();
+    expect(calls).toHaveLength(1);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).not.toHaveProperty("detail");
+    const failure = getExternalLinkFailure(target)!;
+    expect(await failure.retry()).toBe(false);
+    expect(await failure.retry()).toBe(false);
+    expect(calls).toEqual(Array(2).fill({ cmd: COMMAND, args: { url } }));
+    expect(getExternalLinkFailure(target)).toBe(failure);
+    failure.dismiss();
+    expect(getExternalLinkFailure(target)).toBeUndefined();
   });
 });

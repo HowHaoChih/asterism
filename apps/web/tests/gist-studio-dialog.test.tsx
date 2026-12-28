@@ -335,10 +335,11 @@ describe("the Settings row", () => {
     );
   };
 
-  it("sits in Data & local, says what is linked, and opens the dialog", async () => {
+  it("has one entry under Cross-device sync and opens the dialog", async () => {
     renderSettings(GIST_ID);
     const row = screen.getByTestId("gist-studio");
-    expect(row.closest("[data-section]")?.getAttribute("data-section")).toBe("data");
+    expect(row.closest("[data-section]")?.getAttribute("data-section")).toBe("gist");
+    expect(screen.queryByTestId("gist-id-input")).toBeNull();
     expect(screen.getByTestId("gist-studio-state").textContent).toContain(GIST_ID);
     fireEvent.click(screen.getByTestId("gist-studio-open"));
     await screen.findByTestId("gist-sync-dialog");
@@ -348,7 +349,7 @@ describe("the Settings row", () => {
     await waitFor(() => expect(none("dialog")).toBe(true));
   });
 
-  it("is absent where gist sync is", () => {
+  it("is absent when gist sync is unavailable", () => {
     renderSettings(undefined, false);
     expect(screen.queryByTestId("gist-studio")).toBeNull();
   });

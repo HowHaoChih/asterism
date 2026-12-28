@@ -1124,15 +1124,25 @@ export async function openExternalUrl(url: string, source?: InvokeSource): Promi
     const invoke = await makeInvoker(source)();
     await invoke("desktop_open_external_url", { url: target.href });
     return true;
-  } catch (err) {
-    if (typeof console !== "undefined") {
-      console.warn(`[asterism:tauri] desktop_open_external_url failed: ${errorMessage(err)}`);
-    }
+  } catch {
+    // Native errors can include the full URL, including private paths or query parameters.
     return false;
   }
 }
 
 const externalLinkHandlers = new WeakMap<Window, () => void>();
+export const EXTERNAL_LINK_FAILED = "asterism:external-link-failed";
+
+interface ExternalLinkFailure {
+  retry: () => Promise<boolean>;
+  dismiss: () => void;
+}
+
+const externalLinkFailures = new WeakMap<Window, ExternalLinkFailure>();
+
+export function getExternalLinkFailure(target: Window): ExternalLinkFailure | undefined {
+  return externalLinkFailures.get(target);
+}
 
 /**
  * WebView2 does not hand `target="_blank"` links or `window.open` to the system browser, so this
@@ -1148,6 +1158,44 @@ export function installTauriExternalLinkHandler(
   const installed = externalLinkHandlers.get(target);
   if (installed) return installed;
 
+  let active = true;
+  let latestRequest = 0;
+  const pending = new Set<string>();
+  const notify = () => {
+    // No event detail. The URL stays in this adapter and is used only for the native opener.
+    const event = target.document.createEvent("Event");
+    event.initEvent(EXTERNAL_LINK_FAILED, false, false);
+    target.dispatchEvent(event);
+  };
+  const requestOpen = async (href: string) => {
+    if (pending.has(href) || externalLinkFailures.has(target)) return;
+    const request = ++latestRequest;
+    pending.add(href);
+    const opened = await openExternalUrl(href, source);
+    pending.delete(href);
+    if (opened || !active || request !== latestRequest) return;
+
+    let retryUrl: string | undefined = href;
+    const failure: ExternalLinkFailure = {
+      async retry() {
+        const url = retryUrl;
+        retryUrl = undefined;
+        if (!url || !active || externalLinkFailures.get(target) !== failure) return false;
+        const reopened = await openExternalUrl(url, source);
+        if (reopened) failure.dismiss();
+        return reopened;
+      },
+      dismiss() {
+        retryUrl = undefined;
+        if (externalLinkFailures.get(target) !== failure) return;
+        externalLinkFailures.delete(target);
+        notify();
+      },
+    };
+    externalLinkFailures.set(target, failure);
+    notify();
+  };
+
   const onClick = (event: MouseEvent): void => {
     if (event.defaultPrevented || event.button !== 0) return;
     const anchor = (event.target as Partial<Element> | null)?.closest?.("a[href]");
@@ -1158,14 +1206,14 @@ export function installTauriExternalLinkHandler(
     if (!url) return;
     if (url.origin === target.location.origin && anchor.getAttribute("target") !== "_blank") return;
     event.preventDefault();
-    void openExternalUrl(url.href, source);
+    void requestOpen(url.href);
   };
 
   const originalOpen = target.open;
   const open: Window["open"] = (url, name, features) => {
     const external = url ? toExternalWebUrl(String(url), target.document.baseURI) : null;
     if (external && external.origin !== target.location.origin) {
-      void openExternalUrl(external.href, source);
+      void requestOpen(external.href);
       return null;
     }
     return originalOpen.call(target, url, name, features);
@@ -1175,6 +1223,8 @@ export function installTauriExternalLinkHandler(
   target.open = open;
 
   const uninstall = (): void => {
+    active = false;
+    getExternalLinkFailure(target)?.dismiss();
     target.document.removeEventListener("click", onClick, true);
     if (target.open === open) target.open = originalOpen;
     externalLinkHandlers.delete(target);

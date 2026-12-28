@@ -35,6 +35,7 @@ interface FolderView {
 
 const ERROR_COPY = new Map<string, keyof SyncFolderCopy>([
   ["sync_folder_invalid_path", "invalidPath"],
+  ["sync_folder_io", "error"],
   ["sync_folder_missing", "missing"],
   ["sync_folder_invalid_file", "invalidFile"],
   ["sync_folder_sensitive", "sensitive"],
@@ -43,8 +44,8 @@ const ERROR_COPY = new Map<string, keyof SyncFolderCopy>([
   ["sync_folder_review", "review"],
 ]);
 
-export function syncFolderError(error: unknown): keyof SyncFolderCopy {
-  return ERROR_COPY.get(error instanceof Error ? error.message : String(error)) ?? "error";
+export function syncFolderError(error: unknown, fallback: keyof SyncFolderCopy = "error"): keyof SyncFolderCopy {
+  return ERROR_COPY.get(error instanceof Error ? error.message : String(error)) ?? fallback;
 }
 
 let view: FolderView = { busy: false };

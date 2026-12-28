@@ -185,6 +185,7 @@ async function openSettings(page: Page, gists: FakeGists, seed: Seed = {}): Prom
   await page.goto("/");
   const phone = page.viewportSize()!.width < 768;
   await page.getByTestId(phone ? "nav-settings-mobile" : "nav-settings").click();
+  if (phone) await page.getByTestId("settings-mobile-gist").click();
   await expect(page.getByTestId("gist-studio")).toBeVisible();
 }
 
@@ -321,6 +322,7 @@ for (const device of [
         expect(gists.calls.filter((call) => call.method === "PATCH")).toHaveLength(1);
 
         await page.getByTestId(device.touch ? "nav-settings-mobile" : "nav-settings").click();
+        if (device.touch) await page.getByTestId("settings-mobile-gist").click();
         await expect(toggle).toBeChecked();
         await openDialog(page);
         await expect(page.getByTestId("gist-dialog-auto-sync-switch")).toBeChecked();
@@ -393,6 +395,7 @@ for (const device of [
         await expect(drawer).toHaveCount(0);
         const settings = device.touch ? "nav-settings-mobile" : "nav-settings";
         await page.getByTestId(settings).click();
+        if (device.touch) await page.getByTestId("settings-mobile-gist").click();
         const pending = page.getByTestId("gist-health-pending");
         await expect(pending).toHaveText("Changes waiting: 1");
         await expect(status).toHaveAttribute("data-phase", "offline_pending");
@@ -406,6 +409,7 @@ for (const device of [
         await page.clock.runFor(10_000);
         await page.reload();
         await page.getByTestId(settings).click();
+        if (device.touch) await page.getByTestId("settings-mobile-gist").click();
         await expect(pending).toHaveText("Changes waiting: 1");
         const health = page.getByTestId("gist-health");
         await health.scrollIntoViewIfNeeded();
