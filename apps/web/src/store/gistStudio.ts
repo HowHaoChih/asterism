@@ -53,7 +53,7 @@ import {
 import { applyConflictChoices } from "./gistConflicts";
 import { createPrivateGist } from "./gistCreateRecovery";
 import { getGistStudioAccess, invalidateGistDiscovery, type GistStudioAccess } from "./gistStudioAccess";
-import { clearGistPendingQueue, clearGistSyncJournal, recordGistSyncEvent } from "./gistSyncJournal";
+import { clearGistSyncJournal, recordGistSyncEvent } from "./gistSyncJournal";
 import { hasVerifiedGistWrite, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
 import {
   forgetOtherGist,
@@ -882,7 +882,10 @@ function recordManualSync<T extends GistStudioDone | GistStudioFailure | GistStu
     const device = total(result.device);
     const gist = total(result.gist);
     // Everything waiting went up with a merge or an overwrite.
-    if (result.mode !== "pull") clearGistPendingQueue();
+    if (result.mode !== "pull") {
+      rememberGistAutoPending();
+      rememberGistAutoHistoryReview();
+    }
     recordGistSyncEvent({
       trigger: "manual",
       outcome: gist > 0 ? "pushed" : device > 0 ? "merged" : "unchanged",

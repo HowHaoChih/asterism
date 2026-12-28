@@ -867,10 +867,12 @@ export function useAsterism() {
       const restoredGistWork = legacyGistPush || readGistSyncJournal().queue !== null ||
         (linkedGist && gistAutoPending(linkedGist));
       if (restoredGistWork) {
-        if (legacyGistPush && !linkedGist) rememberUncertainGistCreate();
+        if (legacyGistPush && !linkedGist) {
+          rememberUncertainGistCreate();
+          showToast(t(normalizeLocale(nextState.config.uiLanguage, "zh-TW"), "settings.gist.error.createUnknown"));
+        }
         // Restored jobs do not prove which credential authorized the write.
         nextState = requireGistReview(removeLegacyGistPushes(nextState));
-        showErrorToast(t(normalizeLocale(nextState.config.uiLanguage, "zh-TW"), "settings.gist.error.reviewRequired"));
       }
 
       // Skip writing normal defaults after hydration. Persist the safety migration for
@@ -1712,10 +1714,10 @@ export function useAsterism() {
       });
       if (generationRef.current !== epoch) return null;
       const legacy = queue.items.some((item) => item.kind === "push_gist");
-      if (legacy) {
-        if (!stateRef.current.config.gistSync?.gistId) rememberUncertainGistCreate();
+      if (legacy && !stateRef.current.config.gistSync?.gistId) {
+        rememberUncertainGistCreate();
         const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
-        showErrorToast(t(lang, "settings.gist.error.reviewRequired"));
+        showToast(t(lang, "settings.gist.error.createUnknown"));
       }
       const attempted = new Map(queue.items.map((item) => [item.id, item.enqueuedAt]));
       const remaining = new Map(result.state.items.map((item) => [item.id, item]));
@@ -1734,7 +1736,7 @@ export function useAsterism() {
       drainInFlightRef.current = false;
       setDrainingSyncQueue(false);
     }
-  }, [githubToken, http, localBridge.available, localBridge.hasGithubToken, showErrorToast, starManager]);
+  }, [githubToken, http, localBridge.available, localBridge.hasGithubToken, showToast, starManager]);
 
   /** Moves every failed operation back into the queue and tries again. */
   const retryDeadLetterSyncOps = useCallback(async (): Promise<DrainQueueResult | null> => {
