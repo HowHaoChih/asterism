@@ -251,6 +251,14 @@ test.describe("People: following and Starter Packs", () => {
     await page.getByTestId("nav-people").click();
     const card = page.getByTestId("coldstart-card");
     await expect(card.getByTestId("coldstart-pack-ai-infra")).toBeVisible();
+    // The panel slides in vertically. While it moves, the float rects of a 72px box can read
+    // 72 +/- 2^-14 high, so measure once the entrance has finished.
+    await card.evaluate(async (node) => {
+      const entering = document
+        .getAnimations()
+        .filter((a) => (a.effect as KeyframeEffect).target?.contains(node));
+      await Promise.all(entering.map((a) => a.finished));
+    });
 
     const packs = await card
       .locator('li[data-testid^="coldstart-pack-"]')
