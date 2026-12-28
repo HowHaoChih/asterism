@@ -30,7 +30,8 @@ macOS and Linux builds need the prerequisites listed in
 1. checks out the ref with `contents: read` permissions;
 2. installs Node.js 22, pnpm, and the Rust toolchain;
 3. runs `pnpm install --frozen-lockfile` and `pnpm desktop:build`;
-4. writes the SHA-256 of each installer to `SHA256SUMS.txt`;
+4. writes the SHA-256 of each installer to `SHA256SUMS.txt`, and on macOS checks the app inside
+   the DMG (see [macOS signing](#macos-signing-and-gatekeeper));
 5. uploads the installers (MSI and NSIS, DMG, AppImage, deb and rpm) and `SHA256SUMS.txt` as one
    workflow artifact per platform.
 
@@ -47,6 +48,50 @@ Get-Content SHA256SUMS.txt
 ```
 
 In Git Bash or on Linux, `sha256sum -c SHA256SUMS.txt` does the comparison for you.
+
+## macOS signing and Gatekeeper
+
+`tauri.macos.conf.json` sets the signing identity to `-` (ad-hoc). Tauri signs the main binary, then
+the `.app` around it, and only then builds the DMG; the checksum is taken last. This seals
+`Info.plist` and the resources under `dev.asterism.desktop`. Up to v0.3.0-beta.2 the app carried only
+the linker's signature, so `codesign --verify` failed.
+
+| Build | What it shows | Gatekeeper on a downloaded copy |
+| --- | --- | --- |
+| Ad-hoc (the default and the release workflow) | the bundle was not changed after signing; no publisher | **blocked** until the user allows it |
+| Developer ID and notarized (not configured) | the publisher, and Apple's malware check | accepted |
+
+For an ad-hoc build, check the SHA-256 first. Apple's way to allow one app is **System Settings →
+Privacy & Security → Open Anyway** after the first blocked start
+([Apple's instructions](https://support.apple.com/102445)). Do not tell users to turn Gatekeeper off
+or to remove the quarantine attribute. An ad-hoc signature changes with every build, so macOS can ask
+again for Keychain access after an update.
+
+To check a DMG on a Mac, with its `SHA256SUMS.txt` in the same folder:
+
+```sh
+node apps/desktop/scripts/verify-macos-bundle.mjs path/to/Asterism_<version>_aarch64.dmg
+```
+
+It mounts the DMG read-only and checks the identifier, both versions, the signature of every nested
+binary and of the app, and the resource seal. It says whether the app is only ad-hoc signed; for a
+Developer ID build it also requires a stapled ticket and `spctl` acceptance. The
+`macOS bundle check` workflow builds a DMG without secrets and runs the same check on pull requests
+that change the macOS packaging files.
+
+A maintainer who has a Developer ID certificate in their keychain can set `APPLE_SIGNING_IDENTITY`,
+which replaces `-`, plus `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` for notarization, before
+`pnpm desktop:build`. Tauri notarizes the app, not the DMG: submit the DMG with `xcrun notarytool`,
+staple it, and write its checksum after that. This path has not been run for Asterism, and the
+release workflow passes no Apple credentials.
+
+## macOS versions
+
+Apple allows only numbers, so `CFBundleShortVersionString` is the release number (`0.3.0`) and
+`CFBundleVersion` tells builds apart: `<major * 100 + minor>.<patch>.<stage>`, with the Android
+`stage` below. `0.3.0-beta.2` is `3.0.32` and `0.3.0` is `3.0.99`. Both are written in
+`src-tauri/Info.plist`; `node apps/desktop/scripts/macos-bundle-version.mjs <version>` prints them,
+and a test fails when the file is out of date.
 
 ## Android APK
 
@@ -151,19 +196,22 @@ reusing or overflowing a code. Run `node --test apps/desktop/scripts/android-ver
 to check the ordering and boundaries.
 
 - The WiX MSI uses a numeric product version, `0.3.0.1` for beta.1. macOS uses numeric
-  bundle versions from `Info.plist`. Both installer filenames retain `0.3.0-beta.1`.
+  bundle versions from `Info.plist` (see [macOS versions](#macos-versions)). Both installer filenames
+  retain `0.3.0-beta.1`.
 - Android keeps the SemVer version as `versionName`; its derived `versionCode` is greater than
   the previous hardcoded `2999`, so beta.2 and subsequent builds can update previously installed
   beta APKs. Keep the Android mapping in place for stable releases. Remove the MSI product-version
-  override and macOS plist overrides when preparing the stable release.
+  override when preparing the stable release. Keep the macOS plist values: dropping them would give
+  the stable build a lower `CFBundleVersion` than its betas.
 - Tauri normalizes RPM package metadata to `0.3.0~beta.1`. The Debian package uses
   `0.3.0-beta.1` as its version, which dpkg sorts after `0.3.0`. When the stable
   package ships, Debian users who installed the beta can select the stable version explicitly.
 
 ## Current limitations
 
-- **Unsigned builds.** No Authenticode certificate or macOS notarization is configured.
-  Windows SmartScreen will warn about an unknown publisher. Do not treat an unsigned build
+- **No publisher signature.** No Authenticode certificate, Apple Developer ID or notarization is
+  configured; macOS builds are only [ad-hoc signed](#macos-signing-and-gatekeeper).
+  Windows SmartScreen will warn about an unknown publisher and Gatekeeper blocks a downloaded app. Do not treat an unsigned build
   as a trusted binary; verify its SHA-256 against the
   `SHA256SUMS.txt` in the artifact produced by the workflow.
 - **No auto-update.** `tauri.conf.json` keeps `createUpdaterArtifacts: false`, and no
@@ -185,7 +233,8 @@ to check the ordering and boundaries.
 1. Update the version consistently in root `package.json`, `packages/core/package.json`,
    `apps/web/package.json`, `apps/desktop/package.json`,
    `apps/desktop/src-tauri/Cargo.toml`, `apps/desktop/src-tauri/android-keystore/Cargo.toml`,
-   and `apps/desktop/src-tauri/tauri.conf.json`. Refresh `Cargo.lock` with `cargo check`.
+   and `apps/desktop/src-tauri/tauri.conf.json`. Refresh `Cargo.lock` with `cargo check`, and set
+   the macOS values in `apps/desktop/src-tauri/Info.plist` (see [macOS versions](#macos-versions)).
 2. Add the release notes to `CHANGELOG.md`.
 3. Run `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, `pnpm build`,
    `pnpm e2e` (install Chromium once with
