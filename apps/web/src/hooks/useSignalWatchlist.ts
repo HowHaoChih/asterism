@@ -29,7 +29,6 @@ type Evaluator = typeof import("../views/watchlist/evaluate");
 
 const NO_EVENTS: ReturnType<Evaluator["buildSignalEvents"]> = [];
 const NO_ALERTS: TriggeredSignalAlert[] = [];
-const MAC_NOTIFICATION_MAX_AGE = 24 * 60 * 60 * 1000;
 const MAC_NOTIFICATION_BATCH_LIMIT = 20;
 const MAC_NOTIFICATION_MAX_ATTEMPTS = 2;
 
@@ -94,8 +93,10 @@ export function useSignalWatchlist({
   const [macNotificationStatus, setMacNotificationStatus] = useState<MacNotificationStatus | null>(null);
   const macSending = useRef(false);
   const permissionRead = useRef(0);
+  const permissionReadInProgress = useRef(false);
   const refreshAfterSend = useRef(false);
   const macAttempts = useRef(new Map<string, number>());
+  const macPendingKeys = useRef(new Set<string>());
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -140,8 +141,11 @@ export function useSignalWatchlist({
       return;
     }
     const revision = ++permissionRead.current;
+    permissionReadInProgress.current = true;
     void macSignalNotification().then((status) => {
-      if (revision === permissionRead.current) setMacNotificationStatus(status);
+      if (revision !== permissionRead.current) return;
+      permissionReadInProgress.current = false;
+      setMacNotificationStatus(status);
     });
   }, []);
 
@@ -165,6 +169,8 @@ export function useSignalWatchlist({
     return () => {
       current = false;
       permissionRead.current++;
+      permissionReadInProgress.current = false;
+      macPendingKeys.current.clear();
       refreshAfterSend.current = false;
       window.removeEventListener("focus", refresh);
       unlisten?.();
@@ -183,13 +189,19 @@ export function useSignalWatchlist({
 
   useEffect(() => {
     if (!macNotifications || !active || syncing || !stored.notifyDesktop || macSending.current) return;
-    if (macNotificationStatus !== "permission-granted" && macNotificationStatus !== "scheduled") return;
-    const now = Date.now();
-    const recent = events.filter(({ occurredAt }) => {
-      const timestamp = Date.parse(occurredAt ?? "");
-      return timestamp <= now && timestamp >= now - MAC_NOTIFICATION_MAX_AGE;
-    });
-    const pending = active.pendingNotifications(recent, macPendingState(latest.current), locale);
+    const pending = active.pendingNotifications(events, macPendingState(latest.current), locale);
+    if (macNotificationStatus !== "permission-granted" && macNotificationStatus !== "scheduled") {
+      const hasNewAlerts = pending.some(({ alertKey }) => !macPendingKeys.current.has(alertKey));
+      for (const { alertKey } of pending) macPendingKeys.current.add(alertKey);
+      // A later scan with new matches can recover from a transient failure. Re-rendering
+      // or a signal disappearing and reappearing while blocked does not prompt another check.
+      if (hasNewAlerts && !permissionReadInProgress.current &&
+          (macNotificationStatus === "permission-unavailable" || macNotificationStatus === "outcome-unknown")) {
+        refreshMacPermission();
+      }
+      return;
+    }
+    macPendingKeys.current = new Set(pending.map(({ alertKey }) => alertKey));
     const fresh = pending.slice(0, MAC_NOTIFICATION_BATCH_LIMIT);
     const notification = active.notificationFor(fresh, locale);
     if (!notification) return;
@@ -198,6 +210,7 @@ export function useSignalWatchlist({
     macSending.current = true;
     // An earlier authorization read must not overwrite the outcome of this submission.
     permissionRead.current++;
+    permissionReadInProgress.current = false;
     for (const key of keys) macAttempts.current.set(key, (macAttempts.current.get(key) ?? 0) + 1);
     update((state) => beginNotification(
       silenceAlerts(state, pending.slice(MAC_NOTIFICATION_BATCH_LIMIT).map(({ alertKey }) => alertKey)),

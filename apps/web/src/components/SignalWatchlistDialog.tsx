@@ -41,30 +41,35 @@ export const SIGNAL_WATCHLIST_DIALOG_STRINGS: Record<
 
 const MAC_NOTIFICATION_HINTS = {
   "zh-TW": {
+    manage: "可從 Asterism 選單列管理通知授權。",
     authorize: "從 Asterism 選單列選「允許通知」。",
     denied: "請在「系統設定 → 通知 → Asterism」開啟通知。",
     unavailable: "目前無法使用 macOS 通知。",
     unknown: "目前無法確認通知狀態。",
   },
   "zh-CN": {
+    manage: "可在 Asterism 菜单栏中管理通知授权。",
     authorize: "在 Asterism 菜单栏中选择「允许通知」。",
     denied: "请在「系统设置 → 通知 → Asterism」中开启通知。",
     unavailable: "目前无法使用 macOS 通知。",
     unknown: "目前无法确认通知状态。",
   },
   en: {
+    manage: "Manage notification permission from the Asterism menu bar.",
     authorize: "Choose Allow Notifications in the Asterism menu bar.",
     denied: "Enable Asterism in System Settings → Notifications.",
     unavailable: "macOS notifications are currently unavailable.",
     unknown: "The notification status could not be confirmed.",
   },
   ja: {
+    manage: "通知の許可はメニューバーの Asterism から設定できます。",
     authorize: "メニューバーの Asterism で「通知を許可」を選択してください。",
     denied: "「システム設定 → 通知 → Asterism」で通知を許可してください。",
     unavailable: "現在 macOS の通知を利用できません。",
     unknown: "通知の状態を確認できませんでした。",
   },
   ko: {
+    manage: "메뉴 막대의 Asterism에서 알림 권한을 관리할 수 있습니다.",
     authorize: "메뉴 막대의 Asterism에서 ‘알림 허용’을 선택하세요.",
     denied: "‘시스템 설정 → 알림 → Asterism’에서 알림을 허용하세요.",
     unavailable: "현재 macOS 알림을 사용할 수 없습니다.",
@@ -96,14 +101,17 @@ export function SignalWatchlistDialog({
 }: SignalWatchlistDialogProps) {
   const t = SIGNAL_WATCHLIST_DIALOG_STRINGS[locale];
   const hints = MAC_NOTIFICATION_HINTS[locale];
-  const macHint = !macNotifications ? null : ({
+  const macStatusHints = {
     "permission-denied": hints.denied,
     "permission-unavailable": hints.unavailable,
     "outcome-unknown": hints.unknown,
     "permission-granted": null,
     scheduled: null,
     "permission-not-determined": hints.authorize,
-  } satisfies Record<MacNotificationStatus, string | null>)[macNotificationStatus ?? "permission-not-determined"];
+  } satisfies Record<MacNotificationStatus, string | null>;
+  const macHint = macNotifications
+    ? notifyDesktop && macNotificationStatus ? macStatusHints[macNotificationStatus] : hints.manage
+    : null;
   const title = SIGNAL_WATCHLIST_LABEL[locale];
   const panelRef = useDialogFocus<HTMLDivElement>(true, { onClose });
 

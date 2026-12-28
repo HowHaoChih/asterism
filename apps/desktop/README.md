@@ -162,8 +162,9 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   appears. The other submission results are `permission-not-determined`, `permission-denied`,
   `permission-unavailable`, and `outcome-unknown`. A read-only check can return
   `permission-granted`. On permission recovery the watchlist can include up to 20 still-unread
-  matches from the last 24 hours in one summary, with at most one retry per rejected submission.
-  Other matches stay in the watchlist. An unconfirmed submission is kept separately from
+  matches from the watchlist's existing source window in one summary, with at most one retry
+  per rejected submission. New matches can trigger a permission recheck after a temporary
+  failure. Other matches stay in the watchlist. An unconfirmed submission is kept separately from
   scheduled alerts and is skipped on later scans to avoid a duplicate if the OS responds late.
 - **TLS.** Desktop uses the operating system's certificate verification. Android and iOS
   use rustls with ring and bundled WebPKI public roots, with the same per-hop SSRF checks,
