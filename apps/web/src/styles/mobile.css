@@ -222,6 +222,18 @@
   }
 }
 
+/* The keys of the reader are one row of one height, also when large text gives one a second line. */
+@media (max-width: 639.98px) {
+  :root .triage-footer-bar > :is(button, .triage-skip) {
+    align-self: stretch;
+    height: auto;
+  }
+
+  :root .triage-footer-bar > .triage-skip > button {
+    height: auto;
+  }
+}
+
 /* ---------------------------------------------------------------- On-screen keyboard */
 
 /* The app and every overlay take exactly what the keyboard leaves visible. */

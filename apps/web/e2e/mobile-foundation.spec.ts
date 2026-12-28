@@ -459,6 +459,18 @@ for (const viewport of PHONES) {
         const [skip, next, keep] = boxes as [(typeof boxes)[0], (typeof boxes)[0], (typeof boxes)[0]];
         expect(Math.abs(skip.y - next.y)).toBeLessThanOrEqual(1);
         expect(Math.abs(keep.y - next.y)).toBeLessThanOrEqual(1);
+
+        // Fonts differ between systems: a label that needs a second line must not break the row.
+        await bar.evaluate((el) =>
+          el.querySelector<HTMLElement>(".triage-keep-key .triage-footer-label")!.style.setProperty("max-width", "3em"),
+        );
+        const wrapped = await Promise.all(keys.map(async (key) => (await key.boundingBox())!));
+        expect(wrapped[2]!.height).toBeGreaterThan(keep.height);
+        for (const box of wrapped) {
+          expect(Math.abs(box.y - wrapped[0]!.y)).toBeLessThanOrEqual(1);
+          expect(Math.abs(box.height - wrapped[0]!.height)).toBeLessThanOrEqual(1);
+          expect(box.y + box.height).toBeLessThanOrEqual(viewport.height - 34);
+        }
         expect(next.x).toBeGreaterThanOrEqual(skip.x + skip.width);
         expect(keep.x).toBeGreaterThanOrEqual(next.x + next.width);
       });
