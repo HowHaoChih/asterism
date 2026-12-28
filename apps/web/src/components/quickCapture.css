@@ -27,13 +27,14 @@
     min-height: 44px;
   }
 
-  .quick-capture-source .quick-capture-paste {
+  /* Stronger than the 44px that mobile.css gives every button under a finger. */
+  :root .quick-capture-surface .quick-capture-source .quick-capture-paste {
     flex: 1 0 100%;
     min-height: 48px;
     font-size: 15px;
   }
 
-  .quick-capture-footer button {
+  :root .quick-capture-surface .quick-capture-footer button {
     min-height: 48px;
   }
 }

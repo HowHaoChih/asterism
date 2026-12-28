@@ -144,6 +144,9 @@ for (const [width, height] of [
         await shot(page, `capture-${name}`);
         expect(await box(page.getByTestId("quick-capture"))).toEqual({ x: 0, y: 0, width, height });
         expect((await box(paste)).width).toBeGreaterThan(width * 0.8);
+        for (const button of [paste, page.getByTestId("quick-capture-add")]) {
+          expect((await box(button)).height).toBeGreaterThanOrEqual(48);
+        }
         await paste.tap();
         await expect(page.getByTestId("quick-capture-row")).toHaveAttribute("data-repo", "acme/rocket");
         await expect(page.getByTestId("quick-capture-add")).toBeInViewport({ ratio: 1 });

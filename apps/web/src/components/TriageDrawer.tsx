@@ -11,7 +11,9 @@ import {
   type RefObject,
 } from "react";
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   ArrowsClockwise,
   BookOpen,
   BookmarkSimple,
@@ -1101,7 +1103,7 @@ export function TriageDrawer({
       aria-keyshortcuts="K"
       title={`${copy.prev} (K)`}
     >
-      <CaretUp size={phone ? 18 : 15} weight="regular" />
+      {phone ? <ArrowUp size={18} weight="regular" /> : <CaretUp size={15} weight="regular" />}
       <span className="hidden sm:inline">
         <Kbd>K</Kbd>
       </span>
@@ -1118,7 +1120,7 @@ export function TriageDrawer({
       aria-keyshortcuts="J"
       title={`${copy.next} (J)`}
     >
-      <CaretDown size={phone ? 18 : 15} weight="regular" />
+      {phone ? <ArrowDown size={18} weight="regular" /> : <CaretDown size={15} weight="regular" />}
       <span className="hidden sm:inline">
         <Kbd>J</Kbd>
       </span>

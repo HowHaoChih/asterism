@@ -355,7 +355,8 @@
     padding: 6px 12px;
   }
 
-  .triage-footer-bar button {
+  /* Stronger than the 44px that mobile.css gives every button under a finger. */
+  :root .triage-footer .triage-footer-bar button {
     min-height: 48px;
   }
 
@@ -373,7 +374,7 @@
   }
 
   .triage-keep-key {
-    flex: 1.5 1 0;
+    flex: 3 1 auto;
   }
 
   /* Measured from the footer, as the keys no longer hold the menu. */
