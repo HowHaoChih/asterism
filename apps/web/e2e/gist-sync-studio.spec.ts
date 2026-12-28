@@ -375,7 +375,7 @@ for (const device of [
         await expect(sync(page, "history").locator("li").first()).toBeVisible();
       });
 
-      test(`keeps offline edits across a reload and uploads them in ${theme} theme`, async ({ page, context }, testInfo) => {
+      test(`keeps offline edits across a reload and waits for confirmation in ${theme} theme`, async ({ page, context }, testInfo) => {
         const gists = new FakeGists();
         gists.put({ decisions: [{ repo: "acme/engine", status: "keep", decidedAt: T1, note: "Start", tags: [] }] });
         await page.clock.install({ time: new Date("2026-07-01T12:00:00Z") });
@@ -419,9 +419,22 @@ for (const device of [
         await health.screenshot({ path: testInfo.outputPath("health.png"), animations: "disabled" });
 
         gists.refuse = null;
-        await page.getByTestId("gist-health-retry").click();
+        await expect(page.getByTestId("gist-auto-sync-switch")).not.toBeChecked();
+        const hint = page.getByTestId("gist-auto-sync-switch");
+        await expect(hint).toHaveAccessibleDescription(/Gist sync needs a fresh review/);
         await page.clock.runFor(10_000);
+        const writes = () => gists.calls.filter(({ method }) => method === "PATCH" || method === "POST");
+        expect(writes()).toHaveLength(0);
+        expect(gists.payload.decisions[0].note).toBe("Start");
+
+        await openDialog(page);
+        await expect(sync(page, "preview")).toBeVisible();
+        expect(writes()).toHaveLength(0);
+        await sync(page, "confirm").click();
+        await expect(sync(page, "done")).toBeVisible();
+        expect(writes().map(({ method }) => method)).toEqual(["PATCH"]);
         await expect.poll(() => gists.payload.decisions[0].note).toBe("Written offline");
+        await sync(page, "finish").click();
         await expect(pending).toHaveText("Nothing waiting to upload");
         await page.getByTestId("gist-health-history").click();
         await expect(sync(page, "history").locator('li[data-outcome="pushed"]')).not.toHaveCount(0);

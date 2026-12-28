@@ -361,6 +361,8 @@ export interface GistSyncConfig {
   lastDirection?: "push" | "pull";
   /** A write to this link has succeeded on this device. */
   writeVerified?: boolean;
+  /** This link requires a new manual preview and confirmation before it can write. */
+  reviewRequired?: boolean;
   /** Validator of the last remote representation applied to this device. */
   etag?: string;
 }

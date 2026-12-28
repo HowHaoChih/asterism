@@ -11,7 +11,9 @@ import {
   type RefObject,
 } from "react";
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   ArrowsClockwise,
   BookOpen,
   BookmarkSimple,
@@ -46,6 +48,7 @@ import {
   useDialogFocus,
   type ReturnFocusContext,
 } from "../hooks/useDialogFocus";
+import { PHONE_LAYOUT, useMediaQuery } from "../hooks/useMediaQuery";
 import { createTranslator, t, type MessageKey } from "../i18n";
 import type { CuratorPreviewLookup } from "../lib/curatorPreview";
 import { formatRelativeTime, formatStars, languageColor } from "../lib/format";
@@ -566,6 +569,7 @@ function NoteEditor({
         aria-label={t(locale, "drawer.tags.aria")}
         aria-keyshortcuts="T"
         placeholder={t(locale, "drawer.tags.placeholder")}
+        enterKeyHint="done"
         className="field-input block text-[13px]"
       />
     </div>
@@ -663,7 +667,9 @@ export function TriageDrawer({
   const tagRef = useRef<HTMLInputElement | null>(null);
   const remarkRef = useRef<HTMLInputElement | null>(null);
   const skipMenuRef = useRef<HTMLDivElement | null>(null);
+  const skipReasonsRef = useRef<HTMLButtonElement | null>(null);
   const footerRef = useRef<HTMLDivElement | null>(null);
+  const footerBarRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
   const activeRepoRef = useRef<string | null>(null);
@@ -671,6 +677,7 @@ export function TriageDrawer({
   const anchorIndexRef = useRef(-1);
   const previousRepoRef = useRef<string | null>(null);
   const repoName = repo?.fullName ?? null;
+  const phone = useMediaQuery(PHONE_LAYOUT);
 
   // Remember where the active repo's row sat so that, if a decision removes it,
   // focus can land on the row that slides into its place (or the one before).
@@ -846,6 +853,19 @@ export function TriageDrawer({
     }
   }, [repoName, panelRef]);
 
+  // Deciding and undoing swap the footer's buttons, which drops the focus of the one just used.
+  // The bar takes it and says where the repo stands; a held Enter cannot press the next button.
+  const decidedAs = decision?.decision ?? null;
+  const shownDecisionRef = useRef({ repo: repoName, decidedAs });
+  useEffect(() => {
+    const before = shownDecisionRef.current;
+    shownDecisionRef.current = { repo: repoName, decidedAs };
+    if (!repoName || before.repo !== repoName || before.decidedAs === decidedAs) return;
+    if (!isTopmostDialog(panelRef.current)) return;
+    const active = document.activeElement;
+    if (!active || active === document.body) footerBarRef.current?.focus({ preventScroll: true });
+  }, [repoName, decidedAs, panelRef]);
+
   // Reading progress hairline: measured from the scroll container and written straight to
   // the GPU-composited transform, so scrolling never triggers a React render or a layout pass.
   useEffect(() => {
@@ -892,7 +912,9 @@ export function TriageDrawer({
       if (key === "Escape") {
         if (showSkipMenu) {
           ev.preventDefault();
+          const inside = skipMenuRef.current?.contains(document.activeElement);
           setShowSkipMenu(false);
+          if (inside) skipReasonsRef.current?.focus({ preventScroll: true });
         }
         return;
       }
@@ -1065,6 +1087,46 @@ export function TriageDrawer({
     ] as const
   ).flatMap(([id, shown]) => (shown ? [id] : []));
 
+  const decidedStatus = decision
+    ? `${t(locale, "drawer.decidedStatus", {
+        status: t(locale, decision.decision === "keep" ? "drawer.statusKeep" : "drawer.statusSkip"),
+      })}${formatReasonBadge(locale, decision)}`
+    : "";
+  const prevButton = onNavigate && (
+    <button
+      type="button"
+      data-testid="drawer-prev"
+      onClick={() => onNavigate(-1)}
+      className="btn-ghost shrink-0"
+      style={NAV_BUTTON_STYLE}
+      aria-label={copy.prev}
+      aria-keyshortcuts="K"
+      title={`${copy.prev} (K)`}
+    >
+      {phone ? <ArrowUp size={18} weight="regular" /> : <CaretUp size={15} weight="regular" />}
+      <span className="hidden sm:inline">
+        <Kbd>K</Kbd>
+      </span>
+    </button>
+  );
+  const nextButton = onNavigate && (
+    <button
+      type="button"
+      data-testid="drawer-next"
+      onClick={() => onNavigate(1)}
+      className={phone ? "btn-secondary shrink-0" : "btn-ghost"}
+      style={NAV_BUTTON_STYLE}
+      aria-label={copy.next}
+      aria-keyshortcuts="J"
+      title={`${copy.next} (J)`}
+    >
+      {phone ? <ArrowDown size={18} weight="regular" /> : <CaretDown size={15} weight="regular" />}
+      <span className="hidden sm:inline">
+        <Kbd>J</Kbd>
+      </span>
+    </button>
+  );
+
   return (
     <ExitWatcher open onExit={playExit}>
       <div className="fixed inset-0 z-40 flex justify-end">
@@ -1126,6 +1188,7 @@ export function TriageDrawer({
                       </span>
                     </button>
                   )}
+                  {phone && prevButton && <span className="-ml-2.5 -mr-2 flex">{prevButton}</span>}
                   {position && (
                     <span className="tabular shrink-0">
                       {t(locale, "drawer.nav.position", {
@@ -1842,6 +1905,7 @@ export function TriageDrawer({
                     }}
                     aria-label={t(locale, "drawer.notes.remarkAria")}
                     aria-keyshortcuts="N"
+                    enterKeyHint="done"
                     placeholder={t(locale, "drawer.notes.remarkPlaceholder")}
                     className="field-input block h-9 text-[13px]"
                   />
@@ -1849,39 +1913,17 @@ export function TriageDrawer({
               )}
 
               <div
+                ref={footerBarRef}
                 data-testid="drawer-footer-bar"
+                role="group"
+                tabIndex={-1}
+                aria-label={decidedStatus || DRAWER_NAV_COPY[locale].decision}
                 className="triage-footer-bar flex min-h-[59px] items-center gap-2 px-3 py-1.5 max-sm:gap-1 sm:px-6"
               >
-                {onNavigate && (
+                {!phone && onNavigate && (
                   <div className="-ml-2 flex shrink-0 items-center">
-                    <button
-                      type="button"
-                      onClick={() => onNavigate(-1)}
-                      className="btn-ghost"
-                      style={NAV_BUTTON_STYLE}
-                      aria-label={copy.prev}
-                      aria-keyshortcuts="K"
-                      title={`${copy.prev} (K)`}
-                    >
-                      <CaretUp size={15} weight="regular" />
-                      <span className="hidden sm:inline">
-                        <Kbd>K</Kbd>
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate(1)}
-                      className="btn-ghost"
-                      style={NAV_BUTTON_STYLE}
-                      aria-label={copy.next}
-                      aria-keyshortcuts="J"
-                      title={`${copy.next} (J)`}
-                    >
-                      <CaretDown size={15} weight="regular" />
-                      <span className="hidden sm:inline">
-                        <Kbd>J</Kbd>
-                      </span>
-                    </button>
+                    {prevButton}
+                    {nextButton}
                   </div>
                 )}
 
@@ -1891,17 +1933,12 @@ export function TriageDrawer({
                       className="ml-auto min-w-0 truncate text-[13px]"
                       style={{ color: "var(--ink-secondary)" }}
                     >
-                      {t(locale, "drawer.decidedStatus", {
-                        status:
-                          decision.decision === "keep"
-                            ? t(locale, "drawer.statusKeep")
-                            : t(locale, "drawer.statusSkip"),
-                      })}
-                      {formatReasonBadge(locale, decision)}
+                      {decidedStatus}
                     </span>
                     <button type="button" onClick={onUndo} className="btn-secondary shrink-0">
                       {t(locale, "drawer.undoDecision")}
                     </button>
+                    {phone && nextButton}
                   </>
                 ) : (
                   <>
@@ -1922,7 +1959,7 @@ export function TriageDrawer({
                       </button>
                     )}
 
-                    <div ref={skipMenuRef} className="relative ml-auto flex">
+                    <div ref={skipMenuRef} className="triage-skip ml-auto flex sm:relative">
                       <button
                         type="button"
                         onClick={() => {
@@ -1930,7 +1967,7 @@ export function TriageDrawer({
                           onDecide("skip");
                         }}
                         aria-keyshortcuts="X"
-                        className="btn-secondary max-sm:px-2.5!"
+                        className="triage-skip-key btn-secondary max-sm:px-2.5!"
                         style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
                       >
                         <span className="triage-footer-label">{t(locale, "drawer.skip")}</span>
@@ -1939,6 +1976,7 @@ export function TriageDrawer({
                         </span>
                       </button>
                       <button
+                        ref={skipReasonsRef}
                         type="button"
                         onClick={() => setShowSkipMenu((v) => !v)}
                         aria-expanded={showSkipMenu}
@@ -1955,7 +1993,7 @@ export function TriageDrawer({
                           data-testid="drawer-skip-menu"
                           role="group"
                           aria-label={t(locale, "drawer.skipPrompt")}
-                          className="absolute bottom-[calc(100%+8px)] right-0 z-20 w-60 rounded-[var(--radius-md)] p-1.5"
+                          className="triage-skip-menu absolute bottom-[calc(100%+8px)] right-0 z-20 w-60 rounded-[var(--radius-md)] p-1.5"
                           style={{
                             background: "var(--surface-elevated)",
                             boxShadow: "var(--shadow-toast)",
@@ -1987,11 +2025,12 @@ export function TriageDrawer({
                         </div>
                       )}
                     </div>
+                    {phone && nextButton}
                     <button
                       type="button"
                       onClick={keep}
                       aria-keyshortcuts="S"
-                      className="btn-primary max-sm:px-2.5!"
+                      className="triage-keep-key btn-primary max-sm:px-2.5!"
                     >
                       <BookmarkSimple size={15} weight="regular" className="shrink-0 max-sm:hidden" />
                       <span className="triage-footer-label">

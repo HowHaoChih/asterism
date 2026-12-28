@@ -151,7 +151,7 @@ export const MESSAGES_ZH_TW = {
   "drawer.details": "細節與依據",
   "drawer.health": "維護狀態",
   "drawer.evidence": "分析依據",
-  "drawer.skipPrompt": "略過原因（會協助調整推薦偏好）：",
+  "drawer.skipPrompt": "略過原因",
   "drawer.skipReason.duplicate": "已有同類工具",
   "drawer.skipReason.stack": "技術棧不合",
   "drawer.skipReason.heavy": "專案過重",
@@ -485,6 +485,9 @@ export const MESSAGES_ZH_TW = {
   "settings.gist.error.invalidGistId": "Gist ID 格式不正確。請只貼上 ID，不是完整網址。",
   "settings.gist.error.busy": "另一項同步仍在進行，完成後再試。",
   "settings.gist.error.superseded": "同步期間本機資料已重置或被取代，結果已捨棄，請再試一次。",
+  "settings.gist.error.reviewRequired": "Gist 同步需要重新確認。請預覽目前的 Gist 並確認差異。本機資料仍保留。",
+  "settings.gist.error.createUnknown": "GitHub 可能已建立 Gist。請先搜尋既有同步 Gist。只有在原登入工作階段完成完整搜尋且沒有結果時，才能再次建立。",
+  "settings.gist.error.discoveryFailed": "未能完成 Gist 搜尋。請檢查連線後再試。",
   "settings.gist.error.unknown": "同步失敗，沒有變更任何資料。請再試一次；若持續失敗，請檢查網路連線與 Token 的 Gist 權限。",
 
   // Provider Notes (localized for SettingsView)
@@ -1004,7 +1007,7 @@ export const MESSAGES_ZH_TW = {
   "drawer.notes.placeholder": "寫下你的筆記…",
   "drawer.notes.remarkAria": "收錄備註",
   "drawer.notes.addRemark": "加一句備註",
-  "drawer.notes.remarkPlaceholder": "收錄備註（選填，按 N 聚焦）",
+  "drawer.notes.remarkPlaceholder": "收錄備註（選填）",
   "drawer.tags.aria": "新增標籤",
   "drawer.tags.placeholder": "新增標籤後按 Enter",
   "drawer.tags.remove": "移除標籤 {tag}",

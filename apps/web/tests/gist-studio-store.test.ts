@@ -587,6 +587,43 @@ describe("secrets and paths", () => {
 });
 
 describe("automatic Gist checks", () => {
+  it.each(["final GET", "PATCH"] as const)("revokes auto-sync on a late 401 from its %s", async (stage) => {
+    const { a } = await pair(live({ decisions: kept("a/a", "base note") }));
+    await on(a, async (t) => {
+      act(() => t.app().updateConfig((config) => ({ ...config, autoGistSync: true })));
+      const first = await t.auto();
+      if (!first.ok) throw new Error(first.code);
+      act(() => t.app().updateDecisionNote("a/a", "offline edit", []));
+      let read = 0;
+      let finish!: (value: HttpResponse) => void;
+      const pending = new Promise<HttpResponse>((resolve) => { finish = resolve; });
+      let arrived!: () => void;
+      const started = new Promise<void>((resolve) => { arrived = resolve; });
+      respond = (req) => {
+        if ((stage === "final GET" && req.method === "GET" && ++read === 2) ||
+            (stage === "PATCH" && req.method === "PATCH")) {
+          arrived();
+          return pending;
+        }
+        return fakeGithub(req);
+      };
+      const outcome = t.auto({ cache: first.cache, push: true });
+      await started;
+      act(() => t.app().updateConfig((config) => ({
+        ...config, autoGistSync: false, gistSync: { ...config.gistSync, etag: '"new-local-etag"' },
+      })));
+      finish(reply(401, {}));
+      expect(await outcome).toEqual({ ok: false, code: "gist_sync.unauthorized" });
+      expect(t.app().state.config.gistSync).toMatchObject({ writeVerified: false, reviewRequired: true });
+      expect(t.app().state.config.autoGistSync).toBe(false);
+      expect(t.app().state.decisions["a/a"].note).toBe("offline edit");
+      const methods = gistCalls();
+      expect(methods.filter((method) => method === "PATCH")).toHaveLength(stage === "PATCH" ? 1 : 0);
+      expect(await t.auto({ cache: first.cache, push: true })).toMatchObject({ code: "gist_sync.superseded" });
+      expect(gistCalls()).toEqual(methods);
+    });
+  });
+
   it("uses a 304 without rewriting state and joins independent note edits on 200", async () => {
     const { a } = await pair(live({ decisions: kept("a/a", "base note") }));
     let etag = '"base"';

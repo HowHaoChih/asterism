@@ -554,13 +554,15 @@ export class TauriSecretPort implements SecretPort {
     this.fallback = fallback;
   }
 
-  async getSecret(key: string): Promise<string> {
+  async getSecret(key: string, nativeOnly = false): Promise<string> {
     try {
       const invoke = await this.getInvoke();
       const value = await invoke<string>("secret_get", { key });
-      return typeof value === "string" ? value : "";
+      if (typeof value === "string") return value;
+      if (nativeOnly) throw new Error("Native credential storage returned an invalid result.");
+      return "";
     } catch (err) {
-      if (!this.useFallback()) throw err;
+      if (nativeOnly || !this.useFallback()) throw err;
       warn("secret_get", err);
       return this.fallback.getSecret(key);
     }

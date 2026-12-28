@@ -1,6 +1,8 @@
 import type { SupportedLocale } from "@asterism/core";
 
 interface PaletteStrings {
+  /** Fits the search field of a phone. */
+  shortPlaceholder: string;
   /** Group headings, next to the ones in the palette itself. */
   used: string;
   read: string;
@@ -19,6 +21,7 @@ interface PaletteStrings {
 
 export const PALETTE_STRINGS: Record<SupportedLocale, PaletteStrings> = {
   en: {
+    shortPlaceholder: "Repositories, people, tools",
     used: "Frequently used",
     read: "Read and review",
     discover: "Discover and share",
@@ -32,6 +35,7 @@ export const PALETTE_STRINGS: Record<SupportedLocale, PaletteStrings> = {
     keys: "Up and down arrows move, Page Up and Page Down switch sections, Enter opens, Escape closes.",
   },
   "zh-TW": {
+    shortPlaceholder: "搜尋專案、人物或工具",
     used: "常用動作",
     read: "閱讀與回顧",
     discover: "探索與分享",
@@ -45,6 +49,7 @@ export const PALETTE_STRINGS: Record<SupportedLocale, PaletteStrings> = {
     keys: "上下方向鍵移動，Page Up 與 Page Down 切換區段，Enter 開啟，Escape 關閉。",
   },
   "zh-CN": {
+    shortPlaceholder: "搜索项目、人物或工具",
     used: "常用操作",
     read: "阅读与回顾",
     discover: "探索与分享",
@@ -58,6 +63,7 @@ export const PALETTE_STRINGS: Record<SupportedLocale, PaletteStrings> = {
     keys: "上下方向键移动，Page Up 和 Page Down 切换分组，Enter 打开，Escape 关闭。",
   },
   ja: {
+    shortPlaceholder: "リポジトリ、人、ツールを検索",
     used: "よく使う操作",
     read: "読む・振り返る",
     discover: "探す・共有する",
@@ -71,6 +77,7 @@ export const PALETTE_STRINGS: Record<SupportedLocale, PaletteStrings> = {
     keys: "上下の矢印キーで移動、Page Up と Page Down でグループを切り替え、Enter で開き、Escape で閉じます。",
   },
   ko: {
+    shortPlaceholder: "저장소, 사람, 도구 검색",
     used: "자주 쓰는 작업",
     read: "읽기 및 돌아보기",
     discover: "탐색 및 공유",
