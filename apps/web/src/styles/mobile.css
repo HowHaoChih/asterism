@@ -111,6 +111,8 @@
  *   "page"             searching, reading, comparing, long forms: the whole screen
  *   "center"           a decision that cannot be undone: in the middle, away from the thumb
  *
+ * `.palette-surface` and `.quick-capture-surface` are pages by name.
+ *
  * The inset strips are painted with shadows, not padding, so a surface needs no rule of its own.
  */
 @media (max-width: 47.99rem) {
@@ -122,7 +124,7 @@
 
   /* The class is repeated to outweigh the shape selectors above and a dialog's own rules. */
   .fixed.inset-0.inset-0:is([aria-modal="true"], :has([aria-modal="true"])):has(
-      > .dialog-surface:not([data-mobile="center"], [data-mobile="page"], .palette-surface)
+      > .dialog-surface:not([data-mobile="center"], [data-mobile="page"], .palette-surface, .quick-capture-surface)
     ) {
     align-items: flex-end;
     justify-content: center;
@@ -130,7 +132,7 @@
   }
 
   .fixed.inset-0.inset-0:is([aria-modal="true"], :has([aria-modal="true"]))
-    > .dialog-surface:not([data-mobile="center"], [data-mobile="page"], .palette-surface) {
+    > .dialog-surface:not([data-mobile="center"], [data-mobile="page"], .palette-surface, .quick-capture-surface) {
     max-width: none;
     margin: 0;
     border-radius: var(--sheet-radius) var(--sheet-radius) 0 0;
@@ -139,7 +141,7 @@
   }
 
   .fixed.inset-0.inset-0:is([aria-modal="true"], :has([aria-modal="true"])):has(
-      > .dialog-surface:is([data-mobile="page"], .palette-surface)
+      > .dialog-surface:is([data-mobile="page"], .palette-surface, .quick-capture-surface)
     ) {
     align-items: stretch;
     justify-content: center;
@@ -147,7 +149,7 @@
   }
 
   .fixed.inset-0.inset-0:is([aria-modal="true"], :has([aria-modal="true"]))
-    > .dialog-surface:is([data-mobile="page"], .palette-surface) {
+    > .dialog-surface:is([data-mobile="page"], .palette-surface, .quick-capture-surface) {
     height: 100%;
     max-width: none;
     max-height: none;
@@ -168,7 +170,7 @@
   }
 
   /* A sheet has its buttons where the toast would be, so the toast comes in at the top. */
-  :root:has(.fixed.inset-0 > .dialog-surface:not([data-mobile="page"], .palette-surface))
+  :root:has(.fixed.inset-0 > .dialog-surface:not([data-mobile="page"], .palette-surface, .quick-capture-surface))
     [data-testid="toast-region"] {
     top: calc(8px + var(--safe-top));
     bottom: auto !important;
@@ -176,7 +178,8 @@
   }
 
   /* A page keeps it at the bottom, clear of a `.thumb-dock`. */
-  :root:has(.fixed.inset-0 > .dialog-surface[data-mobile="page"]) [data-testid="toast-region"] {
+  :root:has(.fixed.inset-0 > .dialog-surface:is([data-mobile="page"], .quick-capture-surface))
+    [data-testid="toast-region"] {
     bottom: calc(76px + var(--safe-bottom)) !important;
   }
 }
@@ -189,7 +192,7 @@
 
 @media (max-width: 47.99rem) and (prefers-reduced-motion: reduce) {
   .fixed.inset-0.inset-0:is([aria-modal="true"], :has([aria-modal="true"]))
-    > .dialog-surface.dialog-surface:not([data-mobile="center"], [data-mobile="page"], .palette-surface) {
+    > .dialog-surface.dialog-surface:not([data-mobile="center"], [data-mobile="page"], .palette-surface, .quick-capture-surface) {
     animation: none;
   }
 }

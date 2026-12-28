@@ -240,44 +240,6 @@ test("every control of the toolbar shows where the keyboard is", async ({ page }
 test.describe("390px touch", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("a finger finds 44px on every control of the first screen", async ({ page }) => {
-    await openLibrary(page);
-    await page.getByRole("searchbox").fill("stars:>100");
-    await expect(page.getByTestId("library-clear-filters")).toBeVisible();
-    await page.getByRole("searchbox").blur();
-    const { checked, small } = await page.evaluate(() => {
-      const main = document.querySelector("main")!;
-      const result = { checked: 0, small: [] as string[] };
-      // The list ends at the tab bar.
-      const bottom = main.getBoundingClientRect().bottom;
-      for (const el of main.querySelectorAll<HTMLElement>("button, input, select, a")) {
-        main.scrollTo({ top: 0, behavior: "instant" });
-        let box = el.getBoundingClientRect();
-        if (box.width === 0 || box.top + box.height / 2 < 60 || box.top + box.height / 2 > bottom) continue;
-        // Cut through by the tab bar: a finger scrolls it into the list first.
-        if (box.top + box.height / 2 + 22 > bottom) {
-          main.scrollTo({ top: Math.ceil(box.top + box.height / 2 + 22 - bottom), behavior: "instant" });
-          box = el.getBoundingClientRect();
-        }
-        const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
-        const hit = (dy: number) => {
-          const target = document.elementFromPoint(x, y + dy);
-          return target !== null && (el === target || el.contains(target));
-        };
-        // Scrolled out of its row, or under the tools at the end of it.
-        if (!hit(0)) continue;
-        result.checked += 1;
-        // Up and down from the middle: 21px each way, plus the middle itself.
-        if (!hit(-21) || !hit(21)) {
-          result.small.push(el.dataset.testid ?? el.getAttribute("aria-label") ?? el.outerHTML.slice(0, 90));
-        }
-      }
-      return result;
-    });
-    expect(small).toEqual([]);
-    expect(checked).toBeGreaterThan(20);
-  });
-
   test("a row button is a full target right at the edges of the list", async ({ page }) => {
     await openLibrary(page);
     await page.getByRole("searchbox").fill("stars:>100");
@@ -319,6 +281,44 @@ test.describe("390px touch", () => {
       expect(Math.abs(result.tabbar), edge).toBeLessThanOrEqual(0.5);
       expect(result.hits, edge).toEqual({ middle: true, up: true, down: true, left: true, right: true });
     }
+  });
+
+  test("a finger finds 44px on every control of the first screen", async ({ page }) => {
+    await openLibrary(page);
+    await page.getByRole("searchbox").fill("stars:>100");
+    await expect(page.getByTestId("library-clear-filters")).toBeVisible();
+    await page.getByRole("searchbox").blur();
+    const { checked, small } = await page.evaluate(() => {
+      const main = document.querySelector("main")!;
+      const result = { checked: 0, small: [] as string[] };
+      // The list ends at the tab bar.
+      const bottom = main.getBoundingClientRect().bottom;
+      for (const el of main.querySelectorAll<HTMLElement>("button, input, select, a")) {
+        main.scrollTo({ top: 0, behavior: "instant" });
+        let box = el.getBoundingClientRect();
+        if (box.width === 0 || box.top + box.height / 2 < 60 || box.top + box.height / 2 > bottom) continue;
+        // Cut through by the tab bar: a finger scrolls it into the list first.
+        if (box.top + box.height / 2 + 22 > bottom) {
+          main.scrollTo({ top: Math.ceil(box.top + box.height / 2 + 22 - bottom), behavior: "instant" });
+          box = el.getBoundingClientRect();
+        }
+        const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+        const hit = (dy: number) => {
+          const target = document.elementFromPoint(x, y + dy);
+          return target !== null && (el === target || el.contains(target));
+        };
+        // Scrolled out of its row, or under the tools at the end of it.
+        if (!hit(0)) continue;
+        result.checked += 1;
+        // Up and down from the middle: 21px each way, plus the middle itself.
+        if (!hit(-21) || !hit(21)) {
+          result.small.push(el.dataset.testid ?? el.getAttribute("aria-label") ?? el.outerHTML.slice(0, 90));
+        }
+      }
+      return result;
+    });
+    expect(small).toEqual([]);
+    expect(checked).toBeGreaterThan(20);
   });
 
   test("a control of the hidden title line comes back with the focus", async ({ page }) => {
