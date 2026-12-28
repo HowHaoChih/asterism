@@ -455,6 +455,10 @@ export function ReleaseNotesSection({ repo, locale }: { repo: Repo; locale: Supp
   const id = useId();
   const request = useRef<AbortController | null>(null);
   const results = useRef<HTMLDivElement | null>(null);
+  /** The paste form while it is open. */
+  const form = useRef<HTMLDivElement | null>(null);
+  /** Counts what the reader asked to see; a file that finishes reading late is dropped. */
+  const asked = useRef(0);
   /** What takes the focus once it is on the page: the results, or the release at this place. */
   const focusNext = useRef<"results" | number | null>(null);
   const lang = COPY[locale] ? locale : "en";
@@ -538,14 +542,17 @@ export function ReleaseNotesSection({ repo, locale }: { repo: Repo; locale: Supp
     // The same file can then be chosen again.
     input.value = "";
     if (!file) return;
+    const turn = ++asked.current;
     if (file.size > RELEASE_NOTES_MAX_IMPORT) return setPasteError("too-large");
     const from = document.activeElement;
     try {
       const text = await file.text();
-      // A reader who moved on while the file was read keeps the focus.
-      readText(text, document.activeElement === from);
+      if (turn !== asked.current) return;
+      const at = document.activeElement;
+      // The form goes away with the focus in it. Elsewhere it moves only if the reader has not.
+      readText(text, !!form.current && (at === from || form.current.contains(at)));
     } catch {
-      setPasteError("unreadable");
+      if (turn === asked.current) setPasteError("unreadable");
     }
   };
 
@@ -693,7 +700,10 @@ export function ReleaseNotesSection({ repo, locale }: { repo: Repo; locale: Supp
                   type="button"
                   data-testid="release-notes-load"
                   aria-disabled={status === "loading"}
-                  onClick={() => void load()}
+                  onClick={() => {
+                    if (status !== "loading") asked.current++;
+                    void load();
+                  }}
                   className={`btn-secondary ${BUTTON} aria-disabled:opacity-60`}
                 >
                   {failure ? copy.retry : loaded?.source === "github" ? copy.reload : copy.load}
@@ -715,7 +725,7 @@ export function ReleaseNotesSection({ repo, locale }: { repo: Repo; locale: Supp
             </div>
             <div id={`${id}-paste`} hidden={!pasting}>
               {pasting && (
-                <div className="flex flex-col gap-2">
+                <div ref={form} className="flex flex-col gap-2">
                   <label htmlFor={`${id}-text`} className="font-medium text-[var(--ink-secondary)]">
                     {copy.pasteLabel}
                   </label>
@@ -745,7 +755,10 @@ export function ReleaseNotesSection({ repo, locale }: { repo: Repo; locale: Supp
                     <button
                       type="button"
                       data-testid="release-notes-read"
-                      onClick={() => readText(draft)}
+                      onClick={() => {
+                        asked.current++;
+                        readText(draft);
+                      }}
                       className={`btn-secondary ${BUTTON}`}
                     >
                       {copy.pasteRead}
