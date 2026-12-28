@@ -74,6 +74,24 @@ test("a key pressed the moment the list appears is not lost", async ({ page }) =
   await expect(page.getByTestId("triage-drawer")).toBeVisible();
 });
 
+test("Escape pressed the moment a drawer appears closes it", async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    // Runs right after the drawer enters the document, before the browser can paint it.
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector('[data-testid="triage-drawer"]')) return;
+      observer.disconnect();
+      document.documentElement.dataset.drawerSeen = "true";
+      (document.activeElement ?? document.body).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.locator("[data-row-open]").first().click();
+  await expect(page.locator("html")).toHaveAttribute("data-drawer-seen", "true");
+  await expect(page.getByTestId("triage-drawer")).toHaveCount(0);
+});
+
 for (const colorScheme of ["light", "dark"] as const) {
   for (const viewport of PHONES) {
     test.describe(`${viewport.width}px ${colorScheme}`, () => {

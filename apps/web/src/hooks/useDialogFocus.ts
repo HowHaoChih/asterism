@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, type RefObject } from "react";
 import { registerBackLayer } from "../lib/backNavigation";
 
 /**
@@ -107,6 +107,13 @@ export function useDialogFocus<T extends HTMLElement = HTMLElement>(
   onCloseRef.current = options.onClose;
   const getReturnFocusRef = useRef(options.getReturnFocus);
   getReturnFocusRef.current = options.getReturnFocus;
+
+  // An update from a layout effect makes React run the effect below before the dialog is painted.
+  // Otherwise a key pressed the moment it appears finds nobody listening.
+  const [, settle] = useReducer((count: number) => count + 1, 0);
+  useLayoutEffect(() => {
+    if (open) settle();
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;

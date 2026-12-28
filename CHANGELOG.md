@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A key pressed right after the list appears is no longer lost.
+- A key pressed right after the list, a drawer or a dialog appears is no longer lost.
 - macOS: the app in the DMG is now fully ad-hoc signed as `dev.asterism.desktop` with its resources sealed, instead of carrying only the linker's signature. It is still not notarized, so Gatekeeper blocks a downloaded copy until you allow it.
 - macOS: `CFBundleVersion` now tells pre-releases apart (`3.0.32` for 0.3.0-beta.2).
 
