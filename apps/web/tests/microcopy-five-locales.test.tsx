@@ -5,10 +5,19 @@ import { createDemoState } from "@asterism/core/demo";
 import { afterEach, describe, expect, it } from "vitest";
 import { createTranslator } from "../src/i18n";
 import { searchSettings } from "../src/lib/settingsSearch";
+import { DataSection } from "../src/views/settings/DataSection";
 import { LlmAdvancedPanel } from "../src/views/settings/LlmAdvancedPanel";
 import { SettingsRow } from "../src/views/settings/controls";
 
 afterEach(cleanup);
+
+const COPY_TERMS = {
+  en: { local: /track/i, github: /follow/i, reset: "demo" },
+  "zh-TW": { local: /追蹤/u, github: /GitHub 追蹤/u, reset: "範例" },
+  "zh-CN": { local: /追踪/u, github: /关注/u, reset: "示例" },
+  ja: { local: /追跡/u, github: /フォロー/u, reset: "デモ" },
+  ko: { local: /추적/u, github: /팔로우/u, reset: "데모" },
+};
 
 describe.each([...SUPPORTED_LOCALES])("microcopy in %s", (locale) => {
   const tr = createTranslator(locale);
@@ -35,6 +44,68 @@ describe.each([...SUPPORTED_LOCALES])("microcopy in %s", (locale) => {
     expect(refreshing).toContain("12");
     expect(refreshing).toContain("English");
     expect(refreshing).not.toMatch(/\{\w+\}/u);
+  });
+
+  it("uses the actual navigation, menu and action names in hints", () => {
+    const references = [
+      ["explore.triageDone.body", "nav.library"],
+      ["library.saved.emptyBody", "explore.keep"],
+      ["library.saved.emptyBody", "nav.explore"],
+      ["people.discover.emptyBody", "people.tab.following"],
+      ["people.taste.empty", "people.taste.refresh"],
+      ["explore.empty.onlyNewBody", "explore.onlyNew"],
+      ["library.list.emptyBody", "library.collection.menu"],
+    ] as const;
+    for (const [hint, label] of references) {
+      expect(tr(hint), hint).toContain(tr(label));
+    }
+    if (locale === "zh-TW" || locale === "zh-CN") {
+      expect(tr("library.skipped.emptyBody")).toContain(tr("drawer.skip"));
+    }
+  });
+
+  it("distinguishes local tracking from the GitHub Following source", () => {
+    const terms = COPY_TERMS[locale];
+    const localKeys = [
+      "explore.empty.noEventsBody",
+      "people.emptyFollowing",
+      "toast.tastemakerAdded",
+      "toast.discoveryNeedSeed",
+      "coldstart.followingDesc",
+      "coldstart.importPreviewSummary",
+      "coldstart.demoNotice",
+      "settings.github.importFollowingDesc",
+    ] as const;
+    for (const key of localKeys) {
+      expect(tr(key), key).toMatch(terms.local);
+      expect(tr(key), key).not.toMatch(terms.github);
+    }
+    expect(tr("coldstart.subtitle")).toMatch(terms.github);
+    expect(tr("coldstart.followingDesc")).toBe(tr("settings.github.importFollowingDesc"));
+    const preview = tr("coldstart.importPreviewSummary", { added: 3, skipped: 7 });
+    expect(preview).toContain("3");
+    expect(preview).toContain("7");
+  });
+
+  it("finds the real demo reset action by the localized demo term", () => {
+    const noop = () => {};
+    const { container } = render(
+      <section data-section="data">
+        <DataSection
+          tr={tr}
+          state={createDemoState()}
+          recoveryBackups={[]}
+          onExportRecoveryBackup={noop}
+          onDiscardRecoveryBackup={noop}
+          onImportJson={noop}
+          onResetDemo={noop}
+          onNotify={noop}
+        />
+      </section>,
+    );
+    const reset = screen.getByRole("button", { name: tr("settings.data.resetBtn") });
+    const matches = searchSettings(container, COPY_TERMS[locale].reset, () => "");
+    expect(matches.map((match) => match.element)).toContain(reset.closest("[data-setting]"));
   });
 
   it("finds the hidden protocol endpoint and exposes it through the named disclosure", () => {
