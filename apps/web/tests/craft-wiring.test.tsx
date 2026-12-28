@@ -181,12 +181,12 @@ describe("tray menu actions", () => {
 });
 
 describe("App wiring", () => {
-  it("sends the unread count without the made-up sync time of the demo", async () => {
+  it("sends the unread count and language without the made-up sync time of the demo", async () => {
     const demo = createDemoState();
     shell.state = { ...demo, newSignalRepos: Object.keys(demo.repos).slice(0, 3) };
     await openApp();
     // The rows can show before the effect that updates the tray has run.
-    await waitFor(() => expect(shell.tray).toHaveBeenLastCalledWith(3, undefined));
+    await waitFor(() => expect(shell.tray).toHaveBeenLastCalledWith(3, undefined, "zh-TW"));
   });
 
   it("gives the drawer every star event", async () => {
@@ -250,7 +250,9 @@ describe("App wiring", () => {
       },
       { timeout: 5_000 },
     );
-    expect(shell.tray).toHaveBeenLastCalledWith(1, expect.stringContaining("上次同步 "));
+    await waitFor(() =>
+      expect(shell.tray).toHaveBeenLastCalledWith(1, expect.stringContaining("上次同步 "), "zh-TW"),
+    );
   });
 });
 

@@ -14,7 +14,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = vi.hoisted(() => ({ state: null as unknown }));
 const invoke = vi.hoisted(() => vi.fn());
+const listen = vi.hoisted(() => vi.fn(async (_event: string, _handler: () => void) => () => {}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke, transformCallback: () => 0 }));
+vi.mock("@tauri-apps/api/event", () => ({ listen }));
 vi.mock("../src/adapters", () => ({
   createRuntimeAdapters: () => ({
     storage: {
@@ -108,10 +110,12 @@ const makeSource = (extra: Partial<Parameters<typeof evaluation.buildSignalEvent
 beforeEach(() => {
   localStorage.clear();
   invoke.mockReset().mockResolvedValue(true);
+  listen.mockClear();
 });
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
   delete document.documentElement.dataset.platform;
 });
@@ -320,6 +324,7 @@ describe("desktop notifications", () => {
     return null;
   }
   const sent = () => invoke.mock.calls.filter(([command]) => command === "desktop_notify_signals");
+  const macSubmissions = () => sent().filter(([, args]) => args.checkPermission !== true);
   const onDesktop = () => Object.assign(window, { __TAURI_INTERNALS__: {} });
   /** The start, then three more repositories that several curators starred. */
   const before = makeSource();
@@ -393,6 +398,146 @@ describe("desktop notifications", () => {
     await start(after);
     expect(current.alerts).toHaveLength(4);
     expect(sent()).toHaveLength(0);
+  });
+
+  function onMac(permission: string, submit: () => Promise<unknown> = async () => ({ status: "scheduled" })) {
+    onDesktop();
+    vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Macintosh", maxTouchPoints: 0 });
+    vi.spyOn(Date, "now").mockReturnValue(NOW.getTime());
+    invoke.mockImplementation(async (_command, args) =>
+      args.checkPermission ? { status: permission } : submit(),
+    );
+    return { setPermission: (status: string) => { permission = status; } };
+  }
+
+  const permissionChanged = () => act(() => {
+    const handler = listen.mock.calls.find(([event]) => event === "asterism:notification-permission-changed")?.[1];
+    expect(handler).toBeDefined();
+    handler?.();
+  });
+
+  it("notifies once for a newly discovered 30-hour-old release and keeps pre-opt-in releases quiet", async () => {
+    onMac("permission-granted");
+    const known = release("acme/known-release", { ...SECURITY_RELEASE, publishedAt: "2026-12-17T22:00:00Z" });
+    const discovered = release("acme/new-release", { ...SECURITY_RELEASE, publishedAt: "2026-12-18T18:00:00Z" });
+    const releaseSource = (items: ReleaseRadarItem[]) => makeSource({
+      starEvents: [],
+      myRepos: new Set(items.map(({ fullName }) => fullName)),
+      releaseRadar: { items, seen: {} },
+    });
+    const view = await start(releaseSource([known]));
+    expect(current.alerts).toHaveLength(1);
+    const [knownAlert] = current.alerts;
+    act(() => current.setNotifyDesktop(true));
+    await waitFor(() => expect(current.macNotificationStatus).toBe("permission-granted"));
+    expect(macSubmissions()).toHaveLength(0);
+    expect(storage.readSignalWatchlist().quietAlertKeys).toEqual([knownAlert.alertKey]);
+
+    view.rerender(<Probe source={releaseSource([known, discovered])} />);
+    await waitFor(() => expect(current.macNotificationStatus).toBe("scheduled"));
+    const discoveredAlert = current.alerts.find(({ repoFullName }) => repoFullName === discovered.fullName)!;
+    expect(storage.readSignalWatchlist().notifiedAlertKeys).toEqual([discoveredAlert.alertKey]);
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(macSubmissions()).toHaveLength(1);
+  });
+
+  it("keeps macOS alerts pending before consent, then schedules one bounded unread summary", async () => {
+    const system = onMac("permission-not-determined");
+    const view = await start();
+    act(() => current.setNotifyDesktop(true));
+    const extra = ["acme/already-read", ...Array.from({ length: 24 }, (_, i) => `acme/pending-${i}`)];
+    view.rerender(<Probe source={makeSource({
+      repos: { ...after.repos, ...Object.fromEntries(extra.map((name) => [name, makeRepo(name)])) },
+      starEvents: [
+        ...after.starEvents,
+        ...extra.flatMap((name) => ["ann", "bob"].map((login) => star(name, login, "2026-12-18T00:00:00Z"))),
+      ],
+    })} />);
+    await waitFor(() => {
+      expect(current.macNotificationStatus).toBe("permission-not-determined");
+      expect(current.alerts).toHaveLength(29);
+    });
+    const read = current.alerts.find(({ repoFullName }) => repoFullName === extra[0])!.alertKey;
+    act(() => current.acknowledge(read));
+    expect(storage.readSignalWatchlist().notifiedAlertKeys).toEqual([]);
+    expect(macSubmissions()).toHaveLength(0);
+
+    system.setPermission("permission-granted");
+    permissionChanged();
+    await waitFor(() => expect(storage.readSignalWatchlist().notifiedAlertKeys).toHaveLength(20));
+    expect(storage.readSignalWatchlist().notifiedAlertKeys).not.toContain(read);
+    expect(current.alerts).toHaveLength(28);
+    expect(macSubmissions()).toHaveLength(1);
+    expect(macSubmissions()[0][1].title).toBe("Signal watchlist: 20 new high priority alerts");
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(macSubmissions()).toHaveLength(1);
+  });
+
+  it.each(["permission-unavailable", "outcome-unknown"])(
+    "recovers from %s on a new scan without retrying on a repeat scan",
+    async (failure) => {
+      const submit = vi.fn()
+        .mockResolvedValueOnce({ status: failure })
+        .mockResolvedValue({ status: "scheduled" });
+      onMac("permission-granted", submit);
+      storage.writeSignalWatchlist({ ...storage.defaultSignalWatchlist(), notifyDesktop: true });
+      const view = await start();
+      await waitFor(() => expect(current.macNotificationStatus).toBe(failure));
+      const permissionChecks = () => sent().filter(([, args]) => args.checkPermission).length;
+      const previousChecks = permissionChecks();
+      await act(async () => view.rerender(<Probe source={{ ...before }} />));
+      expect(permissionChecks()).toBe(previousChecks);
+      expect(macSubmissions()).toHaveLength(1);
+
+      view.rerender(<Probe source={after} />);
+      await waitFor(() => expect(current.macNotificationStatus).toBe("scheduled"));
+      expect(permissionChecks()).toBe(previousChecks + 1);
+      expect(macSubmissions()).toHaveLength(2);
+      expect(storage.readSignalWatchlist().notifiedAlertKeys).toHaveLength(failure === "outcome-unknown" ? 3 : 4);
+      expect(storage.readSignalWatchlist().unconfirmedAlertKeys).toHaveLength(failure === "outcome-unknown" ? 1 : 0);
+    },
+  );
+
+  it("rechecks denial on focus and bounds retries of definitively refused macOS submissions", async () => {
+    const system = onMac("permission-denied", async () => ({ status: "permission-unavailable" }));
+    storage.writeSignalWatchlist({ ...storage.defaultSignalWatchlist(), notifyDesktop: true });
+    await start();
+    await waitFor(() => expect(current.macNotificationStatus).toBe("permission-denied"));
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(macSubmissions()).toHaveLength(0);
+
+    system.setPermission("permission-granted");
+    for (const expected of [1, 2]) {
+      await act(async () => window.dispatchEvent(new Event("focus")));
+      await waitFor(() => {
+        expect(macSubmissions()).toHaveLength(expected);
+        expect(current.macNotificationStatus).toBe("permission-unavailable");
+      });
+    }
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(macSubmissions()).toHaveLength(2);
+    expect(storage.readSignalWatchlist()).toMatchObject({ notifiedAlertKeys: [], unconfirmedAlertKeys: [] });
+  });
+
+  it("deduplicates an in-flight or unknown macOS submission across refreshes and remounts", async () => {
+    let complete: (result: unknown) => void = () => {};
+    const result = new Promise((resolve) => { complete = resolve; });
+    onMac("permission-granted", () => result);
+    storage.writeSignalWatchlist({ ...storage.defaultSignalWatchlist(), notifyDesktop: true });
+    const view = await start();
+    await waitFor(() => expect(macSubmissions()).toHaveLength(1));
+    expect(storage.readSignalWatchlist().notifiedAlertKeys).toEqual([]);
+    expect(storage.readSignalWatchlist().unconfirmedAlertKeys).toHaveLength(1);
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    view.rerender(<Probe source={{ ...before }} />);
+    expect(macSubmissions()).toHaveLength(1);
+    await act(async () => complete({ status: "outcome-unknown" }));
+    view.unmount();
+    await start();
+    await waitFor(() => expect(current.macNotificationStatus).toBe("permission-granted"));
+    expect(macSubmissions()).toHaveLength(1);
+    expect(storage.readSignalWatchlist().notifiedAlertKeys).toEqual([]);
+    expect(storage.readSignalWatchlist().unconfirmedAlertKeys).toHaveLength(1);
   });
 });
 
@@ -497,5 +642,22 @@ describe("the watchlist in the app", () => {
     expect(saved().notifyDesktop).toBe(true);
     fireEvent.click(box);
     expect(saved().notifyDesktop).toBe(false);
+  });
+
+  it("links the macOS authorization guidance to the watchlist switch", async () => {
+    Object.assign(window, { __TAURI_INTERNALS__: {} });
+    vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Macintosh", maxTouchPoints: 0 });
+    invoke.mockResolvedValue({ status: "permission-denied" });
+    const dialog = await openDialog();
+    const box = within(dialog).getByTestId("signal-watchlist-notify");
+    const description = () => document.getElementById(box.getAttribute("aria-describedby")!)?.textContent;
+    expect(description()).toContain("Manage notification permission");
+    fireEvent.click(box);
+    await waitFor(() => expect(description()).toContain("System Settings → Notifications"));
+    expect(invoke.mock.calls.filter(([cmd]) => cmd === "desktop_notify_signals")).toEqual([
+      ["desktop_notify_signals", { title: "", body: "", checkPermission: true }],
+    ]);
+    fireEvent.click(box);
+    expect(description()).toContain("Manage notification permission");
   });
 });
