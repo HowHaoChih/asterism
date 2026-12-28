@@ -57,12 +57,14 @@ export function SettingsFinder({
   sections,
   rootRef,
   onChoose,
+  restoringFocus,
 }: {
   locale: SupportedLocale;
   sections: readonly SettingsNavItem[];
   /** The sections that are searched. */
   rootRef: RefObject<HTMLElement | null>;
   onChoose?: (match: SettingMatch) => void;
+  restoringFocus?: RefObject<boolean>;
 }) {
   const copy = SETTINGS_FINDER_COPY[locale] ?? SETTINGS_FINDER_COPY.en;
   const [query, setQuery] = useState("");
@@ -180,7 +182,13 @@ export function SettingsFinder({
         data-testid="settings-finder-input"
         className="field-input h-8 py-0 pl-8 pr-8 text-[13px]"
         onChange={(event) => search(event.target.value)}
-        onFocus={() => search(query)}
+        onFocus={() => {
+          if (!restoringFocus?.current) search(query);
+        }}
+        onClick={() => {
+          // The phone's Back action may have already focused this field.
+          if (onChoose && !open) search(query);
+        }}
         onBlur={() => setOpen(false)}
         onKeyDown={onKeyDown}
       />
