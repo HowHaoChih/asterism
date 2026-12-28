@@ -22,6 +22,7 @@ export interface GistOnboardingStrings {
   appeared: string;
   unsureTitle: string;
   unsureHint: string;
+  unsureLocked: string;
   searchAgain: string;
   unsureNone: string;
   checkGithub: string;
@@ -60,6 +61,7 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
     appeared: "剛剛找到既有的同步 Gist，因此沒有另外建立。",
     unsureTitle: "還不確定 Gist 是否已建立",
     unsureHint: "GitHub 沒有回覆明確的建立結果。請先重新尋找，確認後再決定。",
+    unsureLocked: "上次建立沒有得到明確結果，之後又重新載入或重新登入過。為了避免重複，這台裝置不會再建立新的 Gist。請重新尋找；如果 GitHub 上沒有，可以在另一台裝置建立後再回來尋找。",
     searchAgain: "重新尋找",
     unsureNone: "剛才重新尋找仍沒有找到，但上次的 Gist 可能稍後才會出現。再建立一次可能會有兩份。",
     checkGithub: "到 GitHub 查看我的 Gist",
@@ -104,6 +106,7 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
     appeared: "刚刚找到已有的同步 Gist，因此没有另外创建。",
     unsureTitle: "还不确定 Gist 是否已创建",
     unsureHint: "GitHub 没有返回明确的创建结果。请先重新查找，确认后再决定。",
+    unsureLocked: "上次创建没有得到明确结果，之后又重新加载或重新登录过。为了避免重复，这台设备不会再创建新的 Gist。请重新查找；如果 GitHub 上没有，可以在另一台设备创建后再回来查找。",
     searchAgain: "重新查找",
     unsureNone: "刚才重新查找仍没有找到，但上次的 Gist 可能稍后才会出现。再创建一次可能会有两份。",
     checkGithub: "到 GitHub 查看我的 Gist",
@@ -149,6 +152,7 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
     appeared: "A sync Gist was found just now, so no second one was created.",
     unsureTitle: "The Gist may or may not exist",
     unsureHint: "GitHub did not give a clear answer to the creation. Search again first, then decide.",
+    unsureLocked: "The last creation got no clear answer, and the app was reloaded or signed in again since. To avoid a second Gist, this device does not create another one. Search again. If GitHub has none, create it on another device and search here afterwards.",
     searchAgain: "Search again",
     unsureNone: "The search found nothing just now, but the Gist of the last try may appear later. Creating again could leave you with two.",
     checkGithub: "See my Gists on GitHub",
@@ -196,6 +200,7 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
     appeared: "既存の同期用 Gist が見つかったため、新しく作成しませんでした。",
     unsureTitle: "Gist が作成されたか確認できません",
     unsureHint: "GitHub から作成結果の明確な応答がありませんでした。先に探し直してから決めてください。",
+    unsureLocked: "前回の作成結果が確認できないまま、再読み込みまたは再ログインが行われました。重複を避けるため、この端末では新しい Gist を作成しません。もう一度探してください。GitHub にない場合は、別の端末で作成してからここで探してください。",
     searchAgain: "もう一度探す",
     unsureNone: "探し直しても見つかりませんでしたが、前回の Gist が後から現れることがあります。もう一度作成すると 2 つになる可能性があります。",
     checkGithub: "GitHub で自分の Gist を確認",
@@ -243,6 +248,7 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
     appeared: "방금 기존 동기화용 Gist를 찾아 새로 만들지 않았습니다.",
     unsureTitle: "Gist가 만들어졌는지 확실하지 않습니다",
     unsureHint: "GitHub에서 만들기 결과를 명확히 알려 주지 않았습니다. 먼저 다시 찾은 뒤 결정하세요.",
+    unsureLocked: "지난번 만들기 결과를 확인하지 못한 채 새로고침하거나 다시 로그인했습니다. 중복을 막기 위해 이 기기에서는 새 Gist를 만들지 않습니다. 다시 찾아보세요. GitHub에 없으면 다른 기기에서 만든 뒤 여기서 찾으세요.",
     searchAgain: "다시 찾기",
     unsureNone: "다시 찾아도 없었지만 지난번 Gist가 나중에 나타날 수 있습니다. 다시 만들면 두 개가 될 수 있습니다.",
     checkGithub: "GitHub에서 내 Gist 보기",

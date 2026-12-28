@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { ArrowsLeftRight } from "@phosphor-icons/react";
 import type { AppConfig, AsterismState, SupportedLocale } from "@asterism/core";
 import { AppErrorBoundary } from "../../components/AppErrorBoundary";
@@ -91,6 +91,8 @@ export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
   const copy = GIST_STUDIO_SECTION_COPY[locale];
   const [open, setOpen] = useState<false | "compare" | "history">(false);
   const [previewId, setPreviewId] = useState<string>();
+  /** Linked when the sign-in expired. Compared again only if the next account lists it. */
+  const interrupted = useRef<string>(undefined);
   const close = () => {
     setOpen(false);
     setPreviewId(undefined);
@@ -99,7 +101,8 @@ export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
   useEffect(
     () =>
       registerGistStudioOpener((id) => {
-        setPreviewId(id);
+        setPreviewId(id ?? interrupted.current);
+        interrupted.current = undefined;
         setOpen("compare");
       }),
     [],
@@ -119,6 +122,7 @@ export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
     });
   };
   const signIn = () => {
+    interrupted.current = state.config.gistSync?.gistId;
     openGithub();
     signInForGist();
   };

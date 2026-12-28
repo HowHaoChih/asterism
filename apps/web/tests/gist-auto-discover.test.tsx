@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 /** Finding the sync gists of an account, and what the reader sees for each result. */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { SetStateAction } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GIST_SYNC_FILENAME, type AsterismState, type HttpResponse } from "@asterism/core";
 import { registerGistSignIn, registerGistStudioOpener } from "../src/components/gistOnboarding";
 import { GIST_ONBOARDING_STRINGS } from "../src/components/gistOnboardingStrings";
-import { findSyncGists } from "../src/components/gistSearch";
+import { searchSyncGists } from "../src/components/gistSearch";
 import { createTranslator } from "../src/i18n";
-import { registerGistStudio } from "../src/store/gistStudioAccess";
+import { discoverSyncGists, registerGistStudio } from "../src/store/gistStudioAccess";
 import { GistNextStep } from "../src/views/settings/GistNextStep";
 
 const s = GIST_ONBOARDING_STRINGS.en;
@@ -16,6 +17,7 @@ const row = (id: string, day = 1, file = GIST_SYNC_FILENAME) => ({
   updated_at: `2026-02-0${day}T00:00:00Z`, files: { [file]: { filename: file } },
 });
 type Answer = (url: string, headers: Record<string, string>) => HttpResponse | Promise<HttpResponse>;
+const NEXT = { Link: '<https://external.invalid/continue>; rel="next"' };
 const reply = (status: number, body: unknown, headers: Record<string, string> = {}): HttpResponse =>
   ({ status, headers, text: JSON.stringify(body) });
 
@@ -28,19 +30,22 @@ afterEach(() => {
 function signedIn(answer: Answer, token = "gho_first", generation = () => 0) {
   const request = vi.fn(async (req: { url: string; headers?: Record<string, string> }) =>
     answer(req.url, req.headers ?? {}));
-  const setState = vi.fn();
+  let state = { config: {} } as AsterismState;
+  const setState = vi.fn((update: SetStateAction<AsterismState>) => {
+    state = typeof update === "function" ? update(state) : update;
+  });
   undo.push(registerGistStudio({
-    http: { request }, token, hasAuth: true, getState: () => ({ config: {} }) as AsterismState,
+    http: { request }, token, hasAuth: true, getState: () => state,
     setState, getGeneration: generation, runExclusive: async (_direction, task) => task(0),
   }));
   return { request, setState };
 }
 
-describe("findSyncGists", () => {
+describe("searchSyncGists", () => {
   it("lists every page, newest first, and links nothing", async () => {
     const others = Array.from({ length: 100 }, (_, i) => row(`n${i}`, 1, "notes.md"));
-    const { request, setState } = signedIn((url) => reply(200, url.includes("page=2") ? [row("old"), row("new", 3)] : others));
-    const result = await findSyncGists();
+    const { request, setState } = signedIn((url) => url.includes("page=2") ? reply(200, [row("old"), row("new", 3)]) : reply(200, others, NEXT));
+    const result = await searchSyncGists();
     expect(result.ok && result.gists.map((gist) => gist.id)).toEqual(["new", "old"]);
     expect(request.mock.calls.map(([req]) => req.url)).toEqual([
       "https://api.github.com/gists?per_page=100",
@@ -57,28 +62,28 @@ describe("findSyncGists", () => {
     [502, {}, "gist_sync.network_error"],
   ])("reports HTTP %i %j as a failure, never as an empty account", async (status, headers, code) => {
     signedIn(() => reply(status, {}, headers as Record<string, string>));
-    expect(await findSyncGists()).toEqual({ ok: false, code });
+    expect(await searchSyncGists()).toEqual({ ok: false, code });
   });
 
   it("does not take a half-read list for an answer", async () => {
     const full = Array.from({ length: 100 }, (_, i) => row(`n${i}`, 1, "notes.md"));
     signedIn((url) => {
       if (url.includes("page=2")) throw new Error("offline");
-      return reply(200, full);
+      return reply(200, full, NEXT);
     });
-    expect(await findSyncGists()).toEqual({ ok: false, code: "gist_sync.network_error" });
+    expect(await searchSyncGists()).toEqual({ ok: false, code: "gist_sync.network_error" });
   });
 
   it("tells a sign-in without the gist scope from an account without gists", async () => {
     signedIn(() => reply(200, [], { "X-OAuth-Scopes": "read:user" }));
-    expect(await findSyncGists()).toEqual({ ok: false, code: "gist_sync.missing_scope" });
+    expect(await searchSyncGists()).toEqual({ ok: false, code: "gist_sync.missing_scope" });
     signedIn(() => reply(200, [], { "X-OAuth-Scopes": "gist, read:user" }));
-    expect(await findSyncGists()).toEqual({ ok: true, gists: [] });
+    expect(await searchSyncGists()).toMatchObject({ ok: true, gists: [] });
   });
 
   it("leaves the token to the bridge when the app has none", async () => {
     const { request } = signedIn(() => reply(200, [row("one")]), "");
-    expect(await findSyncGists()).toMatchObject({ ok: true });
+    expect(await searchSyncGists()).toMatchObject({ ok: true });
     expect(Object.keys(request.mock.calls[0][0].headers ?? {}).map((name) => name.toLowerCase()))
       .not.toContain("authorization");
   });
@@ -86,7 +91,7 @@ describe("findSyncGists", () => {
   it.each(["answer", "failure"])("drops a late %s after the account changed", async (kind) => {
     let release = (_: HttpResponse) => {};
     signedIn(() => new Promise((resolve) => (release = resolve)));
-    const late = findSyncGists();
+    const late = searchSyncGists();
     await vi.waitFor(() => expect(release.length).toBe(1));
     signedIn(() => reply(200, []), "gho_second");
     release(kind === "answer" ? reply(200, [row("theirs")]) : reply(401, {}));
@@ -99,7 +104,7 @@ describe("findSyncGists", () => {
       generation += 1;
       return reply(200, [row("one")]);
     }, "gho_first", () => generation);
-    expect(await findSyncGists()).toEqual({ ok: false, code: "gist_sync.superseded" });
+    expect(await searchSyncGists()).toEqual({ ok: false, code: "gist_sync.superseded" });
   });
 });
 
@@ -130,17 +135,29 @@ describe("the step after signing in", () => {
     await waitFor(async () => expect((await action()).textContent).toBe("Choose a sync Gist"));
   });
 
-  it("does not open what the account before had", async () => {
+  it("takes the candidates of the account before off the screen, and opens only its own", async () => {
     signedIn(() => reply(200, [row("theirs")]));
     const open = vi.fn();
     undo.push(registerGistStudioOpener(open));
     show();
-    const button = await action();
-    signedIn(() => reply(200, [row("mine")]), "gho_second");
-    fireEvent.click(button);
+    expect((await action()).textContent).toBe(s.preview);
+    act(() => void signedIn(() => reply(200, [row("mine")]), "gho_second"));
+    expect((await action()).textContent).toBe(s.retry);
+    fireEvent.click(await action());
+    await waitFor(async () => expect((await action()).textContent).toBe(s.preview));
     expect(open).not.toHaveBeenCalled();
-    await waitFor(async () => fireEvent.click(await action()));
+    fireEvent.click(await action());
     expect(open).toHaveBeenCalledExactlyOnceWith("mine");
+  });
+
+  it("takes the candidates off the screen when another search of the account is refused", async () => {
+    let answer = reply(200, [row("one"), row("two")]);
+    signedIn(() => answer);
+    show();
+    expect((await action()).textContent).toBe("Choose a sync Gist");
+    answer = reply(401, {});
+    await act(async () => { await discoverSyncGists().catch(() => {}); });
+    expect((await action()).textContent).toBe(s.retry);
   });
 
   it("offers to sign in again after a 401", async () => {

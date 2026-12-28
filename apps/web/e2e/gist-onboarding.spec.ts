@@ -363,6 +363,86 @@ test.describe("phone", () => {
     expect(JSON.parse(github.uploads[0]).public).toBe(false);
   });
 
+  test("a reload keeps the doubt about a creation, and nothing is created again", async ({ page }) => {
+    const github = account();
+    await openSettings(page, github, { token: "gho_reader" });
+    await openSync(page);
+    await view(page, "none");
+    github.loseCreateAnswer = true;
+    await sync(page, "create").tap();
+    await view(page, "unsure");
+    const created = github.gists;
+    github.gists = [];
+    const reopen = async () => {
+      await page.reload();
+      await page.getByTestId("nav-settings-mobile").tap();
+      await page.getByTestId("settings-mobile-gist").tap();
+      await openSync(page);
+    };
+    await reopen();
+    await view(page, "unsure");
+    await expect(sync(page, "state")).toContainText("這台裝置不會再建立新的 Gist");
+    await expect(sync(page, "create")).toHaveCount(0);
+    await expect(sync(page, "create-anyway")).toHaveCount(0);
+    await expectLayout(page, "after a reload");
+    await sync(page, "retry").tap();
+    await view(page, "unsure");
+    await expect(sync(page, "create")).toHaveCount(0);
+
+    // GitHub lists it by now.
+    github.gists = created;
+    await reopen();
+    await view(page, "one");
+    await expect(sync(page, "candidate")).toContainText(CREATED);
+    await sync(page, "preview-gist").tap();
+    await expect(sync(page, "preview")).toBeVisible();
+    await expect(linkedId(page)).toHaveCount(0);
+    expect(github.calls.filter((call) => !call.startsWith("GET "))).toEqual(["POST /gists"]);
+  });
+
+  test("creates again only after a complete empty search and another yes", async ({ page }) => {
+    const github = account();
+    await openSettings(page, github, { token: "gho_reader" });
+    await openSync(page);
+    github.loseCreateAnswer = true;
+    await sync(page, "create").tap();
+    await view(page, "unsure");
+    github.gists = [];
+    github.loseCreateAnswer = false;
+    const posts = () => github.calls.filter((call) => call === "POST /gists").length;
+    github.refuse = () => "offline";
+    await sync(page, "retry").tap();
+    await view(page, "failed");
+    await expect(sync(page, "create")).toHaveCount(0);
+    github.refuse = null;
+    await sync(page, "retry").tap();
+    await expect(sync(page, "unsure")).toBeVisible();
+    await expect(sync(page, "create")).toHaveCount(0);
+    expect(posts()).toBe(1);
+    await sync(page, "create-anyway").tap();
+    expect(posts()).toBe(1);
+    await sync(page, "create").tap();
+    await expect(sync(page, "done")).toBeVisible();
+    expect(posts()).toBe(2);
+  });
+
+  test("finds a gist on the second page, and a failed second page is no answer", async ({ page }) => {
+    const others = Array.from({ length: 100 }, (_, i) => gist(String(i).padStart(32, "0"), { sync: false }));
+    const github = account(...others, gist(ONE));
+    let calls = 0;
+    github.refuse = ({ url }) => (url.includes("page=2") && (calls += 1) === 1 ? "offline" : null);
+    await openSettings(page, github, { token: "gho_reader" });
+    await openSync(page);
+    await view(page, "failed");
+    await expect(sync(page, "create")).toHaveCount(0);
+    await sync(page, "retry").tap();
+    await view(page, "one");
+    await expect(sync(page, "candidate")).toContainText(ONE);
+    expect(github.pages).toEqual([1, 1, 2]);
+    expect(github.calls).toHaveLength(4);
+    expect(github.uploads).toEqual([]);
+  });
+
   test("another account neither reads nor writes the gist of the first", async ({ page }) => {
     const github = account(gist(ONE), gist(TWO, { owner: "other" }));
     github.accounts.gho_other = "other";
@@ -405,30 +485,47 @@ test.describe("phone", () => {
   });
 });
 
-for (const locale of ["zh-CN", "en", "ja", "ko"]) {
-  test.describe(`390px ${locale}`, () => {
-    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale });
-    test("the first steps fit", async ({ page }) => {
-      const github = account();
-      const state = stateWith();
-      state.config.uiLanguage = locale;
-      await openSettings(page, github, { token: "gho_reader", locale, state });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
-      github.refuse = () => ({ status: 401, headers: {}, text: "{}" });
-      await openSync(page);
-      await view(page, "failed");
-      await expectLayout(page, `${locale} expired`);
-      await expect(sync(page, "dialog")).not.toContainText(/token|トークン|토큰/i);
-      github.refuse = null;
-      await sync(page, "close").click();
-      await openSync(page);
-      await view(page, "none");
-      await sync(page, "advanced").locator("summary").click();
-      await expectLayout(page, `${locale} none`);
-      github.gists = [gist(ONE), gist(TWO)];
-      await sync(page, "create").click();
-      await view(page, "many");
-      await expectLayout(page, `${locale} many`);
-    });
-  });
+for (const { name, viewport } of DEVICES.filter(({ touch }) => touch)) {
+  for (const theme of ["light", "dark"]) {
+    for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
+      test.describe(`${name} ${theme} ${locale}`, () => {
+        test.use({ viewport, hasTouch: true, isMobile: true, locale });
+        test("the first steps fit", async ({ page }, testInfo) => {
+          const github = account();
+          const state = stateWith();
+          state.config.uiLanguage = locale;
+          await openSettings(page, github, { token: "gho_reader", locale, state, theme });
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+          const shot = async (step: string) => {
+            await expectLayout(page, `${locale} ${step}`);
+            await page.screenshot({ path: testInfo.outputPath(`${step}.png`) });
+          };
+          github.refuse = () => ({ status: 401, headers: {}, text: "{}" });
+          await openSync(page);
+          await view(page, "failed");
+          await shot("expired");
+          await expect(sync(page, "dialog")).not.toContainText(/token|トークン|토큰/i);
+          github.refuse = null;
+          await sync(page, "close").click();
+          await openSync(page);
+          await view(page, "none");
+          await sync(page, "advanced").locator("summary").click();
+          await shot("none");
+          github.gists = [gist(ONE), gist(TWO)];
+          await sync(page, "create").click();
+          await view(page, "many");
+          await shot("many");
+          // What a creation without an answer leaves behind after a reload.
+          github.gists = [];
+          await sync(page, "close").click();
+          await page.evaluate(() => localStorage.setItem("asterism:gist-create-pending", "unknown:earlier"));
+          await openSync(page);
+          await view(page, "unsure");
+          await expect(sync(page, "create")).toHaveCount(0);
+          await shot("locked");
+          expect(github.calls.every((call) => call === "GET /gists")).toBe(true);
+        });
+      });
+    }
+  }
 }

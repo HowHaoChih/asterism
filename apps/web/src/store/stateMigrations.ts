@@ -272,6 +272,7 @@ function normalizeGistSync(value: unknown): GistSyncConfig | undefined {
     out.lastDirection = value.lastDirection;
   }
   if (typeof value.writeVerified === "boolean" && out.gistId) out.writeVerified = value.writeVerified;
+  if (value.reviewRequired === true && out.gistId) out.reviewRequired = true;
   if (out.gistId && lastSyncedAt && isGistSyncETag(value.etag)) out.etag = value.etag;
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -421,7 +422,7 @@ function normalizeConfig(value: unknown): StarSyncConfig {
     syncFollowToGithub: asBoolean(raw.syncFollowToGithub, true),
     syncListsToGithub: asBoolean(raw.syncListsToGithub, false),
     // The old switch only backed up after star sync and did not include local companions.
-    autoGistSync: gistSync?.writeVerified === true && asBoolean(raw.autoGistSync, false),
+    autoGistSync: gistSync?.writeVerified === true && !gistSync.reviewRequired && asBoolean(raw.autoGistSync, false),
     ...(gistSync ? { gistSync } : {}),
     ...(desktopGlobalShortcut !== undefined ? { desktopGlobalShortcut } : {}),
   };

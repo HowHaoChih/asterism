@@ -51,8 +51,9 @@ import {
   type LocalLists,
 } from "./gistCompanions";
 import { applyConflictChoices } from "./gistConflicts";
-import { getGistStudioAccess, type GistStudioAccess } from "./gistStudioAccess";
-import { clearGistPendingQueue, clearGistSyncJournal, recordGistSyncEvent } from "./gistSyncJournal";
+import { createPrivateGist } from "./gistCreateRecovery";
+import { captureGistWriteAuthorization, getGistAuthorizationRevision, getGistStudioAccess, type GistDiscoveryResult, type GistStudioAccess } from "./gistStudioAccess";
+import { clearGistSyncJournal, recordGistSyncEvent } from "./gistSyncJournal";
 import { hasVerifiedGistWrite, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
 import {
   forgetOtherGist,
@@ -63,6 +64,8 @@ import {
   rowVersion,
   wasSeen,
   withGistSyncMeta,
+  withoutGist,
+  removeLegacyGistPushes,
 } from "./gistSyncMeta";
 import { applyGistPull, buildGistPushPayload, buildLocalGistPayload, recordGistSync } from "./starManager";
 import type { GistSyncActionErrorCode } from "./useStarManager";
@@ -453,9 +456,10 @@ export async function syncGistAutomatically(
   const { gistId, trigger } = request;
   const changes = { device: 0, gist: 0 };
   const result = await run<GistAutoResult>("pull", async (access, isStale) => {
+    const authorization = captureGistWriteAuthorization(access, () => !isStale());
     const current = () => {
       const { gistSync, autoGistSync } = access.getState().config;
-      return !isStale() && request.isCurrent() && gistSync?.gistId === gistId &&
+      return authorization.isCurrent() && request.isCurrent() && gistSync?.gistId === gistId &&
         autoGistSync === true && hasVerifiedGistWrite(gistSync) && getGistStudioAccess() === access;
     };
     if (!current()) return fail("gist_sync.superseded");
@@ -464,6 +468,7 @@ export async function syncGistAutomatically(
     const previous = request.cache?.payload;
     const validator = request.cache ? request.cache.etag : access.getState().config.gistSync?.etag;
     let pulled = await read(validator);
+    if (authorization.revokeIfRefused(pulled.error)) return readError(pulled.error);
     if (!current()) return fail("gist_sync.superseded");
     if (!pulled.ok) return readError(pulled.error);
     let push = request.push && request.canPush();
@@ -476,6 +481,7 @@ export async function syncGistAutomatically(
       // A cold start retains the validator with the saved state. A pending edit also needs
       // the full remote payload to plan a merge and upload.
       pulled = await read();
+      if (authorization.revokeIfRefused(pulled.error)) return readError(pulled.error);
       if (!current()) return fail("gist_sync.superseded");
       if (!pulled.ok) return readError(pulled.error);
       push = request.canPush();
@@ -497,6 +503,7 @@ export async function syncGistAutomatically(
       // The Gist PATCH endpoint doesn't offer a compare-and-swap. Check again as close to the
       // write as possible, including visibility, and refuse a version we didn't plan against.
       const verified = await read(cache.etag);
+      if (authorization.revokeIfRefused(verified.error)) return readError(verified.error);
       if (!current()) return fail("gist_sync.superseded");
       if (!verified.ok) return readError(verified.error);
       if (!verified.notModified && JSON.stringify(verified.payload) !== JSON.stringify(remote)) {
@@ -535,12 +542,14 @@ export async function syncGistAutomatically(
       request.onApply(plan.after);
       changes.device = total(summarizeGistSyncEffect(plan.local, plan.after));
       if (!stored) return { ok: false, code: "storage" };
-      access.setState((prev) => recordGistSync(settle(prev, remote, plan.lists), gistId, "pull", now, cache.etag));
+      access.setState((prev) => current() && prev.config.gistSync?.gistId === gistId
+        ? recordGistSync(settle(prev, remote, plan.lists), gistId, "pull", now, cache.etag) : prev);
     }
 
     if (!upload || !current()) return done(false, push && !upload);
     request.onSync();
     const pushed = await pushToPrivateGist(access.http, upload, { gistId, token: access.token, knownPrivate: true });
+    if (authorization.revokeIfRefused(pushed.error)) return readError(pushed.error);
     if (!current()) return fail("gist_sync.superseded");
     if (!pushed.ok) {
       return pushed.error?.code === GIST_SYNC_ERROR_CODES.notFound
@@ -553,7 +562,8 @@ export async function syncGistAutomatically(
       return { ok: false, code: "concurrent_write" };
     }
     changes.gist = total(summarizeGistSyncEffect(remote, upload));
-    access.setState((prev) => recordGistSync(settle(prev, upload, plan.lists), gistId, "push", now));
+    access.setState((prev) => current() && prev.config.gistSync?.gistId === gistId
+      ? recordGistSync(settle(prev, upload, plan.lists), gistId, "push", now) : prev);
     // The GET validator described the representation before the write.
     return done(true, true, { payload: upload });
   });
@@ -615,6 +625,24 @@ function sideOf(access: GistStudioAccess, gistId: string, preferences?: GistPref
   };
 }
 
+const previewSessions = new WeakMap<GistStudioPreview, {
+  signal: AbortSignal; link?: string; linkGeneration?: number; dataGeneration: number; authorization: number;
+}>();
+
+function buildSessionPreview(
+  access: GistStudioAccess, side: LocalSide, payload: GistSyncPayload, gistId: string,
+): GistStudioPreview {
+  const preview = buildPreview(side, payload, gistId, linkedId(access) === gistId);
+  if (access.credentialSignal) previewSessions.set(preview, {
+    signal: access.credentialSignal,
+    link: linkedId(access),
+    linkGeneration: access.getLinkGeneration?.(),
+    dataGeneration: access.getGeneration(),
+    authorization: getGistAuthorizationRevision(),
+  });
+  return preview;
+}
+
 const linkedId = (access: GistStudioAccess) => access.getState().config.gistSync?.gistId;
 
 /** Runs a task with the store and the lock; any surprise becomes a failure value. */
@@ -626,9 +654,12 @@ async function run<T>(
   if (!access) return fail("unknown");
   if (!access.hasAuth) return fail(GIST_SYNC_ERROR_CODES.unauthorized);
   try {
-    const result = await access.runExclusive(direction, (generation) =>
-      task(access, () => access.getGeneration() !== generation),
-    );
+    const result = await access.runExclusive(direction, (generation) => {
+      const authorization = getGistAuthorizationRevision();
+      const stale = () => Boolean(access.credentialSignal?.aborted) || access.getGeneration() !== generation ||
+        getGistAuthorizationRevision() !== authorization || getGistStudioAccess() !== access;
+      return task(access, stale);
+    });
     // The lock answers in the store's own shape, whose message is not for the reader.
     return result;
   } catch {
@@ -645,13 +676,19 @@ export function previewGist(
   preferences?: GistPreferenceAccess,
 ): Promise<GistStudioPreview | GistStudioFailure> {
   return run("pull", async (access, isStale) => {
-    const id = gistId ?? linkedId(access);
+    const original = linkedId(access);
+    const generation = access.getLinkGeneration?.();
+    const id = gistId ?? original;
     if (!id) return fail("gist_sync.not_configured");
     if (!GIST_ID_RE.test(id)) return fail("gist_sync.invalid_gist_id");
+    const authorization = captureGistWriteAuthorization(access, () => !isStale());
     const pulled = await pullFromPrivateGist(access.http, { gistId: id, token: access.token });
+    if (authorization.revokeIfRefused(pulled.error)) return readError(pulled.error);
+    if (isStale() || linkedId(access) !== original || access.getLinkGeneration?.() !== generation) {
+      return fail("gist_sync.superseded");
+    }
     if (!pulled.ok || !pulled.payload) return readError(pulled.error);
-    if (isStale()) return fail("gist_sync.superseded");
-    return buildPreview(sideOf(access, id, preferences), pulled.payload, id, linkedId(access) === id);
+    return buildSessionPreview(access, sideOf(access, id, preferences), pulled.payload, id);
   });
 }
 
@@ -672,16 +709,20 @@ export function createGist(preferences?: GistPreferenceAccess): Promise<GistStud
     const now = new Date().toISOString();
     const side = sideOf(access, "", preferences);
     const upload = localPayload(side, now);
-    const pushed = await pushToPrivateGist(access.http, upload, { token: access.token });
+    const linkGeneration = access.getLinkGeneration?.();
+    const current = () => !isStale() && !linkedId(access) && access.getLinkGeneration?.() === linkGeneration;
+    const authorization = captureGistWriteAuthorization(access, current);
+    const pushed = await createPrivateGist(access.http, upload, access.token, access.credentialSignal, current);
+    if (authorization.revokeIfRefused(pushed.error)) return fail(pushed.error?.code ?? GIST_SYNC_ERROR_CODES.invalidPayload);
+    if (!current()) return fail("gist_sync.superseded");
     if (!pushed.ok || !pushed.gistId) {
-      const failure = readError(pushed.error);
+      const failure = fail(pushed.error?.code ?? GIST_SYNC_ERROR_CODES.invalidPayload);
       // GitHub answers 404, not 403, when a classic token without the scope creates a gist.
       return failure.code === GIST_SYNC_ERROR_CODES.notFound ? fail(GIST_SYNC_ERROR_CODES.missingScope) : failure;
     }
-    if (isStale()) return fail("gist_sync.superseded");
     const { gistId, url } = pushed;
     const lists = fitMergedLists(side.lists, upload, upload);
-    access.setState((prev) =>
+    access.setState((prev) => prev.config.gistSync?.gistId || isStale() ? prev :
       recordGistSync(settle(forgetOtherGist(prev, gistId), upload, lists), gistId, "push", now),
     );
     return {
@@ -704,6 +745,8 @@ export interface GistSyncRequest {
   acknowledged: boolean;
   /** For a merge: the side to take per conflict. A missing one keeps both. */
   choices?: Record<string, GistConflictChoice>;
+  /** The search a gist that is not linked yet was picked from. It has the last word on linking it. */
+  found?: GistDiscoveryResult;
 }
 
 /** The gist or this device changed since the comparison; nothing was done. */
@@ -717,16 +760,30 @@ const riskKey = ({ section, key }: GistSyncLostNote) => `${section}\n${key}`;
 
 /** Carries out the choice made for a comparison, and links the gist. */
 export function syncGist(
-  { preview, mode, acknowledged, choices = {} }: GistSyncRequest,
+  { preview, mode, acknowledged, choices = {}, found }: GistSyncRequest,
   preferences?: GistPreferenceAccess,
 ): Promise<GistStudioDone | GistStudioFailure | GistStudioOutdated> {
   const { gistId } = preview;
   const result = run<GistStudioDone | GistStudioOutdated>(mode === "pull" ? "pull" : "push", async (access, isStale) => {
+    const previewSession = previewSessions.get(preview);
+    const original = linkedId(access);
+    const generation = access.getLinkGeneration?.();
+    if (previewSession && (previewSession.signal.aborted || previewSession.link !== original ||
+      previewSession.linkGeneration !== generation || previewSession.dataGeneration !== access.getGeneration() ||
+      previewSession.authorization !== getGistAuthorizationRevision())) {
+      return fail("gist_sync.superseded");
+    }
+    const choice = original === undefined ? found : undefined;
+    if (choice && !choice.isCurrent()) return fail("gist_sync.superseded");
     // Linked to another gist in the meantime.
     if ((linkedId(access) ?? gistId) !== gistId) return fail("gist_sync.superseded");
+    const authorization = captureGistWriteAuthorization(access, () => !isStale());
     const pulled = await pullFromPrivateGist(access.http, { gistId, token: access.token });
+    if (authorization.revokeIfRefused(pulled.error)) return readError(pulled.error);
+    if (isStale() || linkedId(access) !== original || access.getLinkGeneration?.() !== generation) {
+      return fail("gist_sync.superseded");
+    }
     if (!pulled.ok || !pulled.payload) return readError(pulled.error);
-    if (isStale()) return fail("gist_sync.superseded");
     const remote = pulled.payload;
     const now = new Date().toISOString();
     const current = sideOf(access, gistId, preferences);
@@ -756,21 +813,25 @@ export function syncGist(
       moved ||
       !plan.outcome.atRisk.every((note) => agreed.has(riskKey(note)))
     ) {
-      const linked = linkedId(access) === gistId;
-      return { ok: false, code: "outdated", preview: buildPreview(current, remote, gistId, linked) };
+      return { ok: false, code: "outdated", preview: buildSessionPreview(access, current, remote, gistId) };
     }
 
+    // Nothing was written so far. An overwrite links the gist after GitHub has taken it.
+    if (choice && mode !== "push" && !choice.select(gistId)) return fail("gist_sync.superseded");
+    const linkedNow = linkedId(access);
     let stored = true;
-    if (linkedId(access) !== gistId) {
+    if (linkedNow !== gistId) {
       rememberGistAutoPending();
       rememberGistAutoHistoryReview();
     }
     if (mode !== "push") {
       stored = writeLocalLists(plan.lists);
-      access.setState((prev) => {
-        const next = plan.state(resolve.state(forgetOtherGist(prev, gistId)));
+      flushSync(() => access.setState((prev) => {
+        if (isStale() || prev.config.gistSync?.gistId !== linkedNow) return prev;
+        const target = original === gistId ? prev : withoutGist(prev);
+        const next = plan.state(resolve.state(forgetOtherGist(target, gistId)));
         return recordGistSync(settle(next, remote, stored ? plan.lists : null), gistId, "pull", now);
-      });
+      }));
       if (preferences && Object.keys(applied).length > 0) {
         stored = preferences.apply(applied) && stored;
       }
@@ -778,6 +839,12 @@ export function syncGist(
 
     let url: string | undefined;
     if (plan.upload) {
+      const authorizedLink = access.getState().config.gistSync;
+      const writeAuthorization = captureGistWriteAuthorization(access, () => !isStale());
+      const currentLink = () => writeAuthorization.isCurrent() && access.getState().config.gistSync === authorizedLink;
+      if (!currentLink() || authorizedLink?.gistId !== (mode === "push" ? original : gistId)) {
+        return fail("gist_sync.superseded");
+      }
       const { upload } = plan;
       const pushed = await pushToPrivateGist(access.http, upload, {
         gistId,
@@ -785,22 +852,22 @@ export function syncGist(
         // Downloaded a moment ago, which a public gist would have refused.
         knownPrivate: true,
       });
+      const revoked = writeAuthorization.revokeIfRefused(pushed.error);
+      if (!revoked && !currentLink()) return fail("gist_sync.superseded");
       if (!pushed.ok) {
         const failure = readError(pushed.error);
         // It could be read just now, so it exists: the token may not write to it.
         const code = failure.code === GIST_SYNC_ERROR_CODES.notFound ? "gist_sync.not_writable" : failure.code;
         return { ...fail(code), localApplied: mode === "merge" };
       }
-      if (isStale()) return fail("gist_sync.superseded");
       url = pushed.url;
-      access.setState((prev) =>
-        recordGistSync(
-          settle(forgetOtherGist(prev, gistId), upload, stored ? plan.lists : null),
-          gistId,
-          "push",
-          now,
-        ),
-      );
+      if (choice && mode === "push" && !choice.select(gistId)) return fail("gist_sync.superseded");
+      const link = access.getState().config.gistSync;
+      access.setState((prev) => !isStale() && prev.config.gistSync === link
+        ? recordGistSync(
+          settle(forgetOtherGist(removeLegacyGistPushes(prev), gistId), upload, stored ? plan.lists : null),
+          gistId, "push", now,
+        ) : prev);
     }
     return {
       ok: true,
@@ -821,7 +888,10 @@ function recordManualSync<T extends GistStudioDone | GistStudioFailure | GistStu
     const device = total(result.device);
     const gist = total(result.gist);
     // Everything waiting went up with a merge or an overwrite.
-    if (result.mode !== "pull") clearGistPendingQueue();
+    if (result.mode !== "pull") {
+      rememberGistAutoPending();
+      rememberGistAutoHistoryReview();
+    }
     recordGistSyncEvent({
       trigger: "manual",
       outcome: gist > 0 ? "pushed" : device > 0 ? "merged" : "unchanged",
@@ -834,15 +904,7 @@ function recordManualSync<T extends GistStudioDone | GistStudioFailure | GistStu
   return result;
 }
 
-/** The state without its gist link. */
-export function withoutGist(state: AsterismState): AsterismState {
-  const { gistSync: _gistSync, ...config } = state.config;
-  const next = forgetOtherGist({ ...state, config: { ...config, autoGistSync: false } }, "");
-  const { syncQueue } = next;
-  if (!syncQueue) return next;
-  const items = syncQueue.items.filter((item) => item.kind !== "push_gist");
-  return { ...next, syncQueue: { ...syncQueue, items } };
-}
+export { withoutGist } from "./gistSyncMeta";
 
 /**
  * Forgets the gist on this device. The gist itself, and everything saved here, stay as they are.

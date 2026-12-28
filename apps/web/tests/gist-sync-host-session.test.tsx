@@ -25,8 +25,11 @@ function setup() {
   state = { ...state, config: { ...state.config, gistSync: undefined } as AppConfig };
   const calls: string[] = [];
   let gate: Promise<void> | null = null;
-  const signIn = (token: string, own: string) =>
-    registerGistStudio({
+  let session = new AbortController();
+  const signIn = (token: string, own: string) => {
+    session.abort();
+    session = new AbortController();
+    act(() => void registerGistStudio({
       http: {
         request: async ({ url, method = "GET" }) => {
           const path = new URL(url).pathname;
@@ -36,10 +39,11 @@ function setup() {
           return { status: 200, headers: {}, text: JSON.stringify(path === "/gists" ? [gistOf(own)] : gistOf(path.slice(7))) };
         },
       },
-      token, hasAuth: true, getState: () => state, getGeneration: () => 0,
+      token, hasAuth: true, credentialSignal: session.signal, getState: () => state, getGeneration: () => 0,
       setState: (update) => { state = typeof update === "function" ? update(state) : update; },
       runExclusive: async (_direction, task) => task(0),
-    });
+    }));
+  };
   signIn("gho_first", FIRST);
   const noop = () => {};
   render(
@@ -55,6 +59,8 @@ function setup() {
   return {
     calls,
     linked: () => state.config.gistSync?.gistId,
+    link: () => state.config.gistSync,
+    linkElsewhere: (gistId: string) => { state = { ...state, config: { ...state.config, gistSync: { gistId } } }; },
     switchAccount: () => signIn("gho_second", SECOND),
     hold: () => {
       let release = () => {};
@@ -66,18 +72,49 @@ function setup() {
 const click = async (name: string) => fireEvent.click(await screen.findByTestId(`gist-sync-${name}`));
 const failed = () => waitFor(() => expect(screen.getByTestId("gist-sync-state").dataset.view).toBe("failed"));
 
-it("a shown candidate cannot be read or linked by the next account, which finds its own", async () => {
+it("a shown candidate leaves the screen when another account signs in, which finds its own", async () => {
   const app = setup();
-  await screen.findByTestId("gist-sync-candidate");
+  const old = await screen.findByTestId("gist-sync-preview-gist");
   app.switchAccount();
-  await click("preview-gist");
   await failed();
+  // Even a click on the button that was there before does nothing.
+  fireEvent.click(old);
   expect(app.calls).toEqual(["gho_first GET /gists"]);
   expect(document.body.textContent).not.toContain(FIRST);
   await click("retry");
   expect((await screen.findByTestId("gist-sync-candidate")).textContent).toContain(SECOND);
   expect(app.calls.slice(1)).toEqual(["gho_second GET /gists"]);
   expect(app.linked()).toBeUndefined();
+});
+
+it("only reads until the preview is confirmed, and links with the confirmation", async () => {
+  const app = setup();
+  await click("preview-gist");
+  await screen.findByTestId("gist-sync-preview");
+  expect(app.linked()).toBeUndefined();
+  expect(app.calls).toEqual(["gho_first GET /gists", `gho_first GET /gists/${FIRST}`]);
+  await click("confirm");
+  await screen.findByTestId("gist-sync-done");
+  expect(app.linked()).toBe(FIRST);
+  expect(app.link()?.reviewRequired).toBeUndefined();
+});
+
+it.each(["before", "during"])("shows no success when the device was linked elsewhere %s the confirmation", async (when) => {
+  const app = setup();
+  await click("preview-gist");
+  await screen.findByTestId("gist-sync-preview");
+  const release = app.hold();
+  if (when === "before") app.linkElsewhere(SECOND);
+  await click("confirm");
+  if (when === "during") {
+    await vi.waitFor(() => expect(app.calls).toHaveLength(3));
+    app.linkElsewhere(SECOND);
+  }
+  await act(async () => release());
+  await failed();
+  expect(screen.queryByTestId("gist-sync-done")).toBeNull();
+  expect(app.linked()).toBe(SECOND);
+  expect(app.calls.filter((call) => !call.includes(" GET "))).toEqual([]);
 });
 
 it("a late preview of the first account is dropped", async () => {

@@ -43,6 +43,7 @@ export function GistAutoSyncControl({
   const needsReview = error === "review" || error === "remote_changed" || error === "gist_sync.public_gist";
   const hint = !config.gistSync?.gistId ? "settings.gist.autoSyncNeedsGist" :
     !hasAuth || authError ? "settings.gist.autoWriteAccess" :
+    config.gistSync.reviewRequired ? "settings.gist.error.reviewRequired" :
     !canEnable ? "settings.gist.autoVerifyWrite" :
     error === "gist_sync.public_gist" ? "settings.gist.autoPublic" :
     error === "concurrent_write" ? "settings.gist.autoConcurrent" :

@@ -65,6 +65,8 @@ export class NativeGithub {
   /** Holds every gist answer until it resolves. */
   gate: Promise<void> | null = null;
   calls: string[] = [];
+  /** The pages of the list that were asked for. */
+  pages: number[] = [];
   uploads: string[] = [];
   unexpected: string[] = [];
 
@@ -111,8 +113,13 @@ export class NativeGithub {
     if (!login) return answer(401, { message: "Bad credentials" });
     if (pathname === "/gists" && method === "GET") {
       const page = Number(searchParams.get("page") ?? 1);
+      this.pages.push(page);
       const own = this.gists.filter((gist) => gist.owner === login);
-      return answer(200, own.slice((page - 1) * 100, page * 100).map((gist) => this.describe(gist)));
+      return answer(
+        200,
+        own.slice((page - 1) * 100, page * 100).map((gist) => this.describe(gist)),
+        own.length > page * 100 ? { Link: '<https://api.github.com/gists?per_page=100>; rel="next"' } : {},
+      );
     }
     if (method === "POST") {
       const content = JSON.parse(body!).files[SYNC_FILE].content as string;

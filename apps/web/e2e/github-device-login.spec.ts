@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const token = "gho_mock_device_token";
-type Outcome = "success" | "pending" | "expired";
+type Outcome = "success" | "late-success" | "expired";
 
 async function openGitHubSettings(page: Page, outcome: Outcome, theme = "light") {
   // The native stand-in intercepts IPC and the route guard denies all real GitHub traffic.
@@ -39,12 +39,25 @@ async function openGitHubSettings(page: Page, outcome: Outcome, theme = "light")
               });
               set("polls", String(++polls));
               if (outcome === "expired") return response({ error: "expired_token" });
-              if (outcome === "pending" || polls === 1) return response({ error: "authorization_pending" });
+              if (outcome === "late-success") {
+                await new Promise<void>((resolve) => {
+                  window.addEventListener("test:release-oauth", () => resolve(), { once: true });
+                });
+              } else if (polls === 1) {
+                return response({ error: "authorization_pending" });
+              }
               return response({ access_token: token, token_type: "bearer", scope: "read:user,gist" });
             }
             if (req.url === "https://api.github.com/user") {
               if (req.headers?.Authorization !== `Bearer ${token}`) throw new Error("Expected the new token");
               return response({ login: "mock-octocat" });
+            }
+            if (outcome === "success" && req.url === "https://api.github.com/gists?per_page=100") {
+              // Keep post-login discovery in flight so the two live regions overlap reliably.
+              set("discovery-started", "yes");
+              await new Promise<void>((resolve) => {
+                window.addEventListener("test:release-gist-discovery", () => resolve(), { once: true });
+              });
             }
             return response([]);
           }
@@ -85,11 +98,22 @@ for (const width of [1440, 390]) {
         return Math.max(document.documentElement.scrollWidth - innerWidth, section.scrollWidth - section.clientWidth);
       })).toBeLessThanOrEqual(1);
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-      await expect(login.getByRole("status")).toHaveText("已連線為 @mock-octocat");
+      const statuses = login.getByRole("status");
+      const signOut = login.getByRole("button", { name: "登出", exact: true });
+      await expect.poll(() => read(page, "discovery-started")).toBe("yes");
+      await expect(statuses.filter({ hasText: /^已連線為 @mock-octocat$/ })).toBeVisible();
+      // The search has a message of its own; the finished sign-in does not repeat itself.
+      await expect(statuses).toHaveCount(1);
+      await expect(login.getByTestId("gist-next-step")).toContainText("正在尋找你的同步資料");
+      // Signing in is over, so it can be undone without waiting for the search.
+      await expect(signOut).toBeEnabled();
+      await page.evaluate(() => window.dispatchEvent(new Event("test:release-gist-discovery")));
+      await expect(login.getByTestId("gist-next-step-action")).toBeVisible();
+      await expect(statuses).toHaveText(["已連線為 @mock-octocat"]);
       expect(await read(page, "polls")).toBe("2");
       expect(await read(page, "token")).toBe(token);
       expect(await page.locator("body").innerText()).not.toContain(token);
-      await login.getByRole("button", { name: "登出", exact: true }).click();
+      await signOut.click();
       await expect(login.getByRole("button", { name: "使用 GitHub 登入" })).toBeEnabled();
       expect(await read(page, "token")).toBe("");
     });
@@ -107,16 +131,20 @@ test("shows expiry and lets the user start over", async ({ page }) => {
 
 test("cancels authorization and stops polling", async ({ page }) => {
   await page.clock.install();
-  const login = await openGitHubSettings(page, "pending");
+  const login = await openGitHubSettings(page, "late-success");
   await login.getByRole("button", { name: "使用 GitHub 登入" }).click();
+  await expect(login.getByTestId("github-device-code")).toBeVisible();
+  // The fixture holds the first response, so polling cannot advance while CI waits here.
   await expect.poll(() => read(page, "polls")).toBe("1");
+
   await login.getByRole("button", { name: "取消登入" }).click();
   await expect(login.getByRole("status")).toHaveText("已取消登入。");
   await expect(login.getByTestId("github-device-code")).toHaveCount(0);
-  // Count after cancellation: the clock can advance while the click is being processed.
-  const pollsAtCancellation = await read(page, "polls");
-  // Wait beyond the next scheduled poll.
-  await page.clock.fastForward(1_500);
-  expect(await read(page, "polls")).toBe(pollsAtCancellation);
+
+  // Let the in-flight native request return a valid token after cancellation.
+  await page.evaluate(() => window.dispatchEvent(new Event("test:release-oauth")));
+  await page.clock.runFor(46_000);
+  expect(await read(page, "polls")).toBe("1");
   expect(await read(page, "token")).toBeNull();
+  await expect(login.getByRole("status")).toHaveText("已取消登入。");
 });

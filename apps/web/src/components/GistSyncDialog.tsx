@@ -39,7 +39,9 @@ import { GistConflictList } from "./GistConflictList";
 import { GistSyncHistory } from "./GistSyncHistory";
 import { GIST_JOURNAL_STRINGS } from "./gistJournalStrings";
 import { gistProblem, GIST_ONBOARDING_STRINGS } from "./gistOnboardingStrings";
-import { mayHaveCreatedGist, type GistSearchResult } from "./gistSearch";
+import type { GistCreateStatus } from "../store/gistCreateRecovery";
+import type { GistDiscoveryResult } from "../store/gistStudioAccess";
+import { currentSearch, SUPERSEDED, type GistSearchResult } from "./gistSearch";
 import {
   GistCandidates,
   GistReferenceForm,
@@ -80,8 +82,8 @@ export interface GistSyncDialogProps {
   verifyWrite?: boolean;
   /** What a new gist would hold; every row counts as only here. */
   content: GistSyncComparison;
-  /** The result of an earlier creation never arrived. */
-  creationUnsure?: boolean;
+  /** Whether a gist may be created, read on every render. */
+  creationStatus?: () => GistCreateStatus;
   /** Lists the sync gists of the account. Changes nothing. */
   onFind: () => Promise<GistSearchResult>;
   onPreview: (gistId?: string) => Promise<GistStudioPreview | GistStudioFailure>;
@@ -122,7 +124,7 @@ export function GistSyncDialog({
   showHistory,
   verifyWrite,
   content,
-  creationUnsure = false,
+  creationStatus = () => "clear",
   onFind,
   onPreview,
   onCreate,
@@ -139,11 +141,11 @@ export function GistSyncDialog({
   const [busy, setBusy] = useState<Busy | null>(
     !hasAuth ? null : linkedId && !verifyWrite ? "compare" : "find",
   );
-  const [search, setSearch] = useState<GistSearchResult | null>(null);
+  const [lastSearch, setSearch] = useState<GistSearchResult | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [appeared, setAppeared] = useState(false);
-  /** `ask` until a search has looked for the gist whose creation got no clear answer. */
-  const [unsure, setUnsure] = useState<false | "ask" | "searched">(creationUnsure ? "searched" : false);
+  /** The search the compared gist was picked from. */
+  const [found, setFound] = useState<GistDiscoveryResult>();
   const [createAnyway, setCreateAnyway] = useState(false);
   const [failure, setFailure] = useState<GistStudioFailure | null>(null);
   const [preview, setPreview] = useState<GistStudioPreview | null>(null);
@@ -205,8 +207,16 @@ export function GistSyncDialog({
   );
 
   const compare = useCallback(
-    (gistId?: string) =>
-      perform("compare", () => onPreview(gistId), (next: GistStudioPreview) => show(next, false)),
+    (gistId?: string, batch?: GistDiscoveryResult) =>
+      perform(
+        "compare",
+        // The candidate of an earlier account must not even be read as the next one.
+        async () => (batch && !batch.isCurrent() ? SUPERSEDED : onPreview(gistId)),
+        (next: GistStudioPreview) => {
+          setFound(batch);
+          show(next, false);
+        },
+      ),
     [onPreview, perform, show],
   );
 
@@ -232,10 +242,9 @@ export function GistSyncDialog({
       if (!result) return;
       setSearch(result);
       setCreateAnyway(false);
-      setUnsure((now) => (now && result.ok && result.gists.length === 0 ? "searched" : result.ok ? false : now));
       const wanted = linked ?? picked;
       if (!result.ok || !result.gists.some((gist) => gist.id === wanted)) return;
-      await compare(linked ? undefined : wanted);
+      await (linked ? compare() : compare(wanted, result));
     },
     [compare, find, verifyWrite],
   );
@@ -247,6 +256,9 @@ export function GistSyncDialog({
     if (hasAuth) void begin(linkedId, initialGistId);
   }, [begin, hasAuth, initialGistId, linkedId]);
 
+  const search = currentSearch(lastSearch);
+  const creation = creationStatus();
+  const unsure = creation !== "clear";
   const gists = search?.ok ? search.gists : [];
   const chosenGist = gists.find((gist) => gist.id === selected) ?? gists[0];
   // The failure that keeps this step from going on; others are shown beside what still works.
@@ -266,7 +278,7 @@ export function GistSyncDialog({
           : !search
             ? "searching"
             : gists.length === 0
-              ? unsure === "ask"
+              ? unsure && creation !== "retry"
                 ? "unsure"
                 : "none"
               : gists.length === 1
@@ -286,21 +298,14 @@ export function GistSyncDialog({
     // Another device may have created one since, or an earlier try whose answer got lost.
     const result = await find("create");
     if (!result) return;
-    if (!result.ok || result.gists.length > 0) {
-      setSearch(result);
-      setAppeared(result.ok);
+    const status = creationStatus();
+    setSearch(result);
+    if (!result.ok || result.gists.length > 0 || (status !== "clear" && status !== "retry")) {
+      setAppeared(result.ok && result.gists.length > 0);
       return;
     }
     setCreateAnyway(false);
-    await perform(
-      "create",
-      async () => {
-        const created = await onCreate().catch((): GistStudioFailure => ({ ok: false, code: "unknown" }));
-        setUnsure(!created.ok && mayHaveCreatedGist(created.code) && "ask");
-        return created;
-      },
-      (created: GistStudioDone) => setDone(created),
-    );
+    await perform("create", onCreate, (created: GistStudioDone) => setDone(created));
   };
   const sync = (request: GistSyncRequest) =>
     void perform("sync", () => onSync(request), (result: GistStudioDone) => setDone(result));
@@ -318,7 +323,8 @@ export function GistSyncDialog({
     const plain = kind === "rateLimit" || kind === "offline" || (oauth && kind !== "other");
     return plain ? s.problems[kind] : code === "gist_sync.not_writable" ? t.notWritable : shared.error(code);
   };
-  const problem = failure && (preview || failure !== blocker) && (
+  // The state itself says what an unclear creation means.
+  const problem = failure && failure.code !== "gist_sync.create_unknown" && (preview || failure !== blocker) && (
     <Notice tone="danger" testId="gist-sync-problem">
       <p className="m-0">{errorText(failure.code)}</p>
       {failure.localApplied && <p className="m-0 mt-1">{t.localApplied}</p>}
@@ -581,7 +587,7 @@ export function GistSyncDialog({
                 type="button"
                 data-testid="gist-sync-confirm"
                 disabled={busy !== null || (atRisk.length > 0 && !acknowledged)}
-                onClick={() => sync({ preview, mode: chosen, acknowledged, choices })}
+                onClick={() => sync({ preview, mode: chosen, acknowledged, choices, found })}
                 className={`btn-primary ${BUTTON}`}
               >
                 {linkOnly ? t.link : t.modes[chosen].confirm}
@@ -599,7 +605,7 @@ export function GistSyncDialog({
         one: [s.foundOne, s.previewHint],
         many: [s.foundMany, s.chooseHint + space + s.previewHint],
         none: [s.noneTitle, s.noneHint],
-        unsure: [s.unsureTitle, s.unsureHint],
+        unsure: [s.unsureTitle, creation === "locked" ? s.unsureLocked : s.unsureHint],
         foreign: [s.foreignTitle, s.foreignHint],
         failed: [linkedId ? s.compareFailed : s.searchFailed, blocker ? errorText(blocker.code) : undefined],
       };
@@ -666,7 +672,7 @@ export function GistSyncDialog({
             </Notice>
           )}
           {problem}
-          {(ready || (view === "failed" && !linkedId)) && (
+          {(ready || view === "unsure" || (view === "failed" && !linkedId)) && (
             <GistReferenceForm t={t} s={s} disabled={busy !== null} onCompare={(gistId) => void compare(gistId)} />
           )}
           {view !== "searching" && view !== "comparing" && view !== "foreign" && linkedPanel}
@@ -675,6 +681,8 @@ export function GistSyncDialog({
       );
       const main = (testId: string, label: string, onClick: () => void) => (
         <button
+          // A press meant for one action never lands on the next one.
+          key={testId}
           type="button"
           data-testid={`gist-sync-${testId}`}
           disabled={busy !== null}
@@ -698,7 +706,7 @@ export function GistSyncDialog({
                     ? main("retry", s.searchAgain, () => void begin())
                     : view === "none"
                       ? main("create", busy === "create" ? t.creating : t.create, () => void create())
-                      : main("preview-gist", s.preview, () => void compare(chosenGist.id))));
+                      : main("preview-gist", s.preview, () => void compare(chosenGist.id, search?.ok ? search : undefined))));
     }
   }
 

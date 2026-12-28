@@ -40,6 +40,8 @@ export const GIST_ERROR_KEYS: Record<GistSyncActionErrorCode, MessageKey> = {
   "gist_sync.invalid_gist_id": "settings.gist.error.invalidGistId",
   "gist_sync.busy": "settings.gist.error.busy",
   "gist_sync.superseded": "settings.gist.error.superseded",
+  "gist_sync.create_unknown": "settings.gist.error.createUnknown",
+  "gist_sync.review_required": "settings.gist.error.reviewRequired",
 };
 
 type Outcome = GistSyncActionResult | { ok: false; code: "unknown" };

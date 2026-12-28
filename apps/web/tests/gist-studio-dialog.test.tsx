@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { GistCreateStatus } from "../src/store/gistCreateRecovery";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   buildGistSyncPayload,
@@ -77,6 +78,8 @@ afterEach(() => {
 
 const found = (...ids: string[]): GistSearchResult => ({
   ok: true,
+  isCurrent: () => true,
+  select: () => true,
   gists: ids.map((id) => ({ id, description: "", updatedAt: now, createdAt: now, filename: "asterism-sync-v1.json" })),
 });
 
@@ -337,34 +340,76 @@ describe("the dialog", () => {
     });
 
     it("searches after a creation without a clear answer, and creates again only on request", async () => {
+      let status: GistCreateStatus = "clear";
       const onCreate = vi.fn<GistSyncDialogProps["onCreate"]>()
-        .mockResolvedValueOnce({ ok: false, code: "gist_sync.network_error" })
+        .mockImplementationOnce(async () => {
+          status = "search";
+          return { ok: false, code: "gist_sync.create_unknown" };
+        })
         .mockResolvedValueOnce({ ...DONE, mode: "create" });
-      open({ onCreate });
+      const onFind = vi.fn<GistSyncDialogProps["onFind"]>(async () => {
+        if (status === "search") status = "retry";
+        return found();
+      });
+      open({ onCreate, onFind, creationStatus: () => status });
       await settled("none");
       click("create");
       await settled("unsure");
+      expect(el("state").textContent).toContain(s.unsureHint);
+      expect(none("problem")).toBe(true);
       expect(none("create")).toBe(true);
       click("retry");
       await screen.findByTestId("gist-sync-unsure");
       expect(none("create")).toBe(true);
+      expect(onCreate).toHaveBeenCalledTimes(1);
       click("create-anyway");
       click("create");
       await screen.findByTestId("gist-sync-done");
       expect(onCreate).toHaveBeenCalledTimes(2);
     });
 
-    it("keeps the doubt after closing, but not after a clear refusal", async () => {
-      open({ creationUnsure: true });
+    it("does not offer what cannot work after a reload, and says why", async () => {
+      open({ creationStatus: () => "locked" });
+      await settled("unsure");
+      expect(el("state").textContent).toContain(s.unsureLocked);
+      expect([none("create"), none("create-anyway")]).toEqual([true, true]);
+      expect(el("retry")).toBeTruthy();
+      expect(el("reference")).toBeTruthy();
+    });
+
+    it("does not create when the search before it lost the permission to", async () => {
+      let status: GistCreateStatus = "retry";
+      const onCreate = vi.fn<GistSyncDialogProps["onCreate"]>();
+      const onFind = vi.fn<GistSyncDialogProps["onFind"]>(async () => found());
+      open({ onCreate, onFind, creationStatus: () => status });
       await screen.findByTestId("gist-sync-unsure");
-      expect(none("create")).toBe(true);
-      cleanup();
+      click("create-anyway");
+      status = "locked";
+      click("create");
+      await settled("unsure");
+      expect(onFind).toHaveBeenCalledTimes(2);
+      expect(onCreate).not.toHaveBeenCalled();
+    });
+
+    it("has no doubt after a clear refusal", async () => {
       open({ onCreate: async () => ({ ok: false, code: "gist_sync.rate_limit" }) });
       await settled("none");
       click("create");
       await screen.findByTestId("gist-sync-problem");
       expect(none("unsure")).toBe(true);
       expect(el("create")).toBeTruthy();
+    });
+
+    it("confirms a candidate with the search it was picked from", async () => {
+      const batch = found(GIST_ID);
+      const onSync = vi.fn<GistSyncDialogProps["onSync"]>(async () => DONE);
+      open({ onFind: async () => batch, onSync });
+      await settled("one");
+      click("preview-gist");
+      await screen.findByTestId("gist-sync-preview");
+      click("confirm");
+      await screen.findByTestId("gist-sync-done");
+      expect(onSync.mock.calls[0][0].found).toBe(batch);
     });
 
     it("stops at a linked gist that is not in the account", async () => {

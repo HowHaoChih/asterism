@@ -40,6 +40,7 @@ import { SMART_COLLECTIONS_STORAGE_KEY } from "../../lib/smartCollectionStorage"
 import { SPACED_REVIEW_STORAGE_KEY, readSpacedReviews } from "../../lib/spacedReviewStorage";
 import { WEEKLY_REVIEW_STORAGE_KEY, readWeeklyReviewWeeks } from "../../lib/weeklyReviewStorage";
 import { GIST_AUTO_HISTORY_REVIEW_KEY, GIST_AUTO_PENDING_KEY } from "../../store/gistAutoStatus";
+import { GIST_CREATE_PENDING_KEY } from "../../store/gistCreateRecovery";
 import { GIST_SYNC_HISTORY_KEY, GIST_SYNC_QUEUE_KEY } from "../../store/gistSyncJournal";
 import { CHANGELOG_BASELINE_KEY } from "../library/changelogBaseline";
 
@@ -136,6 +137,7 @@ const LOCAL_CATEGORY: ReadonlyMap<string, FootprintCategoryId> = new Map([
   [GIST_AUTO_PENDING_KEY, "settings"],
   [GIST_AUTO_HISTORY_REVIEW_KEY, "settings"],
   [GIST_SYNC_QUEUE_KEY, "settings"],
+  [GIST_CREATE_PENDING_KEY, "settings"],
   [GIST_SYNC_HISTORY_KEY, "settings"],
   [PALETTE_HISTORY_STORAGE_KEY, "settings"],
   ["asterism_theme", "settings"],

@@ -2,13 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "r
 import type { AsterismState, SupportedLocale } from "@asterism/core";
 import { GistSyncDialog, type GistSyncSharedCopy } from "../../components/GistSyncDialog";
 import { canSignInForGist } from "../../components/gistOnboarding";
-import {
-  captureGistSession,
-  findSyncGists,
-  isGistCreationUnsure,
-  mayHaveCreatedGist,
-  rememberGistCreation,
-} from "../../components/gistSearch";
+import { searchSyncGists } from "../../components/gistSearch";
 import type { AppearancePreferences } from "../../lib/appearancePreferences";
 import {
   createGist,
@@ -16,10 +10,10 @@ import {
   previewGist,
   syncGist,
   unlinkGist,
-  type GistStudioFailure,
   type GistPreferenceAccess,
 } from "../../store/gistStudio";
-import { getGistStudioAccess } from "../../store/gistStudioAccess";
+import { getGistCreateStatus } from "../../store/gistCreateRecovery";
+import { getGistDiscoveryRevision, getGistStudioAccess, subscribeGistStudio } from "../../store/gistStudioAccess";
 import { hasVerifiedGistWrite } from "../../store/gistAutoStatus";
 import { readGistSyncJournal, subscribeGistSyncJournal } from "../../store/gistSyncJournal";
 import { isGitHubOAuthToken } from "../../adapters/githubDeviceLogin";
@@ -60,24 +54,9 @@ export function GistSyncHost(props: GistSyncHostProps) {
     }),
     [],
   );
-  // Everything on screen belongs to the account it was found with. A click or an answer that comes
-  // after another one signed in does nothing; only a new search starts over.
-  const session = useRef<(() => boolean) | null>(null);
-  session.current ??= captureGistSession();
-  const inSession = useCallback(async <T,>(task: () => Promise<T>): Promise<T | GistStudioFailure> => {
-    const isCurrent = session.current;
-    if (!isCurrent?.()) return { ok: false, code: "gist_sync.superseded" };
-    const result = await task();
-    return isCurrent() ? result : { ok: false, code: "gist_sync.superseded" };
-  }, []);
-  const onFind = useCallback(() => {
-    session.current = captureGistSession();
-    return findSyncGists();
-  }, []);
-  const onPreview = useCallback(
-    (gistId?: string) => inSession(() => previewGist(gistId, preferences)),
-    [inSession, preferences],
-  );
+  // Another account, or a refused one, takes the candidates off the screen.
+  useSyncExternalStore(subscribeGistStudio, getGistDiscoveryRevision);
+  const onPreview = useCallback((gistId?: string) => previewGist(gistId, preferences), [preferences]);
   const content = useMemo(
     () => describeLocalContent(state, readPreferences(locale, appearance, { theme, density })),
     [appearance, density, locale, state, theme],
@@ -97,21 +76,12 @@ export function GistSyncHost(props: GistSyncHostProps) {
       showHistory={props.showHistory}
       verifyWrite={!hasVerifiedGistWrite(state.config.gistSync)}
       content={content}
-      onFind={onFind}
+      onFind={searchSyncGists}
       onPreview={onPreview}
-      creationUnsure={isGistCreationUnsure()}
-      onCreate={() =>
-        inSession(async () => {
-          const token = getGistStudioAccess()?.token ?? "";
-          // Until GitHub has answered, closing the page or changing the account leaves it open.
-          rememberGistCreation(token, true);
-          const result = await createGist(preferences);
-          rememberGistCreation(token, !result.ok && mayHaveCreatedGist(result.code));
-          return result;
-        })
-      }
-      onSync={(request) => inSession(() => syncGist(request, preferences))}
-      onUnlink={() => inSession(unlinkGist)}
+      creationStatus={() => getGistCreateStatus(getGistStudioAccess()?.credentialSignal)}
+      onCreate={() => createGist(preferences)}
+      onSync={(request) => syncGist(request, preferences)}
+      onUnlink={unlinkGist}
       onOpenGithubSettings={onOpenGithubSettings}
       onSignIn={props.onSignIn}
       onClose={onClose}
