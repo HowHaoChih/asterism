@@ -112,6 +112,10 @@ describe("search", () => {
   const events: StarEvent[] = [
     { login: "ada", repo: "acme/rocket", starredAt: "2026-01-03T00:00:00Z" } as StarEvent,
   ];
+  const onOpenRepo = vi.fn();
+  const onSelectTastemaker = vi.fn();
+  const onClose = vi.fn();
+  beforeEach(() => vi.clearAllMocks());
   const open = () =>
     render(
       <CommandPalette
@@ -122,10 +126,10 @@ describe("search", () => {
         decisions={{}}
         tastemakers={[{ login: "ada" }, { login: "bob" }] as never}
         me=""
-        onClose={() => {}}
+        onClose={onClose}
         onAction={() => {}}
-        onOpenRepo={() => {}}
-        onSelectTastemaker={() => {}}
+        onOpenRepo={onOpenRepo}
+        onSelectTastemaker={onSelectTastemaker}
       />,
     );
   const keys = () => screen.getAllByRole("option").map((el) => el.dataset.key!);
@@ -144,6 +148,35 @@ describe("search", () => {
     open();
     type("weekly review");
     expect(keys()[0]).toBe("weekly-review");
+  });
+
+  it("answers a keyboard connected to the phone in the order shown", () => {
+    open();
+    const field = screen.getByRole("combobox");
+    const selected = () => screen.getByRole("option", { selected: true }).dataset.key;
+    expect(document.activeElement).toBe(field);
+    expect(selected()).toBe(keys()[0]);
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    expect(selected()).toBe("person:ada");
+    fireEvent.keyDown(field, { key: "n", ctrlKey: true });
+    expect(selected()).toBe("person:bob");
+    fireEvent.keyDown(field, { key: "p", ctrlKey: true });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onSelectTastemaker).toHaveBeenCalledExactlyOnceWith("ada");
+    expect(onOpenRepo).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("gives the focus back to its opener", () => {
+    render(<button type="button">opener</button>);
+    const opener = screen.getByRole("button", { name: "opener" });
+    opener.focus();
+    const { unmount } = open();
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledOnce();
+    unmount();
+    expect(document.activeElement).toBe(opener);
   });
 
   it("keeps tools first on a computer", () => {

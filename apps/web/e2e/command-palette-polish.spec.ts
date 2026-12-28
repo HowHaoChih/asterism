@@ -103,7 +103,13 @@ for (const [width, height] of [
         await trigger.focus();
         await openPalette(page);
         await expect(palette(page).getByRole("group", { name: "常用動作", exact: true })).toBeVisible();
-        await expect(tools(page).first()).toHaveAttribute("data-key", "weekly-review");
+        if (width < 640) {
+          // A phone lists projects, then people, and the used commands lead the tools after them.
+          await expect(options(page).first()).toHaveAttribute("data-key", /^repo:/);
+          await expect(tools(page).first()).toHaveAttribute("data-key", "weekly-review");
+        } else {
+          await expect(options(page).first()).toHaveAttribute("data-key", "weekly-review");
+        }
         await expect(palette(page).locator('[data-key="weekly-review"]')).toHaveCount(1);
         await expectFits(page);
 

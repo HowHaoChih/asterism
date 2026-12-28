@@ -114,6 +114,23 @@ for (const [width, height] of [
         expect(last.y + last.height).toBeLessThanOrEqual(460);
       });
 
+      test("a person found in search is shown and focused on the People page", async ({ page }) => {
+        await openApp(page);
+        await page.keyboard.press("Control+k");
+        const person = palette(page).locator('[data-key^="person:"]').first();
+        const login = (await person.getAttribute("data-key"))!.slice("person:".length);
+        await person.tap();
+        await expect(palette(page)).toHaveCount(0);
+        const focused = page.locator(`main [data-login="${login}"] :focus`);
+        await expect(focused).toHaveCount(1);
+        await expect(focused).toBeInViewport();
+        // Closing without a choice leaves the focus where it was.
+        await page.keyboard.press("Control+k");
+        await expect(palette(page).getByRole("combobox")).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(focused).toHaveCount(1);
+      });
+
       test("capturing starts with a paste and reads nothing before it", async ({ page, context }) => {
         await context.grantPermissions(["clipboard-read", "clipboard-write"]);
         await openApp(page);
