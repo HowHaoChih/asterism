@@ -177,6 +177,29 @@ test("a failure is explained and can be tried again", async ({ page }) => {
   await expect(section.getByTestId("release-notes-load")).toBeFocused();
 });
 
+test("a file that is read while the keyboard moves on in the form gives the focus to the results", async ({ page }) => {
+  const { section, toggle } = await openSection(page, "en");
+  await toggle.press("Enter");
+  await section.getByTestId("release-notes-paste-toggle").press("Enter");
+  const read = section.getByTestId("release-notes-read");
+  const file = section.getByTestId("release-notes-file");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(file).toBeFocused();
+  // Holds the read back until the keyboard has moved.
+  await page.evaluate(() => {
+    File.prototype.text = () => new Promise((done) => Object.assign(window, { finishRead: done }));
+  });
+  await file.setInputFiles({ name: "CHANGELOG.md", mimeType: "text/markdown", buffer: Buffer.from("x") });
+  await page.keyboard.press("Shift+Tab");
+  await expect(read).toBeFocused();
+  await page.evaluate((text) => (window as unknown as { finishRead: (value: string) => void }).finishRead(text), CHANGELOG);
+  await expect(section.locator("[data-release]")).toHaveCount(2);
+  await expect(read).toHaveCount(0);
+  await expect(section.getByTestId("release-notes-results")).toBeFocused();
+});
+
 for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
   test.describe(`390px ${locale}`, () => {
     test.use({ viewport: { width: 390, height: 844 }, locale, hasTouch: true, isMobile: true });
