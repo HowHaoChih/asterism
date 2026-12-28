@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { checkPhoneSettingsCopy, checkPhoneSettingsTargets } from "./settings-phone-checks";
 
 /**
  * Settings → Local snapshots in a real browser: the web notice, and the whole snapshot and restore
@@ -97,6 +98,7 @@ async function installDesktopShell(page: Page): Promise<void> {
 async function openSettings(page: Page): Promise<void> {
   await page.goto("/");
   await page.locator('[data-testid="nav-settings"]:visible, [data-testid="nav-settings-mobile"]:visible').first().click();
+  if (page.viewportSize()!.width < 768) await page.getByTestId("settings-mobile-backup").click();
   await expect(page.locator("#settings-section-backup")).toBeVisible();
 }
 
@@ -114,11 +116,21 @@ for (const width of [1440, 390]) {
     await expect(page.getByTestId("backup-web")).toBeVisible();
     await expect(page.getByTestId("backup-create")).toHaveCount(0);
     // Both load late, above the target. Landing during the smooth scroll, they would push it away.
-    await expect(page.locator('[data-testid^="accent-swatch-"]').first()).toBeVisible();
-    await expect(page.getByText("Local Bridge 已連線")).toBeVisible();
-    await page.getByTestId("backup-go-to-data").click();
-    await expect(page.locator("#settings-section-data")).toBeFocused();
+    if (width >= 768) {
+      await expect(page.locator('[data-testid^="accent-swatch-"]').first()).toBeVisible();
+      await expect(page.getByText("Local Bridge 已連線")).toBeVisible();
+    }
+    const link = page.getByTestId("backup-go-to-data");
+    await link.click();
+    if (width < 768) await expect(page.getByTestId("settings-data-backup")).toBeFocused();
+    else await expect(page.locator("#settings-section-data")).toBeFocused();
     await expect(page.getByTestId("settings-data-backup")).toBeInViewport();
+    if (width < 768) {
+      await page.goBack();
+      await expect(link).toBeFocused();
+      await page.goBack();
+      await expect(page.getByTestId("settings-mobile-backup")).toBeFocused();
+    }
     await expectNoOverflow(page);
     expect(errors).toEqual([]);
   });
@@ -165,5 +177,134 @@ for (const width of [1440, 390]) {
     const disk = await page.evaluate(() => JSON.parse(sessionStorage.getItem("e2e:disk")!));
     expect(Object.keys(disk.state.state.repos).filter((name) => name.startsWith("later/"))).toEqual([]);
     expect(disk.backups).toHaveLength(2);
+  });
+}
+
+
+for (const width of [390, 412]) {
+  for (const theme of ["light", "dark"]) {
+    test(`settings pages fit ${width}px in ${theme} at large text size`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.addInitScript((theme) => {
+        localStorage.setItem("asterism_theme", theme);
+        localStorage.setItem("asterism:appearance-preferences", JSON.stringify({ fontScale: "large" }));
+      }, theme);
+      await page.goto("/");
+      await page.getByTestId("nav-settings-mobile").click();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await expect(page.locator("html")).toHaveAttribute("data-font-size", "large");
+      const root = page.getByTestId("settings-mobile-root");
+      const rows = root.getByRole("button");
+      await expect(rows).toHaveCount(7);
+      await expect(rows.nth(0)).toHaveAttribute("data-testid", "settings-mobile-github");
+      await expect(rows.nth(1)).toHaveAttribute("data-testid", "settings-mobile-gist");
+      for (const row of await rows.all()) {
+        expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(52);
+        await expect(row.locator(".settings-phone-status")).not.toBeEmpty();
+      }
+      await expect(page.locator(".settings-anchor:visible")).toHaveCount(0);
+      await expectNoOverflow(page);
+
+      await page.getByTestId("settings-mobile-general").click();
+      await expect(page.getByTestId("settings-language")).toBeVisible();
+      await expect(page.locator("#settings-phone-theme")).toHaveValue(theme);
+      await page.locator("#settings-phone-theme").selectOption(theme === "light" ? "dark" : "light");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme === "light" ? "dark" : "light");
+      await expect(page.getByTestId("appearance-studio")).toBeVisible();
+      await expect(page.locator(".settings-anchor:visible")).toHaveCount(1);
+      await page.getByTestId("settings-mobile-back").click();
+      await expect(page.getByTestId("settings-mobile-general")).toBeFocused();
+
+      const finder = page.getByTestId("settings-finder-input");
+      await finder.fill("GitHub");
+      const results = page.getByRole("listbox");
+      await expect(results).toBeVisible();
+      await results.getByRole("option").first().click({ timeout: 10000 });
+      await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest("[data-setting]")))).toBe(true);
+      await expect(page.locator(".settings-anchor:visible")).toHaveCount(1);
+      await expectNoOverflow(page);
+    });
+  }
+}
+
+for (const width of [1440, 2560]) {
+  test(`desktop index and unified Gist entry work at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    await page.getByTestId("nav-settings").click();
+    await expect(page.getByTestId("settings-nav").getByRole("link")).toHaveCount(7);
+    await page.getByTestId("settings-nav-gist").click();
+    await expect(page.locator("#settings-section-gist")).toBeFocused();
+    await expect(page.locator("#settings-section-gist").getByTestId("gist-studio-open")).toBeVisible();
+    await expect(page.getByTestId("gist-studio-open")).toHaveCount(1);
+    await expect(page.getByTestId("gist-id-input")).toHaveCount(0);
+    await expectNoOverflow(page);
+  });
+}
+
+test("a legacy Gist link opens Sync and returns to the settings root", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#settings-gist-id");
+  await expect(page.getByTestId("gist-studio-open")).toBeVisible();
+  await expect(page.locator(".settings-anchor:visible")).toHaveCount(1);
+  await expect(page.locator("#settings-section-gist")).toBeFocused();
+  await page.getByTestId("settings-mobile-back").click();
+  await expect(page.getByTestId("settings-mobile-root")).toBeVisible();
+});
+
+
+test("settings Back restores the previous page scroll and the search trigger", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.goto("/");
+  await page.getByTestId("nav-settings-mobile").click();
+  const data = page.getByTestId("settings-mobile-data");
+  await data.click();
+  const main = page.locator("main");
+  await expect.poll(() => main.evaluate((el) => {
+    el.scrollTop = 150;
+    return el.scrollTop;
+  })).toBe(150);
+  const finder = page.getByTestId("settings-finder-input");
+  await finder.fill("GitHub");
+  await expect(page.getByRole("listbox").getByRole("option").first()).toBeVisible();
+  await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(150);
+  await finder.press("Enter");
+  await expect(page.locator('.settings-anchor[data-section="data"]')).not.toBeVisible();
+  await page.goBack();
+  await expect(finder).toBeFocused();
+  await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(150);
+  await page.getByTestId("settings-mobile-back").click();
+  await expect(data).toBeFocused();
+});
+
+
+test("a settings fragment opens its field from another view", async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 844 });
+  await page.goto("/");
+  await expect(page.getByTestId("repo-row").first()).toBeVisible();
+  await page.evaluate(() => { window.location.hash = "settings-language-select"; });
+  await expect(page.getByTestId("settings-language")).toBeFocused();
+  await expect(page.locator(".settings-anchor:visible")).toHaveCount(1);
+});
+
+test.describe("phone settings touch targets", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+
+  test("every section exposes measurable, unobstructed touch targets", async ({ page }) => {
+    await page.goto("/");
+    await page.getByTestId("nav-settings-mobile").click();
+    await checkPhoneSettingsTargets(page);
+  });
+});
+
+for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
+  test.describe(`phone settings copy (${locale})`, () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "reduce", locale });
+
+    test("has visible, unclipped text and a stable keyboard outline", async ({ page }) => {
+      await page.goto("/");
+      await page.getByTestId("nav-settings-mobile").click();
+      await checkPhoneSettingsCopy(page);
+    });
   });
 }

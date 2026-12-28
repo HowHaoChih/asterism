@@ -55,6 +55,10 @@ async function openGitHubSettings(page: Page, outcome: Outcome, theme = "light")
   }, { outcome, token, theme });
   await page.goto("/");
   await page.locator('[data-testid="nav-settings"]:visible, [data-testid="nav-settings-mobile"]:visible').first().click();
+  if (page.viewportSize()!.width < 768) {
+    await page.getByTestId("settings-mobile-github").click();
+    await expect(page.locator("#settings-github-pat")).toBeHidden();
+  }
   return page.getByTestId("github-device-login");
 }
 

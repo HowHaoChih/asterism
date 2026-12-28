@@ -1,8 +1,10 @@
+import type { ReactNode } from "react";
 import { LOCALE_OPTIONS, type SupportedLocale } from "@asterism/core";
 import { SelectField, SettingsGroup, SettingsRow } from "./controls";
 
 interface LanguageBandProps {
   locale: SupportedLocale;
+  children?: ReactNode;
   llmEnabled: boolean;
   onSetUiLanguage: (lang: SupportedLocale) => void;
 }
@@ -47,7 +49,7 @@ const COPY: Record<SupportedLocale, LanguageCopy> = {
   },
 };
 
-export function LanguageBand({ locale, llmEnabled, onSetUiLanguage }: LanguageBandProps) {
+export function LanguageBand({ locale, llmEnabled, onSetUiLanguage, children }: LanguageBandProps) {
   const copy = COPY[locale];
   return (
     <SettingsGroup title={copy.title}>
@@ -69,6 +71,7 @@ export function LanguageBand({ locale, llmEnabled, onSetUiLanguage }: LanguageBa
           ))}
         </SelectField>
       </SettingsRow>
+      {children}
     </SettingsGroup>
   );
 }

@@ -53,6 +53,7 @@ export interface SettingsViewProps {
   onVerifyGitHub: () => Promise<{ login: string | null; remaining: number | null; limit: number | null }>;
   onTestLlm: () => Promise<{ ok: boolean; message: string }>;
   onSync: () => void;
+  syncingGithubStars?: boolean;
   recoveryBackups: RecoveryBackupInfo[];
   onExportRecoveryBackup: (id: string) => void;
   onDiscardRecoveryBackup: (id: string) => void;
