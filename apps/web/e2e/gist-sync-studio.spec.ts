@@ -112,6 +112,12 @@ async function connect(page: Page, gists: FakeGists): Promise<void> {
       return pathname.startsWith("/api/local/") ? route.abort() : route.continue();
     }
     if (/^https:\/\/github\.com\/[^/?#]+\.png\?size=\d+$/.test(url)) return route.abort();
+    // Asked right before a creation: whose it is.
+    if (url === "https://api.github.com/user") {
+      return request.method() === "OPTIONS"
+        ? route.fulfill({ status: 204, headers: CORS })
+        : route.fulfill({ headers: CORS, json: { login: "reader", id: 1 } });
+    }
     if (origin === "https://api.github.com" && /^\/gists(\/[0-9a-f]+)?$/.test(pathname)) {
       if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
       const { status, body } = gists.answer({

@@ -107,9 +107,10 @@ describe("discoverPrivateSyncGists", () => {
     ["ghp_classic", "repo, gist", false],
     [undefined, "gist", false],
   ])("with token %s and scopes %j, an empty list means a missing scope: %s", async (token, scopes, missing) => {
+    const headers: Record<string, string> = scopes === undefined ? {} : { "X-OAuth-Scopes": scopes };
     const search = discoverPrivateSyncGists({
       token,
-      http: { request: async () => ({ status: 200, text: "[]", headers: scopes === undefined ? {} : { "X-OAuth-Scopes": scopes } }) },
+      http: { request: async () => ({ status: 200, text: "[]", headers }) },
     });
     if (missing) await expect(search).rejects.toMatchObject({ code: GIST_SYNC_ERROR_CODES.missingScope });
     else await expect(search).resolves.toEqual([]);
