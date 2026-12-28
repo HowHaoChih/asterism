@@ -228,7 +228,7 @@ export function GitHubDeviceLogin({ tr, locale, linkedGistId, actions, connected
           )}
         </div>
       )}
-      {(step === "requesting" || step === "connecting") && (
+      {(step === "requesting" || (step === "connecting" && !connected)) && (
         <p role="status" className="m-0 text-[13px]">{tr("settings.github.oauth.working")}</p>
       )}
       {notice && (

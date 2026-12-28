@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GitHubDeviceLoginActions } from "../src/adapters/githubDeviceLogin";
 import { createTranslator } from "../src/i18n";
@@ -9,6 +9,7 @@ const tr = createTranslator("en");
 const start = () => screen.getByRole("button", { name: "Sign in with GitHub" });
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   localStorage.clear();
   vi.unstubAllGlobals();
@@ -53,5 +54,27 @@ describe("GitHub device login settings", () => {
     expect(await screen.findByText("Sign-in cancelled.")).toBeTruthy();
     expect(nativeFetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
     expect(handlers.connect).not.toHaveBeenCalled();
+  });
+
+  it("announces only the account once it is connected, while the sign-in still finishes", async () => {
+    vi.useFakeTimers();
+    const nativeFetch = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({
+        device_code: "device", user_code: "ABCD-1234", expires_in: 900, interval: 1,
+        verification_uri: "https://github.com/login/device",
+      }))
+      .mockResolvedValue(Response.json({ access_token: "fixture", token_type: "bearer", scope: "read:user" }));
+    const connect = vi.fn(() => new Promise<string>(() => {}));
+    const handlers = actions({ nativeFetch, connect });
+    const view = (login: string | null) =>
+      <GitHubDeviceLogin tr={tr} locale="en" actions={handlers} connectedLogin={login} />;
+    const { rerender } = render(view(null));
+    fireEvent.click(start());
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(connect).toHaveBeenCalledOnce();
+    expect(screen.getAllByRole("status").map((el) => el.textContent)).toEqual([tr("settings.github.oauth.working")]);
+    rerender(view("mock-octocat"));
+    expect(screen.getAllByRole("status").map((el) => el.textContent))
+      .toEqual([tr("settings.github.oauth.connected", { login: "mock-octocat" })]);
   });
 });
