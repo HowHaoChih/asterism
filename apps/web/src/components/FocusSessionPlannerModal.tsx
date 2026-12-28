@@ -107,7 +107,6 @@ export type FocusSessionLocale = (typeof FOCUS_SESSION_LOCALES)[number];
 
 export interface FocusSessionStrings {
   title: string;
-  subtitle: string;
   close: string;
   budgetLabel: string;
   modeLabel: string;
@@ -150,7 +149,6 @@ export interface FocusSessionStrings {
 export const FOCUS_SESSION_STRINGS: Record<FocusSessionLocale, FocusSessionStrings> = {
   "zh-TW": {
     title: "專注時段排程",
-    subtitle: "把週末研讀清單切成一個有時間上限的專注計畫。",
     close: "關閉專注排程",
     budgetLabel: "時間預算",
     modeLabel: "專注模式",
@@ -196,7 +194,6 @@ export const FOCUS_SESSION_STRINGS: Record<FocusSessionLocale, FocusSessionStrin
   },
   "zh-CN": {
     title: "专注时段排程",
-    subtitle: "把周末研读清单切成一段有上限的专注计划。",
     close: "关闭专注排程",
     budgetLabel: "时间预算",
     modeLabel: "专注模式",
@@ -242,7 +239,6 @@ export const FOCUS_SESSION_STRINGS: Record<FocusSessionLocale, FocusSessionStrin
   },
   en: {
     title: "Focus session planner",
-    subtitle: "Turn the weekend reading list into a time-boxed study plan.",
     close: "Close the focus session planner",
     budgetLabel: "Time budget",
     modeLabel: "Focus mode",
@@ -288,7 +284,6 @@ export const FOCUS_SESSION_STRINGS: Record<FocusSessionLocale, FocusSessionStrin
   },
   ja: {
     title: "集中セッションの計画",
-    subtitle: "週末の読書リストを、時間上限のある学習計画に変えます。",
     close: "集中セッションの計画を閉じる",
     budgetLabel: "時間予算",
     modeLabel: "集中モード",
@@ -334,7 +329,6 @@ export const FOCUS_SESSION_STRINGS: Record<FocusSessionLocale, FocusSessionStrin
   },
   ko: {
     title: "집중 세션 플래너",
-    subtitle: "주말 독서 목록을 시간이 정해진 학습 계획으로 바꿉니다.",
     close: "집중 세션 플래너 닫기",
     budgetLabel: "시간 예산",
     modeLabel: "집중 모드",
@@ -671,10 +665,6 @@ function FocusSessionPlannerDialog({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6">
-          <p className="m-0 text-[12.5px] leading-[1.6]" style={{ color: "var(--ink-muted)" }}>
-            {copy.subtitle}
-          </p>
-
           <div
             role="group"
             aria-label={copy.budgetLabel}
