@@ -123,11 +123,54 @@ for (const locale of LOCALES) {
               '[data-testid="explore-tools"] :is(.btn-primary, .btn-secondary, .btn-ghost), [data-testid="explore-toolbar"] :is(.btn-ghost, select, input)',
             ),
           ]
-            .filter((el) => el.getBoundingClientRect().height < 40 - 0.5)
+            .filter((el) => el.getBoundingClientRect().height < 44 - 0.5)
             .map((el) => `${el.getBoundingClientRect().height} ${el.outerHTML.slice(0, 100)}`),
         );
         expect(small).toEqual([]);
       });
+
+      for (const width of [360, 640]) {
+        test(`every tool is in reach at ${width}px, by finger and by keyboard`, async ({ page }) => {
+          await page.setViewportSize({ width, height: 844 });
+          await openApp(page);
+          const sheet = page.getByTestId("explore-more-sheet");
+          const where = `${locale} at ${width}px`;
+          for (const id of ["explore-undo-last", ...TOOLS]) {
+            const target = page.getByTestId(id);
+            await target.scrollIntoViewIfNeeded();
+            await expect(target, `${where}: ${id}`).toBeInViewport({ ratio: 1 });
+            // The whole 44px answer, not just the middle.
+            const misses = await target.evaluate((el) => {
+              const { left, right, top, bottom, height } = el.getBoundingClientRect();
+              const points = [[left + 4, top + 1], [right - 4, top + 1], [left + 4, bottom - 1], [right - 4, bottom - 1]];
+              return [
+                ...(height < 43.5 ? [`only ${height}px high`] : []),
+                ...points.filter(([x, y]) => !el.contains(document.elementFromPoint(x!, y!))).map(String),
+              ];
+            });
+            expect(misses, `${where}: ${id}`).toEqual([]);
+          }
+          const cut = await sheet.evaluate((el) =>
+            [...el.querySelectorAll<HTMLElement>(".explore-tool-label")]
+              .filter((label) => label.scrollWidth > label.clientWidth + 1)
+              .map((label) => label.textContent),
+          );
+          expect(cut, `${where}: names cut off`).toEqual([]);
+          await expectFits(page);
+
+          await page.getByTestId("onboarding-dismiss").focus();
+          for (const id of TOOLS) {
+            await page.keyboard.press("Tab");
+            await expect(page.getByTestId(id), where).toBeFocused();
+          }
+          // The last tool is the end of the sheet: the focus stays inside.
+          await page.keyboard.press("Tab");
+          expect(await sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+          await page.keyboard.press("Escape");
+          await expect(sheet).toHaveCount(0);
+          await expect(page.getByTestId("explore-more-button")).toBeFocused();
+        });
+      }
     });
   });
 }
@@ -233,6 +276,16 @@ test.describe("names", () => {
     const lead = page.getByTestId("cross-community-gems-toggle").locator(".explore-tool-lead");
     expect((await lead.boundingBox())!.width).toBeLessThanOrEqual(1);
     await page.setViewportSize({ width: 1440, height: 900 });
+    expect((await lead.boundingBox())!.width).toBeGreaterThan(50);
+  });
+
+  test("a phone shows and announces the whole name", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openApp(page);
+    for (const name of ["Daily brief", "Cross-community gems", "Contribution Radar"]) {
+      await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+    }
+    const lead = page.getByTestId("cross-community-gems-toggle").locator(".explore-tool-lead");
     expect((await lead.boundingBox())!.width).toBeGreaterThan(50);
   });
 });
@@ -344,6 +397,90 @@ for (const [width, height] of [
         await page.getByTestId("explore-more-button").tap();
         await page.getByTestId("explore-undo-last").tap();
         await expect(page.getByTestId("explore-undo-last")).toContainText("沒有可復原的操作");
+      });
+
+      test("selecting ends with Escape or back, ticked or not, one layer at a time", async ({ page }) => {
+        const boxes = page.getByTestId("row-checkbox");
+        const bar = page.getByTestId("batch-action-bar");
+        const more = page.getByTestId("explore-more-sheet");
+        const start = async () => {
+          await page.getByTestId("explore-more-button").tap();
+          await more.getByRole("button", { name: "選取多個" }).tap();
+          await expect(more).toHaveCount(0);
+          await expect(bar).toContainText("已選 0 個");
+        };
+        const ended = async () => {
+          await expect(bar).toHaveCount(0);
+          await expect(boxes).toHaveCount(0);
+          await expect(page.getByTestId("repo-row").first()).toBeVisible();
+        };
+        await expect(boxes).toHaveCount(0);
+        for (const leave of [
+          () => page.keyboard.press("Escape"),
+          () => page.goBack(),
+          // The entry point of the Android back key.
+          () => page.evaluate(() => window.asterismDispatchBack!()),
+        ]) {
+          for (const ticked of [false, true]) {
+            await start();
+            if (ticked) {
+              await boxes.first().tap();
+              await expect(bar).toContainText("已選 1 個");
+            }
+            await leave();
+            await ended();
+          }
+        }
+
+        // A sheet over the selection closes first and leaves the ticks alone.
+        await start();
+        await boxes.first().tap();
+        for (const leave of [
+          () => page.keyboard.press("Escape"),
+          () => page.evaluate(() => window.asterismDispatchBack!()),
+        ]) {
+          await page.getByTestId("explore-more-button").tap();
+          await expect(more).toBeVisible();
+          await leave();
+          await expect(more).toHaveCount(0);
+          await expect(bar).toContainText("已選 1 個");
+        }
+        await page.evaluate(() => window.asterismDispatchBack!());
+        await ended();
+      });
+
+      test("a check box answers on 44x44px and leaves the name alone", async ({ page }, info) => {
+        await page.getByTestId("explore-more-button").tap();
+        await page.getByRole("button", { name: "選取多個" }).tap();
+        await expect(page.getByTestId("explore-more-sheet")).toHaveCount(0);
+        for (const lead of [true, false]) {
+          const row = page
+            .locator(lead ? '[data-testid="repo-row"][data-lead]' : '[data-testid="repo-row"]:not([data-lead])')
+            .first();
+          await row.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+          const box = row.getByTestId("row-checkbox");
+          const name = row.locator("[data-row-open]");
+          const target = (await box.boundingBox())!;
+          const text = (await name.boundingBox())!;
+          expect(target.width).toBeGreaterThanOrEqual(44);
+          expect(target.height).toBeGreaterThanOrEqual(44);
+          expect(target.x).toBeGreaterThanOrEqual(0);
+          expect(text.x).toBeGreaterThanOrEqual(target.x + target.width);
+          let on = false;
+          for (const [x, y] of [[1, 1], [43, 1], [1, 43], [43, 43], [22, 22]] as const) {
+            await page.touchscreen.tap(target.x + x, target.y + y);
+            on = !on;
+            await expect(box, `${x},${y}`).toHaveAttribute("aria-checked", String(on));
+          }
+          if (lead) await page.screenshot({ path: info.outputPath("selecting.png") });
+          // The very start of the name opens the project and ticks nothing.
+          await page.touchscreen.tap(text.x + 1, text.y + text.height / 2);
+          await expect(page.getByTestId("triage-drawer")).toBeVisible();
+          await page.keyboard.press("Escape");
+          await expect(page.getByTestId("triage-drawer")).toHaveCount(0);
+          await expect(box).toHaveAttribute("aria-checked", "true");
+          await box.tap();
+        }
       });
 
       test("a card resists a long pull, and scrolling or turning back decides nothing", async ({ page, context }) => {

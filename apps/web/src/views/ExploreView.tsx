@@ -391,6 +391,8 @@ export function ExploreView({
     setSelecting(false);
   }, []);
   const showBatch = checked.size > 0 || (phone && selecting);
+  const showBatchRef = useRef(showBatch);
+  showBatchRef.current = showBatch;
   useBackLayer(phone && showBatch, clearChecked);
 
   const openZen = useCallback(() => {
@@ -692,9 +694,10 @@ export function ExploreView({
       } else if ((key === "v" || key === "V") && actionRow) {
         ev.preventDefault();
         setChecked((prev) => toggleSelected(prev, actionRow.repoFullName));
-      } else if (key === "Escape" && checkedRef.current.size > 0) {
+      } else if (key === "Escape" && showBatchRef.current) {
+        // Also before the first tick: the check boxes of a phone go as well.
         ev.preventDefault();
-        setChecked(EMPTY_SELECTION);
+        clearChecked();
       } else if (key === "j" || (key === "ArrowDown" && shouldCaptureArrowKeys(target))) {
         ev.preventDefault();
         // An empty list has nothing to move to: the selection must not become -1.
@@ -743,7 +746,7 @@ export function ExploreView({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawerOpen, focusListQuietly, locale, markKeyboardInput, moveSelection, newSignalCount, openZen, zenOpen]);
+  }, [clearChecked, drawerOpen, focusListQuietly, locale, markKeyboardInput, moveSelection, newSignalCount, openZen, zenOpen]);
 
   const leadsShown = displayedRows.filter((row) => scope.leads.has(row.repoFullName)).length;
   const restCount = visibleRows.length - leadsShown;

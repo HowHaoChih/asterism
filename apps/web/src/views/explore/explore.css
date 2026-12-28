@@ -598,9 +598,27 @@ ul[data-density="compact"] > [data-testid="repo-row"][data-lead="true"] [data-te
   .explore-swipe-row > .explore-swipe-content {
     padding-bottom: 4px;
   }
-  /* The check box takes the margin; nothing in the card moves */
-  .explore-swipe-row [data-testid="row-checkbox"] {
+  /* While selecting, the cards make room for a whole 44px target beside the name */
+  ul[data-batch="true"] > .explore-swipe-row > .explore-swipe-content {
+    padding-left: 48px;
+  }
+  ul[data-batch="true"] > .explore-swipe-row [data-testid="row-checkbox"] {
+    top: 0;
+    left: 0;
+    width: 44px;
+    height: 44px;
     opacity: 1;
+  }
+  ul[data-batch="true"] > .explore-swipe-row[data-lead="true"] [data-testid="row-checkbox"] {
+    top: 24px;
+  }
+  /* The box is the target: nothing invisible reaches over the name */
+  ul[data-batch="true"] > .explore-swipe-row [data-testid="row-checkbox"]::before {
+    content: none;
+  }
+  ul[data-batch="true"] > .explore-swipe-row [data-testid="row-checkbox"] > span {
+    width: 20px;
+    height: 20px;
   }
 }
 /* The selection is the place of the keyboard, which a finger does not have */
