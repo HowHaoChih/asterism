@@ -5,7 +5,7 @@ import {
 
 export const GIST_CREATE_PENDING_KEY = "asterism:gist-create-pending";
 /** Per account, the last creation it began in spite of an old upload of an unknown account. */
-const RECOVERED_KEY = "asterism:gist-create-recovered:";
+export const GIST_CREATE_RECOVERED_KEY = "asterism:gist-create-recovered";
 export const GIST_CREATE_UNKNOWN = "gist_sync.create_unknown" as const;
 /** GitHub does not say whose sign-in this is, so nothing is created with it. */
 export const GIST_ACCOUNT_UNKNOWN = "gist_sync.account_unknown" as const;
@@ -55,6 +55,7 @@ function isSettled(marker: string): boolean | null {
 /** Each account has its own entry, named by its public number. The one without is for an unknown account. */
 const UNKNOWN_ACCOUNT = "";
 const keyOf = (account: string) => `${GIST_CREATE_PENDING_KEY}:${account}`;
+const recoveredKeyOf = (account: string) => `${GIST_CREATE_RECOVERED_KEY}:${account}`;
 /**
  * What the queue of an earlier version leaves in the entry without an account: one part per queued
  * upload, so that another one makes it another record. It is never removed, as nobody knows whose it is.
@@ -86,7 +87,7 @@ type Stored = Pick<Grant, "marker" | "legacy" | "recovered">;
 const storedFor = (account: string, attempts: Map<string, string>): Stored => ({
   marker: attempts.get(account) ?? null,
   legacy: attempts.get(LEGACY) ?? null,
-  recovered: localStorage.getItem(RECOVERED_KEY + account),
+  recovered: localStorage.getItem(recoveredKeyOf(account)),
 });
 const isSame = (a: Stored, b: Stored) =>
   a.marker === b.marker && a.legacy === b.legacy && a.recovered === b.recovered;
@@ -258,7 +259,7 @@ export async function createPrivateGist(
           throw new Error("The Gist create attempt was superseded.");
         }
         // The old record stays, so this is what tells another window that its search is out of date.
-        if (expected.legacy) localStorage.setItem(RECOVERED_KEY + account, id);
+        if (expected.legacy) localStorage.setItem(recoveredKeyOf(account), id);
         // Across reloads, keep only this ID, the public number of the account, the phase and the time.
         localStorage.setItem(key, pending);
         attempted = true;
