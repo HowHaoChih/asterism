@@ -558,6 +558,24 @@ describe.skipIf(!domReady)("CurationMomentumCard", () => {
     expect(statusText()).toContain(start?.dataset.datekey ?? "");
   });
 
+  it("steps one calendar day at a time without taking focus from the controls", () => {
+    render(<CurationMomentumCard events={EVENTS} referenceDate={REFERENCE} locale="en" />);
+    const buttons = Array.from(container.querySelectorAll("button"));
+    const previous = buttons.find((button) => button.textContent === "Previous day")!;
+    const next = buttons.find((button) => button.textContent === "Next day")!;
+    expect(next.getAttribute("aria-disabled")).toBe("true");
+
+    previous.focus();
+    act(() => previous.click());
+    expect(statusText()).toContain(day(-1).slice(0, 10));
+    expect(document.activeElement).toBe(previous);
+    next.focus();
+    act(() => next.click());
+    expect(statusText()).toContain(day(0).slice(0, 10));
+    expect(document.activeElement).toBe(next);
+    expect(next.getAttribute("aria-disabled")).toBe("true");
+  });
+
   it("moves the detail row with ArrowUp and ArrowDown", () => {
     render(<CurationMomentumCard events={EVENTS} referenceDate={REFERENCE} locale="en" />);
 

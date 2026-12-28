@@ -1,12 +1,18 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ButtonHTMLAttributes,
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
+import { useBackLayer } from "../../hooks/useBackNavigation";
+import "./popover.css";
+
+const PHONE = "(max-width: 47.99rem) and (pointer: coarse)";
 
 /** Smallest gap between a panel and the screen edge, in px. */
 const SCREEN_MARGIN = 24;
@@ -43,23 +49,50 @@ export function Popover({
   const [maxHeight, setMaxHeight] = useState<number>();
   const rootRef = useRef<HTMLSpanElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [dock, setDock] = useState<string | null>(null);
   const panelId = useId();
+
+  const close = () => {
+    setOpen(false);
+    buttonRef.current?.focus({ preventScroll: true });
+  };
+  useBackLayer(open, close);
+
+  // A portaled panel no longer follows the trigger in the DOM's tab order.
+  useLayoutEffect(() => {
+    if (open && dock !== null) panelRef.current?.focus({ preventScroll: true });
+  }, [open, dock]);
 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (!rootRef.current?.contains(target) && !panelRef.current?.contains(target)) setOpen(false);
+    };
+    const media = window.matchMedia(PHONE);
+    const onLayoutChange = () => {
+      setOpen(false);
+      buttonRef.current?.focus({ preventScroll: true });
     };
     document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
+    media.addEventListener("change", onLayoutChange);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      media.removeEventListener("change", onLayoutChange);
+    };
   }, [open]);
 
-  const close = () => {
-    setOpen(false);
-    buttonRef.current?.focus();
-  };
-
   const toggle = () => {
+    if (open) {
+      close();
+      return;
+    }
+    setDock(
+      window.matchMedia(PHONE).matches && rootRef.current
+        ? getComputedStyle(rootRef.current).getPropertyValue("--shell-bottom").trim() || "var(--safe-bottom)"
+        : null,
+    );
     const trigger = buttonRef.current?.getBoundingClientRect();
     if (trigger) {
       // Left-aligned with the trigger, else right-aligned, but never past the left screen edge.
@@ -72,13 +105,32 @@ export function Popover({
       const room = (nextSide === "top" ? trigger.top : below) - 2 * PANEL_GAP;
       setMaxHeight(Math.max(room, MIN_PANEL_HEIGHT));
     }
-    setOpen(!open);
+    setOpen(true);
   };
 
   const position: CSSProperties = {
     left: offset,
     ...(side === "top" ? { bottom: `calc(100% + ${PANEL_GAP}px)` } : { top: `calc(100% + ${PANEL_GAP}px)` }),
   };
+  const panel = open && (
+    <div
+      ref={panelRef}
+      id={panelId}
+      role="group"
+      tabIndex={dock !== null ? -1 : undefined}
+      data-popover
+      aria-label={label}
+      data-side={dock === null ? side : undefined}
+      className={`library-popover ${dock === null ? "absolute z-30" : "library-popover-sheet"} rounded-[var(--radius-md)] bg-[var(--surface-elevated)] p-1.5 text-left shadow-[var(--shadow-dialog)]`}
+      style={
+        dock === null
+          ? { width, maxWidth: `calc(100vw - ${2 * SCREEN_MARGIN}px)`, maxHeight, ...position }
+          : ({ "--popover-dock": dock } as CSSProperties)
+      }
+    >
+      {children(close)}
+    </div>
+  );
 
   return (
     <span
@@ -86,11 +138,15 @@ export function Popover({
       className="relative inline-flex"
       onKeyDown={(event) => {
         if (!open || event.key !== "Escape") return;
+        event.preventDefault();
         event.stopPropagation();
         close();
       }}
       onBlur={(event) => {
-        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+        const next = event.relatedTarget;
+        if (next && !event.currentTarget.contains(next) && !panelRef.current?.contains(next)) {
+          setOpen(false);
+        }
       }}
     >
       <button
@@ -105,24 +161,7 @@ export function Popover({
       >
         {trigger}
       </button>
-      {open && (
-        <div
-          id={panelId}
-          role="group"
-          data-popover
-          aria-label={label}
-          data-side={side}
-          className="library-popover absolute z-30 rounded-[var(--radius-md)] bg-[var(--surface-elevated)] p-1.5 text-left shadow-[var(--shadow-dialog)]"
-          style={{
-            width,
-            maxWidth: `calc(100vw - ${2 * SCREEN_MARGIN}px)`,
-            maxHeight,
-            ...position,
-          }}
-        >
-          {children(close)}
-        </div>
-      )}
+      {panel && (dock === null ? panel : createPortal(panel, document.body))}
     </span>
   );
 }

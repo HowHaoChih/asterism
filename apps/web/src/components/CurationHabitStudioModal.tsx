@@ -27,6 +27,7 @@ import {
   type CurationHabitMetric,
 } from "@asterism/core";
 import { useDialogFocus } from "../hooks/useDialogFocus";
+import "./mobile-tool-workspace.css";
 import {
   readCurationHabitTargets,
   subscribeCurationHabitTargets,
@@ -473,7 +474,7 @@ function CurationHabitStudioPanel({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
+      className="mobile-tool-workspace fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
       lang={activeLocale}
     >
       <div className="drawer-backdrop fixed inset-0" onClick={onClose} aria-hidden="true" />
