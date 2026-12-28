@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { SupportedLocale } from "@asterism/core";
+import { flushSync } from "react-dom";
 import { prefersReducedMotion } from "../../lib/motion";
+import { PHONE_QUERY, useMediaQuery } from "./useMediaQuery";
 
 /** The groups of the taste profile in reading order. */
 export const TASTE_GROUPS = ["map", "trajectory", "curators", "rules", "deeper"] as const;
@@ -72,11 +74,23 @@ function readActive(
 
 /**
  * Index of the taste profile: shows where the reader is and jumps to a group. The groups are
- * its siblings, marked with `data-taste-group`.
+ * its siblings, marked with `data-taste-group`. On a phone only the chosen group (`segment`)
+ * is shown, so the index switches between them instead.
  */
-export function PeopleSectionNav({ locale }: { locale: SupportedLocale }) {
+export function PeopleSectionNav({
+  locale,
+  segment,
+  onSegmentChange,
+}: {
+  locale: SupportedLocale;
+  segment?: TasteGroupId;
+  onSegmentChange?: (id: TasteGroupId) => void;
+}) {
   const copy = TASTE_NAV_COPY[locale] ?? TASTE_NAV_COPY.en;
-  const [active, setActive] = useState<TasteGroupId>(TASTE_GROUPS[0]);
+  const [scrolled, setActive] = useState<TasteGroupId>(TASTE_GROUPS[0]);
+  const phone = useMediaQuery(PHONE_QUERY);
+  const single = phone && segment !== undefined;
+  const active = single ? segment : scrolled;
   const navRef = useRef<HTMLElement>(null);
   /** A jump names its group until the reader moves on, even where it cannot reach the top. */
   const jumped = useRef(false);
@@ -93,7 +107,7 @@ export function PeopleSectionNav({ locale }: { locale: SupportedLocale }) {
 
   useEffect(() => {
     const scroller = scrollerOf();
-    if (!scroller) return;
+    if (!scroller || single) return;
     let frame = 0;
     const onScroll = () => {
       if (jumped.current || frame) return;
@@ -114,7 +128,7 @@ export function PeopleSectionNav({ locale }: { locale: SupportedLocale }) {
       scroller.removeEventListener("scroll", onScroll);
       for (const type of inputs) scroller.removeEventListener(type, release);
     };
-  }, []);
+  }, [single]);
 
   // Where the index is wider than the page, it follows the reader.
   useEffect(() => {
@@ -131,6 +145,19 @@ export function PeopleSectionNav({ locale }: { locale: SupportedLocale }) {
     const scroller = scrollerOf();
     const group = groupOf(id);
     if (!group) return;
+    if (single) {
+      flushSync(() => onSegmentChange?.(id));
+      // A new group starts at its top; the header above the index stays where it was.
+      if (scroller) {
+        const nav = navRef.current!;
+        const top = Number.parseFloat(getComputedStyle(nav).top) || 0;
+        const past = nav.parentElement!.getBoundingClientRect().top - scroller.getBoundingClientRect().top - top;
+        if (past < 0) scroller.scrollTo({ top: scroller.scrollTop + past });
+      }
+      group.focus({ preventScroll: true });
+      return;
+    }
+    onSegmentChange?.(id);
     jumped.current = true;
     setActive(id);
     scroller?.scrollTo({

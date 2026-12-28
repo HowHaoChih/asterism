@@ -197,41 +197,52 @@ for (const device of [
         );
         expect(groups.map((group) => group.id)).toEqual(["map", "trajectory", "curators", "rules", "deeper"]);
         expect(groups[0]).toMatchObject({ marginTop: "0px", paddingTop: "0px" });
-        for (const group of groups.slice(1)) {
-          expect(group).toMatchObject({
-            marginTop: "32px",
-            paddingTop: "32px",
-            borderTop: "solid",
-            borderWidth: "1px",
-          });
+        if (device.touch) {
+          // A phone shows one group; the index switches between them.
+          await expect(page.locator("#people-panel-taste [data-taste-group]:visible")).toHaveCount(1);
+          await page.getByTestId("people-taste-index-curators").click();
+          await expect(page.getByTestId("people-taste-index-curators")).toHaveAttribute("aria-current", "true");
+          await expect(page.locator('[data-taste-group="curators"]')).toBeVisible();
+          await expect(page.locator('[data-taste-group="map"]')).toBeHidden();
+          await expectNoSidewaysScroll(page, "taste / curators");
+          await page.getByTestId("people-taste-index-deeper").click();
+        } else {
+          for (const group of groups.slice(1)) {
+            expect(group).toMatchObject({
+              marginTop: "32px",
+              paddingTop: "32px",
+              borderTop: "solid",
+              borderWidth: "1px",
+            });
+          }
+
+          await scrollMain(page, 900);
+          await expect
+            .poll(() => page.locator("main").evaluate((main) => Math.round(main.scrollTop)))
+            .toBeGreaterThan(400);
+          const [header, index] = await boxesOf(page, [".people-chrome", "[data-testid=people-taste-index]"]);
+          expect(index!.top).toBeGreaterThanOrEqual(0);
+          expect(Math.abs(index!.top - header!.bottom)).toBeLessThanOrEqual(1);
+          // Scrolling through the groups moves the mark down the index.
+          await expect(page.getByTestId("people-taste-index-map")).not.toHaveAttribute("aria-current", "true");
+          await expect(page.locator(".people-index-link[aria-current]")).toHaveCount(1);
+
+          await page.getByTestId("people-taste-index-curators").click();
+          await expect(page.getByTestId("people-taste-index-curators")).toHaveAttribute("aria-current", "true");
+          const curators = page.locator('[data-taste-group="curators"]');
+          await expect(curators).toBeFocused();
+          await expect
+            .poll(async () => {
+              const [idx, group] = await boxesOf(page, [
+                "[data-testid=people-taste-index]",
+                '[data-taste-group="curators"]',
+              ]);
+              return Math.round(group!.top - idx!.bottom);
+            })
+            .toBe(16);
+          expect(await page.locator("main").evaluate((main) => main.scrollTop)).toBeGreaterThan(400);
+          await expectNoSidewaysScroll(page, "taste / curators");
         }
-
-        await scrollMain(page, 900);
-        await expect
-          .poll(() => page.locator("main").evaluate((main) => Math.round(main.scrollTop)))
-          .toBeGreaterThan(400);
-        const [header, index] = await boxesOf(page, [".people-chrome", "[data-testid=people-taste-index]"]);
-        expect(index!.top).toBeGreaterThanOrEqual(0);
-        expect(Math.abs(index!.top - header!.bottom)).toBeLessThanOrEqual(1);
-        // Scrolling through the groups moves the mark down the index.
-        await expect(page.getByTestId("people-taste-index-map")).not.toHaveAttribute("aria-current", "true");
-        await expect(page.locator(".people-index-link[aria-current]")).toHaveCount(1);
-
-        await page.getByTestId("people-taste-index-curators").click();
-        await expect(page.getByTestId("people-taste-index-curators")).toHaveAttribute("aria-current", "true");
-        const curators = page.locator('[data-taste-group="curators"]');
-        await expect(curators).toBeFocused();
-        await expect
-          .poll(async () => {
-            const [idx, group] = await boxesOf(page, [
-              "[data-testid=people-taste-index]",
-              '[data-taste-group="curators"]',
-            ]);
-            return Math.round(group!.top - idx!.bottom);
-          })
-          .toBe(16);
-        expect(await page.locator("main").evaluate((main) => main.scrollTop)).toBeGreaterThan(400);
-        await expectNoSidewaysScroll(page, "taste / curators");
 
         // The folded deeper signals open below their line, and the panel still fits.
         const toggle = page.getByTestId("observatory-signals-toggle");

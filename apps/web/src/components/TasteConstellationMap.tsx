@@ -1,18 +1,21 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import type { DistributionEntry, Repo, StarEvent, SupportedLocale, Tastemaker } from "@asterism/core";
 import { buildTasteConstellation, TASTE_MAP_HEIGHT, TASTE_MAP_WIDTH, type TasteMapNode } from "../views/people/tasteConstellationLayout";
+import { starsNear, ZOOM_LEVELS, zoomViewBox } from "../views/people/tasteMapTouch";
+import { useMediaQuery } from "../views/people/useMediaQuery";
 import "./tasteConstellationMap.css";
 
 const COPY: Record<SupportedLocale, {
   title: string; intro: string; chart: string; empty: string; emptyHint: string;
   languages: string; topics: string; curators: string; picked: string; count: string;
   share: string; heat: string; related: string; open: string; help: string; summary: (n: number) => string;
+  tap: string; nearby: string; zoomIn: string; zoomOut: string; reset: string; list: string;
 }> = {
-  "zh-TW": { title: "品味星圖", intro: "沿著語言、主題與策展人訊號，看看你的開源興趣如何聚成星群。", chart: "互動品味星圖", empty: "星圖正等待第一批訊號", emptyHint: "收藏或同步幾個專案後，語言與主題會在這裡聚成星群。", languages: "語言", topics: "主題", curators: "策展人", picked: "收錄專案", count: "訊號數", share: "比重", heat: "近 30 日熱度", related: "近期代表專案", open: "在 Explore 查看主題", help: "使用 Tab 聚焦星點，方向鍵切換，Enter 套用主題篩選。", summary: (n) => `星圖包含 ${n} 個品味訊號。` },
-  "zh-CN": { title: "品味星图", intro: "沿着语言、主题与策展人信号，看看你的开源兴趣如何聚成星群。", chart: "互动品味星图", empty: "星图正等待第一批信号", emptyHint: "收藏或同步几个项目后，语言与主题会在这里聚成星群。", languages: "语言", topics: "主题", curators: "策展人", picked: "收录项目", count: "信号数", share: "占比", heat: "近 30 日热度", related: "近期代表项目", open: "在 Explore 查看主题", help: "使用 Tab 聚焦星点，方向键切换，Enter 应用主题筛选。", summary: (n) => `星图包含 ${n} 个品味信号。` },
-  en: { title: "Taste constellation", intro: "See how your open-source interests gather around languages, topics, and curators.", chart: "Interactive taste constellation", empty: "Your constellation is waiting for its first signals", emptyHint: "Save or sync a few projects to gather your languages and topics here.", languages: "Languages", topics: "Topics", curators: "Curators", picked: "Projects in your taste profile", count: "Signals", share: "Share", heat: "Activity in the last 30 days", related: "Recent representative projects", open: "View topic in Explore", help: "Tab to a star, use arrow keys to move, and press Enter to filter Explore by topic.", summary: (n) => `The constellation contains ${n} taste signals.` },
-  ja: { title: "テイスト星図", intro: "言語、トピック、キュレーターのシグナルから、オープンソースへの関心を星群で表示します。", chart: "操作できるテイスト星図", empty: "星図は最初のシグナルを待っています", emptyHint: "いくつかのプロジェクトを保存または同期すると、言語とトピックがここに集まります。", languages: "言語", topics: "トピック", curators: "キュレーター", picked: "対象プロジェクト", count: "シグナル数", share: "比率", heat: "直近30日の動き", related: "最近の代表プロジェクト", open: "Exploreでトピックを見る", help: "Tabで星に移動し、矢印キーで切替、Enterでトピックを絞り込みます。", summary: (n) => `星図には${n}件のテイストシグナルがあります。` },
-  ko: { title: "취향 별자리", intro: "언어, 주제, 큐레이터 신호를 따라 오픈 소스 관심사가 어떻게 모이는지 살펴보세요.", chart: "인터랙티브 취향 별자리", empty: "별자리가 첫 신호를 기다리고 있어요", emptyHint: "프로젝트를 저장하거나 동기화하면 언어와 주제가 여기에 모입니다.", languages: "언어", topics: "주제", curators: "큐레이터", picked: "취향 프로필의 프로젝트", count: "신호 수", share: "비중", heat: "최근 30일 활동", related: "최근 대표 프로젝트", open: "Explore에서 주제 보기", help: "Tab으로 별에 초점을 두고 화살표로 이동한 뒤 Enter로 Explore 주제를 필터링하세요.", summary: (n) => `별자리에 취향 신호 ${n}개가 있습니다.` },
+  "zh-TW": { title: "品味星圖", intro: "語言與主題聚成的星群", chart: "互動品味星圖", empty: "星圖正等待第一批訊號", emptyHint: "收藏或同步幾個專案後，語言與主題會在這裡聚成星群。", languages: "語言", topics: "主題", curators: "策展人", picked: "收錄專案", count: "訊號數", share: "比重", heat: "近 30 日熱度", related: "近期代表專案", open: "在 Explore 查看主題", help: "使用 Tab 聚焦星點，方向鍵切換，Enter 套用主題篩選。", tap: "輕點星點預覽", nearby: "重疊的星點", zoomIn: "放大", zoomOut: "縮小", reset: "還原", list: "清單", summary: (n) => `星圖包含 ${n} 個品味訊號。` },
+  "zh-CN": { title: "品味星图", intro: "语言与主题聚成的星群", chart: "互动品味星图", empty: "星图正等待第一批信号", emptyHint: "收藏或同步几个项目后，语言与主题会在这里聚成星群。", languages: "语言", topics: "主题", curators: "策展人", picked: "收录项目", count: "信号数", share: "占比", heat: "近 30 日热度", related: "近期代表项目", open: "在 Explore 查看主题", help: "使用 Tab 聚焦星点，方向键切换，Enter 应用主题筛选。", tap: "轻点星点预览", nearby: "重叠的星点", zoomIn: "放大", zoomOut: "缩小", reset: "还原", list: "列表", summary: (n) => `星图包含 ${n} 个品味信号。` },
+  en: { title: "Taste constellation", intro: "Your open-source interests, as stars", chart: "Interactive taste constellation", empty: "Your constellation is waiting for its first signals", emptyHint: "Save or sync a few projects to gather your languages and topics here.", languages: "Languages", topics: "Topics", curators: "Curators", picked: "Projects in your taste profile", count: "Signals", share: "Share", heat: "Activity in the last 30 days", related: "Recent representative projects", open: "View topic in Explore", help: "Tab to a star, use arrow keys to move, and press Enter to filter Explore by topic.", tap: "Tap a star to preview", nearby: "Overlapping stars", zoomIn: "Zoom in", zoomOut: "Zoom out", reset: "Reset", list: "List", summary: (n) => `The constellation contains ${n} taste signals.` },
+  ja: { title: "テイスト星図", intro: "言語とトピックでつくる星群", chart: "操作できるテイスト星図", empty: "星図は最初のシグナルを待っています", emptyHint: "いくつかのプロジェクトを保存または同期すると、言語とトピックがここに集まります。", languages: "言語", topics: "トピック", curators: "キュレーター", picked: "対象プロジェクト", count: "シグナル数", share: "比率", heat: "直近30日の動き", related: "最近の代表プロジェクト", open: "Exploreでトピックを見る", help: "Tabで星に移動し、矢印キーで切替、Enterでトピックを絞り込みます。", tap: "星をタップして確認", nearby: "重なった星", zoomIn: "拡大", zoomOut: "縮小", reset: "元に戻す", list: "一覧", summary: (n) => `星図には${n}件のテイストシグナルがあります。` },
+  ko: { title: "취향 별자리", intro: "언어와 주제로 모인 별자리", chart: "인터랙티브 취향 별자리", empty: "별자리가 첫 신호를 기다리고 있어요", emptyHint: "프로젝트를 저장하거나 동기화하면 언어와 주제가 여기에 모입니다.", languages: "언어", topics: "주제", curators: "큐레이터", picked: "취향 프로필의 프로젝트", count: "신호 수", share: "비중", heat: "최근 30일 활동", related: "최근 대표 프로젝트", open: "Explore에서 주제 보기", help: "Tab으로 별에 초점을 두고 화살표로 이동한 뒤 Enter로 Explore 주제를 필터링하세요.", tap: "별을 눌러 미리보기", nearby: "겹친 별", zoomIn: "확대", zoomOut: "축소", reset: "원래대로", list: "목록", summary: (n) => `별자리에 취향 신호 ${n}개가 있습니다.` },
 };
 
 export interface TasteConstellationMapProps {
@@ -36,6 +39,22 @@ export function TasteConstellationMap({ locale, languages, topics, tastemakers, 
   const [activeId, setActiveId] = useState<string | null>(graph.nodes[0]?.id ?? null);
   const refs = useRef(new Map<string, SVGGElement>());
   const active = graph.nodes.find((node) => node.id === activeId) ?? graph.nodes[0];
+  const touchScreen = useMediaQuery("(hover: none)");
+  const pointer = useRef("");
+  const [nearbyIds, setNearbyIds] = useState<string[]>([]);
+  const [zoom, setZoom] = useState(0);
+  const [asList, setAsList] = useState(false);
+  const box = zoomViewBox(ZOOM_LEVELS[zoom]!, zoom > 0 ? active : undefined);
+  const nearby = graph.nodes.filter((node) => nearbyIds.includes(node.id));
+  /** A finger (or a pen) only previews; leaving the page takes the button in the detail. */
+  const byTouch = () => (pointer.current ? pointer.current !== "mouse" : touchScreen);
+  const pick = (event: MouseEvent<SVGSVGElement>) => {
+    if (!byTouch()) return;
+    const hits = starsNear(graph.nodes, { x: event.clientX, y: event.clientY }, event.currentTarget.getBoundingClientRect(), box);
+    if (!hits[0]) return;
+    setActiveId(hits[0].id);
+    setNearbyIds(hits.length > 1 ? hits.map((node) => node.id) : []);
+  };
   const move = (currentId: string, direction: 1 | -1) => {
     const index = graph.nodes.findIndex((node) => node.id === currentId);
     const next = graph.nodes[(index + direction + graph.nodes.length) % graph.nodes.length];
@@ -65,7 +84,26 @@ export function TasteConstellationMap({ locale, languages, topics, tastemakers, 
         </div>
       ) : (
         <>
-          <svg className="taste-map__svg" viewBox={`0 0 ${TASTE_MAP_WIDTH} ${TASTE_MAP_HEIGHT}`} role="group" aria-label={copy.chart} aria-describedby="taste-map-help taste-map-summary">
+          <div className="taste-map__controls">
+            <button type="button" aria-pressed={asList} onClick={() => { setAsList((value) => !value); setNearbyIds([]); }} data-testid="taste-map-list-toggle">{copy.list}</button>
+            {!asList && <>
+              <button type="button" aria-label={copy.zoomOut} disabled={zoom === 0} onClick={() => setZoom((value) => value - 1)} data-testid="taste-map-zoom-out">−</button>
+              <button type="button" aria-label={copy.zoomIn} disabled={zoom === ZOOM_LEVELS.length - 1} onClick={() => setZoom((value) => value + 1)} data-testid="taste-map-zoom-in">+</button>
+              <button type="button" disabled={zoom === 0} onClick={() => setZoom(0)} data-testid="taste-map-reset">{copy.reset}</button>
+            </>}
+          </div>
+          {asList && (
+            <ul className="taste-map__list" data-testid="taste-map-list">
+              {graph.nodes.map((node) => (
+                <li key={node.id}>
+                  <button type="button" className={`taste-map__item taste-map__item--${node.kind}`} aria-pressed={active?.id === node.id} onClick={() => setActiveId(node.id)}>
+                    <span>{node.label}</span><small>{kindName(node, copy)} · {node.count}</small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <svg className={`taste-map__svg${zoom > 0 ? " is-zoomed" : ""}${asList ? " is-behind-list" : ""}`} viewBox={`${box.x} ${box.y} ${box.width} ${box.height}`} onPointerDown={(event: PointerEvent) => { pointer.current = event.pointerType; }} onClick={pick} onKeyDownCapture={() => { pointer.current = ""; }} role="group" aria-label={copy.chart} aria-describedby="taste-map-help taste-map-summary">
             <title>{copy.chart}</title>
             <desc id="taste-map-summary">{copy.summary(graph.total)}</desc>
             <circle className="taste-map__orbit" cx={TASTE_MAP_WIDTH / 2} cy={TASTE_MAP_HEIGHT / 2} r="82" />
@@ -88,7 +126,7 @@ export function TasteConstellationMap({ locale, languages, topics, tastemakers, 
               const isAction = node.kind === "topic" && Boolean(onSelectTopic);
               const nodeShare = node.kind === "curator" ? `${Math.min(100, Math.round(node.ratio * 100))}%` : `${Math.round(node.ratio * 100)}%`;
               return (
-                <g key={node.id} ref={(element) => { if (element) refs.current.set(node.id, element); else refs.current.delete(node.id); }} className={`taste-map__node taste-map__node--${node.kind}${selected ? " is-active" : ""}${connected ? " is-connected" : ""}`} role="button" tabIndex={0} aria-label={`${kindName(node, copy)} ${node.label}, ${copy.count} ${node.count}, ${copy.share} ${nodeShare}`} aria-pressed={selected} onFocus={() => setActiveId(node.id)} onMouseEnter={() => setActiveId(node.id)} onClick={() => { setActiveId(node.id); if (isAction) choose(node); }} onKeyDown={(event) => {
+                <g key={node.id} ref={(element) => { if (element) refs.current.set(node.id, element); else refs.current.delete(node.id); }} className={`taste-map__node taste-map__node--${node.kind}${selected ? " is-active" : ""}${connected ? " is-connected" : ""}`} role="button" tabIndex={0} aria-label={`${kindName(node, copy)} ${node.label}, ${copy.count} ${node.count}, ${copy.share} ${nodeShare}`} aria-pressed={selected} onFocus={() => setActiveId(node.id)} onMouseEnter={() => setActiveId(node.id)} onClick={() => { setActiveId(node.id); if (isAction && !byTouch()) choose(node); }} onKeyDown={(event) => {
                   if (event.key === "ArrowRight" || event.key === "ArrowDown") { event.preventDefault(); move(node.id, 1); }
                   else if (event.key === "ArrowLeft" || event.key === "ArrowUp") { event.preventDefault(); move(node.id, -1); }
                   else if ((event.key === "Enter" || event.key === " ") && isAction) { event.preventDefault(); choose(node); }
@@ -102,6 +140,15 @@ export function TasteConstellationMap({ locale, languages, topics, tastemakers, 
             })}
           </svg>
           <p className="taste-map__help" id="taste-map-help">{copy.help}</p>
+          {!asList && <p className="taste-map__tap">{copy.tap}</p>}
+          {nearby.length > 0 && (
+            <div className="taste-map__nearby" role="group" aria-label={copy.nearby} data-testid="taste-map-nearby">
+              <span>{copy.nearby}</span>
+              {nearby.map((node) => (
+                <button key={node.id} type="button" aria-pressed={active?.id === node.id} onClick={() => setActiveId(node.id)}>{node.label}</button>
+              ))}
+            </div>
+          )}
           <div className="taste-map__detail" aria-live="polite" aria-atomic="true">
             {active && <>
               <div className="taste-map__detail-main"><span>{kindName(active, copy)}</span><strong>{active.label}</strong></div>

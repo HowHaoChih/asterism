@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Plus } from "@phosphor-icons/react";
+import { useBackLayer } from "../../hooks/useBackNavigation";
 import type { MessageKey } from "../../i18n";
 
 type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
@@ -38,6 +39,9 @@ export function AddPersonPopover({
     setOpen(false);
     triggerRef.current?.focus();
   };
+
+  // The system Back gesture closes the form before it leaves the page.
+  useBackLayer(open, close);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();

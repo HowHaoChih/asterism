@@ -61,9 +61,14 @@
 
 /* -------------------------------------------------------------------- Panel */
 
+/*
+ * The entrance never starts hidden. WKWebView can freeze an animation on its first frame while
+ * the window is occluded or was woken from the tray, and the panel has to stay readable then.
+ */
 @keyframes people-reveal {
   from {
-    opacity: 0;
+    opacity: 0.6;
+    translate: 0 6px;
   }
 }
 
@@ -511,10 +516,11 @@
     .rt-rows > tr {
       display: flex;
       height: auto;
+      min-height: 64px;
       flex-wrap: wrap;
       align-items: center;
       gap: 0 14px;
-      padding: 8px 0 10px;
+      padding: 10px 0;
     }
 
     .rt-rows > tr > td {
@@ -523,14 +529,52 @@
     }
 
     .rt-rows > tr > td.rt-person {
-      flex: 1 1 calc(100% - 58px);
+      flex: 1 1 100%;
       min-width: 0;
       padding-left: 12px;
     }
 
-    .rt-rows > tr > td.rt-remove-cell {
-      order: 1;
+    .rt-rows > tr:not([data-open]) > td:not(.rt-person) {
+      display: none;
+    }
+
+    .rt-expand {
+      display: inline-flex;
       width: 44px;
+      height: 44px;
+      flex-shrink: 0;
+      align-items: center;
+      justify-content: center;
+      border: 0;
+      border-radius: var(--radius-sm);
+      background: transparent;
+      color: var(--ink-muted);
+      touch-action: manipulation;
+    }
+
+    .rt-expand:active {
+      background: var(--surface-active);
+    }
+
+    .rt-expand > svg {
+      transition: transform var(--dur-ui) var(--ease-out);
+    }
+
+    .rt-expand[aria-expanded="true"] > svg {
+      transform: rotate(180deg);
+    }
+
+    .rt-weight-now {
+      display: inline;
+      flex-shrink: 0;
+      color: var(--ink-muted);
+      font-size: 12px;
+    }
+
+    .rt-rows > tr > td.rt-remove-cell {
+      order: 5;
+      width: 44px;
+      margin-left: auto;
     }
 
     .rt-rows > tr > td.rt-signal {
@@ -614,6 +658,38 @@
   .rt-remove.btn-ghost {
     width: 44px;
     height: 44px;
+  }
+}
+
+/* ----------------------------------------------------- Taste profile: phone */
+
+.rt-expand,
+.rt-weight-now {
+  display: none;
+}
+
+/* One group at a time: the index is a segmented control, not a table of contents. */
+@media (hover: none) and (max-width: 639.98px) {
+  .people-taste[data-segment="map"] > [data-taste-group]:not([data-taste-group="map"]),
+  .people-taste[data-segment="trajectory"] > [data-taste-group]:not([data-taste-group="trajectory"]),
+  .people-taste[data-segment="curators"] > [data-taste-group]:not([data-taste-group="curators"]),
+  .people-taste[data-segment="rules"] > [data-taste-group]:not([data-taste-group="rules"]),
+  .people-taste[data-segment="deeper"] > [data-taste-group]:not([data-taste-group="deeper"]) {
+    display: none;
+  }
+
+  .people-taste > .people-group + .people-group {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .people-taste > .people-index > ul > li {
+    flex: 1 0 auto;
+  }
+
+  .people-taste .people-index-link {
+    width: 100%;
   }
 }
 
@@ -840,7 +916,8 @@
   .people-index::after,
   .people-index-link,
   .people-rule-text,
-  .people-status-bar > span {
+  .people-status-bar > span,
+  .rt-expand > svg {
     transition: none;
   }
 }
