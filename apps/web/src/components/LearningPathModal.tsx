@@ -99,7 +99,6 @@ export const LEARNING_PATH_STAGE_ORDER: readonly LearningStageId[] = [
 export interface LearningPathStrings {
   title: string;
   close: string;
-  subtitle: string;
   /** Label of the topic row in the overview. */
   topic: string;
   /** Used when the report carries no topic label at all. */
@@ -150,7 +149,6 @@ export const LEARNING_PATH_STRINGS: Record<LearningPathLocale, LearningPathStrin
   "zh-TW": {
     title: "學習路徑工作室",
     close: "關閉學習路徑工作室",
-    subtitle: "把這個主題的星標專案整理成四階段課綱：基礎入門 → 核心框架 → 實戰生態 → 前沿探索。",
     topic: "主題",
     topicFallback: "未命名主題",
     included: "收錄步驟",
@@ -188,7 +186,6 @@ export const LEARNING_PATH_STRINGS: Record<LearningPathLocale, LearningPathStrin
   "zh-CN": {
     title: "学习路径工作室",
     close: "关闭学习路径工作室",
-    subtitle: "把这个主题的星标项目整理成四阶段课纲：基础入门 → 核心框架 → 实战生态 → 前沿探索。",
     topic: "主题",
     topicFallback: "未命名主题",
     included: "收录步骤",
@@ -226,8 +223,6 @@ export const LEARNING_PATH_STRINGS: Record<LearningPathLocale, LearningPathStrin
   en: {
     title: "Learning path studio",
     close: "Close learning path studio",
-    subtitle:
-      "Turn a topic's starred projects into a four-stage curriculum: foundations, core, practice and frontier.",
     topic: "Topic",
     topicFallback: "Untitled topic",
     included: "Steps included",
@@ -265,8 +260,6 @@ export const LEARNING_PATH_STRINGS: Record<LearningPathLocale, LearningPathStrin
   ja: {
     title: "学習パススタジオ",
     close: "学習パススタジオを閉じる",
-    subtitle:
-      "テーマのスターしたリポジトリを 4 段階のカリキュラムに整理します。基礎 → コア → 実践 → 最前線。",
     topic: "テーマ",
     topicFallback: "無題のテーマ",
     included: "収録ステップ",
@@ -304,8 +297,6 @@ export const LEARNING_PATH_STRINGS: Record<LearningPathLocale, LearningPathStrin
   ko: {
     title: "학습 경로 스튜디오",
     close: "학습 경로 스튜디오 닫기",
-    subtitle:
-      "주제의 스타 프로젝트 네 단계로 정리하세요. 기초 → 핵심 → 실전 → 최전선.",
     topic: "주제",
     topicFallback: "제목 없는 주제",
     included: "포함 단계",
@@ -708,10 +699,6 @@ function LearningPathDialog({
         </div>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6">
-          <p className="m-0 text-[12.5px] leading-[1.6]" style={{ color: "var(--ink-muted)" }}>
-            {t.subtitle}
-          </p>
-
           {toolbar}
 
           <div

@@ -162,7 +162,7 @@ for (const device of [
 
         test("the demo notice takes at most two lines, above its link", async ({ page }) => {
           await openApp(page);
-          const notice = page.getByText("Browsing the built-in public stars demo");
+          const notice = page.getByText("Built-in demo of public stars", { exact: true });
           const lines = await notice.evaluate((el) => {
             const range = document.createRange();
             range.selectNodeContents(el);
