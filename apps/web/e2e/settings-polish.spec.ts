@@ -350,6 +350,39 @@ test.describe("390px touch", () => {
     await checkPhoneSettingsTargets(page);
     await expectNoSidewaysScroll(page, "after visiting all seven sections");
   });
+
+  test("finding the demo snapshot focuses the reset row and leaves the action available", async ({ page }) => {
+    await openSettings(page);
+    const finder = page.getByTestId("settings-finder-input");
+    await finder.fill("範例");
+    const option = page.getByRole("option", { name: /重設本機資料為範例快照/ });
+    await option.tap();
+
+    const data = page.locator('.settings-anchor[data-section="data"]');
+    const reset = data.locator("div[data-setting]").filter({
+      has: page.getByText("重設本機資料為範例快照", { exact: true }),
+    });
+    const restore = reset.getByRole("button", { name: "還原範例快照", exact: true });
+    await expect(data).toBeVisible();
+    await expect(reset).toBeFocused();
+    await expect(restore).toBeVisible();
+    await expect(restore).toBeInViewport();
+
+    const listbox = page.getByRole("listbox");
+    await page.getByTestId("settings-mobile-back").tap();
+    await expect(finder).toBeFocused();
+    await expect(finder).toHaveValue("範例");
+    await expect(listbox).toHaveCount(0);
+    await finder.tap();
+    await expect(option).toBeVisible();
+    await finder.press("Escape");
+    await expect(finder).toHaveValue("");
+    await expect(finder).toBeFocused();
+    await expect(listbox).toHaveCount(0);
+    await finder.press("Escape");
+    await expect(finder).not.toBeFocused();
+    await expect(page.getByTestId("settings-mobile-root")).toBeVisible();
+  });
 });
 
 for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
@@ -386,7 +419,14 @@ for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
       await expectNoSidewaysScroll(page, "after finding a setting");
 
       await page.getByTestId("settings-mobile-back").click();
-      await page.getByTestId("settings-mobile-data").click();
+      await expect(finder).toBeFocused();
+      await expect(finder).toHaveValue("GitHub");
+      await expect(finder).toHaveAttribute("aria-expanded", "false");
+      await expect(page.locator(".settings-finder-panel")).toHaveCount(0);
+      const dataPage = page.getByTestId("settings-mobile-data");
+      await expect(dataPage).toBeVisible();
+      await expect(dataPage).toBeInViewport();
+      await dataPage.click();
       const toggle = page.getByTestId("privacy-footprint-toggle");
       await toggle.scrollIntoViewIfNeeded();
       await toggle.click();
