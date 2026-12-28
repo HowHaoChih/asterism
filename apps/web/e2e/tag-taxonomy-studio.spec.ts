@@ -111,6 +111,11 @@ for (const width of [1440, 390]) {
       await page.keyboard.press("Escape");
       await expect(studio).toHaveCount(0);
       await expect(page.getByTestId("library-organize")).toBeFocused();
+      // On a phone the tags are in the filter sheet.
+      const openFilters = async () => {
+        if (width < 640) await page.getByTestId("library-filter-button").click();
+      };
+      await openFilters();
       const filter = page.getByRole("group", { name: "依標籤篩選專案" });
       await expect(filter.getByRole("button", { name: `#${topic}` })).toBeVisible();
       await expect(filter.getByRole("button", { name: `#${orphan}` })).toHaveCount(0);
@@ -118,6 +123,7 @@ for (const width of [1440, 390]) {
       await expect.poll(() => savedTags(page)).toContain(topic);
       await page.reload();
       await page.getByTestId(width < 640 ? "nav-library-mobile" : "nav-library").click();
+      await openFilters();
       await expect(filter.getByRole("button", { name: `#${topic}` })).toBeVisible();
     });
   }

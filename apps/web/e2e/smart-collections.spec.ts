@@ -124,6 +124,17 @@ const dialogOf = (page: Page) => page.getByTestId("smart-collection-dialog");
 const statusOf = (page: Page) => page.getByTestId("smart-collection-status");
 const previewOf = (page: Page) => page.getByTestId("smart-collection-preview");
 const smartRail = (page: Page) => page.getByTestId("library-smart-collections");
+
+/** On a phone the rail is in the filter sheet; choosing or creating a list closes it again. */
+async function openRail(page: Page): Promise<void> {
+  if (page.viewportSize()!.width < 640) await page.getByTestId("library-filter-button").click();
+}
+
+async function closeRail(page: Page): Promise<void> {
+  if (page.viewportSize()!.width >= 640) return;
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("library-filter-sheet")).toHaveCount(0);
+}
 const storedCollections = (page: Page) =>
   page.evaluate((key) => {
     const stored = JSON.parse(localStorage.getItem(key) ?? "null") as
@@ -225,6 +236,7 @@ async function auditDialog(page: Page): Promise<string[]> {
 }
 
 async function createAgentCollection(page: Page, copy: Copy, minStars?: string): Promise<void> {
+  await openRail(page);
   await page.getByTestId("library-smart-collection-new").click();
   const dialog = dialogOf(page);
   await expect(dialog).toBeVisible();
@@ -269,6 +281,7 @@ for (const [width, height] of [
         await expect(page.getByTestId("smart-collection-summary")).toContainText(
           `${copy.topicsAny}：ai-agents`,
         );
+        await openRail(page);
         await expect(smartRail(page).locator("h2")).toHaveText(copy.title);
         const stored = await storedCollections(page);
         expect(stored).toHaveLength(1);
@@ -280,6 +293,7 @@ for (const [width, height] of [
         const railItem = page.getByTestId(`library-list-${id}`);
         await expect(railItem).toContainText("1");
         await expect(railItem).toHaveAttribute("aria-pressed", "true");
+        await closeRail(page);
         await expectFits(page, "open smart collection");
 
         // Edit: another rule set and another name, checked in the preview first.
@@ -307,7 +321,9 @@ for (const [width, height] of [
           "Stirling-Tools/Stirling-PDF",
         ]);
         await expect(page.getByTestId("smart-collection-summary")).toContainText("TypeScript");
+        await openRail(page);
         await expect(page.getByTestId(`library-list-${id}`)).toContainText("Big TypeScript");
+        await closeRail(page);
         expect((await storedCollections(page))[0]).toMatchObject({
           id,
           name: "Big TypeScript",
@@ -320,6 +336,7 @@ for (const [width, height] of [
         await expect(page.getByTestId(phone ? "nav-library-mobile" : "nav-library")).toBeVisible();
         await page.getByTestId(phone ? "nav-library-mobile" : "nav-library").click();
         await expect(page.locator(ROW).first()).toBeVisible();
+        await openRail(page);
         await expect(page.getByTestId(`library-list-${id}`)).toContainText("2");
         await page.getByTestId(`library-list-${id}`).click();
         await expect(page.getByRole("heading", { level: 2, name: "Big TypeScript" })).toBeVisible();
@@ -355,7 +372,10 @@ for (const [width, height] of [
         const confirm = page.getByRole("alertdialog", { name: copy.deleteLabel });
         await expect(confirm).toBeVisible();
         await confirm.getByRole("button", { name: copy.deleteLabel }).click();
+        await openRail(page);
+        await expect(page.getByTestId("library-smart-collection-new")).toBeVisible();
         await expect(page.getByTestId(`library-list-${id}`)).toHaveCount(0);
+        await closeRail(page);
         await expect(page.locator(ROW)).toHaveCount(LIBRARY_SIZE);
         expect(await storedCollections(page)).toEqual([]);
         await expectFits(page, "after delete");
@@ -461,9 +481,10 @@ test.describe("dark theme and five locales", () => {
         await expect(dialog).toHaveCount(0);
         await expect(page.getByRole("heading", { level: 2, name: "AI agents" })).toBeVisible();
         expect(await sortedRows(page)).toEqual(["Leonxlnx/taste-skill", "NousResearch/hermes-agent"]);
-        // Group headings are hidden in the phone rail, which scrolls horizontally.
+        await openRail(page);
         await expect(smartRail(page).locator("h2")).toHaveText(copy.title);
         await expect(smartRail(page).getByRole("button", { name: /AI agents/ })).toBeVisible();
+        await closeRail(page);
         await expect(page.getByTestId("smart-collection-summary")).toContainText(copy.topicsAny);
         await expect(page.getByTestId("smart-collection-edit")).toHaveAttribute("aria-label", copy.editLabel);
         await expect(page.getByTestId("smart-collection-delete")).toHaveAttribute(
@@ -488,6 +509,7 @@ test.describe("dark theme and five locales", () => {
         await expect(page.locator(ROW).first()).toBeVisible();
         const stored = await storedCollections(page);
         expect(stored).toHaveLength(1);
+        await openRail(page);
         await expect(page.getByTestId(`library-list-${stored[0].id}`)).toContainText("2");
         await page.getByTestId(`library-list-${stored[0].id}`).click();
         expect(await sortedRows(page)).toEqual(["Leonxlnx/taste-skill", "NousResearch/hermes-agent"]);
