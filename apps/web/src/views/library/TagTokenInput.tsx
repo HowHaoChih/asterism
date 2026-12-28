@@ -24,18 +24,21 @@ export function addTags(
   return { tags: next, rest };
 }
 
-/** Tags as removable tokens. A comma, a space or Enter turns the typed word into one. */
+/** Tags as removable tokens. A comma or a space turns the typed word into one. */
 export function TagTokenInput({
   copy,
   tags,
   draft,
   limit,
+  hint,
   onChange,
 }: {
   copy: LibraryMobileCopy;
   tags: readonly string[];
   draft: string;
   limit: number;
+  /** Shown while there is no tag yet. */
+  hint?: string;
   onChange: (tags: string[], draft: string) => void;
 }) {
   const take = (value: string) => {
@@ -46,16 +49,10 @@ export function TagTokenInput({
     const added = addTags(tags, words.join(" "), limit);
     onChange(added.tags, added.rest.length > 0 ? [...added.rest, typing].join(" ") : typing);
   };
+  // Enter is left alone: it saves the form, the typed word included.
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
-    if (event.key === "Enter" && draft.trim()) {
-      // Enter on an empty field saves the form as before.
-      event.preventDefault();
-      const added = addTags(tags, draft, limit);
-      onChange(added.tags, added.rest.join(" "));
-    } else if (event.key === "Backspace" && !draft && tags.length > 0) {
-      onChange(tags.slice(0, -1), "");
-    }
+    if (event.key === "Backspace" && !draft && tags.length > 0) onChange(tags.slice(0, -1), "");
   };
   const full = addTags(tags, draft, limit).rest.length > 0;
   return (
@@ -82,7 +79,7 @@ export function TagTokenInput({
         type="text"
         value={draft}
         aria-label={copy.addTag}
-        placeholder={copy.addTag}
+        placeholder={(tags.length === 0 && hint) || copy.addTag}
         enterKeyHint="done"
         autoCapitalize="none"
         onChange={(event) =>

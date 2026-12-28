@@ -37,8 +37,7 @@ describe("TagTokenInput", () => {
     render(<Harness />);
     const field = screen.getByRole("textbox", { name: copy.addTag }) as HTMLInputElement;
     fireEvent.change(field, { target: { value: "ai," } });
-    fireEvent.change(field, { target: { value: "web" } });
-    fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.change(field, { target: { value: "web " } });
     expect(tokens()).toEqual(["#cli", "#ai", "#web"]);
     expect(field.value).toBe("");
     fireEvent.click(screen.getByRole("button", { name: copy.removeTag("ai") }));

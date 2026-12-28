@@ -126,6 +126,7 @@ function NoteEditor({
         tags={tagList}
         draft={tagDraft}
         limit={limit}
+        hint={tr("library.tagsPlaceholder")}
         onChange={(nextTags, nextDraft) => {
           setTagList(nextTags);
           setTagDraft(nextDraft);

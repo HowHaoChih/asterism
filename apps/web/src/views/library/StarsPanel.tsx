@@ -439,6 +439,15 @@ export function StarsPanel({
     }
   };
 
+  const railSmart = smart && {
+    ...smart,
+    onCreate:
+      smart.onCreate &&
+      (() => {
+        setFiltersOpen(false);
+        smart.onCreate?.();
+      }),
+  };
   const rail = (
     <SmartListRail
       footer={
@@ -468,7 +477,12 @@ export function StarsPanel({
         onSelect: selectView,
         onCreate: starManager?.createSavedLibraryView,
         onDelete: starManager?.deleteSavedLibraryView,
-        onOpenKits: onOpenViewKits,
+        onOpenKits:
+          onOpenViewKits &&
+          (() => {
+            setFiltersOpen(false);
+            onOpenViewKits();
+          }),
       }}
       onCreate={
         starManager &&
@@ -481,7 +495,7 @@ export function StarsPanel({
       onSyncGithubLists={onSyncGithubLists}
       listsSyncEnabled={listsSyncEnabled}
       syncingGithubLists={syncingGithubLists}
-      smart={smart}
+      smart={railSmart}
     />
   );
 

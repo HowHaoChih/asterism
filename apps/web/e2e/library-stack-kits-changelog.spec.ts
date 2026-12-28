@@ -71,6 +71,11 @@ for (const width of [1440, 390]) {
       await expect(page.getByTestId("triage-drawer")).toHaveCount(0);
 
       // Install a template and open the view it made.
+      // On a phone the lists and views are in the filter sheet.
+      const openRail = async () => {
+        if (width < 640) await page.getByTestId("library-filter-button").click();
+      };
+      await openRail();
       await page.getByTestId("library-view-kits").click();
       const kits = page.getByTestId("saved-view-kit-picker-modal");
       await expect(kits).toBeVisible();
@@ -78,6 +83,7 @@ for (const width of [1440, 390]) {
       await kits.getByTestId("saved-view-kit-picker-install-recommended").click();
       await expect(page.getByTestId("toast-region")).toContainText("已加入已存檢視");
       await page.keyboard.press("Escape");
+      await openRail();
       const views = page.getByTestId("library-saved-views").locator("[aria-pressed]");
       await expect(views.first()).toBeVisible();
       await views.first().click();

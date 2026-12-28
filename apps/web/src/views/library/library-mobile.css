@@ -35,6 +35,24 @@
     flex: 1 1 auto;
   }
 
+  /* While there is a query the field takes the room of the buttons that add projects. */
+  .library-header-tools:has(input[role="searchbox"]:not(:placeholder-shown)) > button,
+  .library-header-tools:has(input[role="searchbox"]:not(:placeholder-shown)) .library-search > svg,
+  .library-header-tools:has(input[role="searchbox"]:not(:placeholder-shown))
+    [data-testid="library-export"]
+    > svg
+    + svg {
+    display: none;
+  }
+
+  .library-view .library-search:has(input:not(:placeholder-shown)) input {
+    padding-left: 12px;
+  }
+
+  .library-chrome .page-tabs-row {
+    scroll-padding-inline-end: 112px;
+  }
+
   .library-view .page-shell {
     padding-inline: 16px;
   }

@@ -526,26 +526,25 @@ function LibraryViewInner({
   );
 
   /** Above the list on a wide screen; in the filter sheet on a phone. */
-  const insights = (
-    <>
-      <LanguageSpectrumBar
-        locale={locale}
-        entries={entries}
-        query={queryInput}
-        onQueryChange={setQuery}
-        action={spectrumAction}
-      />
-      {entries.length >= MIN_SPECTRUM_REPOS && (
-        // Folded it takes no space: its button is in the legend above.
-        <div id={GROWTH_PANEL_ID} hidden={!showingGrowth}>
-          {showingGrowth && (
-            <Suspense fallback={<div aria-hidden="true" className="card-surface library-panel-wait" />}>
-              <LibraryGrowthHost entries={entries} locale={locale} />
-            </Suspense>
-          )}
-        </div>
+  const spectrum = (
+    <LanguageSpectrumBar
+      locale={locale}
+      entries={entries}
+      query={queryInput}
+      onQueryChange={setQuery}
+      action={phone ? undefined : spectrumAction}
+    />
+  );
+  const hasGrowth = entries.length >= MIN_SPECTRUM_REPOS;
+  // Folded it takes no space: its button is in the legend, or on a phone beside the tabs.
+  const growth = hasGrowth && (
+    <div id={GROWTH_PANEL_ID} hidden={!showingGrowth}>
+      {showingGrowth && (
+        <Suspense fallback={<div aria-hidden="true" className="card-surface library-panel-wait" />}>
+          <LibraryGrowthHost entries={entries} locale={locale} />
+        </Suspense>
       )}
-    </>
+    </div>
   );
 
   // Every tab has the search field; the other list keys belong to StarsPanel.
@@ -644,6 +643,7 @@ function LibraryViewInner({
             {/* In the tab row, where it takes no width from the search. Narrow screens scroll
                 the tabs underneath it. */}
             <span className="library-tab-tools">
+              {phone && hasGrowth && subTab === "saved" && spectrumAction}
               <button
                 type="button"
                 data-testid="library-match-stack"
@@ -664,7 +664,8 @@ function LibraryViewInner({
       </header>
 
       <div {...tabPanelProps("library", subTab)} className="page-shell pb-16 pt-5">
-        {!phone && subTab === "saved" && insights}
+        {!phone && subTab === "saved" && spectrum}
+        {subTab === "saved" && growth}
         {subTab === "saved" && (
           // The rail starts below the spectrum bar: shorter by its height, its footer stays in view.
           <div
@@ -708,7 +709,7 @@ function LibraryViewInner({
               onOpenViewKits={
                 entries.length > 0 && starManager?.createSavedLibraryView ? openViewKits : undefined
               }
-              sheetExtra={phone ? insights : undefined}
+              sheetExtra={phone ? spectrum : undefined}
               onOrganizeTags={openTagStudio}
               onOpenRules={openRules}
               onOpenCleanup={openCleanup}
