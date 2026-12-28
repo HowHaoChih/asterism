@@ -222,9 +222,13 @@
 /* ---------------------------------------------------------------- On-screen keyboard */
 
 /* The app and every overlay take exactly what the keyboard leaves visible. */
-:root[data-keyboard="open"] .app-frame {
+/* The attribute is repeated to outweigh the height of the sync strip. */
+:root[data-keyboard="open"][data-keyboard] {
   --shell-tabbar-height: 0px;
   --shell-bottom: 0px;
+}
+
+:root[data-keyboard="open"] .app-frame {
   height: var(--vv-height);
   margin-top: var(--vv-offset-top);
 }
@@ -310,18 +314,20 @@
 }
 
 /* The tabs of a page borrow 4px from the free space above them: what sticks below the header counts
- * on 96px. */
+ * on 96px. Not where a view has a row of 44px in a header of its own: it already counts on that. */
 @media (max-width: 47.99rem) and (pointer: coarse) {
   :root .page-chrome .page-header-row + .page-tabs-row {
     position: relative;
     height: 44px;
+  }
+
+  :root .page-chrome:not(.explore-chrome) .page-header-row + .page-tabs-row {
     margin-top: -4px;
   }
 }
 
-/* Here the library has a taller header of its own, with room for 44px tabs, and pins below that. */
-@media (max-width: 639px) and (pointer: coarse) {
-  :root .page-chrome.library-chrome .page-header-row + .page-tabs-row {
+@media (max-width: 639.98px) and (pointer: coarse) {
+  :root .page-chrome:is(.library-chrome, .people-chrome) .page-header-row + .page-tabs-row {
     margin-top: 0;
   }
 }

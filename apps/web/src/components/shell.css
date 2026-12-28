@@ -4,19 +4,19 @@
  * ends up in the bundle.
  */
 
-/* What the tab bar takes from the bottom edge. The toast lives outside the canvas and reads it. */
-.app-frame {
+/* What the bars take from the bottom edge, on the root so that panels outside the frame follow it. */
+:root {
   --shell-tabbar-height: calc(57px + var(--safe-bottom, 0px));
   --shell-bottom: var(--shell-tabbar-height);
 }
 
-.app-frame:has(.shell-sync-strip) {
+:root:has(.shell-sync-strip) {
   --shell-bottom: calc(var(--shell-tabbar-height) + 44px);
 }
 
 @media (min-width: 48rem) {
-  .app-frame,
-  .app-frame:has(.shell-sync-strip) {
+  :root,
+  :root:has(.shell-sync-strip) {
     --shell-bottom: 0px;
   }
 }

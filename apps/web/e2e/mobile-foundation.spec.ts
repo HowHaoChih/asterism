@@ -264,6 +264,29 @@ for (const viewport of PHONES) {
   });
 }
 
+for (const width of [390, 700]) {
+  test.describe(`${width}px page tabs`, () => {
+    test.use({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+
+    test("what sticks below the tabs of People sits right under them", async ({ page }) => {
+      await openApp(page);
+      await tab(page, "people").tap();
+      const chrome = page.locator(".people-chrome");
+      const row = chrome.locator(".page-tabs-row");
+      await expect(row).toBeVisible();
+      expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(TARGET);
+      await page.locator("main").evaluate((el) => el.scrollTo({ top: 400, behavior: "instant" }));
+      expect(await scrollTop(page)).toBeGreaterThan(200);
+      const { pinned, expected } = await chrome.evaluate((el) => {
+        const main = document.querySelector("main")!.getBoundingClientRect().top;
+        const token = getComputedStyle(document.querySelector(".people-view")!).getPropertyValue("--people-chrome");
+        return { pinned: el.getBoundingClientRect().bottom - main, expected: parseFloat(token) };
+      });
+      expect(Math.abs(pinned - expected)).toBeLessThanOrEqual(0.5);
+    });
+  });
+}
+
 test.describe("touch", () => {
   test.use({ viewport: PHONES[0], isMobile: true, hasTouch: true });
 
@@ -305,6 +328,51 @@ test.describe("touch", () => {
     expect(Math.min(size.width, size.height)).toBeGreaterThanOrEqual(TARGET);
     await cancel.tap();
     await expect(strip).toHaveCount(0);
+  });
+
+  test("an open menu follows the sync strip and the keyboard", async ({ page }) => {
+    // The answer waits until the menu is open; then it ends the sync.
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await page.route("https://api.github.com/**", async (route) => {
+      await answered;
+      await route.fulfill({ status: 401, json: { message: "Bad credentials" } }).catch(() => {});
+    });
+    await openApp(page);
+    await tab(page, "library").tap();
+    await search(page).tap();
+    await palette(page).locator('[data-key="sync"]').tap();
+    const strip = page.getByTestId("shell-sync-strip");
+    await expect(strip).toBeVisible();
+    await expect(palette(page)).toHaveCount(0);
+
+    await page.getByTestId("library-export").tap();
+    const menu = page.locator(".library-popover-sheet");
+    await expect(menu).toBeVisible();
+    const gapTo = async (edge: number) => {
+      const box = (await menu.boundingBox())!;
+      return Math.round(edge - (box.y + box.height));
+    };
+    const top = async (locator: Locator) => (await locator.boundingBox())!.y;
+    const tabbar = page.getByTestId("shell-tabbar");
+    expect(await gapTo(await top(strip))).toBe(8);
+
+    // The sync ends while the menu is open.
+    answer();
+    await expect(strip).toHaveCount(0);
+    await expect(menu).toBeVisible();
+    await expect.poll(async () => gapTo(await top(tabbar))).toBe(8);
+
+    // What virtualKeyboard.ts sets while the keyboard covers the lower part of the screen.
+    await page.evaluate(() => {
+      const root = document.documentElement;
+      root.dataset.keyboard = "open";
+      root.style.setProperty("--vv-height", "460px");
+      root.style.setProperty("--vv-offset-top", "0px");
+      root.style.setProperty("--keyboard-inset", "384px");
+    });
+    await expect.poll(() => gapTo(460)).toBe(8);
+    expect((await menu.boundingBox())!.y).toBeGreaterThanOrEqual(0);
   });
 
   test("the tab of the current view leads back to its top", async ({ page }) => {

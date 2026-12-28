@@ -248,12 +248,18 @@ test.describe("390px touch", () => {
     const { checked, small } = await page.evaluate(() => {
       const main = document.querySelector("main")!;
       const result = { checked: 0, small: [] as string[] };
-      // The list runs on below the tab bar; a row it cuts through is not on the screen yet.
-      const bottom = document.querySelector('[data-testid="shell-tabbar"]')!.getBoundingClientRect().top;
+      // The list ends at the tab bar.
+      const bottom = main.getBoundingClientRect().bottom;
       for (const el of main.querySelectorAll<HTMLElement>("button, input, select, a")) {
-        const box = el.getBoundingClientRect();
+        main.scrollTo({ top: 0, behavior: "instant" });
+        let box = el.getBoundingClientRect();
+        if (box.width === 0 || box.top + box.height / 2 < 60 || box.top + box.height / 2 > bottom) continue;
+        // Cut through by the tab bar: a finger scrolls it into the list first.
+        if (box.top + box.height / 2 + 22 > bottom) {
+          main.scrollTo({ top: Math.ceil(box.top + box.height / 2 + 22 - bottom), behavior: "instant" });
+          box = el.getBoundingClientRect();
+        }
         const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
-        if (box.width === 0 || y < 60 || y + 22 > bottom) continue;
         const hit = (dy: number) => {
           const target = document.elementFromPoint(x, y + dy);
           return target !== null && (el === target || el.contains(target));
@@ -270,6 +276,49 @@ test.describe("390px touch", () => {
     });
     expect(small).toEqual([]);
     expect(checked).toBeGreaterThan(20);
+  });
+
+  test("a row button is a full target right at the edges of the list", async ({ page }) => {
+    await openLibrary(page);
+    await page.getByRole("searchbox").fill("stars:>100");
+    await expect(page.getByTestId("library-clear-filters")).toBeVisible();
+    await page.getByRole("searchbox").blur();
+    const more = page.getByRole("button", { name: "fighting41love/funNLP 的更多動作" });
+    await expect(more).toBeAttached();
+    // On the tab bar, then below what is pinned: all of the button shows, and nothing takes its taps.
+    for (const edge of ["tab bar", "pinned filters"] as const) {
+      const result = await more.evaluate((el, at) => {
+        const main = document.querySelector("main")!;
+        const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const centre = () => {
+          const box = el.getBoundingClientRect();
+          return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+        };
+        const limit = () =>
+          at === "tab bar" ? main.getBoundingClientRect().bottom - 22 : rect(".library-filters").bottom + 22;
+        // Twice: the title line scrolls away first and moves the pinned edge.
+        for (let i = 0; i < 2; i += 1) {
+          const delta = centre().y - limit();
+          main.scrollTo({
+            top: main.scrollTop + (at === "tab bar" ? Math.ceil(delta) : Math.floor(delta)),
+            behavior: "instant",
+          });
+        }
+        const { x, y } = centre();
+        const hit = (dx: number, dy: number) => {
+          const target = document.elementFromPoint(x + dx, y + dy);
+          return target !== null && (el === target || el.contains(target));
+        };
+        return {
+          gap: Math.abs(y - limit()),
+          tabbar: rect('[data-testid="shell-tabbar"]').top - main.getBoundingClientRect().bottom,
+          hits: { middle: hit(0, 0), up: hit(0, -21), down: hit(0, 21), left: hit(-21, 0), right: hit(21, 0) },
+        };
+      }, edge);
+      expect(result.gap, edge).toBeLessThanOrEqual(1);
+      expect(Math.abs(result.tabbar), edge).toBeLessThanOrEqual(0.5);
+      expect(result.hits, edge).toEqual({ middle: true, up: true, down: true, left: true, right: true });
+    }
   });
 
   test("a control of the hidden title line comes back with the focus", async ({ page }) => {

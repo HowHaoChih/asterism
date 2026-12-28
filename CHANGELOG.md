@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- On phones the top bar is gone and the page starts at the top edge. The tab bar has five places with search in the middle; sync, language and appearance are in Settings and in the search, and a running sync shows above the tabs with a cancel button.
+- On phones the top bar is gone and the page starts at the top edge. The tab bar has five places with search in the middle; sync and the light / dark switch are commands in the search, language is in Settings, and a running sync shows above the tabs with a cancel button.
 - On phones short dialogs open from the bottom edge, search and drawers take the whole screen, and decisions that cannot be undone wait in the middle for a button. Touch screens show no keycaps and keep an undo for eight seconds.
 
 ### Fixed
