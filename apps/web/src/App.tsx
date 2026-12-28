@@ -44,6 +44,7 @@ import { AppShellSkeleton, PageSkeleton } from "./components/ShellSkeleton";
 import { Sidebar, SkipLink, type NavTab } from "./components/Sidebar";
 import { useBackHistory, useBackLayer } from "./hooks/useBackNavigation";
 import { useDialogFocus } from "./hooks/useDialogFocus";
+import { usePhoneLayout, useTouchUi } from "./hooks/useTouchUi";
 import { useShareIngress } from "./hooks/useShareIngress";
 import { useDesktopQuickCapture } from "./hooks/useDesktopQuickCapture";
 import { useCuratorPreview } from "./hooks/useCuratorPreview";
@@ -61,7 +62,7 @@ import { useSignalWatchlist } from "./hooks/useSignalWatchlist";
 import { createTranslator, t, type MessageKey } from "./i18n";
 import { SHORTCUT_STUDIO_LABEL } from "./lib/curationLabels";
 import { lazyView, preloadLazyViews } from "./lib/lazyView";
-import { ghostExit } from "./lib/motion";
+import { ghostExit, prefersReducedMotion } from "./lib/motion";
 import { completeOnboardingStep, type OnboardingStepId } from "./lib/onboarding";
 import { isApplePlatform, mobilePlatform } from "./lib/platform";
 import { installVirtualKeyboardWatcher } from "./lib/virtualKeyboard";
@@ -274,6 +275,8 @@ const SHORTCUT_GROUPS: Array<{
 
 const TOAST_DURATION_MS = 5000;
 const TOAST_ACTION_DURATION_MS = 6500;
+/** Without a keyboard there is no Z, so the pill is the quickest way to undo. */
+const TOAST_ACTION_TOUCH_DURATION_MS = 8000;
 const TOAST_ERROR_DURATION_MS = 9000;
 /** Decisions of one kind made within this gap share a single toast. */
 const DECISION_RUN_GAP_MS = 3000;
@@ -413,7 +416,11 @@ function ShortcutsDialog({
             <X size={15} weight="regular" />
           </button>
         </div>
-        <div className="grid min-h-0 flex-1 gap-x-8 gap-y-6 overflow-y-auto overscroll-contain p-5 sm:grid-cols-2">
+        <div
+          // The keys are what this sheet is about, so a touch screen shows them too.
+          data-keycaps="keep"
+          className="grid min-h-0 flex-1 gap-x-8 gap-y-6 overflow-y-auto overscroll-contain p-5 sm:grid-cols-2"
+        >
           {groups.map((group) => (
             <section key={group.id} aria-labelledby={`shortcuts-group-${group.id}`}>
               <h3
@@ -506,6 +513,17 @@ function ToastAction({
       )}
     </button>
   );
+}
+
+/**
+ * Runs the effects of the view it is mounted with before that view is painted. React would leave
+ * them for later, and a key pressed in between found the list on screen but nobody listening.
+ * A state change made in a layout effect makes React run all waiting effects first.
+ */
+function EffectsBeforePaint() {
+  const [, settle] = useState(false);
+  useLayoutEffect(() => settle(true), []);
+  return null;
 }
 
 /** The outer boundary covers the shell itself; the ones inside keep it usable. */
@@ -613,6 +631,8 @@ function AppShell() {
   // The result of the last Star Lists sync, shown above the library list.
   const [listsStatus, setListsStatus] = useState<string | undefined>(undefined);
   const mainRef = useRef<HTMLElement | null>(null);
+  const touchUi = useTouchUi();
+  const phoneLayout = usePhoneLayout();
 
   // What was read last, for "Continue reading" in the command palette. Session only.
   const [recentRepoKeys, setRecentRepoKeys] = useState<string[]>([]);
@@ -650,13 +670,13 @@ function AppShell() {
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.setAttribute("data-theme", theme);
-    // The browser's own bar continues the frame, also when the theme is not the system's.
-    const frame = getComputedStyle(root).getPropertyValue("--frame-bg").trim();
+    // The browser's own bar continues what lies below it, also when the theme is not the system's.
+    const frame = getComputedStyle(root).getPropertyValue("--system-bar-bg").trim();
     if (!frame) return;
     for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
       meta.setAttribute("content", frame);
     }
-  }, [theme]);
+  }, [theme, phoneLayout]);
 
   // The native title bar. The window starts dark and its theme decides what the media query
   // below reports, so an unset preference must go out as "system", never as the resolved value.
@@ -835,11 +855,13 @@ function AppShell() {
     const duration = isErrorToast(shownToast.text)
       ? TOAST_ERROR_DURATION_MS
       : shownToast.undoRepo
-        ? TOAST_ACTION_DURATION_MS
+        ? touchUi
+          ? TOAST_ACTION_TOUCH_DURATION_MS
+          : TOAST_ACTION_DURATION_MS
         : TOAST_DURATION_MS;
     const id = window.setTimeout(hideToast, duration);
     return () => window.clearTimeout(id);
-  }, [shownToast, toastPaused, hideToast]);
+  }, [shownToast, toastPaused, hideToast, touchUi]);
 
   const { dismissToast } = app;
   const handleDismissToast = useCallback(() => {
@@ -1112,10 +1134,20 @@ function AppShell() {
     app.undoDecision(run.repos[run.repos.length - 1]);
   };
 
-  const handleSelectTab = useCallback((tab: NavTab, viaPointer: boolean) => {
+  const handleSelectTab = useStableCallback((tab: NavTab, viaPointer: boolean) => {
+    // The tab of the current view leads back to its top, as in every phone app.
+    if (phoneLayout && tab === activeTab) {
+      mainRef.current?.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    }
     setActiveTab(tab);
     // Left on the clicked item, focus would draw its ring as soon as a shortcut key is pressed.
     if (viaPointer) mainRef.current?.focus({ preventScroll: true });
+  });
+
+  /** The palette gives the focus back to what had it: after a tap that is the page, not the tab. */
+  const handleOpenSearch = useCallback((viaPointer: boolean) => {
+    if (viaPointer) mainRef.current?.focus({ preventScroll: true });
+    setShowPalette(true);
   }, []);
 
   const { runTriage } = app;
@@ -1500,7 +1532,8 @@ function AppShell() {
         theme={theme}
         onToggleTheme={handleToggleTheme}
         onOpenShortcuts={() => setShowShortcuts(true)}
-        onOpenSearch={() => setShowPalette(true)}
+        onOpenSearch={handleOpenSearch}
+        searchOpen={showPalette}
         onQuickCapture={handleOpenCapture}
         onOpenReadingQueue={handleOpenQueue}
         readingQueueCount={readingQueue.pending}
@@ -1527,6 +1560,7 @@ function AppShell() {
                 </div>
               }
             >
+              <EffectsBeforePaint key={activeTab} />
               {activeTab === "explore" && (
                 <ExploreView
                   state={app.state}

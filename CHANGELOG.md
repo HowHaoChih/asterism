@@ -11,11 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Setting up Gist sync is one guided flow. Signing in or opening Gist sync looks for the sync Gist of the account: a single one leads to the preview, several to a choice, and only an account without one is offered a new private Gist. Nothing is linked, downloaded into this device or uploaded before a confirmation, and entering a Gist ID moved under Advanced.
 - On phones the sync dialog is a full page with one main action.
+- On phones the top bar is gone and the page starts at the top edge. The tab bar has five places with search in the middle; sync and the light / dark switch are in Settings and in the search, language is in Settings, and a running sync shows above the tabs with a cancel button.
+- On phones short dialogs open from the bottom edge, search and drawers take the whole screen, and decisions that cannot be undone wait in the middle for a button. Touch screens show no keycaps and keep an undo for eight seconds.
 
 ### Fixed
 
 - A failed search for sync Gists is no longer mistaken for an account without one. Expired sign-ins, missing Gist permission, rate limits and connection problems each offer their own way on, also when a classic token lacks the `gist` scope, and signing in again returns to the sync.
 - Creating a sync Gist searches again first, so a lost answer or a second device does not lead to a duplicate. After a creation without a clear answer, also across a reload or a new sign-in, another one is created only when the same GitHub account finds nothing in a complete search and you confirm again. Another account on the same device is not held up by it and creates its own after its own search. An upload that 0.3.0-beta.2 left in its queue without a linked Gist no longer blocks every account: after a complete search finds nothing, each account can create one Gist once you confirm that the earlier result is unknown. The old upload is never sent again. Nothing is created while GitHub does not say which account is signed in. A linked Gist that is not in the signed-in account is not compared. When the account changes during an upload, the app says that the Gist may already be updated.
+- A key pressed right after the list, a drawer or a dialog appears is no longer lost.
 - macOS: the app in the DMG is now fully ad-hoc signed as `dev.asterism.desktop` with its resources sealed, instead of carrying only the linker's signature. It is still not notarized, so Gatekeeper blocks a downloaded copy until you allow it.
 - macOS: `CFBundleVersion` now tells pre-releases apart (`3.0.32` for 0.3.0-beta.2).
 

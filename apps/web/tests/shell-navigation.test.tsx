@@ -89,7 +89,18 @@ describe("navigation", () => {
     const tabbar = screen.getByTestId("shell-tabbar");
     expect(tabbar.tagName).toBe("NAV");
     expect(tabbar.getAttribute("aria-label")).toBeTruthy();
-    expect(within(tabbar).getAllByRole("button")).toHaveLength(4);
+    const tabs = within(tabbar).getAllByRole("button");
+    expect(tabs.map((tab) => tab.dataset.testid)).toEqual([
+      "nav-explore-mobile",
+      "nav-library-mobile",
+      "open-command-palette-mobile",
+      "nav-people-mobile",
+      "nav-settings-mobile",
+    ]);
+    // Search opens over the view, so it never looks like the current one.
+    expect(tabs[2].textContent!.trim()).not.toBe("");
+    expect(tabs[2].getAttribute("aria-haspopup")).toBe("dialog");
+    expect(tabs[2].hasAttribute("aria-current")).toBe(false);
     for (const view of VIEWS) {
       const rail = screen.getByTestId(`nav-${view}`);
       const tab = screen.getByTestId(`nav-${view}-mobile`);
@@ -147,11 +158,34 @@ describe("navigation", () => {
     expect(count("nav-explore").style.color).toBe("var(--ink-muted)");
   });
 
-  it("shows a failed sync on the button of the top bar", () => {
+  it("tells search whether a finger or the keyboard opened it, and shows that it is open", () => {
+    const onOpenSearch = vi.fn();
+    renderSidebar({ onOpenSearch, searchOpen: true });
+    const search = screen.getByTestId("open-command-palette-mobile");
+    expect(search.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(search, { detail: 1 });
+    expect(onOpenSearch).toHaveBeenLastCalledWith(true);
+    fireEvent.click(search, { detail: 0 });
+    expect(onOpenSearch).toHaveBeenLastCalledWith(false);
+  });
+
+  it("marks a failed sync on the Settings tab, in words too", () => {
     renderSidebar({ syncError: "boom" });
-    const button = within(screen.getByTestId("shell-topbar")).getByRole("button", { name: "Sync Stars" });
-    expect(button.style.color).toBe("var(--status-danger)");
-    expect(button.title).toBe("Sync failed");
+    const settings = screen.getByTestId("nav-settings-mobile");
+    expect(within(settings).getByTestId("sync-failed-dot")).toBeTruthy();
+    expect(document.getElementById(settings.getAttribute("aria-describedby")!)!.textContent).toBe("Sync failed");
+    expect(screen.getAllByTestId("sync-failed-dot")).toHaveLength(1);
+    expect(screen.queryByTestId("shell-sync-strip")).toBeNull();
+  });
+
+  it("shows a running sync above the tabs, and only then", () => {
+    renderSidebar({
+      syncProgress: { phase: "running", completed: 3, total: 12, currentLogin: "octocat" } as never,
+    });
+    const strip = screen.getByTestId("shell-sync-strip");
+    expect(strip.textContent).toContain("@octocat");
+    expect(strip.textContent).toContain("3/12");
+    expect(screen.queryByTestId("sync-failed-dot")).toBeNull();
   });
 });
 
@@ -196,10 +230,10 @@ describe("loading state", () => {
     render(<AppShellSkeleton label="Asterism" />);
     const status = screen.getByRole("status", { name: "Asterism" });
     expect(status.getAttribute("aria-busy")).toBe("true");
-    for (const selector of [".shell-rail", ".shell-topbar", ".shell-tabbar", ".workspace-scroll"]) {
+    for (const selector of [".shell-rail", ".shell-tabbar", ".workspace-scroll"]) {
       expect(status.querySelector(selector), selector).not.toBeNull();
     }
-    expect(status.querySelectorAll(".shell-tab")).toHaveLength(VIEWS.length);
+    expect(status.querySelectorAll(".shell-tab")).toHaveLength(VIEWS.length + 1);
     expect(status.querySelector("button, a, main")).toBeNull();
   });
 });

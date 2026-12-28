@@ -435,6 +435,7 @@ export function WeeklyDigestModal({
         data-testid="weekly-digest"
         data-mode={report.mode}
         tabIndex={-1}
+        data-mobile="page"
         className="dialog-surface relative flex max-h-full w-full max-w-[720px] flex-col overflow-hidden [--avatar-cut:var(--surface-elevated)]"
       >
         <div className="flex h-12 shrink-0 items-center gap-1 border-0 border-b border-solid border-[var(--divider)] pl-5 pr-3 sm:pl-10">

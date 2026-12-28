@@ -127,7 +127,9 @@ for (const device of [
         }
 
         await goTo(page, "settings");
-        await expect(page.getByTestId("settings-nav")).toBeAttached();
+        await expect(
+          page.getByTestId(device.name === "phone" ? "settings-mobile-root" : "settings-nav"),
+        ).toBeVisible();
         await expectNoOverflow(page, "settings");
       });
     }
@@ -305,7 +307,7 @@ for (const device of [
       await goTo(page, "people");
     });
 
-    test("the theme button repaints the page and survives a reload", async ({ page }) => {
+    test("the theme action repaints the page and survives a reload", async ({ page }) => {
       await page.addInitScript(() => {
         if (!localStorage.getItem("asterism_theme")) localStorage.setItem("asterism_theme", "light");
       });
@@ -323,19 +325,28 @@ for (const device of [
           const [r, g, b] = canvas.getImageData(0, 0, 1, 1).data;
           return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
         });
-      const toggle = page.getByRole("button", { name: /^(切換外觀|深色外觀|淺色外觀)$/ });
+      // A phone has no rail to hold the button: the same action is in the search.
+      const toggleTheme = async () => {
+        if (device.navSuffix === "") {
+          await page.getByRole("button", { name: /^(切換外觀|深色外觀|淺色外觀)$/ }).tap();
+          return;
+        }
+        await page.getByTestId("open-command-palette-mobile").tap();
+        await page.getByTestId("command-palette").locator('[data-key="theme"]').tap();
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+      };
 
       await expect(html).toHaveAttribute("data-theme", "light");
       await expect.poll(luminance).toBeGreaterThan(0.8);
 
-      await toggle.tap();
+      await toggleTheme();
       await expect(html).toHaveAttribute("data-theme", "dark");
       await expect.poll(luminance).toBeLessThan(0.2);
       await expectNoOverflow(page, "explore in the dark theme");
       await page.reload();
       await expect(html).toHaveAttribute("data-theme", "dark");
 
-      await toggle.tap();
+      await toggleTheme();
       await expect(html).toHaveAttribute("data-theme", "light");
       await expect.poll(luminance).toBeGreaterThan(0.8);
       await expectNoOverflow(page, "explore in the light theme");
