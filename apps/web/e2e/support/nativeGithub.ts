@@ -56,6 +56,8 @@ export class NativeGithub {
   gists: FakeGist[] = [];
   /** What the next device sign-in hands out. */
   nextToken = "";
+  /** The reader has not entered the code yet. */
+  codePending = false;
   /** Answers instead of the gist API; "offline" fails like a missing connection. */
   refuse: ((request: NativeRequest) => NativeResponse | "offline" | null) | null = null;
   /** Creates the gist but loses the answer. */
@@ -91,6 +93,7 @@ export class NativeGithub {
       });
     }
     if (url === "https://github.com/login/oauth/access_token") {
+      if (this.codePending) return answer(200, { error: "authorization_pending" });
       return answer(200, { access_token: this.nextToken, token_type: "bearer", scope: "read:user,gist" });
     }
     const header = Object.entries(request.headers ?? {}).find(([name]) => name.toLowerCase() === "authorization");

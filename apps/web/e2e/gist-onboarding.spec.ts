@@ -229,6 +229,97 @@ test.describe("phone", () => {
     expect(github.uploads).toEqual([]);
   });
 
+  test("renewing the sign-in opens the GitHub page, and one step back leads to the sync", async ({ page }) => {
+    const github = account(gist(ONE), gist(TWO));
+    await openSettings(page, github, { token: "gho_expired" });
+    await openSync(page);
+    await view(page, "failed");
+    await expect(sync(page, "candidate")).toHaveCount(0);
+    github.codePending = true;
+    await sync(page, "fix-token").tap();
+    const anchor = page.locator("#settings-section-github");
+    const opener = page.getByTestId("gist-studio-open");
+    await expect(page.getByTestId("github-device-code")).toBeInViewport();
+    await expect(anchor).toBeFocused();
+    await expect(opener).toBeHidden();
+    await page.goBack();
+    await expect(opener).toBeFocused();
+    await expect(opener).toBeInViewport();
+    await expect(page.getByTestId("settings-mobile-back")).toBeVisible();
+
+    // The sign-in goes on meanwhile, and its answer brings the sync back.
+    github.codePending = false;
+    await view(page, "many");
+    const candidates = sync(page, "candidate");
+    for (const row of await candidates.all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    // The whole row is the target, not only its small radio button.
+    const box = (await candidates.last().boundingBox())!;
+    await candidates.last().tap({ position: { x: box.width - 6, y: box.height - 6 } });
+    await expect(candidates.last().getByRole("radio")).toBeChecked();
+    await sync(page, "preview-gist").tap();
+    await expect(sync(page, "preview")).toBeVisible();
+    await expect(sync(page, "confirm")).toBeEnabled();
+    expect(github.uploads).toEqual([]);
+    expect(github.calls.filter((call) => !call.startsWith("GET "))).toEqual([]);
+    await expect(linkedId(page)).toHaveCount(0);
+    await sync(page, "close").tap();
+    await expect(opener).toBeFocused();
+  });
+
+  test("the GitHub page has one live message, and gives the focus back after the sync", async ({ page }) => {
+    const github = account(gist(ONE));
+    await openSettings(page, github, { token: "gho_expired" });
+    await openSync(page);
+    await view(page, "failed");
+    github.codePending = true;
+    // Every set of messages the card shows from here on.
+    await page.evaluate(() => {
+      const card = document.querySelector('[data-testid="github-device-login"]')!;
+      const seen: string[][] = [];
+      Object.assign(window, { liveMessages: seen });
+      new MutationObserver(() => {
+        seen.push([...card.querySelectorAll('[role="status"], [role="alert"], [aria-live]')].map((el) => el.textContent ?? ""));
+      }).observe(card, { subtree: true, childList: true, characterData: true, attributes: true });
+    });
+    await sync(page, "fix-token").tap();
+    await expect(page.getByTestId("github-device-code")).toBeInViewport();
+    github.codePending = false;
+    await view(page, "one");
+    const seen = await page.evaluate(() => Reflect.get(window, "liveMessages") as string[][]);
+    expect(seen.flat()).toContain("正在連線至 GitHub…");
+    expect(seen.filter((messages) => messages.length > 1)).toEqual([]);
+    await sync(page, "close").tap();
+    await expect(page.locator("#settings-section-github")).toBeFocused();
+    await page.getByTestId("settings-mobile-back").tap();
+    await expect(page.getByTestId("gist-studio-open")).toBeFocused();
+    expect(github.uploads).toEqual([]);
+  });
+
+  test("the code is on screen when the sync came back over the first settings page", async ({ page }) => {
+    const github = account(gist(ONE));
+    await openSettings(page, github, { token: "gho_expired" });
+    await openSync(page);
+    github.codePending = true;
+    await sync(page, "fix-token").tap();
+    await expect(page.getByTestId("github-device-code")).toBeInViewport();
+    await page.getByTestId("settings-mobile-back").tap();
+    await page.getByTestId("settings-mobile-back").tap();
+    await expect(page.getByTestId("settings-mobile-root")).toBeVisible();
+    // GitHub hands out a sign-in that is refused right away.
+    github.nextToken = "gho_revoked";
+    github.refuse = () => ({ status: 401, headers: {}, text: "{}" });
+    github.accounts.gho_revoked = "reader";
+    github.codePending = false;
+    await view(page, "failed");
+    github.codePending = true;
+    await sync(page, "fix-token").tap();
+    await expect(page.getByTestId("github-device-code")).toBeInViewport();
+    await expect(page.locator("#settings-section-github")).toBeFocused();
+    expect(new URL(page.url()).hash).toBe("");
+    await page.getByTestId("settings-mobile-back").tap();
+    await expect(page.getByTestId("settings-mobile-root")).toBeVisible();
+  });
+
   test("missing permission and a rate limit lead to different ways out", async ({ page }) => {
     const github = account(gist(ONE));
     const refuse = (headers: Record<string, string>) => () => ({ status: 403, headers, text: "{}" });

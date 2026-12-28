@@ -109,12 +109,13 @@ export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
     // After the dialog has given the focus back.
     window.setTimeout(() => {
       const section = document.getElementById(sectionAnchorId("github"));
-      if (section?.hidden) {
+      // Missing on the first page of the phone settings, where no section is open.
+      if (!section) {
         openSettingsPage("github");
         return;
       }
-      section?.focus({ preventScroll: true });
-      section?.scrollIntoView({ block: "start" });
+      section.focus({ preventScroll: true });
+      section.scrollIntoView({ block: "start" });
     });
   };
   const signIn = () => {

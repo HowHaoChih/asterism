@@ -11,7 +11,6 @@ import {
 } from "@asterism/core";
 import type { GitHubDeviceLoginActions } from "../../adapters/githubDeviceLogin";
 import { openGistStudio, registerGistSignIn } from "../../components/gistOnboarding";
-import { getGistStudioAccess } from "../../store/gistStudioAccess";
 import { GistNextStep } from "./GistNextStep";
 import { openExternalUrl } from "../../adapters/tauri";
 import type { Translator } from "./types";
@@ -54,21 +53,22 @@ function httpsOrigin(value: string): string | undefined {
   }
 }
 
-/** The gist actions follow the new token one render later. */
-async function gistAccessFollows(token: string, signal: AbortSignal): Promise<boolean> {
-  for (let tries = 0; tries < 50 && !signal.aborted; tries += 1) {
-    if (getGistStudioAccess()?.token === token) return true;
-    await new Promise((resolve) => window.setTimeout(resolve, 20));
-  }
-  return false;
+/** A finished sign-in whose sync goes on as soon as the app uses the new credential. */
+interface Continuation {
+  token: string;
+  forSync: boolean;
+  /** The credential in use when the sign-in finished. */
+  before: string;
 }
 
-export function GitHubDeviceLogin({ tr, locale, linkedGistId, actions, connectedLogin }: {
+export function GitHubDeviceLogin({ tr, locale, linkedGistId, actions, connectedLogin, credential }: {
   tr: Translator;
   locale: SupportedLocale;
   linkedGistId?: string;
   actions: GitHubDeviceLoginActions;
   connectedLogin: string | null;
+  /** The device sign-in the app uses now, empty without one. */
+  credential: string;
 }) {
   const [clientIdDraft, setClientIdDraft] = useState(() => readPreference(CLIENT_ID_KEY));
   const [proxyDraft, setProxyDraft] = useState(() => readPreference(PROXY_KEY));
@@ -79,15 +79,32 @@ export function GitHubDeviceLogin({ tr, locale, linkedGistId, actions, connected
   const [notice, setNotice] = useState<Notice | null>(null);
   /** Signed in just now, with access to gists: the sync is the next step. */
   const [syncNext, setSyncNext] = useState(false);
+  /** Holds the token only until the app has taken it over, or something else happened. */
+  const [continuation, setContinuation] = useState<Continuation | null>(null);
+  const [startedWith, setStartedWith] = useState(credential);
   const attempt = useRef<AbortController | null>(null);
+  const latestCredential = useRef(credential);
   const connected = connectedLogin !== null;
   const busy = step !== "idle";
+  const finishing = step === "connecting" || continuation !== null;
+  const working = step === "requesting" || (finishing && !(connected && credential !== startedWith));
+  /** One message at a time: the account in use is no news while a new sign-in runs. */
+  const announceAccount = !working && !notice && (finishing || step === "idle");
   const canCancel = step === "requesting" || step === "waiting";
   const proxy = httpsOrigin(proxyDraft.trim());
   const clientId = clientIdDraft.trim() || DEFAULT_GITHUB_OAUTH_CLIENT_ID;
   const ready = (actions.native || Boolean(proxy)) && /^[a-z0-9_]+$/i.test(clientId);
 
   useEffect(() => () => attempt.current?.abort(), []);
+  useEffect(() => {
+    latestCredential.current = credential;
+    if (!continuation) return;
+    if (credential === continuation.token) {
+      setContinuation(null);
+      // Back to where an expired sign-in interrupted the sync.
+      if (!continuation.forSync || !openGistStudio()) setSyncNext(true);
+    } else if (credential !== continuation.before) setContinuation(null);
+  }, [continuation, credential]);
   useEffect(() => {
     if (!challenge) return;
     const timer = window.setInterval(() => setNow(Date.now()), 250);
@@ -101,6 +118,8 @@ export function GitHubDeviceLogin({ tr, locale, linkedGistId, actions, connected
     const withGist = forSync || includeGist;
     setNotice(null);
     setSyncNext(false);
+    setContinuation(null);
+    setStartedWith(credential);
     setStep("requesting");
     const fetchImpl = actions.native ? actions.nativeFetch : globalThis.fetch;
     const endpoint = (url: string) => proxy && !actions.native ? proxy + "/github" + new URL(url).pathname : url;
@@ -124,10 +143,8 @@ export function GitHubDeviceLogin({ tr, locale, linkedGistId, actions, connected
       setChallenge(null);
       setStep("connecting");
       await actions.connect(accessToken, controller.signal);
-      if (withGist && await gistAccessFollows(accessToken, controller.signal)) {
-        // Back to where an expired sign-in interrupted the sync.
-        if (!forSync || !openGistStudio()) setSyncNext(true);
-      }
+      controller.signal.throwIfAborted();
+      if (withGist) setContinuation({ token: accessToken, forSync, before: latestCredential.current });
       setNotice(null);
     } catch (error) {
       const code = error instanceof GitHubDeviceFlowError ? error.code : null;
@@ -149,6 +166,7 @@ export function GitHubDeviceLogin({ tr, locale, linkedGistId, actions, connected
   const disconnect = async () => {
     setNotice(null);
     setSyncNext(false);
+    setContinuation(null);
     setStep("disconnecting");
     try {
       await actions.disconnect();
@@ -170,7 +188,7 @@ export function GitHubDeviceLogin({ tr, locale, linkedGistId, actions, connected
       <div className="flex flex-wrap items-center gap-2">
         {connected ? (
           <>
-            <span role="status" className="min-w-0 break-all text-[13px] text-[var(--status-ok)]">
+            <span role={announceAccount ? "status" : undefined} className="min-w-0 break-all text-[13px] text-[var(--status-ok)]">
               {tr("settings.github.oauth.connected", { login: connectedLogin })}
             </span>
             <button type="button" className="btn-secondary" disabled={busy} onClick={() => void disconnect()}>
@@ -179,7 +197,7 @@ export function GitHubDeviceLogin({ tr, locale, linkedGistId, actions, connected
           </>
         ) : (
           <button type="button" className="btn-primary inline-flex max-w-full items-center gap-2"
-            onClick={() => void start()} disabled={busy || !ready}>
+            onClick={() => void start()} disabled={busy || continuation !== null || !ready}>
             <GithubLogo size={16} className="shrink-0" />
             {tr("settings.github.oauth.start")}
           </button>
@@ -228,7 +246,7 @@ export function GitHubDeviceLogin({ tr, locale, linkedGistId, actions, connected
           )}
         </div>
       )}
-      {(step === "requesting" || (step === "connecting" && !connected)) && (
+      {working && (
         <p role="status" className="m-0 text-[13px]">{tr("settings.github.oauth.working")}</p>
       )}
       {notice && (
