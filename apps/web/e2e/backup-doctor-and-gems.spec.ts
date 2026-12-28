@@ -65,6 +65,8 @@ for (const width of [1440, 390]) {
       await expect(page.getByTestId("repo-row").first()).toBeVisible();
       await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
 
+      // A phone keeps the tools behind "more".
+      if (width < 768) await page.getByTestId("explore-more-button").click();
       const toggle = page.getByTestId("cross-community-gems-toggle");
       await expect(toggle).toHaveAttribute("aria-expanded", "false");
       await expect(page.getByTestId("cross-community-gems-panel")).toHaveCount(0);
@@ -78,6 +80,7 @@ for (const width of [1440, 390]) {
       await expect(page.getByTestId("cross-community-gems-status")).toContainText("加入研讀清單");
       await expect(page.getByTestId("cross-community-gems-status")).toBeInViewport();
 
+      if (width < 768) await page.keyboard.press("Escape");
       await page.getByTestId(width < 640 ? "nav-settings-mobile" : "nav-settings").click();
       await page.getByTestId("backup-doctor-open").click();
       const dialog = page.getByTestId("backup-doctor-dialog");

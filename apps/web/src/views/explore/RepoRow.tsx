@@ -66,6 +66,8 @@ interface RepoRowProps {
   /** GitHub star sync record; pass it for kept repos only. */
   starSync?: StarSyncStatus;
   onRetryStarSync?: (repo: string) => void;
+  /** Phone card: the name, one summary and the reason, with both decisions in reach. */
+  phone?: boolean;
 }
 
 /**
@@ -113,6 +115,20 @@ function strongestReason(locale: SupportedLocale, row: UnifiedRow): string {
   return row.memoryBoost ? formatMemoryBoostLabel(locale, row.memoryBoost) : "";
 }
 
+/** The one reason a phone card has room for. */
+function cardReason(locale: SupportedLocale, row: UnifiedRow): string {
+  if (row.kind === "consensus") {
+    return t(locale, "explore.consensusCount", { count: row.starredBy.length });
+  }
+  if (row.kind === "gems" && row.starredBy[0]) return `@${row.starredBy[0].login}`;
+  if (row.kind === "trending" && row.starsPerDay !== undefined) {
+    return t(locale, "explore.trending.velocity", { rate: formatVelocityRate(row.starsPerDay) });
+  }
+  return (
+    (row.kind === "for_you" && strongestReason(locale, row)) || explainSignal(locale, row)[0] || ""
+  );
+}
+
 function RepoRowImpl({
   locale,
   row,
@@ -136,6 +152,7 @@ function RepoRowImpl({
   onFilterByCurator,
   starSync,
   onRetryStarSync,
+  phone = false,
 }: RepoRowProps) {
   const swipe = useSwipeTriage((kind) => onDecide(row.repoFullName, kind, false));
   const swipeKind = swipe.offset === 0 ? undefined : swipe.offset > 0 ? "keep" : "skip";
@@ -332,7 +349,7 @@ function RepoRowImpl({
             style={{ color: "var(--ink-muted)" }}
           >
             <span className="shrink-0">{owner}</span>
-            {reason && (
+            {reason && !phone && (
               <>
                 <span aria-hidden="true">·</span>
                 <span className="min-w-0 truncate" title={reason}>
@@ -352,6 +369,8 @@ function RepoRowImpl({
               title={row.repoFullName}
               aria-label={isLead ? row.repoFullName : undefined}
               className={`min-w-0 cursor-pointer truncate border-0 bg-transparent p-0 text-left hover:underline ${
+                phone && !isLead ? "explore-card-name" : ""
+              } ${
                 isLead
                   ? "text-[19px] font-semibold leading-6 tracking-[-0.024em]"
                   : "font-mono-code text-[14px] tracking-[-0.01em]"
@@ -372,7 +391,7 @@ function RepoRowImpl({
 
             {newBadge}
 
-            {consensusCount >= 2 && (
+            {!phone && consensusCount >= 2 && (
               // For the pointer only: the pictures below open the same card from the keyboard.
               <CuratorPreviewTrigger {...curatorCard} tabIndex={-1}>
                 <span
@@ -405,7 +424,7 @@ function RepoRowImpl({
               tabIndex={tabIndex}
             />
 
-            {!isLead && reason && (
+            {!phone && !isLead && reason && (
               <span
                 className="min-w-0 truncate text-[12px] max-sm:hidden"
                 style={{ color: "var(--ink-muted)" }}
@@ -415,7 +434,7 @@ function RepoRowImpl({
               </span>
             )}
 
-            <a
+            {!phone && <a
               href={row.repo.htmlUrl}
               target="_blank"
               rel="noopener noreferrer"
@@ -427,10 +446,10 @@ function RepoRowImpl({
               })}
             >
               <ArrowUpRight size={13} weight="regular" />
-            </a>
+            </a>}
           </div>
 
-          <div
+          {!phone && <div
             data-testid="row-metrics"
             className="tabular grid shrink-0 grid-cols-[52px_auto] items-center gap-2 text-right text-[12px] min-[640px]:grid-cols-[64px_72px] min-[640px]:gap-3 min-[1025px]:grid-cols-[88px_64px_72px] min-[1680px]:grid-cols-[88px_64px_120px]"
             style={{ color: "var(--ink-secondary)" }}
@@ -456,7 +475,7 @@ function RepoRowImpl({
               {isBlankRepo(row.repo) ? "–" : formatStars(row.repo.stars)}
             </span>
             <span className="flex min-w-0 justify-end">{growth}</span>
-          </div>
+          </div>}
         </div>
 
         {/* Line 2: why it is useful, who vouches for it, and what to do with it. Below 1024px the
@@ -481,7 +500,7 @@ function RepoRowImpl({
             </EditorialText>
           </p>
 
-          <div className="flex h-[26px] shrink-0 items-center gap-3 max-lg:w-full max-lg:justify-between">
+          {!phone && <div className="flex h-[26px] shrink-0 items-center gap-3 max-lg:w-full max-lg:justify-between">
             <div className="relative -mr-[7px] flex shrink-0 items-center gap-0.5 max-lg:order-last">
               <div className="row-secondary-actions flex items-center gap-0.5">
                 <button
@@ -567,8 +586,60 @@ function RepoRowImpl({
                 )}
               </div>
             )}
-          </div>
+          </div>}
         </div>
+
+        {phone && (
+          <div className="explore-card-foot">
+            <button
+              type="button"
+              data-testid="card-reason"
+              onClick={() => setShowWhy((open) => !open)}
+              tabIndex={tabIndex}
+              aria-expanded={showWhy}
+              aria-controls={showWhy ? whyId : undefined}
+              className="btn-press explore-card-reason"
+            >
+              {starrers.length > 0 && (
+                <span aria-hidden="true" className="inline-flex shrink-0">
+                  <AvatarStack
+                    items={starrers}
+                    size={20}
+                    tooltip={false}
+                    className="[--avatar-cut:var(--surface-canvas)]"
+                  />
+                </span>
+              )}
+              <span className="truncate">{cardReason(locale, row)}</span>
+              {latestStarredAt && (
+                <span className="tabular shrink-0" style={{ color: "var(--ink-muted)" }}>
+                  {formatRelativeTime(latestStarredAt, locale)}
+                </span>
+              )}
+              <span className="sr-only">{repoLabel(whyLabel)}</span>
+            </button>
+            <button
+              type="button"
+              onClick={(ev) => onDecide(row.repoFullName, "skip", ev.detail > 0)}
+              tabIndex={tabIndex}
+              className="btn-ghost explore-card-action"
+              aria-label={repoLabel(t(locale, "explore.skip"))}
+              aria-keyshortcuts="X"
+            >
+              <X size={20} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={(ev) => onDecide(row.repoFullName, "keep", ev.detail > 0)}
+              tabIndex={tabIndex}
+              className="btn-ghost explore-card-action"
+              aria-label={repoLabel(t(locale, "explore.keep"))}
+              aria-keyshortcuts="S"
+            >
+              <BookmarkSimple size={20} aria-hidden="true" />
+            </button>
+          </div>
+        )}
 
         {showWhy && (
           <dl

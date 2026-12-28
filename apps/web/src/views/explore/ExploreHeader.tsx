@@ -21,6 +21,8 @@ interface ExploreHeaderProps {
   summaryAction: SummaryActionProps;
   /** Further view-level actions, at the end of the title row (at most 30px high). */
   actions?: ReactNode;
+  /** A short note right after the title. */
+  note?: ReactNode;
 }
 
 /** View-level action on the title row: fills summaries still missing in this list. */
@@ -91,6 +93,7 @@ export function ExploreHeader({
   tabCounts,
   summaryAction,
   actions,
+  note,
 }: ExploreHeaderProps) {
   const tabsRowRef = useRef<HTMLDivElement | null>(null);
 
@@ -115,10 +118,11 @@ export function ExploreHeader({
   }, [subTab]);
 
   return (
-    <header className="page-chrome">
+    <header className="page-chrome explore-chrome">
       <div className="page-shell">
         <div className="page-header-row !gap-2 sm:!gap-4">
           <h1 className="heading-page">{t(locale, "explore.title")}</h1>
+          {note}
           <div className="flex min-w-0 items-center gap-1 sm:gap-2">
             {target && (
               <button
