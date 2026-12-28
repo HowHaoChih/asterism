@@ -211,6 +211,78 @@ for (const colorScheme of ["light", "dark"] as const) {
   }
 }
 
+for (const width of [390, 412, 640, 767]) {
+  test.describe(`${width}px Library over the tab bar`, () => {
+    test.use({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+
+    test("selection, its menu and the cleanup each keep clear of the bar and give the focus back", async ({
+      page,
+    }) => {
+      /** Nothing lies over the middle of a control or 21px above and below it. */
+      const reachable = (control: Locator) =>
+        control.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return [-21, 0, 21].every((dy) => {
+            const target = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2 + dy);
+            return target !== null && el.contains(target);
+          });
+        });
+      await openApp(page);
+      await setInsets(page);
+      await tab(page, "library").tap();
+      const rows = page.locator("li.library-row");
+      await expect(rows.first()).toBeVisible();
+      const edge = (await page.getByTestId("shell-tabbar").boundingBox())!.y;
+
+      await page.getByTestId("library-select-mode").tap();
+      await rows.locator(".library-row-title").first().tap();
+      const batch = page.getByRole("toolbar");
+      await expect(batch).toBeInViewport({ ratio: 1 });
+      // Also at the end of the list, where the bar is no longer held up by it.
+      for (const top of [0, 1e6]) {
+        await page.locator("main").evaluate((el, y) => el.scrollTo({ top: y, behavior: "instant" }), top);
+        const bar = (await batch.boundingBox())!;
+        expect(bar.y + bar.height).toBeLessThanOrEqual(edge);
+        expect(bar.x).toBeGreaterThanOrEqual(0);
+        expect(bar.x + bar.width).toBeLessThanOrEqual(width);
+      }
+
+      const lists = batch.getByRole("button", { name: "加入清單" });
+      expect(await reachable(lists)).toBe(true);
+      await lists.tap();
+      const menu = page.locator(".library-popover-sheet");
+      const menuBox = await settledBox(menu);
+      expect(Math.round(edge - (menuBox.y + menuBox.height))).toBe(8);
+      // One step back for the menu, the next for the selection, and the view stays.
+      await page.goBack();
+      await expect(menu).toHaveCount(0);
+      await expect(lists).toBeFocused();
+      await expect(batch).toBeVisible();
+      await page.goBack();
+      await expect(batch).toHaveCount(0);
+      await expect(tab(page, "library")).toHaveAttribute("aria-current", "page");
+
+      await page.locator("main").evaluate((el) => el.scrollTo({ top: 0, behavior: "instant" }));
+      const organize = page.getByTestId("library-organize");
+      expect(await reachable(organize)).toBe(true);
+      await organize.tap();
+      const cleanup = page.getByTestId("library-cleanup");
+      await cleanup.scrollIntoViewIfNeeded();
+      expect(await reachable(cleanup)).toBe(true);
+      await cleanup.tap();
+      const dialog = page.getByTestId("library-cleanup-dialog");
+      const box = await settledBox(dialog);
+      expect(box.y).toBeGreaterThanOrEqual(47);
+      expect(box.y + box.height).toBeLessThanOrEqual(844 - 34);
+      expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+      await page.goBack();
+      await expect(dialog).toHaveCount(0);
+      await expect(organize).toBeFocused();
+      await expect(tab(page, "library")).toHaveAttribute("aria-current", "page");
+    });
+  });
+}
+
 /** The full-page tools: how a finger opens each, and what has the focus once it is closed again. */
 const fromSearch = (key: string) => async (page: Page) => {
   await search(page).tap();

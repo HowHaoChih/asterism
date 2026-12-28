@@ -266,10 +266,16 @@ test.describe("390px touch", () => {
     await page.getByRole("searchbox").fill("stars:>100");
     await expect(page.getByTestId("library-clear-filters")).toBeVisible();
     await page.getByRole("searchbox").blur();
-    const more = page.getByRole("button", { name: "fighting41love/funNLP 的更多動作" });
-    await expect(more).toBeAttached();
+    // The first row that the tab bar cuts through or hides, whatever the layout above it.
+    const menus = page.locator(`${ROW} .library-row-menu button`);
+    const cut = await menus.evaluateAll((buttons) => {
+      const { bottom } = document.querySelector("main")!.getBoundingClientRect();
+      return buttons.findIndex((el) => el.getBoundingClientRect().bottom > bottom);
+    });
+    expect(cut).toBeGreaterThan(0);
+    const more = menus.nth(cut);
     // On the tab bar, then below what is pinned: all of the button shows, and nothing takes its taps.
-    for (const edge of ["tab bar", "pinned filters"] as const) {
+    for (const edge of ["tab bar", "pinned toolbar"] as const) {
       const result = await more.evaluate((el, at) => {
         const main = document.querySelector("main")!;
         const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
@@ -278,8 +284,8 @@ test.describe("390px touch", () => {
           return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
         };
         const limit = () =>
-          at === "tab bar" ? main.getBoundingClientRect().bottom - 22 : rect(".library-filters").bottom + 22;
-        // Twice: the title line scrolls away first and moves the pinned edge.
+          at === "tab bar" ? main.getBoundingClientRect().bottom - 22 : rect(".library-bar").bottom + 22;
+        // Twice: the toolbar only pins once the list has moved.
         for (let i = 0; i < 2; i += 1) {
           const delta = centre().y - limit();
           main.scrollTo({
