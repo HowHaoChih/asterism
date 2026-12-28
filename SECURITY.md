@@ -115,7 +115,10 @@ The token is verified at `https://api.github.com/user` and saved under the exist
   `capabilities/desktop.json` grants the 33 native commands and tray event subscriptions on
   Windows, macOS and Linux. `capabilities/mobile.json` grants the shared commands on Android
   and iOS. `capabilities/android-share.json` grants the share command and event subscriptions
-  to the Android main webview. The capabilities grant no Tauri filesystem, shell or window IPC.
+  to the Android main webview. `capabilities/macos-sync-folder.json` grants `pick_sync_folder`
+  to the macOS main webview. The picker uses the existing Sync Folder directory checks and returns
+  a candidate path without changing the binding or granting a filesystem or asset scope.
+  The capabilities grant no Tauri filesystem, shell or window IPC.
 - Android treats the subject and text from `ACTION_SEND` as untrusted. Rust caps and sanitizes
   the payload before keeping it in memory. Quick Capture presents it as a draft for review.
 - `desktop_open_data_dir` takes no path and can open only the app's own data folder. `desktop_set_global_shortcut` registers nothing until a shortcut is chosen and refuses reserved combinations. `desktop_runtime_info` returns no environment variables, tokens or keys.
