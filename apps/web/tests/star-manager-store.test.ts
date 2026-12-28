@@ -307,7 +307,7 @@ describe("gist sync", () => {
     respond = () => reply(401, {});
     expect(await push()).toMatchObject({ ok: false, code: "gist_sync.unauthorized" });
     respond = () => Promise.reject(new Error("offline"));
-    expect(await push()).toMatchObject({ ok: false, code: "gist_sync.network_error" });
+    expect(await push()).toMatchObject({ ok: false, code: "gist_sync.create_unknown" });
     expect(result.current.state.config.gistSync).toBeUndefined();
   });
 

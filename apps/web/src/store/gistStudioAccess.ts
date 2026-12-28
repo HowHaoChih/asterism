@@ -3,7 +3,17 @@
  * registering here spares the app shell a set of props for a dialog that is rarely open.
  */
 import type { Dispatch, SetStateAction } from "react";
-import type { AsterismState, GistSyncHttpPort } from "@asterism/core";
+import { flushSync } from "react-dom";
+import {
+  discoverPrivateSyncGists,
+  GIST_SYNC_ERROR_CODES,
+  type AsterismState,
+  type DiscoveredPrivateSyncGist,
+  type GistSyncHttpPort,
+} from "@asterism/core";
+import { rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
+import { beginGistRecoverySearch, invalidateGistCreateRetry } from "./gistCreateRecovery";
+import { removeLegacyGistPushes, requireGistReview, withoutGist } from "./gistSyncMeta";
 import type { GistSyncActionResult } from "./useStarManager";
 
 export interface GistStudioAccess {
@@ -12,10 +22,12 @@ export interface GistStudioAccess {
   /** Empty when the local bridge or the desktop shell adds the token itself. */
   token: string;
   hasAuth: boolean;
+  credentialSignal?: AbortSignal;
   getState: () => AsterismState;
   setState: Dispatch<SetStateAction<AsterismState>>;
   /** Changes when the data is reset or replaced; results from before are then discarded. */
   getGeneration: () => number;
+  getLinkGeneration?: () => number;
   /** One gist request chain at a time, shared by manual and background sync. */
   runExclusive: <T>(
     direction: "push" | "pull",
@@ -24,15 +36,153 @@ export interface GistStudioAccess {
 }
 
 let access: GistStudioAccess | null = null;
+const listeners = new Set<() => void>();
+let discoveryRevision = 0;
+let authorizationRevision = 0;
+export const getGistDiscoveryRevision = () => discoveryRevision;
+export const getGistAuthorizationRevision = () => authorizationRevision;
+
+function notifyStudio(): void {
+  discoveryRevision++;
+  listeners.forEach((listener) => listener());
+}
+
+export function invalidateGistDiscovery(): void {
+  authorizationRevision++;
+  invalidateGistCreateRetry();
+  notifyStudio();
+}
+
+export function subscribeGistStudio(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
 
 /** Called by the store. Returns a function that unregisters it. */
 export function registerGistStudio(next: GistStudioAccess): () => void {
   access = next;
+  notifyStudio();
   return () => {
-    if (access === next) access = null;
+    if (access !== next) return;
+    access = null;
+    notifyStudio();
   };
 }
 
 export function getGistStudioAccess(): GistStudioAccess | null {
   return access;
+}
+
+
+export interface GistDiscoveryResult {
+  gists: DiscoveredPrivateSyncGist[];
+  isCurrent: () => boolean;
+  /** Returns false if the result belongs to a previous session or the link changed. */
+  select: (id: string) => boolean;
+}
+
+type DiscoveryAccess = Pick<GistStudioAccess, "http" | "token" | "getState" | "setState" | "getGeneration" | "getLinkGeneration"> & {
+  signal?: AbortSignal;
+};
+
+/** Revoke only the authorization and link that produced the refusal. */
+function revokeGistWrite(
+  access: Pick<DiscoveryAccess, "getState" | "setState">,
+  gistId: string | undefined,
+  current: () => boolean,
+): boolean {
+  if (!current()) return false;
+  // Object identity confirms that the guarded update was committed, including when there
+  // was no link yet. Do not clear pending work for a newer link that won a pending update.
+  let updated: AsterismState["config"] | undefined;
+  flushSync(() => access.setState((prev) => {
+    if (!current() || prev.config.gistSync?.gistId !== gistId) return prev;
+    const next = requireGistReview(removeLegacyGistPushes(prev));
+    updated = { ...next.config };
+    return { ...next, config: updated };
+  }));
+  if (!updated || access.getState().config !== updated) return false;
+  invalidateGistDiscovery();
+  rememberGistAutoPending();
+  rememberGistAutoHistoryReview();
+  return true;
+}
+
+/** Link identity and credential generation outlive mutable ETags and auto-sync preferences. */
+export function captureGistWriteAuthorization(
+  access: Pick<GistStudioAccess, "getState" | "setState" | "getGeneration" | "getLinkGeneration" | "credentialSignal">,
+  sessionIsActive: () => boolean = () => true,
+) {
+  const gistId = access.getState().config.gistSync?.gistId;
+  const generation = access.getGeneration();
+  const linkGeneration = access.getLinkGeneration?.();
+  const authorization = getGistAuthorizationRevision();
+  const isCurrent = () => sessionIsActive() && !access.credentialSignal?.aborted &&
+    access.getGeneration() === generation && access.getLinkGeneration?.() === linkGeneration &&
+    getGistAuthorizationRevision() === authorization && access.getState().config.gistSync?.gistId === gistId;
+
+  return {
+    isCurrent,
+    revokeIfRefused(error?: { code?: string; status?: number } | null): boolean {
+      const denied = (error?.code === GIST_SYNC_ERROR_CODES.unauthorized && error.status === 401) ||
+        error?.code === GIST_SYNC_ERROR_CODES.missingScope;
+      return denied && revokeGistWrite(access, gistId, isCurrent);
+    },
+  };
+}
+
+/** Returns candidates with a selection bound to the account and local data used for the search. */
+export async function discoverSyncGists(
+  source?: DiscoveryAccess,
+  options: { onlyUnlinked?: boolean } = {},
+): Promise<GistDiscoveryResult> {
+  const registered = source ? null : getGistStudioAccess();
+  const current: DiscoveryAccess | null = source ?? registered;
+  if (!current || (registered && !registered.hasAuth)) {
+    throw { code: GIST_SYNC_ERROR_CODES.unauthorized };
+  }
+  const signal = current.signal ?? registered?.credentialSignal;
+  const generation = current.getGeneration();
+  const authorization = authorizationRevision;
+  const original = current.getState().config.gistSync;
+  const sameSession = () => current.getGeneration() === generation && authorizationRevision === authorization &&
+    !signal?.aborted && (!registered || (getGistStudioAccess() === registered && registered.hasAuth));
+  const writeAuthorization = captureGistWriteAuthorization({ ...current, credentialSignal: signal }, sameSession);
+  const isCurrent = () => writeAuthorization.isCurrent() && current.getState().config.gistSync === original;
+  if (options.onlyUnlinked && original?.gistId) return { gists: [], isCurrent, select: () => false };
+
+  const completeEmptySearch = beginGistRecoverySearch(signal, isCurrent);
+  let gists: DiscoveredPrivateSyncGist[];
+  try {
+    gists = await discoverPrivateSyncGists({ token: current.token, http: current.http, signal });
+  } catch (error) {
+    if (!writeAuthorization.isCurrent()) throw { code: "gist_sync.superseded" };
+    const refusal = error as { code?: string; status?: number } | null;
+    if (refusal?.status === 401) writeAuthorization.revokeIfRefused(refusal);
+    throw error;
+  }
+  if (!isCurrent()) throw { code: "gist_sync.superseded" };
+  if (gists.length === 0) completeEmptySearch();
+
+  const candidates = new Set(gists.map(({ id }) => id));
+  return {
+    gists, isCurrent,
+    select: (id) => {
+      if (!isCurrent() || !candidates.has(id)) return false;
+      const linked = original?.gistId === id
+        ? original : { gistId: id, writeVerified: false, reviewRequired: true };
+      flushSync(() => current.setState((previous) => {
+        if (!isCurrent() || previous.config.gistSync !== original || linked === original) return previous;
+        const next = withoutGist(previous);
+        return { ...next, config: { ...next.config, gistSync: linked } };
+      }));
+      if (!sameSession() || current.getState().config.gistSync !== linked) return false;
+      if (linked !== original) {
+        rememberGistAutoPending();
+        rememberGistAutoHistoryReview();
+        notifyStudio();
+      }
+      return true;
+    },
+  };
 }
