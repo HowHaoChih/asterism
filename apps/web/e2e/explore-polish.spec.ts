@@ -1,8 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type CDPSession, type Page } from "@playwright/test";
 
 /**
  * The part of Explore above the list: the checklist, one row of tools and the panels they fold
- * out. Geometry, focus and motion are measured on the rendered page. Fully offline.
+ * out, and the phone layout, where they wait in a sheet. Geometry, focus and motion are measured on the rendered page. Fully offline.
  */
 const LOCAL_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
 const LOCALES = ["zh-TW", "zh-CN", "en", "ja", "ko"] as const;
@@ -27,6 +27,8 @@ test.afterEach(() => expect(pageErrors, "the page must not throw").toEqual([]));
 async function openApp(page: Page) {
   await page.goto("/");
   await expect(page.getByTestId("repo-row").first()).toBeVisible();
+  // A phone keeps the tools behind "more".
+  if (page.viewportSize()!.width < 768) await page.getByTestId("explore-more-button").click();
   await expect(page.getByTestId("onboarding-checklist-card")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
 }
@@ -77,7 +79,7 @@ for (const locale of LOCALES) {
 
     test("the tools share one row, so the list starts at one height", async ({ page }) => {
       await openApp(page);
-      for (const width of [360, 390, 640, 768, 1024, 1440]) {
+      for (const width of [768, 1024, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         const where = `${locale} at ${width}px`;
         const [tools, card, ...buttons] = await boxesOf(page, [
@@ -106,8 +108,8 @@ for (const locale of LOCALES) {
         await openApp(page);
         const rows = await page
           .getByTestId("explore-toolbar")
-          .evaluate((el) => new Set([...el.querySelectorAll("button, select, input")].map((c) => Math.round(c.getBoundingClientRect().bottom / 20))).size);
-        expect(rows, "lines of the filter bar").toBeLessThanOrEqual(3);
+          .evaluate((el) => new Set([...el.querySelectorAll("button, select, input")].map((c) => Math.round(c.getBoundingClientRect().bottom))).size);
+        expect(rows, "lines of the filter bar").toBe(1);
         await openPanels(page);
         await expectFits(page);
         const small = await page.evaluate(() =>
@@ -174,7 +176,8 @@ for (const [width, height] of [
         await page.getByTestId("daily-brief-toggle").click();
         await expect(page.getByTestId("daily-brief-card")).toBeVisible();
         // Against the tools, because a click may scroll the page.
-        const start = async () => (await topOf(page, "explore-toolbar")) - (await topOf(page, "explore-tools"));
+        const next = width < 768 ? "open-contribution-radar" : "explore-toolbar";
+        const start = async () => (await topOf(page, next)) - (await topOf(page, "explore-tools"));
         const before = await start();
         await page.getByTestId("daily-brief-copy").click();
         await expect(page.getByTestId("daily-brief-message")).not.toBeEmpty();
@@ -210,7 +213,7 @@ test("a panel fades in, but not for readers who asked for less motion", async ({
 });
 
 test.describe("names", () => {
-  test.use({ locale: "en", viewport: { width: 390, height: 844 } });
+  test.use({ locale: "en", viewport: { width: 800, height: 900 } });
 
   test("a shortened name is still announced in full", async ({ page }) => {
     await openApp(page);
@@ -223,3 +226,167 @@ test.describe("names", () => {
     expect((await lead.boundingBox())!.width).toBeGreaterThan(50);
   });
 });
+
+async function touch(session: CDPSession, type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) {
+  await session.send("Input.dispatchTouchEvent", {
+    type,
+    touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }],
+  });
+}
+
+for (const [width, height] of [
+  [390, 844],
+  [412, 915],
+] as const) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test.describe(`phone ${width}x${height} ${colorScheme}`, () => {
+      test.use({ viewport: { width, height }, colorScheme, hasTouch: true, isMobile: true });
+
+      test.beforeEach(async ({ page }) => {
+        await page.goto("/");
+        await expect(page.getByTestId("repo-row").first()).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+      });
+
+      test("the first card starts high and everything suits a finger", async ({ page }, info) => {
+        const first = (await page.getByTestId("repo-row").first().boundingBox())!;
+        info.annotations.push({ type: "first card y", description: String(first.y) });
+        expect(first.y).toBeLessThanOrEqual(205);
+
+        const search = page.getByTestId("explore-toolbar").getByRole("searchbox");
+        await expect(search).toHaveAttribute("enterkeyhint", "search");
+        expect(await search.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+        const small = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('[data-testid="explore-toolbar"] :is(button, input), .explore-chrome button, .explore-card-foot button')]
+            .filter((el) => el.getBoundingClientRect().height < 43.5)
+            .map((el) => `${el.getBoundingClientRect().height} ${el.outerHTML.slice(0, 100)}`),
+        );
+        expect(small).toEqual([]);
+        await page.screenshot({ path: info.outputPath("explore.png") });
+
+        await search.fill("zzzz");
+        await search.press("Enter");
+        await expect(search).not.toBeFocused();
+        await expect(page.getByTestId("repo-row")).toHaveCount(0);
+      });
+
+      test("the filters are a draft until they are applied", async ({ page }, info) => {
+        await page.getByRole("tab").nth(1).tap();
+        const opener = page.getByTestId("explore-filter-button");
+        const sheet = page.getByTestId("explore-filter-sheet");
+        const people = sheet.locator('[name="minTastemakers"]');
+        const stars = sheet.locator('[name="maxGemStars"]');
+        const typeInto = async (field: typeof people, text: string) => {
+          await field.fill("");
+          for (let i = 0; i < text.length; i += 1) {
+            await field.pressSequentially(text[i]!);
+            await expect(field).toHaveValue(text.slice(0, i + 1));
+          }
+        };
+
+        await opener.tap();
+        await sheet.evaluate((el) => Promise.allSettled(el.getAnimations().map((a) => a.finished)));
+        const box = (await sheet.boundingBox())!;
+        expect(box.y + box.height).toBeCloseTo(height, 0);
+        expect(box.width).toBeCloseTo(width, 0);
+        await page.screenshot({ path: info.outputPath("filters.png") });
+        const before = [await people.inputValue(), await stars.inputValue()];
+
+        await typeInto(people, "15");
+        await typeInto(stars, "800");
+        await sheet.getByRole("button", { name: "取消" }).tap();
+        await expect(sheet).toHaveCount(0);
+        await expect(opener).toHaveAccessibleName("篩選");
+        await opener.tap();
+        expect([await people.inputValue(), await stars.inputValue()]).toEqual(before);
+
+        await typeInto(people, "15");
+        await typeInto(stars, "8");
+        await sheet.getByRole("button", { name: "套用" }).tap();
+        await expect(sheet.getByRole("alert")).toHaveText("請輸入 50–50000");
+        await expect(stars).toBeFocused();
+        await typeInto(stars, "800");
+        await sheet.getByRole("button", { name: "套用" }).tap();
+        await expect(sheet).toHaveCount(0);
+        await expect(opener).toHaveAccessibleName("篩選，已套用 2 項");
+        await opener.tap();
+        await expect(people).toHaveValue("15");
+        await expect(stars).toHaveValue("800");
+      });
+
+      test("a decision can be undone long after its message", async ({ page }, info) => {
+        const row = page.getByTestId("repo-row").first();
+        const card = page.locator(`li[data-repo="${await row.getAttribute("data-repo")}"]`);
+        await card.getByRole("button", { name: /^略過/ }).tap();
+        await expect(card).toHaveCount(0);
+        await expect(page.locator(".toast-pill")).toHaveCount(0, { timeout: 20_000 });
+
+        await page.getByTestId("explore-more-button").tap();
+        await page.getByTestId("explore-more-sheet").evaluate((el) =>
+          Promise.allSettled(el.getAnimations().map((a) => a.finished)),
+        );
+        await page.screenshot({ path: info.outputPath("more.png") });
+        await page.getByTestId("explore-undo-last").tap();
+        await expect(page.getByTestId("explore-more-sheet")).toHaveCount(0);
+        await expect(card).toBeVisible();
+
+        await page.getByTestId("explore-more-button").tap();
+        await page.getByTestId("explore-undo-last").tap();
+        await expect(page.getByTestId("explore-undo-last")).toContainText("沒有可復原的操作");
+      });
+
+      test("a card resists a long pull, and scrolling or turning back decides nothing", async ({ page, context }) => {
+        const session = await context.newCDPSession(page);
+        const row = page.getByTestId("repo-row").first();
+        const card = page.locator(`li[data-repo="${await row.getAttribute("data-repo")}"]`);
+        const box = (await card.boundingBox())!;
+        const x = 60;
+        const y = Math.round(box.y + 30);
+
+        await touch(session, "touchStart", x, y);
+        await touch(session, "touchMove", x + 40, y);
+        await touch(session, "touchMove", x + 300, y);
+        const shift = await card.locator(".explore-swipe-content").evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).e);
+        expect(shift).toBeGreaterThan(88);
+        expect(shift).toBeLessThan(144);
+        await touch(session, "touchMove", x + 10, y);
+        await touch(session, "touchEnd");
+        await expect(card).toBeVisible();
+
+        await touch(session, "touchStart", x, y);
+        await touch(session, "touchMove", x + 20, y + 30);
+        await touch(session, "touchMove", x + 160, y + 40);
+        await expect(card).not.toHaveAttribute("data-swipe");
+        await touch(session, "touchEnd");
+        await expect(card).toBeVisible();
+      });
+    });
+  }
+}
+
+for (const [width, height] of [
+  [1440, 900],
+  [2560, 1440],
+] as const) {
+  test(`thresholds wait for the whole number at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    await openApp(page);
+    const toolbar = page.getByTestId("explore-toolbar");
+    await expect(page.getByTestId("explore-mobile-bar")).toHaveCount(0);
+    await toolbar.getByRole("button", { name: "門檻" }).click();
+    const [, people, stars] = await toolbar.getByRole("spinbutton").all();
+    for (const [field, text] of [[people!, "15"], [stars!, "800"]] as const) {
+      const old = await field.inputValue();
+      await field.fill("");
+      await field.pressSequentially(text);
+      await expect(field).toHaveValue(text);
+      await field.press("Escape");
+      await expect(field).toHaveValue(old);
+      await field.fill("");
+      await field.pressSequentially(text);
+      await field.press("Enter");
+      await expect(field).toHaveValue(text);
+    }
+    await page.screenshot({ path: info.outputPath("explore-wide.png") });
+  });
+}

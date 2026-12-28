@@ -45,6 +45,8 @@ test.afterEach(() => expect(pageErrors, "the page must not throw").toEqual([]));
 async function openApp(page: Page) {
   await page.goto("/");
   await expect(page.getByTestId("repo-row").first()).toBeVisible();
+  // A phone keeps the tools behind "more".
+  if (page.viewportSize()!.width < 768) await page.getByTestId("explore-more-button").click();
 }
 
 async function openBrief(page: Page) {
@@ -58,7 +60,7 @@ async function openBrief(page: Page) {
 async function expectFits(page: Page) {
   const overflow = await page.getByTestId("daily-brief-card").evaluate((card) => {
     const root = document.documentElement;
-    const main = card.closest("main")!;
+    const main = card.closest("main, .explore-sheet")!;
     const rect = card.getBoundingClientRect();
     const right = [...card.querySelectorAll("*:not(.sr-only)")].map((el) => el.getBoundingClientRect().right);
     return Math.max(

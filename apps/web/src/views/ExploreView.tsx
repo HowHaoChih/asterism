@@ -25,6 +25,7 @@ import {
   subscribeOnboarding,
   type OnboardingStepId,
 } from "../lib/onboarding";
+import { useBackLayer } from "../hooks/useBackNavigation";
 import type { TopicFilter } from "../lib/topicFilter";
 import { useProgressiveWindow } from "../lib/useProgressiveWindow";
 import { BatchActionBar } from "./explore/BatchActionBar";
@@ -43,6 +44,7 @@ import { ExploreDemoBanner } from "./explore/ExploreDemoBanner";
 import { ExploreEmptyState } from "./explore/ExploreEmptyState";
 import { ExploreFilterBar } from "./explore/ExploreFilterBar";
 import { ExploreFilterPresets, type ExploreFilters } from "./explore/ExploreFilterPresets";
+import { ExploreMobileBar } from "./explore/ExploreMobileBar";
 import { ExploreHeader } from "./explore/ExploreHeader";
 import { ExploreSyncBanner } from "./explore/ExploreSyncBanner";
 import { ExploreThresholds } from "./explore/ExploreThresholds";
@@ -62,14 +64,19 @@ import {
   resolveFocusedRepo,
   shouldCaptureArrowKeys,
 } from "./explore/helpers";
+import { EXPLORE_MOBILE_COPY } from "./explore/mobileCopy";
+import { DEFAULT_EXPLORE_FILTERS } from "./explore/thresholds";
+import { usePhoneLayout } from "./explore/usePhoneLayout";
 import { trackDays } from "./explore/ResonanceTrack";
 import { TAB_LABEL_KEYS, findNextSignals, isEveryTabDone } from "./explore/nextSignals";
 import { rateShare, useSignalScope } from "./explore/signalScope";
 import { localizeDemoBoost } from "../store/demoLocale";
 import { aggregateStarredBy } from "./library/model";
 import "./explore/explore.css";
+import type { SheetFilters } from "./explore/ExploreFilterSheet";
 import type {
   DrawerNavigator,
+  ExploreSettings,
   ExploreSubTab,
   ExploreViewProps,
   TrendingScope,
@@ -83,6 +90,13 @@ const OnboardingPanel = lazyView(() =>
 );
 const ZenTriageModal = lazyView(() =>
   import("./explore/ZenTriageModal").then((m) => m.ZenTriageModal),
+);
+
+const ExploreFilterSheet = lazyView(() =>
+  import("./explore/ExploreFilterSheet").then((m) => m.ExploreFilterSheet),
+);
+const ExploreMoreSheet = lazyView(() =>
+  import("./explore/ExploreMoreSheet").then((m) => m.ExploreMoreSheet),
 );
 
 /** The rest of the copy lives in the lazy modal; the button has to be there before it. */
@@ -169,6 +183,17 @@ export function ExploreView({
   /** Login of the one curator whose signals are shown; empty for everybody. */
   const [curator, setCurator] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const phone = usePhoneLayout();
+  /** The bottom sheet of the phone layout. */
+  const [sheet, setSheet] = useState<"filters" | "more" | null>(null);
+  /** Phone: the cards show their check boxes, also before the first one is ticked. */
+  const [selecting, setSelecting] = useState(false);
+  // A phone turned on its side may get the wide page, which has neither.
+  useEffect(() => {
+    if (phone) return;
+    setSheet(null);
+    setSelecting(false);
+  }, [phone]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [scrollTick, setScrollTick] = useState(0);
   /** Repos picked for a batch Keep / Skip. */
@@ -361,7 +386,12 @@ export function ExploreView({
     setChecked((prev) => toggleSelected(prev, repo));
   }, []);
 
-  const clearChecked = useCallback(() => setChecked(EMPTY_SELECTION), []);
+  const clearChecked = useCallback(() => {
+    setChecked(EMPTY_SELECTION);
+    setSelecting(false);
+  }, []);
+  const showBatch = checked.size > 0 || (phone && selecting);
+  useBackLayer(phone && showBatch, clearChecked);
 
   const openZen = useCallback(() => {
     // Nothing left to triage; the empty state already says so.
@@ -777,6 +807,20 @@ export function ExploreView({
     }
   };
 
+  /** The whole draft of the filter sheet at once; only what changed goes back to the app. */
+  const applySheet = (next: SheetFilters) => {
+    setSheet(null);
+    if (next.trendingScope !== trendingScope) handleSelectTrendingScope(next.trendingScope);
+    setLanguage(next.language);
+    setOnlyNew(next.onlyNew);
+    const patch: Partial<ExploreSettings> = {};
+    if (next.sinceDays !== sinceDays) patch.sinceDays = next.sinceDays;
+    if (next.windowDays !== windowDays) patch.windowDays = next.windowDays;
+    if (next.minTastemakers !== minTastemakers) patch.minTastemakers = next.minTastemakers;
+    if (next.maxGemStars !== maxGemStars) patch.maxGemStars = next.maxGemStars;
+    if (Object.keys(patch).length > 0) onSettingsChange(patch);
+  };
+
   /** The brief and the gems also name repos outside the current list, so the stars come from the events. */
   const openKnownRepo = (repoFullName: string) => {
     const me = state.config.me.toLowerCase();
@@ -813,6 +857,91 @@ export function ExploreView({
     setCurator("");
   };
 
+  const mobileCopy = EXPLORE_MOBILE_COPY[locale];
+  const trending = subTab === "trending";
+  const defaultMaxGemStars = state.config.gems?.maxStars ?? maxGemStars;
+  const filterCount = [
+    language !== "",
+    onlyNew,
+    ...(trending
+      ? [trendingScope !== "global"]
+      : [
+          sinceDays !== DEFAULT_EXPLORE_FILTERS.sinceDays,
+          windowDays !== DEFAULT_EXPLORE_FILTERS.windowDays,
+          minTastemakers !== DEFAULT_EXPLORE_FILTERS.minTastemakers,
+          maxGemStars !== defaultMaxGemStars,
+        ]),
+  ].filter(Boolean).length;
+  /** A step that leads out of the sheet takes the sheet along. */
+  const leaving =
+    <Args extends unknown[]>(action: (...args: Args) => void) =>
+    (...args: Args) => {
+      setSheet(null);
+      action(...args);
+    };
+  const presets = (
+    <ExploreFilterPresets
+      locale={locale}
+      filters={{ language, query, minTastemakers, onlyNew, curator }}
+      hasNewSignals={newSignalCount > 0}
+      onApply={leaving(applyFilters)}
+    />
+  );
+  // Above the list on a wide page; behind "more" on a phone, where the first card comes first.
+  const tools = (showOnboarding || state.events.length > 0) && (
+    <div className={phone ? "explore-tools" : "page-shell explore-tools"} data-testid="explore-tools">
+      {showOnboarding && (
+        <div className="explore-tools-checklist" data-collapsed={onboardingCollapsed}>
+          <AppErrorBoundary locale={locale}>
+            <Suspense
+              fallback={onboardingCollapsed ? <div aria-hidden="true" className="h-8 [@media(hover:none)]:h-11" /> : null}
+            >
+              <OnboardingPanel
+                locale={locale}
+                collapsed={onboardingCollapsed}
+                completed={{
+                  ...recordedSteps,
+                  connect_github: hasGithubToken,
+                  follow_curators: followsEnough,
+                }}
+                onActionStep={leaving(handleOnboardingStep)}
+              />
+            </Suspense>
+          </AppErrorBoundary>
+        </div>
+      )}
+      {/* What changes every day comes first */}
+      <DailyBriefStrip
+        locale={locale}
+        scope={isDemo ? "demo" : `live-${state.config.me.trim()}`}
+        // The demo snapshot does not age: its facts are as old as its last star.
+        recordedAt={isDemo ? anchorDate : undefined}
+        onOpenRepo={leaving(openKnownRepo)}
+      />
+      {state.events.length > 0 && (
+        <CrossCommunityGemsStrip
+          locale={locale}
+          state={state}
+          now={anchorDate}
+          onInspectRepo={leaving(openKnownRepo)}
+          onSelectCurator={leaving(filterByCurator)}
+        />
+      )}
+      <ContributionRadarTrigger
+        locale={locale}
+        demo={state.config.mode === "demo"}
+        onOpenSettings={leaving(onGoSettings)}
+      />
+    </div>
+  );
+  const demoBanner = state.config.mode === "demo" && !dismissedBanner && (
+    <ExploreDemoBanner
+      locale={locale}
+      onGoSettings={onGoSettings}
+      onDismiss={() => setDismissedBanner(true)}
+    />
+  );
+
   return (
     <div ref={rootRef} className="explore-gesture-root relative min-h-full">
       <ExploreHeader
@@ -820,10 +949,16 @@ export function ExploreView({
         subTab={subTab}
         onSelectSubTab={handleSelectSubTab}
         tabCounts={workspace.counts}
-        summaryAction={{ missingSummaryRepos, summarizing, llmEnabled, onSummarizeVisible }}
+        summaryAction={{
+          missingSummaryRepos: phone ? [] : missingSummaryRepos,
+          summarizing,
+          llmEnabled,
+          onSummarizeVisible,
+        }}
+        note={phone && isDemo && <span className="explore-demo-note">{mobileCopy.demo}</span>}
         actions={
           <>
-            {density && onDensityChange && (
+            {!phone && density && onDensityChange && (
               // The narrowest phones only fit the title and three actions; Library has the same switch.
               <span className="contents max-[359px]:hidden">
                 <ListDensityToggle iconOnly value={density} onChange={onDensityChange} locale={locale} />
@@ -910,69 +1045,16 @@ export function ExploreView({
 
       <PullRefreshIndicator
         rootRef={rootRef}
-        blocked={Boolean(drawerOpen || digestOpen || zenOpen || syncRetrying || refreshingTrending)}
+        blocked={Boolean(drawerOpen || digestOpen || zenOpen || sheet || syncRetrying || refreshingTrending)}
         locale={locale}
         onRefresh={onPullRefresh}
       />
 
-      {/* Quiet Demo Mode Notice Strip (scrolls away below the sticky header) */}
-      {state.config.mode === "demo" && !dismissedBanner && (
-        <ExploreDemoBanner
-          locale={locale}
-          onGoSettings={onGoSettings}
-          onDismiss={() => setDismissedBanner(true)}
-        />
-      )}
-
-      {/* Folded tools that scroll away like the notice above. The buttons always share one row, so
-          the list starts at the same height in every language. The checklist joins them on a wide
-          page while it is folded. */}
-      {(showOnboarding || state.events.length > 0) && (
-        <div className="page-shell explore-tools" data-testid="explore-tools">
-          {showOnboarding && (
-            <div className="explore-tools-checklist" data-collapsed={onboardingCollapsed}>
-              <AppErrorBoundary locale={locale}>
-                <Suspense
-                  fallback={onboardingCollapsed ? <div aria-hidden="true" className="h-8 [@media(hover:none)]:h-11" /> : null}
-                >
-                  <OnboardingPanel
-                    locale={locale}
-                    collapsed={onboardingCollapsed}
-                    completed={{
-                      ...recordedSteps,
-                      connect_github: hasGithubToken,
-                      follow_curators: followsEnough,
-                    }}
-                    onActionStep={handleOnboardingStep}
-                  />
-                </Suspense>
-              </AppErrorBoundary>
-            </div>
-          )}
-          {/* What changes every day comes first */}
-          <DailyBriefStrip
-            locale={locale}
-            scope={isDemo ? "demo" : `live-${state.config.me.trim()}`}
-            // The demo snapshot does not age: its facts are as old as its last star.
-            recordedAt={isDemo ? anchorDate : undefined}
-            onOpenRepo={openKnownRepo}
-          />
-          {state.events.length > 0 && (
-            <CrossCommunityGemsStrip
-              locale={locale}
-              state={state}
-              now={anchorDate}
-              onInspectRepo={openKnownRepo}
-              onSelectCurator={filterByCurator}
-            />
-          )}
-          <ContributionRadarTrigger
-            locale={locale}
-            demo={state.config.mode === "demo"}
-            onOpenSettings={onGoSettings}
-          />
-        </div>
-      )}
+      {/* Both scroll away below the sticky header. The tools always share one row, so the list
+          starts at the same height in every language. The checklist joins them on a wide page
+          while it is folded. */}
+      {!phone && demoBanner}
+      {!phone && tools}
 
       {/* Filters stay in reach: they stick right under the 96px page header */}
       <div
@@ -981,55 +1063,64 @@ export function ExploreView({
         className="explore-toolbar sticky-chrome sticky top-24 z-[19]"
         style={{ boxShadow: "inset 0 -1px 0 var(--divider)" }}
       >
-        <div className="page-shell">
-          <ExploreFilterBar
+        {phone ? (
+          <ExploreMobileBar
             locale={locale}
-            subTab={subTab}
-            trendingScope={trendingScope}
-            onSelectTrendingScope={handleSelectTrendingScope}
-            trendingGlobalCount={workspace.counts.trending}
-            trendingTailoredCount={workspace.counts.trendingTailored}
-            sinceDays={sinceDays}
-            onSelectSinceDays={(days) => onSettingsChange({ sinceDays: days })}
-            onlyNew={onlyNew}
-            newSignalCount={newSignalCount}
-            onToggleOnlyNew={() => setOnlyNew((prev) => !prev)}
-            availableLanguages={availableLanguages}
-            language={language}
-            onLanguageChange={setLanguage}
             query={query}
             onQueryChange={handleQueryChange}
             searchInputRef={searchInputRef}
-            showAdvanced={showAdvanced}
-            onToggleAdvanced={() => setShowAdvanced((v) => !v)}
-            refreshingTrending={refreshingTrending}
-            onRefreshTrending={onRefreshTrending}
+            filterCount={filterCount}
+            openSheet={sheet}
+            onOpenFilters={() => setSheet("filters")}
+            onOpenMore={() => setSheet("more")}
           />
-          {showAdvanced && subTab !== "trending" && (
-            <ExploreThresholds
+        ) : (
+          <div className="page-shell">
+            <ExploreFilterBar
               locale={locale}
-              windowDays={windowDays}
-              onWindowDaysChange={(days) => onSettingsChange({ windowDays: days })}
-              minTastemakers={minTastemakers}
-              onMinTastemakersChange={(count) => onSettingsChange({ minTastemakers: count })}
-              maxGemStars={maxGemStars}
-              onMaxGemStarsChange={(stars) => onSettingsChange({ maxGemStars: stars })}
+              subTab={subTab}
+              trendingScope={trendingScope}
+              onSelectTrendingScope={handleSelectTrendingScope}
+              trendingGlobalCount={workspace.counts.trending}
+              trendingTailoredCount={workspace.counts.trendingTailored}
+              sinceDays={sinceDays}
+              onSelectSinceDays={(days) => onSettingsChange({ sinceDays: days })}
+              onlyNew={onlyNew}
+              newSignalCount={newSignalCount}
+              onToggleOnlyNew={() => setOnlyNew((prev) => !prev)}
+              availableLanguages={availableLanguages}
+              language={language}
+              onLanguageChange={setLanguage}
+              query={query}
+              onQueryChange={handleQueryChange}
+              searchInputRef={searchInputRef}
+              showAdvanced={showAdvanced}
+              onToggleAdvanced={() => setShowAdvanced((v) => !v)}
+              refreshingTrending={refreshingTrending}
+              onRefreshTrending={onRefreshTrending}
             />
-          )}
-        </div>
+            {showAdvanced && subTab !== "trending" && (
+              <ExploreThresholds
+                locale={locale}
+                windowDays={windowDays}
+                onWindowDaysChange={(days) => onSettingsChange({ windowDays: days })}
+                minTastemakers={minTastemakers}
+                onMinTastemakersChange={(count) => onSettingsChange({ minTastemakers: count })}
+                maxGemStars={maxGemStars}
+                onMaxGemStarsChange={(stars) => onSettingsChange({ maxGemStars: stars })}
+              />
+            )}
+          </div>
+        )}
       </div>
 
       {/* Open Architectural Hairline Ledger directly on --bg */}
       <div
         {...tabPanelProps("explore", subTab)}
-        className={`page-shell ${checked.size > 0 ? "pb-24" : "pb-16"}`}
+        className={`page-shell ${showBatch ? "pb-24" : "pb-16"}`}
       >
-        <ExploreFilterPresets
-          locale={locale}
-          filters={{ language, query, minTastemakers, onlyNew, curator }}
-          hasNewSignals={newSignalCount > 0}
-          onApply={applyFilters}
-        />
+        {/* A phone keeps them in the filter sheet; only one person's signals must show for itself */}
+        {(!phone || curator) && presets}
         {visibleRows.length === 0 ? (
           <ExploreEmptyState
             locale={locale}
@@ -1082,7 +1173,7 @@ export function ExploreView({
               tabIndex={0}
               role="list"
               data-density={density}
-              data-batch={checked.size > 0 ? "true" : "false"}
+              data-batch={showBatch ? "true" : "false"}
               onBlur={(ev) => delete ev.currentTarget.dataset.quietFocus}
               className="group/list m-0 list-none p-0 data-[quiet-focus]:!outline-none"
               aria-label={`${t(locale, "explore.title")} · ${t(locale, TAB_LABEL_KEYS[subTab])}`}
@@ -1108,7 +1199,8 @@ export function ExploreView({
                     onOpenDrawer={handleOpenDrawer}
                     onDecide={handleDecide}
                     isChecked={checked.has(row.repoFullName)}
-                    onToggleChecked={handleToggleChecked}
+                    onToggleChecked={!phone || showBatch ? handleToggleChecked : undefined}
+                    phone={phone}
                     avatarUrls={avatarUrls}
                     getCuratorPreview={getCuratorPreview}
                     onFilterByCurator={filterByCurator}
@@ -1145,7 +1237,7 @@ export function ExploreView({
               </div>
             )}
 
-            {checked.size > 0 && (
+            {showBatch && (
               <BatchActionBar
                 locale={locale}
                 count={checked.size}
@@ -1158,6 +1250,54 @@ export function ExploreView({
           </>
         )}
       </div>
+      {phone && demoBanner}
+
+      {phone && sheet && (
+        <AppErrorBoundary locale={locale} onClose={() => setSheet(null)}>
+          <Suspense fallback={null}>
+            {sheet === "filters" ? (
+              <ExploreFilterSheet
+                locale={locale}
+                value={{ ...settings, trendingScope, onlyNew, language }}
+                trending={trending}
+                defaultMaxGemStars={defaultMaxGemStars}
+                newSignalCount={newSignalCount}
+                availableLanguages={availableLanguages}
+                presets={!curator && presets}
+                onApply={applySheet}
+                onClose={() => setSheet(null)}
+              />
+            ) : (
+              <ExploreMoreSheet
+                locale={locale}
+                onClose={() => setSheet(null)}
+                onUndo={onUndoLast}
+                onSelect={visibleRows.length > 0 ? leaving(() => setSelecting(true)) : undefined}
+                summary={
+                  missingSummaryRepos.length > 0
+                    ? {
+                        label: summarizing.active
+                          ? t(locale, "explore.summarizingProgress", {
+                              done: summarizing.done,
+                              total: summarizing.total,
+                            })
+                          : t(locale, "explore.fillSummaries", { count: missingSummaryRepos.length }),
+                        disabled: summarizing.active,
+                        onStart: () => onSummarizeVisible(missingSummaryRepos.slice(0, 20)),
+                      }
+                    : undefined
+                }
+                refresh={
+                  trending ? { busy: refreshingTrending, onStart: onRefreshTrending } : undefined
+                }
+                density={density}
+                onDensityChange={onDensityChange}
+                tools={tools}
+              />
+            )}
+          </Suspense>
+        </AppErrorBoundary>
+      )}
     </div>
   );
 }
