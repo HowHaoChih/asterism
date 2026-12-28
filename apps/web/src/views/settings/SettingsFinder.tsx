@@ -56,11 +56,13 @@ export function SettingsFinder({
   locale,
   sections,
   rootRef,
+  onChoose,
 }: {
   locale: SupportedLocale;
   sections: readonly SettingsNavItem[];
   /** The sections that are searched. */
   rootRef: RefObject<HTMLElement | null>;
+  onChoose?: (match: SettingMatch) => void;
 }) {
   const copy = SETTINGS_FINDER_COPY[locale] ?? SETTINGS_FINDER_COPY.en;
   const [query, setQuery] = useState("");
@@ -104,8 +106,13 @@ export function SettingsFinder({
     setOpen(true);
   };
 
-  const go = ({ element }: SettingMatch) => {
+  const go = (match: SettingMatch) => {
     setOpen(false);
+    if (onChoose) {
+      onChoose(match);
+      return;
+    }
+    const { element } = match;
     unfoldSetting(element);
     // The fold opens with the next render.
     requestAnimationFrame(() => {
@@ -146,6 +153,7 @@ export function SettingsFinder({
     <div className="settings-finder" data-testid="settings-finder">
       <MagnifyingGlass size={14} aria-hidden className="settings-finder-icon" />
       <input
+        id="settings-finder-input"
         ref={inputRef}
         type="text"
         role="combobox"

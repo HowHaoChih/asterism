@@ -104,6 +104,7 @@ import type {
   TrendingScope,
 } from "./views/explore/types";
 import { aggregateStarredBy, type StarManagerActions } from "./views/library/model";
+import { isSettingsLocation } from "./views/settings/settingsLocation";
 import { useLibraryViewSlice, usePeopleViewSlice } from "./views/viewSlices";
 
 // Not needed for the first screen. The command palette and the shortcut sheet stay in the main
@@ -519,7 +520,7 @@ export function App() {
 function AppShell() {
   const app = useAsterism();
   const locale = app.uiLanguage;
-  const [activeTab, setActiveTab] = useState<NavTab>("explore");
+  const [activeTab, setActiveTab] = useState<NavTab>(() => isSettingsLocation(window.location.hash) ? "settings" : "explore");
   const [personTargetRequest, setPersonTargetRequest] = useState<{
     login: string;
     sequence: number;

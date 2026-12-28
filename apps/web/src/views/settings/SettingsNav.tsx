@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { prefersReducedMotion } from "../../lib/motion";
+import { sectionAnchorId } from "./settingsLocation";
 import type { SettingsHealth, Translator } from "./types";
 
 export interface SettingsNavItem {
@@ -9,7 +10,7 @@ export interface SettingsNavItem {
   health?: SettingsHealth;
 }
 
-export const sectionAnchorId = (id: string) => `settings-section-${id}`;
+export { sectionAnchorId } from "./settingsLocation";
 /** Empty marker after the last section. */
 export const SETTINGS_END_ID = "settings-section-end";
 

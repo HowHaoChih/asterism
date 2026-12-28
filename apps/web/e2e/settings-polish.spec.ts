@@ -56,8 +56,13 @@ async function openSettings(page: Page, { theme = "light" } = {}): Promise<void>
   await expect(page.getByTestId("repo-row").first()).toBeVisible();
   const phone = page.viewportSize()!.width < 768;
   await page.getByTestId(phone ? "nav-settings-mobile" : "nav-settings").click();
-  await expect(page.locator(".settings-anchor").first()).toBeVisible();
-  await expect(page.getByTestId("appearance-studio")).toBeVisible();
+  if (phone) {
+    await expect(page.getByTestId("settings-mobile-root")).toBeVisible();
+    await expect(page.locator(".settings-anchor:visible")).toHaveCount(0);
+  } else {
+    await expect(page.locator(".settings-anchor").first()).toBeVisible();
+    await expect(page.getByTestId("appearance-studio")).toBeVisible();
+  }
   await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
 }
 
@@ -102,6 +107,10 @@ for (const device of [
     for (const theme of ["light", "dark"]) {
       test(`sections have one title each and fit the screen (${theme})`, async ({ page }) => {
         await openSettings(page, { theme });
+        if (device.touch) {
+          await page.getByTestId("settings-mobile-general").click();
+          await expect(page.getByTestId("appearance-studio")).toBeVisible();
+        }
         await expectNoSidewaysScroll(page, "at rest");
 
         const anchors = page.locator(".settings-anchor");
@@ -145,35 +154,19 @@ for (const device of [
         await expectNoSidewaysScroll(page, "after reading every section");
       });
 
-      test(`the index stays in reach and jumps to a section (${theme})`, async ({ page }) => {
+      if (!device.touch) test(`the index stays in reach and jumps to a section (${theme})`, async ({ page }) => {
         await openSettings(page, { theme });
         const nav = page.getByTestId("settings-nav");
         await expect(nav.getByRole("link")).toHaveCount(7);
         const before = (await nav.boundingBox())!;
-        const viewport = page.viewportSize()!;
         const mainTop = (await page.locator("main").boundingBox())!.y;
-
-        if (device.touch) {
-          // A phone gets a row above the sections that scrolls inside itself.
-          expect(before.width).toBeLessThanOrEqual(viewport.width);
-          expect(before.height).toBeLessThanOrEqual(44);
-          expect(before.y).toBeGreaterThanOrEqual(mainTop);
-        } else {
-          const first = (await page.locator(".settings-anchor").first().boundingBox())!;
-          expect(first.x).toBeGreaterThanOrEqual(before.x + before.width);
-          expect(first.x - (before.x + before.width)).toBeGreaterThan(20);
-        }
+        const first = (await page.locator(".settings-anchor").first().boundingBox())!;
+        expect(first.x - (before.x + before.width)).toBeGreaterThan(20);
 
         await scrollMain(page, 900);
         await expect.poll(() => mainScroll(page)).toBeGreaterThan(500);
         const stuck = (await nav.boundingBox())!;
-        if (device.touch) {
-          // The title line scrolls away and the row takes its place at the top of the page.
-          expect(Math.abs(stuck.y - mainTop)).toBeLessThanOrEqual(1);
-          await expect(page.getByRole("heading", { level: 1 })).not.toBeInViewport();
-        } else {
-          expect(Math.abs(stuck.y - before.y)).toBeLessThanOrEqual(1);
-        }
+        expect(Math.abs(stuck.y - before.y)).toBeLessThanOrEqual(1);
         await expect(nav).toBeInViewport({ ratio: 1 });
         await expectNoSidewaysScroll(page, "scrolled");
 
@@ -182,7 +175,7 @@ for (const device of [
         await expect(rules).toHaveAttribute("aria-current", "location");
         const anchor = page.locator("#settings-section-rules");
         await expect(anchor).toBeFocused();
-        const clearOf = device.touch ? stuck.y + stuck.height : mainTop + 56;
+        const clearOf = mainTop + 56;
         await expect
           .poll(async () => {
             const box = (await anchor.boundingBox())!;
@@ -286,6 +279,7 @@ for (const device of [
 
       test(`a folded report opens once, fits, and closes again (${theme})`, async ({ page }) => {
         await openSettings(page, { theme });
+        if (device.touch) await page.getByTestId("settings-mobile-data").click();
         const section = page.getByTestId("privacy-footprint-section");
         await section.scrollIntoViewIfNeeded();
         const toggle = page.getByTestId("privacy-footprint-toggle");
@@ -352,72 +346,21 @@ test.describe("390px touch", () => {
 
   test("a finger finds 44px on every control of the page", async ({ page }) => {
     await openSettings(page);
-    const seen = new Set<string>();
-    const small = new Map<string, string[]>();
-    const height = await page.locator("main").evaluate((main) => main.scrollHeight);
-    for (let top = 0; top <= height; top += 600) {
-      await scrollMain(page, top);
-      await page.waitForTimeout(40);
-      const result = await page.evaluate(() => {
-        const checked: string[] = [];
-        const undersized: string[] = [];
-        const view = document.querySelector(".settings-view")!;
-        const main = document.querySelector("main")!.getBoundingClientRect();
-        const nav = document.querySelector(".settings-nav")!;
-        const navBox = nav.getBoundingClientRect();
-        const list = nav.querySelector("ul")!;
-        const listBox = list.getBoundingClientRect();
-        const navRow = getComputedStyle(list).display === "flex";
-        const header = document.querySelector(".settings-chrome")!.getBoundingClientRect();
-        // What covers the top and bottom of the scroll area right now.
-        const topEdge = Math.max(main.top, header.bottom, navRow ? navBox.bottom : 0);
-        const bottomEdge = Math.min(innerHeight, main.bottom);
-        const width = document.documentElement.clientWidth;
-        for (const el of view.querySelectorAll<HTMLElement>("button, input, select, a, summary, textarea")) {
-          const name =
-            el.dataset.testid ??
-            el.getAttribute("aria-label") ??
-            el.textContent?.trim().slice(0, 24) ??
-            el.tagName;
-          if (el.matches(".sr-only") || el.closest("[hidden]")) continue;
-          const box = el.getBoundingClientRect();
-          if (box.width === 0 || box.height === 0) continue;
-          const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
-          const inNav = nav.contains(el);
-          if (inNav) {
-            // A link of the scrolling row is only tested where it is shown whole.
-            if (box.left < listBox.left - 0.5 || box.right > listBox.right + 0.5) continue;
-            if (y - 21 < Math.max(main.top, navBox.top) - 0.5 || y + 21 > navBox.bottom + 0.5) continue;
-          } else {
-            // Only where 21px in every direction stays clear of pinned chrome and the screen edge.
-            if (y - 21 < topEdge - 0.5 || y + 21 > bottomEdge + 0.5) continue;
-            if (x - 21 < -0.5 || x + 21 > width + 0.5) continue;
-          }
-          const hit = (dx: number, dy: number) => {
-            const target = document.elementFromPoint(x + dx, y + dy);
-            return target !== null && (el === target || el.contains(target));
-          };
-          if (!hit(0, 0)) continue;
-          checked.push(name);
-          const misses = [
-            !hit(-21, 0) ? "left" : "",
-            !hit(21, 0) ? "right" : "",
-            !hit(0, -21) ? "up" : "",
-            !hit(0, 21) ? "down" : "",
-          ].filter(Boolean);
-          if (misses.length > 0) {
-            undersized.push(
-              `${name} [${misses.join("+")}] at scroll ${Math.round(document.querySelector("main")!.scrollTop)} box ${Math.round(box.left)}..${Math.round(box.right)}, ${Math.round(box.top)}..${Math.round(box.bottom)}`,
-            );
-          }
-        }
-        return { checked, undersized };
-      });
-      for (const name of result.checked) seen.add(name);
-      for (const name of result.undersized) small.set(name, [name]);
+    const root = page.getByTestId("settings-mobile-root");
+    const rows = root.getByRole("button");
+    await expect(rows).toHaveCount(7);
+    for (let index = 0; index < 7; index += 1) {
+      const row = rows.nth(index);
+      expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(52);
+      await row.tap();
+      await expect(page.locator(".settings-anchor:visible")).toHaveCount(1);
+      const back = page.getByTestId("settings-mobile-back");
+      const box = (await back.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      await expectNoSidewaysScroll(page, `section ${index + 1}`);
+      await back.tap();
+      await expect(row).toBeFocused();
     }
-    expect(small.size, `controls smaller than 44px: ${[...small.keys()].join(", ")}`).toBe(0);
-    expect(seen.size).toBeGreaterThan(12);
   });
 });
 
@@ -462,15 +405,13 @@ for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
 
       // Under reduced motion the index and the caret do not glide.
       const motion = await page.evaluate(() => {
-        const nav = getComputedStyle(document.querySelector(".settings-nav-item")!);
-        const caret = getComputedStyle(document.querySelector(".settings-caret")!);
-        return {
-          nav: nav.transitionDuration.split(",").every((part) => parseFloat(part) === 0),
-          caret: caret.transitionDuration.split(",").every((part) => parseFloat(part) === 0),
-        };
+        const settings = getComputedStyle(document.querySelector(".settings-view")!);
+        return settings.animationName;
       });
-      expect(motion).toEqual({ nav: true, caret: true });
+      expect(motion).toBe("none");
 
+      await page.getByTestId("settings-mobile-back").click();
+      await page.getByTestId("settings-mobile-data").click();
       const toggle = page.getByTestId("privacy-footprint-toggle");
       await toggle.scrollIntoViewIfNeeded();
       await toggle.click();

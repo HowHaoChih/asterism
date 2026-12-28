@@ -33,6 +33,7 @@ interface GitHubSectionProps {
   onUpdateConfig: (updater: (cfg: AppConfig) => AppConfig) => void;
   onSetGithubToken: (val: string) => Promise<void>;
   githubDeviceLogin?: GitHubDeviceLoginActions;
+  manualSetupLabel?: string;
   onVerifyGitHub: () => Promise<{
     login: string | null;
     remaining: number | null;
@@ -65,6 +66,7 @@ export function GitHubSection({
   onUpdateConfig,
   onSetGithubToken,
   githubDeviceLogin,
+  manualSetupLabel,
   onVerifyGitHub,
   onSync,
   onSyncStarLists,
@@ -128,7 +130,8 @@ export function GitHubSection({
   const configured = config.mode === "live" && Boolean(storedLogin) && hasCredential;
   const failed =
     ghStatus?.ok === false || listsStatus?.ok === false || followingError !== null;
-  const fold = useFold(configured, dirty || failed || ghChecking || followingPreview !== null);
+  const offerOAuthFirst = Boolean(manualSetupLabel && githubDeviceLogin);
+  const fold = useFold(configured || offerOAuthFirst, dirty || failed || ghChecking || followingPreview !== null);
 
   const health: SettingsHealth =
     failed || (pendingSyncCount?.deadLetter ?? 0) > 0 ? "error" : configured ? "ok" : "off";
@@ -314,8 +317,9 @@ export function GitHubSection({
         id="settings-github-form"
         title={tr("settings.github.title")}
         fold={fold}
+        openLabel={offerOAuthFirst ? manualSetupLabel : undefined}
         summary={
-          <>
+          storedLogin ? <>
             <UserAvatar login={storedLogin} size={28} />
             <div className="min-w-0">
               <p className="m-0 truncate font-mono-code text-[13px] font-medium">@{storedLogin}</p>
@@ -323,7 +327,7 @@ export function GitHubSection({
                 {summaryText}
               </p>
             </div>
-          </>
+          </> : <span>{summaryText}</span>
         }
       >
         {desktopNative && (
