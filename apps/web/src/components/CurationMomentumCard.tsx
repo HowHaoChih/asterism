@@ -255,6 +255,8 @@ export interface CurationMomentumCopy {
   emptyBody: string;
   gridAria: string;
   statusHint: string;
+  previousDay: string;
+  nextDay: string;
   statusValue: string;
   peakDay: string;
   activeDays: string;
@@ -273,7 +275,9 @@ export const CURATION_MOMENTUM_COPY: Record<CurationLocale, CurationMomentumCopy
     emptyTitle: "尚無策展紀錄",
     emptyBody: "收錄或略過任何專案後，這裡就會顯示你的策展節奏。",
     gridAria: "近 12 週策展熱力圖",
-    statusHint: "以滑鼠移入或方向鍵瀏覽每日明細",
+    statusHint: "選擇日期查看詳情",
+    previousDay: "前一天",
+    nextDay: "後一天",
     statusValue: "{date} · {count} 次",
     peakDay: "最高產日",
     activeDays: "活躍天數",
@@ -290,7 +294,9 @@ export const CURATION_MOMENTUM_COPY: Record<CurationLocale, CurationMomentumCopy
     emptyTitle: "尚无策展记录",
     emptyBody: "收录或跳过任何项目后，这里就会显示你的策展节奏。",
     gridAria: "近 12 周策展热力图",
-    statusHint: "以鼠标移入或方向键浏览每日明细",
+    statusHint: "选择日期查看详情",
+    previousDay: "前一天",
+    nextDay: "后一天",
     statusValue: "{date} · {count} 次",
     peakDay: "最高产日",
     activeDays: "活跃天数",
@@ -307,7 +313,9 @@ export const CURATION_MOMENTUM_COPY: Record<CurationLocale, CurationMomentumCopy
     emptyTitle: "No curation activity yet",
     emptyBody: "Keep or skip a repo and your curation rhythm shows up here.",
     gridAria: "Curation heatmap, last 12 weeks",
-    statusHint: "Hover a cell or use the arrow keys to inspect a day",
+    statusHint: "Select a day to see its activity",
+    previousDay: "Previous day",
+    nextDay: "Next day",
     statusValue: "{date} · {count} actions",
     peakDay: "Peak day",
     activeDays: "Active days",
@@ -324,7 +332,9 @@ export const CURATION_MOMENTUM_COPY: Record<CurationLocale, CurationMomentumCopy
     emptyTitle: "キュレーション履歴がありません",
     emptyBody: "リポジトリを保存またはスキップすると、ここに勢いが表示されます。",
     gridAria: "直近12週間のキュレーション熱力図",
-    statusHint: "ホバーまたは矢印キーで各日を確認できます",
+    statusHint: "日付を選んで詳細を表示",
+    previousDay: "前日",
+    nextDay: "翌日",
     statusValue: "{date} · {count} 件",
     peakDay: "最大の日",
     activeDays: "活動日数",
@@ -341,7 +351,9 @@ export const CURATION_MOMENTUM_COPY: Record<CurationLocale, CurationMomentumCopy
     emptyTitle: "아직 큐레이션 기록이 없습니다",
     emptyBody: "프로젝트를 저장하거나 건너뛰면 여기에 리듬이 표시됩니다.",
     gridAria: "최근 12주 큐레이션 히트맵",
-    statusHint: "마우스를 올리거나 방향키로 각 날짜를 확인하세요",
+    statusHint: "날짜를 선택해 활동 보기",
+    previousDay: "이전 날짜",
+    nextDay: "다음 날짜",
     statusValue: "{date} · {count}건",
     peakDay: "최고의 날",
     activeDays: "활동 일수",
@@ -423,18 +435,23 @@ export function CurationMomentumCard({
 
   const [focusedIndex, setFocusedIndex] = useState(initialIndex);
   const [hasFocus, setHasFocus] = useState(false);
+  const [browsingDays, setBrowsingDays] = useState(false);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const cellRefs = useRef<Array<SVGGElement | null>>([]);
 
   // Keep the roving focus on the reference day when the window moves.
   useEffect(() => {
     setFocusedIndex(initialIndex);
+    setBrowsingDays(false);
   }, [initialIndex]);
 
-  // The detail row shows a day only while the grid is hovered or focused —
-  // otherwise it keeps the hint text, so its height never changes.
-  const activeIndex = hoveredIndex ?? (hasFocus ? focusedIndex : null);
+  const activeIndex = hoveredIndex ?? (hasFocus || browsingDays ? focusedIndex : null);
   const activeCell = activeIndex === null ? null : (summary.cells[activeIndex] ?? null);
+  const browseDay = (delta: number) => {
+    setHoveredIndex(null);
+    setBrowsingDays(true);
+    setFocusedIndex((index) => Math.max(0, Math.min(index + delta, initialIndex)));
+  };
 
   const moveFocus = (next: number) => {
     const clamped = Math.min(Math.max(0, next), summary.cells.length - 1);
@@ -639,6 +656,28 @@ export function CurationMomentumCard({
           >
             {statusText}
           </p>
+          <div className="mt-2 hidden flex-wrap gap-2 [@media(pointer:coarse)]:flex">
+            <button
+              type="button"
+              className="btn-secondary min-h-11"
+              aria-disabled={focusedIndex <= 0}
+              onClick={() => {
+                if (focusedIndex > 0) browseDay(-1);
+              }}
+            >
+              {copy.previousDay}
+            </button>
+            <button
+              type="button"
+              className="btn-secondary min-h-11"
+              aria-disabled={focusedIndex >= initialIndex}
+              onClick={() => {
+                if (focusedIndex < initialIndex) browseDay(1);
+              }}
+            >
+              {copy.nextDay}
+            </button>
+          </div>
         </>
       ) : (
         <div
