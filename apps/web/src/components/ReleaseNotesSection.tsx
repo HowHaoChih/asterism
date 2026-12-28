@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { ArrowSquareOut } from "@phosphor-icons/react";
 import {
   RELEASE_NOTES_MAX_IMPORT,
@@ -468,7 +468,9 @@ export function ReleaseNotesSection({ repo, locale }: { repo: Repo; locale: Supp
     request.current?.abort();
     setStatus("idle");
   }, [read]);
-  useEffect(() => {
+  // A layout effect: it runs only for the commit it belongs to. A passive effect still pending
+  // from an earlier commit runs after the press, and would take the target before it is there.
+  useLayoutEffect(() => {
     const target = focusNext.current;
     if (target === null) return;
     focusNext.current = null;
@@ -517,7 +519,7 @@ export function ReleaseNotesSection({ repo, locale }: { repo: Repo; locale: Supp
     setExpanded(!expanded);
   };
 
-  const readText = (source: string) => {
+  const readText = (source: string, takeFocus = true) => {
     const result = parseReleaseNotesImport(source);
     setPasteError(result.ok ? null : result.error);
     if (!result.ok) return;
@@ -527,7 +529,7 @@ export function ReleaseNotesSection({ repo, locale }: { repo: Repo; locale: Supp
     accept({ records: result.records, source: result.format, at: Date.now() });
     setPasting(false);
     setDraft("");
-    focusNext.current = "results";
+    if (takeFocus) focusNext.current = "results";
   };
 
   const readFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -537,8 +539,11 @@ export function ReleaseNotesSection({ repo, locale }: { repo: Repo; locale: Supp
     input.value = "";
     if (!file) return;
     if (file.size > RELEASE_NOTES_MAX_IMPORT) return setPasteError("too-large");
+    const from = document.activeElement;
     try {
-      readText(await file.text());
+      const text = await file.text();
+      // A reader who moved on while the file was read keeps the focus.
+      readText(text, document.activeElement === from);
     } catch {
       setPasteError("unreadable");
     }
