@@ -153,6 +153,48 @@ for (const [width, height] of [
   }
 }
 
+for (const width of [640, 767, 768]) {
+  test(`search at ${width}px goes with the navigation of the shell`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openApp(page);
+    const asPage = width < 768;
+    await expect(page.getByTestId("shell-tabbar")).toBeVisible({ visible: asPage });
+    const opener = page.locator("[data-row-open]").first();
+    await opener.focus();
+    await page.keyboard.press("Control+k");
+    const field = palette(page).getByRole("combobox");
+    await expect(field).toBeFocused();
+    await settle(page);
+    const surface = await box(palette(page).locator(".dialog-surface"));
+    if (asPage) expect(surface).toEqual({ x: 0, y: 0, width, height: 900 });
+    else expect(surface.width).toBeLessThanOrEqual(600);
+
+    const options = palette(page).getByRole("option");
+    await expect(options.first()).toHaveAttribute("data-key", asPage ? /^repo:/ : "sync");
+    await expect(options.first()).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("ArrowDown");
+    await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Escape");
+    await expect(palette(page)).toHaveCount(0);
+    await expect(opener).toBeFocused();
+
+    // "@" finds every person, and the keyboard alone opens one.
+    await page.keyboard.press("Control+k");
+    await field.fill("@");
+    const people = palette(page).locator('[data-key^="person:"]');
+    const login = (await people.first().getAttribute("data-key"))!.slice("person:".length);
+    await field.fill(`@${login}`);
+    const chosen = palette(page).locator('[role="option"][aria-selected="true"]');
+    for (let i = 0; i < 20 && (await chosen.getAttribute("data-key")) !== `person:${login}`; i++) {
+      await page.keyboard.press("ArrowDown");
+    }
+    await expect(chosen).toHaveAttribute("data-key", `person:${login}`);
+    await page.keyboard.press("Enter");
+    await expect(palette(page)).toHaveCount(0);
+    await expect(page.locator(`main [data-login="${login}"] :focus`)).toHaveCount(1);
+  });
+}
+
 for (const [width, height] of [
   [1440, 900],
   [2560, 1440],

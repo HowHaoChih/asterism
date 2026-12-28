@@ -7,12 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandPalette } from "../src/components/CommandPalette";
 import { QuickCaptureModal } from "../src/components/QuickCaptureModal";
 import { TriageDrawer } from "../src/components/TriageDrawer";
-import { PHONE_LAYOUT, TOUCH_INPUT } from "../src/hooks/useMediaQuery";
+import { PHONE_LAYOUT, TAB_BAR_LAYOUT, TOUCH_INPUT } from "../src/hooks/useMediaQuery";
 
 let matching: string[] = [];
 
 beforeEach(() => {
-  matching = [PHONE_LAYOUT, TOUCH_INPUT];
+  matching = [PHONE_LAYOUT, TAB_BAR_LAYOUT, TOUCH_INPUT];
   vi.spyOn(window, "matchMedia").mockImplementation(
     (media) =>
       ({
@@ -136,6 +136,8 @@ describe("search", () => {
   const type = (value: string) => fireEvent.change(screen.getByRole("combobox"), { target: { value } });
 
   it("lists projects, then people, then tools", () => {
+    // Also between 640 and 768px, where only the shell is that of a phone.
+    matching = [TAB_BAR_LAYOUT];
     open();
     const kinds = keys().map((key) => (/^(repo|person):/.exec(key)?.[1] ?? "tool"));
     expect(kinds.slice(0, 5)).toEqual(["repo", "repo", "person", "person", "tool"]);

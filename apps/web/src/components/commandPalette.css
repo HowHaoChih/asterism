@@ -6,9 +6,9 @@
   animation: fade-enter 100ms var(--ease-out) backwards;
 }
 
-/* Phones: a page of its own. While a keyboard is open, mobile.css shrinks the frame to what the
+/* Wherever the shell has its tab bar (below 768px): a page of its own. While a keyboard is open, mobile.css shrinks the frame to what the
  * keyboard leaves visible; the page then fills that, so its last row is never behind the keys. */
-@media (max-width: 639.98px) {
+@media (max-width: 767.98px) {
   .fixed.inset-0.palette-frame[aria-modal="true"][data-testid="command-palette"] {
     padding: 0;
     border-color: var(--surface-elevated);

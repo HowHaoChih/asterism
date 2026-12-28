@@ -103,7 +103,7 @@ for (const [width, height] of [
         await trigger.focus();
         await openPalette(page);
         await expect(palette(page).getByRole("group", { name: "常用動作", exact: true })).toBeVisible();
-        if (width < 640) {
+        if (width < 768) {
           // A phone lists projects, then people, and the used commands lead the tools after them.
           await expect(options(page).first()).toHaveAttribute("data-key", /^repo:/);
           await expect(tools(page).first()).toHaveAttribute("data-key", "weekly-review");

@@ -37,7 +37,7 @@ import {
   type Tastemaker,
 } from "@asterism/core";
 import { useDialogFocus } from "../hooks/useDialogFocus";
-import { PHONE_LAYOUT, useMediaQuery } from "../hooks/useMediaQuery";
+import { TAB_BAR_LAYOUT, useMediaQuery } from "../hooks/useMediaQuery";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { t } from "../i18n";
 import {
@@ -788,7 +788,7 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const copy = COPY[locale] ?? COPY.en;
   const strings = PALETTE_STRINGS[locale] ?? PALETTE_STRINGS.en;
-  const phone = useMediaQuery(PHONE_LAYOUT);
+  const phone = useMediaQuery(TAB_BAR_LAYOUT);
   const [query, setQuery] = useState("");
   const [usedActionIds, setUsedActionIds] = useState(() => readPaletteHistory(ACTION_IDS));
   const [announcement, setAnnouncement] = useState("");
