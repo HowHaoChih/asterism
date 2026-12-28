@@ -24,7 +24,7 @@ import {
   removeUnloadJournal,
   writeUnloadJournal,
 } from "./unloadJournal";
-import { mobilePlatform } from "../lib/platform";
+import { isApplePlatform, mobilePlatform } from "../lib/platform";
 
 /**
  * Tauri v2 desktop runtime adapter.
@@ -54,6 +54,10 @@ export function isTauriRuntime(target: unknown = typeof window === "undefined" ?
 
 export function signalNotificationsAvailable(): boolean {
   return isTauriRuntime() && mobilePlatform() !== "ios";
+}
+
+export function usesMacSignalNotifications(): boolean {
+  return isTauriRuntime() && !mobilePlatform() && isApplePlatform();
 }
 
 let defaultInvokePromise: Promise<TauriInvoke> | null = null;
@@ -1095,6 +1099,48 @@ export async function notifyDesktopSignals(
       (result?.status === "sent" || result?.status === "scheduled"));
   } catch {
     return false;
+  }
+}
+
+const MAC_NOTIFICATION_STATUSES = [
+  "scheduled",
+  "permission-granted",
+  "permission-not-determined",
+  "permission-denied",
+  "permission-unavailable",
+  "outcome-unknown",
+] as const;
+export type MacNotificationStatus = (typeof MAC_NOTIFICATION_STATUSES)[number];
+
+/** Without a payload this checks authorization. Only the native tray can request permission. */
+export async function macSignalNotification(
+  payload?: { title: string; body: string },
+): Promise<MacNotificationStatus> {
+  if (!usesMacSignalNotifications()) return "permission-unavailable";
+  try {
+    const invoke = await loadTauriInvoke();
+    const result = await invoke<{ status?: unknown } | null>(
+      "desktop_notify_signals",
+      payload ?? { title: "", body: "", checkPermission: true },
+    );
+    const status = MAC_NOTIFICATION_STATUSES.find((known) => known === result?.status);
+    if ((payload && status === "permission-granted") || (!payload && status === "scheduled")) {
+      return "outcome-unknown";
+    }
+    return status ?? "outcome-unknown";
+  } catch {
+    return "outcome-unknown";
+  }
+}
+
+export async function listenMacNotificationPermissionChanged(handler: () => void): Promise<() => void> {
+  if (!usesMacSignalNotifications()) return () => {};
+  try {
+    const { listen } = await import("@tauri-apps/api/event");
+    return await listen("asterism:notification-permission-changed", handler);
+  } catch {
+    // The next window focus still refreshes the permission.
+    return () => {};
   }
 }
 

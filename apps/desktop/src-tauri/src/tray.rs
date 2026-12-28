@@ -64,6 +64,8 @@ struct TrayDisplay {
     unread: Option<u32>,
     #[cfg(target_os = "macos")]
     menu_locale: &'static str,
+    #[cfg(target_os = "macos")]
+    tooltip_locale: &'static str,
 }
 
 // Serialize updates to the tooltip and menu. Never lock this on the main thread,
@@ -72,6 +74,8 @@ static TRAY_DISPLAY: Mutex<TrayDisplay> = Mutex::new(TrayDisplay {
     unread: None,
     #[cfg(target_os = "macos")]
     menu_locale: "en",
+    #[cfg(target_os = "macos")]
+    tooltip_locale: "en",
 });
 
 #[cfg(any(target_os = "macos", test))]
@@ -239,17 +243,24 @@ fn fit_utf16(text: String, max: usize) -> String {
 /// The status can carry remote text, so control and bidi-override characters are removed and
 /// it is capped at 120 characters. The result always fits the Windows tooltip buffer.
 pub fn format_tray_tooltip(unread: u32, status: Option<&str>) -> String {
+    format_localized_tooltip(unread, status, "en")
+}
+
+fn format_localized_tooltip(unread: u32, status: Option<&str>, locale: &str) -> String {
     let status = clean(status.unwrap_or_default(), MAX_STATUS_CHARS);
-    let count = match unread {
-        0 => None,
-        1 => Some("1 unread signal".to_string()),
-        n => Some(format!("{n} unread signals")),
+    let (caught_up, count) = match locale {
+        "zh-TW" => ("訊號已讀完", format!("{unread} 則未讀訊號")),
+        "zh-CN" => ("信号已读完", format!("{unread} 条未读信号")),
+        "ja" => ("すべて既読", format!("未読シグナル {unread} 件")),
+        "ko" => ("모두 읽음", format!("읽지 않은 신호 {unread}건")),
+        _ if unread == 1 => ("All caught up", "1 unread signal".to_string()),
+        _ => ("All caught up", format!("{unread} unread signals")),
     };
-    let tooltip = match (count, status.is_empty()) {
-        (None, true) => "Asterism — All caught up".to_string(),
-        (None, false) => format!("Asterism — {status}"),
-        (Some(count), true) => format!("Asterism · {count}"),
-        (Some(count), false) => format!("Asterism · {count} — {status}"),
+    let tooltip = match (unread, status.is_empty()) {
+        (0, true) => format!("Asterism — {caught_up}"),
+        (0, false) => format!("Asterism — {status}"),
+        (_, true) => format!("Asterism · {count}"),
+        (_, false) => format!("Asterism · {count} — {status}"),
     };
     fit_utf16(tooltip, MAX_TOOLTIP_UTF16)
 }
@@ -397,7 +408,11 @@ pub fn set_unread<R: Runtime>(app: &AppHandle<R>, unread: u32) {
     if shown.unread == Some(unread) {
         return;
     }
-    match tray.set_tooltip(Some(format_tray_tooltip(unread, None))) {
+    #[cfg(target_os = "macos")]
+    let tooltip = format_localized_tooltip(unread, None, shown.tooltip_locale);
+    #[cfg(not(target_os = "macos"))]
+    let tooltip = format_tray_tooltip(unread, None);
+    match tray.set_tooltip(Some(tooltip)) {
         Ok(()) => shown.unread = Some(unread),
         Err(e) => {
             crate::log_warning(
@@ -423,18 +438,24 @@ pub async fn desktop_set_tray_summary(
     #[cfg(target_os = "macos")]
     if let Some(locale) = locale.as_deref() {
         let locale = mac_menu_locale(Some(locale));
+        shown.tooltip_locale = locale;
         if shown.menu_locale != locale {
             let result = build_menu(&app, locale)
                 .and_then(|menu| tray.set_menu(Some(menu)))
                 .map_err(|e| format!("set tray menu locale failed: {e}"));
-            crate::diagnostics::track("tray", "tray_menu_locale_failed", result)?;
-            shown.menu_locale = locale;
+            if crate::diagnostics::track("tray", "tray_menu_locale_failed", result).is_ok() {
+                shown.menu_locale = locale;
+            }
         }
     }
     #[cfg(not(target_os = "macos"))]
     let _ = locale;
+    #[cfg(target_os = "macos")]
+    let tooltip = format_localized_tooltip(unread_count, status_text.as_deref(), shown.tooltip_locale);
+    #[cfg(not(target_os = "macos"))]
+    let tooltip = format_tray_tooltip(unread_count, status_text.as_deref());
     let result = tray
-        .set_tooltip(Some(format_tray_tooltip(unread_count, status_text.as_deref())))
+        .set_tooltip(Some(tooltip))
         .map_err(|e| format!("set tray tooltip failed: {e}"));
     crate::diagnostics::track("tray", "tray_tooltip_failed", result)?;
     shown.unread = Some(unread_count);
@@ -501,7 +522,7 @@ fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .on_menu_event(|app, event| {
             #[cfg(target_os = "macos")]
             if event.id().as_ref() == MENU_NOTIFICATIONS_ID {
-                crate::notifications::request_macos_permission();
+                crate::notifications::request_macos_permission(app.clone());
                 return;
             }
             if let Some(action) = resolve_tray_action(event.id().as_ref()) {
@@ -568,6 +589,20 @@ mod tests {
         assert_eq!(format_tray_tooltip(1, None), "Asterism · 1 unread signal");
         assert_eq!(format_tray_tooltip(12, None), "Asterism · 12 unread signals");
         assert_eq!(format_tray_tooltip(u32::MAX, None), "Asterism · 4294967295 unread signals");
+    }
+
+    #[test]
+    fn mac_tooltip_localizes_count_and_empty_state() {
+        for (locale, empty, count) in [
+            ("en", "All caught up", "12 unread signals"),
+            ("zh-TW", "訊號已讀完", "12 則未讀訊號"),
+            ("zh-CN", "信号已读完", "12 条未读信号"),
+            ("ja", "すべて既読", "未読シグナル 12 件"),
+            ("ko", "모두 읽음", "읽지 않은 신호 12건"),
+        ] {
+            assert_eq!(format_localized_tooltip(0, None, locale), format!("Asterism — {empty}"));
+            assert_eq!(format_localized_tooltip(12, None, locale), format!("Asterism · {count}"));
+        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import type { SupportedLocale } from "@asterism/core";
-import { signalNotificationsAvailable } from "../adapters/tauri";
+import { signalNotificationsAvailable, usesMacSignalNotifications } from "../adapters/tauri";
 import type { SignalWatchlist } from "../hooks/useSignalWatchlist";
 import { SignalWatchlistDialog } from "./SignalWatchlistDialog";
 import {
@@ -64,6 +64,8 @@ export function SignalWatchlistHost({
       alerts={labelled}
       digestText={watchlist.digestText}
       notifyDesktop={signalNotificationsAvailable() ? watchlist.notifyDesktop : undefined}
+      macNotifications={usesMacSignalNotifications()}
+      macNotificationStatus={watchlist.macNotificationStatus}
       onNotifyDesktopChange={watchlist.setNotifyDesktop}
       onInspectRepo={onOpenRepo}
       onAcknowledgeAlert={watchlist.acknowledge}

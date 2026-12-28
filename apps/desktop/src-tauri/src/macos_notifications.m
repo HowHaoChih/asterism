@@ -8,6 +8,7 @@ enum {
     AsterismNotDetermined = 1,
     AsterismDenied = 2,
     AsterismUnavailable = 3,
+    AsterismGranted = 4,
 };
 
 typedef void (*AsterismNotificationCompletion)(void *context, int status);
@@ -56,30 +57,40 @@ void asterism_macos_init_notifications(void) {
 
 // Called only from the native menu. Never request permission while scheduling a signal.
 API_AVAILABLE(macos(10.14))
-static void request_notification_permission(void) {
+static void request_notification_permission(void *context, AsterismNotificationCompletion completion) {
     static BOOL requesting = NO; // Accessed on the main queue only.
     dispatch_async(dispatch_get_main_queue(), ^{
         UNUserNotificationCenter *center = asterism_notification_center();
-        if (!center || requesting) return;
+        if (!center || requesting) {
+            completion(context, AsterismUnavailable);
+            return;
+        }
         requesting = YES;
         [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (settings && settings.authorizationStatus == UNAuthorizationStatusNotDetermined) {
                     [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert
                                           completionHandler:^(BOOL granted, NSError *error) {
-                        dispatch_async(dispatch_get_main_queue(), ^{ requesting = NO; });
+                        dispatch_async(dispatch_get_main_queue(), ^{
+                            requesting = NO;
+                            completion(context, error ? AsterismUnavailable
+                                : granted ? AsterismGranted : AsterismDenied);
+                        });
                     }];
                 } else {
                     requesting = NO;
+                    completion(context, AsterismUnavailable);
                 }
             });
         }];
     });
 }
 
-void asterism_macos_request_notification_permission(void) {
+void asterism_macos_request_notification_permission(void *context, AsterismNotificationCompletion completion) {
     if (@available(macOS 10.14, *)) {
-        request_notification_permission();
+        request_notification_permission(context, completion);
+    } else {
+        completion(context, AsterismUnavailable);
     }
 }
 
@@ -88,11 +99,12 @@ static void schedule_notification(const char *title, const char *body, void *con
                                   AsterismNotificationCompletion completion) {
     @autoreleasepool {
         // Copy the UTF-8 before Rust drops the buffers at the end of the FFI call.
-        NSString *notificationTitle = [NSString stringWithUTF8String:title];
-        NSString *notificationBody = [NSString stringWithUTF8String:body];
+        BOOL checkOnly = title == NULL && body == NULL;
+        NSString *notificationTitle = title ? [NSString stringWithUTF8String:title] : nil;
+        NSString *notificationBody = body ? [NSString stringWithUTF8String:body] : nil;
         dispatch_async(dispatch_get_main_queue(), ^{
             UNUserNotificationCenter *center = asterism_notification_center();
-            if (!center || !notificationTitle || !notificationBody) {
+            if (!center || (!checkOnly && (!notificationTitle || !notificationBody))) {
                 completion(context, AsterismUnavailable);
                 return;
             }
@@ -117,6 +129,10 @@ static void schedule_notification(const char *title, const char *body, void *con
                         return;
                 }
 
+                if (checkOnly) {
+                    completion(context, AsterismGranted);
+                    return;
+                }
                 UNMutableNotificationContent *content = [UNMutableNotificationContent new];
                 content.title = notificationTitle;
                 content.body = notificationBody;

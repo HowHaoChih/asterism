@@ -57,6 +57,8 @@ pub enum MacNotificationStatus {
     PermissionNotDetermined,
     PermissionDenied,
     PermissionUnavailable,
+    PermissionGranted,
+    OutcomeUnknown,
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -65,7 +67,9 @@ fn mac_notification_status(result: std::ffi::c_int) -> MacNotificationStatus {
         0 => MacNotificationStatus::Scheduled,
         1 => MacNotificationStatus::PermissionNotDetermined,
         2 => MacNotificationStatus::PermissionDenied,
-        _ => MacNotificationStatus::PermissionUnavailable,
+        3 => MacNotificationStatus::PermissionUnavailable,
+        4 => MacNotificationStatus::PermissionGranted,
+        _ => MacNotificationStatus::OutcomeUnknown,
     }
 }
 
@@ -78,7 +82,10 @@ mod macos {
 
     extern "C" {
         pub(super) fn asterism_macos_init_notifications();
-        pub(super) fn asterism_macos_request_notification_permission();
+        pub(super) fn asterism_macos_request_notification_permission(
+            context: *mut c_void,
+            completion: extern "C" fn(*mut c_void, c_int),
+        );
         fn asterism_macos_schedule_notification(
             title: *const c_char,
             body: *const c_char,
@@ -93,25 +100,38 @@ mod macos {
         let _ = sender.send(status);
     }
 
-    pub(super) async fn schedule(title: String, body: String) -> MacNotificationStatus {
-        let (Ok(title), Ok(body)) = (CString::new(title), CString::new(body)) else {
-            return MacNotificationStatus::PermissionUnavailable;
-        };
+    pub(super) async fn check_or_schedule(payload: Option<(CString, CString)>) -> MacNotificationStatus {
+        let (title, body) = payload.as_ref().map_or((std::ptr::null(), std::ptr::null()), |(title, body)| {
+            (title.as_ptr(), body.as_ptr())
+        });
         let (sender, done) = oneshot::channel::<c_int>();
         // SAFETY: the bridge copies both strings synchronously and returns ownership of the
         // context through complete, regardless of whether the receiver is still waiting.
         unsafe {
             asterism_macos_schedule_notification(
-                title.as_ptr(),
-                body.as_ptr(),
+                title,
+                body,
                 Box::into_raw(Box::new(sender)).cast(),
                 complete,
             );
         }
         match tokio::time::timeout(Duration::from_secs(10), done).await {
             Ok(Ok(status)) => mac_notification_status(status),
-            _ => MacNotificationStatus::PermissionUnavailable,
+            _ => MacNotificationStatus::OutcomeUnknown,
         }
+    }
+
+    pub(super) async fn request_permission() {
+        let (sender, done) = oneshot::channel::<c_int>();
+        // SAFETY: the bridge passes ownership of the sender back through complete.
+        unsafe {
+            asterism_macos_request_notification_permission(
+                Box::into_raw(Box::new(sender)).cast(),
+                complete,
+            )
+        }
+        // The user can leave the system prompt open. Wait for an answer before refreshing.
+        let _ = done.await;
     }
 }
 
@@ -122,16 +142,29 @@ pub(crate) fn init_macos() {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn request_macos_permission() {
-    // SAFETY: this takes no input and dispatches to the main queue.
-    unsafe { macos::asterism_macos_request_notification_permission() }
+pub(crate) fn request_macos_permission<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+    use tauri::Emitter;
+    tauri::async_runtime::spawn(async move {
+        macos::request_permission().await;
+        let _ = app.emit("asterism:notification-permission-changed", ());
+    });
 }
 
 #[cfg(target_os = "macos")]
 #[tauri::command]
-pub async fn desktop_notify_signals(title: String, body: String) -> Result<MacNotificationStatus, String> {
+pub async fn desktop_notify_signals(
+    title: String,
+    body: String,
+    check_permission: Option<bool>,
+) -> Result<MacNotificationStatus, String> {
+    if check_permission == Some(true) {
+        return Ok(macos::check_or_schedule(None).await);
+    }
     let (title, body) = sanitize_notification_payload(&title, &body)?;
-    Ok(macos::schedule(title, body).await)
+    let (Ok(title), Ok(body)) = (std::ffi::CString::new(title), std::ffi::CString::new(body)) else {
+        return Err("Invalid notification payload.".into());
+    };
+    Ok(macos::check_or_schedule(Some((title, body))).await)
 }
 
 #[cfg(any(target_os = "android", test))]
@@ -225,7 +258,8 @@ mod tests {
             (1, "permission-not-determined"),
             (2, "permission-denied"),
             (3, "permission-unavailable"),
-            (-1, "permission-unavailable"),
+            (4, "permission-granted"),
+            (-1, "outcome-unknown"),
         ] {
             assert_eq!(
                 serde_json::to_value(mac_notification_status(result)).unwrap(),
