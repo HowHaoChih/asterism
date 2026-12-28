@@ -16,8 +16,10 @@ import { BrowserSecretPort, SECRET_PREFIX } from "../src/adapters/browser";
 import { TauriHttpPort, TauriSecretPort, type TauriInvoke } from "../src/adapters/tauri";
 import { createGithubCredentialStore } from "../src/store/githubCredentialStore";
 import { GIST_CREATE_PENDING_KEY } from "../src/store/gistCreateRecovery";
-import { createGist, previewGist, syncGist } from "../src/store/gistStudio";
-import { discoverSyncGists } from "../src/store/gistStudioAccess";
+import { createGist, previewGist, syncGist, syncGistAutomatically } from "../src/store/gistStudio";
+import { discoverSyncGists, getGistAuthorizationRevision } from "../src/store/gistStudioAccess";
+import { gistAutoPending, rememberGistAutoPending } from "../src/store/gistAutoStatus";
+import { noteGistPending, readGistSyncJournal } from "../src/store/gistSyncJournal";
 import { migrateAndNormalizeState } from "../src/store/stateMigrations";
 
 const API = "https://api.github.com";
@@ -647,6 +649,187 @@ describe("GitHub device login and Gist transport", () => {
     expect(await lookup).toMatchObject({ code: "gist_sync.superseded" });
     expect(app.result.current.state.config.gistSync?.gistId).toBe(OTHER_GIST);
     expect(gistCalls().map(({ req }) => req.method)).toEqual(["GET"]);
+  });
+
+  it.each(["legacy pull", "legacy push", "studio PATCH"] as const)(
+    "revokes the same link after its settings change during %s",
+    async (operation) => {
+      storedState.config.gistSync = { gistId: GIST, writeVerified: true, etag: '"before"' };
+      const app = await open();
+      override = (req) => req.url === LIST ? reply(200, [row(OTHER_GIST)]) : undefined;
+      const candidates = await discoverSyncGists();
+      const preview = operation === "studio PATCH" ? await previewGist(GIST) : undefined;
+      const refused = deferredResponse();
+      const heldMethod = operation === "studio PATCH" ? "PATCH" : "GET";
+      const beforeRequest = gistCalls().length;
+      override = (req) => req.url === GISTS + "/" + GIST && req.method === heldMethod ? refused.response : undefined;
+      let pending!: Promise<unknown>;
+      act(() => {
+        if (operation === "studio PATCH") {
+          if (!preview || !("gistId" in preview)) throw new Error("Fixture preview failed.");
+          pending = syncGist({ preview, mode: "push", acknowledged: true });
+        } else if (operation === "legacy pull") {
+          pending = app.result.current.pullGistSync();
+        } else {
+          pending = app.result.current.pushGistSync();
+        }
+      });
+      await waitFor(() => {
+        expect(gistCalls().length).toBeGreaterThan(beforeRequest);
+        expect(gistCalls().at(-1)?.req.method).toBe(heldMethod);
+      });
+      const requestsInFlight = gistCalls().length;
+      act(() => app.result.current.updateConfig((cfg) => ({
+        ...cfg, autoGistSync: true, gistSync: { ...cfg.gistSync, etag: '"edited"' },
+      })));
+      await act(async () => {
+        refused.release(reply(401));
+        expect(await pending).toMatchObject({ ok: false, code: "gist_sync.unauthorized" });
+      });
+      expect(app.result.current.state.config.gistSync).toMatchObject({
+        gistId: GIST, writeVerified: false, reviewRequired: true, etag: undefined,
+      });
+      expect(app.result.current.state.config.autoGistSync).toBe(false);
+      expect(candidates.select(OTHER_GIST)).toBe(false);
+      await expect(app.result.current.pushGistSync()).resolves.toMatchObject({ code: "gist_sync.review_required" });
+      expect(gistCalls()).toHaveLength(requestsInFlight);
+      expect(posts()).toHaveLength(0);
+      expect(gistCalls().filter(({ req }) => req.method === "PATCH")).toHaveLength(operation === "studio PATCH" ? 1 : 0);
+    },
+  );
+
+  it("keeps successful responses fenced by the original settings snapshot", async () => {
+    storedState.config.gistSync = { gistId: GIST, writeVerified: true, etag: '"initial"' };
+    const app = await open();
+    const gate = deferredResponse();
+    override = (req) => req.url === GISTS + "/" + GIST ? gate.response : undefined;
+    let pending!: ReturnType<App["result"]["current"]["pushGistSync"]>;
+    act(() => { pending = app.result.current.pushGistSync(); });
+    await waitFor(() => expect(gistCalls().map(({ req }) => req.method)).toEqual(["GET"]));
+    act(() => app.result.current.updateConfig((cfg) => ({
+      ...cfg, gistSync: { ...cfg.gistSync, etag: '"edited"' },
+    })));
+    await act(async () => {
+      gate.release(reply(200, row()));
+      expect(await pending).toMatchObject({ code: "gist_sync.superseded" });
+    });
+    expect(app.result.current.state.config.gistSync).toMatchObject({ writeVerified: true, etag: '"edited"' });
+    expect(gistCalls().map(({ req }) => req.method)).toEqual(["GET"]);
+  });
+
+  it.each([
+    ["legacy push", "account"],
+    ["studio PATCH", "target"],
+    ["studio PATCH", "same ID rebound"],
+    ["legacy pull", "reauthorization"],
+  ] as const)("ignores an old 401 during %s after %s", async (operation, change) => {
+    storedState.config.gistSync = { gistId: GIST, writeVerified: true, etag: '"original"' };
+    nativeToken = OAUTH_A;
+    const app = await open();
+    const preview = operation === "studio PATCH" ? await previewGist(GIST) : undefined;
+    const refused = deferredResponse();
+    const heldMethod = operation === "studio PATCH" ? "PATCH" : "GET";
+    const requestCount = gistCalls().length;
+    override = (req) => req.url === GISTS + "/" + GIST && req.method === heldMethod ? refused.response : undefined;
+    let pending!: Promise<unknown>;
+    act(() => {
+      if (operation === "studio PATCH") {
+        if (!preview || !("gistId" in preview)) throw new Error("Fixture preview failed.");
+        pending = syncGist({ preview, mode: "push", acknowledged: true });
+      } else if (operation === "legacy pull") {
+        pending = app.result.current.pullGistSync();
+      } else {
+        pending = app.result.current.pushGistSync();
+      }
+    });
+    await waitFor(() => {
+      expect(gistCalls().length).toBeGreaterThan(requestCount);
+      expect(gistCalls().at(-1)?.req.method).toBe(heldMethod);
+    });
+    if (change === "account") await signIn(app, OAUTH_B);
+    if (change === "reauthorization") await signIn(app, OAUTH_A);
+    if (change === "target") {
+      act(() => app.result.current.updateConfig((cfg) => ({ ...cfg, gistSync: { gistId: OTHER_GIST } })));
+    }
+    if (change === "same ID rebound") {
+      act(() => app.result.current.updateConfig((cfg) => ({ ...cfg, gistSync: undefined })));
+      act(() => app.result.current.updateConfig((cfg) => ({ ...cfg, gistSync: { gistId: GIST } })));
+    }
+    override = (req) => req.url === LIST ? reply(200, [row(OTHER_GIST)]) : undefined;
+    const candidates = await discoverSyncGists();
+    const before = app.result.current.state.config.gistSync;
+    const authorization = getGistAuthorizationRevision();
+    const pendingCount = gistCalls().length;
+    await act(async () => {
+      refused.release(reply(401));
+      expect(await pending).toMatchObject({ ok: false, code: "gist_sync.superseded" });
+    });
+    expect(getGistAuthorizationRevision()).toBe(authorization);
+    expect(app.result.current.state.config.gistSync).toBe(before);
+    expect(candidates.isCurrent()).toBe(true);
+    expect(gistCalls()).toHaveLength(pendingCount);
+    expect(posts()).toHaveLength(0);
+  });
+
+  it.each(["rate limit", "offline"] as const)("preserves write permission after %s during a PATCH", async (kind) => {
+    storedState.config.gistSync = { gistId: GIST, writeVerified: true };
+    storedState.config.autoGistSync = true;
+    const app = await open();
+    override = (req) => {
+      if (req.method !== "PATCH") return undefined;
+      if (kind === "offline") throw new Error("fixture transport offline");
+      return reply(403, {}, { "x-ratelimit-remaining": "0" });
+    };
+    const authorization = getGistAuthorizationRevision();
+    await act(async () => {
+      expect(await app.result.current.pushGistSync()).toMatchObject({
+        ok: false, code: kind === "offline" ? "gist_sync.network_error" : "gist_sync.rate_limit",
+      });
+    });
+    expect(getGistAuthorizationRevision()).toBe(authorization);
+    expect(app.result.current.state.config.gistSync).toMatchObject({ gistId: GIST, writeVerified: true });
+    expect(app.result.current.state.config.autoGistSync).toBe(true);
+    expect(gistCalls().map(({ req }) => req.method)).toEqual(["GET", "PATCH"]);
+  });
+
+  it("revokes after an automatic GET even if its scheduler stopped, then requires a new explicit confirmation", async () => {
+    storedState.config.gistSync = { gistId: GIST, writeVerified: true };
+    storedState.config.autoGistSync = true;
+    const app = await open();
+    rememberGistAutoPending(GIST);
+    noteGistPending(GIST, [{ section: "notes", key: "owner/repo" }]);
+    const refused = deferredResponse();
+    override = () => refused.response;
+    let active = true;
+    const request = {
+      gistId: GIST, trigger: "offline" as const, push: true, isCurrent: () => active, canPush: () => active,
+      onCheck: () => {}, onSync: () => {}, onApply: () => {},
+    };
+    const preferences = { read: () => ({}), apply: () => true };
+    let pending!: ReturnType<typeof syncGistAutomatically>;
+    act(() => { pending = syncGistAutomatically(request, preferences); });
+    await waitFor(() => expect(gistCalls().map(({ req }) => req.method)).toEqual(["GET"]));
+    active = false;
+    act(() => app.result.current.updateConfig((cfg) => ({ ...cfg, autoGistSync: false })));
+    await act(async () => {
+      refused.release(reply(401));
+      expect(await pending).toMatchObject({ ok: false, code: "gist_sync.unauthorized" });
+    });
+    expect(app.result.current.state.config.gistSync?.reviewRequired).toBe(true);
+    expect(gistAutoPending(GIST)).toBe(false);
+    expect(readGistSyncJournal().queue).toBeNull();
+
+    override = () => undefined;
+    active = true;
+    await expect(syncGistAutomatically(request, preferences)).resolves.toMatchObject({ code: "gist_sync.superseded" });
+    const preview = await previewGist(GIST);
+    if (!("gistId" in preview)) throw new Error("Fixture preview failed.");
+    expect(gistCalls().map(({ req }) => req.method)).toEqual(["GET", "GET"]);
+    await act(async () => {
+      expect(await syncGist({ preview, mode: "push", acknowledged: true })).toMatchObject({ ok: true });
+    });
+    expect(gistCalls().map(({ req }) => req.method)).toEqual(["GET", "GET", "GET", "PATCH"]);
+    expect(app.result.current.state.config.gistSync?.writeVerified).toBe(true);
   });
 
   it("keeps browser OAuth in memory and blocks injected auth on reload", async () => {

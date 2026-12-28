@@ -86,13 +86,12 @@ type DiscoveryAccess = Pick<GistStudioAccess, "http" | "token" | "getState" | "s
 };
 
 /** Revoke only the authorization and link that produced the refusal. */
-export function revokeGistWrite(
+function revokeGistWrite(
   access: Pick<DiscoveryAccess, "getState" | "setState">,
-  link: AsterismState["config"]["gistSync"],
+  gistId: string | undefined,
   current: () => boolean,
-): void {
-  const gistId = link?.gistId;
-  if (!current() || access.getState().config.gistSync?.gistId !== gistId) return;
+): boolean {
+  if (!current()) return false;
   // Object identity confirms that the guarded update was committed, including when there
   // was no link yet. Do not clear pending work for a newer link that won a pending update.
   let updated: AsterismState["config"] | undefined;
@@ -102,10 +101,34 @@ export function revokeGistWrite(
     updated = { ...next.config };
     return { ...next, config: updated };
   }));
-  if (!updated || access.getState().config !== updated) return;
+  if (!updated || access.getState().config !== updated) return false;
   invalidateGistDiscovery();
   rememberGistAutoPending();
   rememberGistAutoHistoryReview();
+  return true;
+}
+
+/** Link identity and credential generation outlive mutable ETags and auto-sync preferences. */
+export function captureGistWriteAuthorization(
+  access: Pick<GistStudioAccess, "getState" | "setState" | "getGeneration" | "getLinkGeneration" | "credentialSignal">,
+  sessionIsActive: () => boolean = () => true,
+) {
+  const gistId = access.getState().config.gistSync?.gistId;
+  const generation = access.getGeneration();
+  const linkGeneration = access.getLinkGeneration?.();
+  const authorization = getGistAuthorizationRevision();
+  const isCurrent = () => sessionIsActive() && !access.credentialSignal?.aborted &&
+    access.getGeneration() === generation && access.getLinkGeneration?.() === linkGeneration &&
+    getGistAuthorizationRevision() === authorization && access.getState().config.gistSync?.gistId === gistId;
+
+  return {
+    isCurrent,
+    revokeIfRefused(error?: { code?: string; status?: number } | null): boolean {
+      const denied = (error?.code === GIST_SYNC_ERROR_CODES.unauthorized && error.status === 401) ||
+        error?.code === GIST_SYNC_ERROR_CODES.missingScope;
+      return denied && revokeGistWrite(access, gistId, isCurrent);
+    },
+  };
 }
 
 /** Returns candidates with a selection bound to the account and local data used for the search. */
@@ -120,14 +143,12 @@ export async function discoverSyncGists(
   }
   const signal = current.signal ?? registered?.credentialSignal;
   const generation = current.getGeneration();
-  const linkGeneration = current.getLinkGeneration?.();
   const authorization = authorizationRevision;
   const original = current.getState().config.gistSync;
   const sameSession = () => current.getGeneration() === generation && authorizationRevision === authorization &&
     !signal?.aborted && (!registered || (getGistStudioAccess() === registered && registered.hasAuth));
-  const sameLink = () => sameSession() && current.getLinkGeneration?.() === linkGeneration &&
-    current.getState().config.gistSync?.gistId === original?.gistId;
-  const isCurrent = () => sameLink() && current.getState().config.gistSync === original;
+  const writeAuthorization = captureGistWriteAuthorization({ ...current, credentialSignal: signal }, sameSession);
+  const isCurrent = () => writeAuthorization.isCurrent() && current.getState().config.gistSync === original;
   if (options.onlyUnlinked && original?.gistId) return { gists: [], isCurrent, select: () => false };
 
   const completeEmptySearch = beginGistRecoverySearch(signal, isCurrent);
@@ -135,11 +156,9 @@ export async function discoverSyncGists(
   try {
     gists = await discoverPrivateSyncGists({ token: current.token, http: current.http, signal });
   } catch (error) {
-    if (!sameLink()) throw { code: "gist_sync.superseded" };
+    if (!writeAuthorization.isCurrent()) throw { code: "gist_sync.superseded" };
     const refusal = error as { code?: string; status?: number } | null;
-    if (refusal?.status === 401 && refusal.code === GIST_SYNC_ERROR_CODES.unauthorized) {
-      revokeGistWrite(current, original, sameLink);
-    }
+    if (refusal?.status === 401) writeAuthorization.revokeIfRefused(refusal);
     throw error;
   }
   if (!isCurrent()) throw { code: "gist_sync.superseded" };
