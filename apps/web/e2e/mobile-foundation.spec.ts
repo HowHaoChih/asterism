@@ -326,6 +326,141 @@ for (const width of [390, 700]) {
   });
 }
 
+for (const viewport of PHONES) {
+  for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
+    test.describe(`${viewport.width}px ${locale}, largest text`, () => {
+      test.use({ viewport, locale, isMobile: true, hasTouch: true });
+
+      test("the keys that end the reader stay in one row, whole and free", async ({ page }) => {
+        await page.addInitScript(() =>
+          localStorage.setItem(
+            "asterism:appearance-preferences",
+            JSON.stringify({ accent: "ink", fontScale: "large", motion: "system" }),
+          ),
+        );
+        await openApp(page);
+        await expect(page.locator("html")).toHaveAttribute("data-font-size", "large");
+        await setInsets(page);
+        await page.locator("[data-row-open]").first().tap();
+        await settledBox(page.getByTestId("triage-drawer"));
+
+        const bar = page.getByTestId("drawer-footer-bar");
+        expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+        const keys = [
+          bar.locator(".triage-skip-key"),
+          bar.getByTestId("drawer-next"),
+          bar.locator(".triage-keep-key"),
+        ];
+        const boxes = [];
+        for (const key of keys) {
+          await expect(key).toBeInViewport({ ratio: 1 });
+          const box = (await key.boundingBox())!;
+          expect(box.height).toBeGreaterThanOrEqual(48);
+          expect(box.y + box.height).toBeLessThanOrEqual(viewport.height - 34);
+          boxes.push(box);
+          const faults = await key.evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            const found: string[] = [];
+            const label = el.querySelector(".triage-footer-label");
+            if (label) {
+              const range = document.createRange();
+              range.selectNodeContents(label);
+              const text = range.getBoundingClientRect();
+              if (text.left < box.left - 0.5 || text.right > box.right + 0.5) found.push("text wider than the key");
+              if (text.top < box.top - 0.5 || text.bottom > box.bottom + 0.5) found.push("text taller than the key");
+              if (label.scrollWidth > label.clientWidth + 1) found.push("text cut off");
+            }
+            for (const [x, y] of [
+              [box.left + 6, box.top + 6],
+              [box.right - 6, box.top + 6],
+              [box.left + 6, box.bottom - 6],
+              [box.right - 6, box.bottom - 6],
+              [box.left + box.width / 2, box.top + box.height / 2],
+            ] as const) {
+              const target = document.elementFromPoint(x, y);
+              if (!target || !el.contains(target)) found.push(`covered at ${Math.round(x)},${Math.round(y)}`);
+            }
+            return found;
+          });
+          expect(faults).toEqual([]);
+        }
+        const [skip, next, keep] = boxes as [(typeof boxes)[0], (typeof boxes)[0], (typeof boxes)[0]];
+        expect(Math.abs(skip.y - next.y)).toBeLessThanOrEqual(1);
+        expect(Math.abs(keep.y - next.y)).toBeLessThanOrEqual(1);
+        expect(next.x).toBeGreaterThanOrEqual(skip.x + skip.width);
+        expect(keep.x).toBeGreaterThanOrEqual(next.x + next.width);
+      });
+    });
+  }
+}
+
+for (const width of [390, 640, 767, 768]) {
+  test.describe(`${width}px search, capture and sheets`, () => {
+    test.use({ viewport: { width, height: 900 }, isMobile: true, hasTouch: true });
+
+    test("the first two are pages below 768px, a short task is a sheet", async ({ page }) => {
+      const phone = width < 768;
+      const whole = { x: 0, y: 0, width, height: 900 };
+      await openApp(page);
+      await page.getByTestId(phone ? "nav-library-mobile" : "nav-library").tap();
+
+      const opener = page.getByTestId(phone ? "library-quick-capture" : "open-quick-capture");
+      await opener.tap();
+      const capture = page.getByTestId("quick-capture");
+      const captureBox = await settledBox(capture);
+      if (phone) expect(captureBox).toEqual(whole);
+      else expect(captureBox.width).toBeLessThanOrEqual(720);
+      await page.goBack();
+      await expect(capture).toHaveCount(0);
+      await expect(opener).toBeFocused();
+
+      await page.keyboard.press("Control+k");
+      const searchBox = await settledBox(palette(page).locator(".dialog-surface"));
+      if (phone) expect(searchBox).toEqual(whole);
+      else expect(searchBox.width).toBeLessThanOrEqual(600);
+      await page.keyboard.press("Escape");
+      await expect(palette(page)).toHaveCount(0);
+      await expect(opener).toBeFocused();
+
+      await page.keyboard.press("?");
+      const sheet = await settledBox(page.getByRole("dialog").locator(".dialog-surface"));
+      if (phone) {
+        expect([sheet.x, sheet.width]).toEqual([0, width]);
+        expect(sheet.y).toBeGreaterThanOrEqual(24);
+        expect(sheet.y + sheet.height).toBe(900);
+      } else {
+        expect(sheet.x).toBeGreaterThan(0);
+        expect(sheet.y + sheet.height).toBeLessThan(900);
+      }
+    });
+
+    if (width < 768) {
+      test("a person picked in the middle tab's search is shown and focused", async ({ page }) => {
+        await openApp(page);
+        await tab(page, "library").tap();
+        await search(page).tap();
+        await expect(search(page)).toHaveAttribute("aria-expanded", "true");
+        await palette(page).getByRole("combobox").fill("@");
+        const person = palette(page).locator('[data-key^="person:"]').first();
+        const login = (await person.getAttribute("data-key"))!.slice("person:".length);
+        await person.tap();
+        await expect(palette(page)).toHaveCount(0);
+        await expect(tab(page, "people")).toHaveAttribute("aria-current", "page");
+        await expect(search(page)).toHaveAttribute("aria-expanded", "false");
+        const focused = page.locator(`main [data-login="${login}"] :focus`);
+        await expect(focused).toHaveCount(1);
+        await expect(focused).toBeInViewport();
+        // Looking again without a choice leaves the page as it is.
+        await search(page).tap();
+        await expect(palette(page).getByRole("combobox")).toBeFocused();
+        await page.goBack();
+        await expect(palette(page)).toHaveCount(0);
+        await expect(tab(page, "people")).toHaveAttribute("aria-current", "page");
+      });
+    }
+  });
+}
+
 test.describe("touch", () => {
   test.use({ viewport: PHONES[0], isMobile: true, hasTouch: true });
 
