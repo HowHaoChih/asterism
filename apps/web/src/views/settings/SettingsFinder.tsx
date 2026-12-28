@@ -95,7 +95,16 @@ export function SettingsFinder({
 
   useEffect(() => {
     if (!hasMatches) return;
-    listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" });
+    const panel = listRef.current;
+    const option = panel?.querySelector('[aria-selected="true"]');
+    if (!panel || !option) return;
+    // An active result can move the search panel's scroll area without shifting the settings page.
+    const frame = panel.getBoundingClientRect();
+    const row = option.getBoundingClientRect();
+    const top = frame.top + panel.clientTop;
+    const bottom = top + panel.clientHeight;
+    if (row.top < top) panel.scrollTop += row.top - top;
+    else if (row.bottom > bottom) panel.scrollTop += row.bottom - bottom;
   }, [active, hasMatches]);
 
   /** Reads the page anew each time: rows come and go with the settings. */

@@ -265,7 +265,9 @@ test("settings Back restores the previous page scroll and the search trigger", a
   })).toBe(150);
   const finder = page.getByTestId("settings-finder-input");
   await finder.fill("GitHub");
-  await page.getByRole("listbox").getByRole("option").filter({ hasText: "GitHub" }).first().click({ timeout: 10000 });
+  await expect(page.getByRole("listbox").getByRole("option").first()).toBeVisible();
+  await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(150);
+  await finder.press("Enter");
   await expect(page.locator('.settings-anchor[data-section="data"]')).not.toBeVisible();
   await page.goBack();
   await expect(finder).toBeFocused();
