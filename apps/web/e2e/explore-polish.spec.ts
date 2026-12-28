@@ -494,6 +494,8 @@ for (const [width, height] of [
         await touch(session, "touchStart", x, y);
         await touch(session, "touchMove", x + 40, y);
         await touch(session, "touchMove", x + 300, y);
+        // The row has followed once it says so; the transform is set in the same commit.
+        await expect(card).toHaveAttribute("data-swipe-ready", "true");
         const shift = await card.locator(".explore-swipe-content").evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).e);
         expect(shift).toBeGreaterThan(88);
         expect(shift).toBeLessThan(144);
