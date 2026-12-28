@@ -204,8 +204,9 @@ test.describe("touch", () => {
     for (const key of ["sync", "theme"]) {
       await expect(palette(page).locator(`[data-key="${key}"]`)).toBeVisible();
     }
+    const before = await page.locator("html").getAttribute("data-theme");
     await palette(page).locator('[data-key="theme"]').tap();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", /dark|light/);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", before === "dark" ? "light" : "dark");
     await page.locator("main select").filter({ hasText: "English" }).first().selectOption("en");
     await expect(search(page)).toHaveText("Search");
   });

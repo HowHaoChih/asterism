@@ -319,6 +319,13 @@
   }
 }
 
+/* Here the library has a taller header of its own, with room for 44px tabs, and pins below that. */
+@media (max-width: 639px) and (pointer: coarse) {
+  :root .page-chrome.library-chrome .page-header-row + .page-tabs-row {
+    margin-top: 0;
+  }
+}
+
 /* iOS zooms the page into any smaller field. */
 @media (pointer: coarse) {
   :root

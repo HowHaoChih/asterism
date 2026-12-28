@@ -189,7 +189,13 @@ for (const theme of ["dark", "light"] as const) {
     await page.goBack();
 
     await page.getByTestId("library-quick-capture").tap();
-    const dialog = await box(page.getByTestId("quick-capture"));
+    const capture = page.getByTestId("quick-capture");
+    // Where it comes to rest: a sheet starts its way in below the screen.
+    await expect(capture).toBeVisible();
+    await capture.evaluate((el) =>
+      Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+    );
+    const dialog = await box(capture);
     expect(dialog.y).toBeGreaterThanOrEqual(47);
     expect(dialog.y + dialog.height).toBeLessThanOrEqual(844 - 34);
   });

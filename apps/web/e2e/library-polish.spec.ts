@@ -248,10 +248,12 @@ test.describe("390px touch", () => {
     const { checked, small } = await page.evaluate(() => {
       const main = document.querySelector("main")!;
       const result = { checked: 0, small: [] as string[] };
+      // The list runs on below the tab bar; a row it cuts through is not on the screen yet.
+      const bottom = document.querySelector('[data-testid="shell-tabbar"]')!.getBoundingClientRect().top;
       for (const el of main.querySelectorAll<HTMLElement>("button, input, select, a")) {
         const box = el.getBoundingClientRect();
         const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
-        if (box.width === 0 || y < 60 || y > innerHeight - 30) continue;
+        if (box.width === 0 || y < 60 || y + 22 > bottom) continue;
         const hit = (dy: number) => {
           const target = document.elementFromPoint(x, y + dy);
           return target !== null && (el === target || el.contains(target));
