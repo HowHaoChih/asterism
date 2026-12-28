@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { X } from "@phosphor-icons/react";
 import type { SupportedLocale } from "@asterism/core";
 import { useDialogFocus } from "../hooks/useDialogFocus";
+import "./mobile-tool-workspace.css";
 import { SIGNAL_WATCHLIST_LABEL } from "../lib/curationLabels";
 import { SignalWatchlistPanel, type SignalWatchlistPanelProps } from "./SignalWatchlistPanel";
 
@@ -65,7 +66,7 @@ export function SignalWatchlistDialog({
   }, [panel.alerts, panel.watches, panelRef]);
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
+    <div className="mobile-tool-workspace fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
       <div
         data-testid="signal-watchlist-backdrop"
         className="drawer-backdrop fixed inset-0"

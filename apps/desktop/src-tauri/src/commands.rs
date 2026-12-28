@@ -46,5 +46,8 @@ pub fn commands_for(target_os: &str) -> Vec<&'static str> {
         "ios" => {}
         _ => commands.extend_from_slice(DESKTOP_COMMANDS),
     }
+    if target_os == "macos" {
+        commands.push("pick_sync_folder");
+    }
     commands
 }
