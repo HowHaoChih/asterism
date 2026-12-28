@@ -563,7 +563,7 @@ export const MESSAGES_JA: MessageDict = {
   "toast.discoveryNeedSeed": "探索する前に GitHub アカウントを設定するか、誰かをフォローしてください。",
   "toast.discoveryDone": "人物探索が完了しました：{count} 名の候補を検出",
   "toast.discoveryDoneDegraded": "API 枠の制限あり。候補は {count} 件",
-  "toast.discoveryEmpty": "新しいおすすめのユーザーは見つかりませんでした。",
+  "toast.discoveryEmpty": "新しい候補は見つかりませんでした。",
   "toast.discoveryFailed": "人物探索に失敗しました：{message}",
 
   // Explore daily revisit experience
@@ -855,7 +855,7 @@ export const MESSAGES_JA: MessageDict = {
   "explore.newBadgeLabel": "新",
   "explore.selectionStatus": "{total} 件中 {index} 件目：{repo}",
   "explore.listHint": "J／K キーで項目を移動します（コントロールにフォーカスがある場合は方向キーでスクロール）。Enter で解説ドロワーを開きます。V で選択、Shift+J / K で連続選択します。",
-  "explore.onlyNewEmptyNotice": "スターを同期してから「新着のみ」をお試しください。",
+  "explore.onlyNewEmptyNotice": "新着はありません。スターを同期してください。",
   "explore.pager.more": "さらに表示 (+{count})",
   "explore.pager.shown": "{total} 件中 {shown} 件を表示",
   "shortcuts.navWithArrows": "次／前の項目へ移動（方向キーも可）",

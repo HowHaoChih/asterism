@@ -87,7 +87,7 @@ describe("StarterPacksHost", () => {
     expect(screen.getByTestId(`starter-pack-${PACK}-diff`).textContent).toBe(
       `New: ${size}Already tracked or excluded: 0`,
     );
-    expect(screen.getByRole("dialog").textContent).toContain("built-in sample data");
+    expect(screen.getByRole("dialog").textContent).toContain("replaces the demo follows");
   });
 
   it("closes on Escape", () => {

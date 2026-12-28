@@ -855,7 +855,7 @@ export const MESSAGES_KO: MessageDict = {
   "explore.newBadgeLabel": "새",
   "explore.selectionStatus": "{total}개 중 {index}번째 항목: {repo}",
   "explore.listHint": "J／K 키로 항목을 이동합니다(컨트롤에 포커스가 있으면 방향키로 스크롤). Enter 로 상세 해석 서랍을 엽니다. V로 선택하고 Shift+J / K로 연속 선택합니다.",
-  "explore.onlyNewEmptyNotice": "스타를 동기화한 다음 ‘새 신호만’을 사용하세요.",
+  "explore.onlyNewEmptyNotice": "새 신호가 없습니다. 스타를 동기화하세요.",
   "explore.pager.more": "더 보기 (+{count})",
   "explore.pager.shown": "{total}개 중 {shown}개 표시",
   "shortcuts.navWithArrows": "다음 / 이전 항목으로 이동 (방향키 가능)",

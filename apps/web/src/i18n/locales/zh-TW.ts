@@ -864,7 +864,7 @@ export const MESSAGES_ZH_TW = {
   "explore.newBadgeLabel": "新",
   "explore.selectionStatus": "第 {index} 筆，共 {total} 筆：{repo}",
   "explore.listHint": "使用 J／K 鍵切換項目（焦點在按鈕上時請用方向鍵捲動），Enter 開啟深度解讀抽屜。按 V 選取、Shift+J / K 連選。",
-  "explore.onlyNewEmptyNotice": "同步星標後再試「只看新訊號」。",
+  "explore.onlyNewEmptyNotice": "沒有新訊號，請同步星標。",
   "explore.pager.more": "顯示更多 (+{count})",
   "explore.pager.shown": "已顯示 {shown} / {total}",
   "shortcuts.navWithArrows": "下一筆／上一筆（或方向鍵）",

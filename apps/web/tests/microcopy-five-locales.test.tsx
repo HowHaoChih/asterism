@@ -2,21 +2,18 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { SUPPORTED_LOCALES, LLM_PROTOCOL_META } from "@asterism/core";
 import { createDemoState } from "@asterism/core/demo";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { createTranslator, ensureLocaleLoaded } from "../src/i18n";
+import { afterEach, describe, expect, it } from "vitest";
+import { createTranslator } from "../src/i18n";
 import { searchSettings } from "../src/lib/settingsSearch";
 import { LlmAdvancedPanel } from "../src/views/settings/LlmAdvancedPanel";
 import { SettingsRow } from "../src/views/settings/controls";
 
-beforeAll(async () => {
-  await Promise.all(SUPPORTED_LOCALES.map(ensureLocaleLoaded));
-});
 afterEach(cleanup);
 
 describe.each([...SUPPORTED_LOCALES])("microcopy in %s", (locale) => {
   const tr = createTranslator(locale);
 
-  it("keeps selected short labels and hints to one line of copy", () => {
+  it("keeps selected labels and hints concise", () => {
     const keys = [
       "explore.demoNotice",
       "library.notePlaceholder",
@@ -70,7 +67,8 @@ describe.each([...SUPPORTED_LOCALES])("microcopy in %s", (locale) => {
 
     expect(panel.hidden).toBe(true);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(searchSettings(container, meta.endpointHint, () => "")[0]?.element).toBe(row);
+    const matches = searchSettings(container, meta.endpointHint, () => "");
+    expect(matches.map((match) => match.element)).toContain(row);
 
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");

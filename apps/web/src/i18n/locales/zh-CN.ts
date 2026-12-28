@@ -855,7 +855,7 @@ export const MESSAGES_ZH_CN: MessageDict = {
   "explore.newBadgeLabel": "新",
   "explore.selectionStatus": "第 {index} 条，共 {total} 条：{repo}",
   "explore.listHint": "使用 J／K 键切换项目（焦点在按钮上时请用方向键滚动），Enter 打开深度解读抽屉。按 V 选择、Shift+J / K 连选。",
-  "explore.onlyNewEmptyNotice": "同步星标后再试「仅看新信号」。",
+  "explore.onlyNewEmptyNotice": "没有新信号，请同步星标。",
   "explore.pager.more": "显示更多 (+{count})",
   "explore.pager.shown": "已显示 {shown} / {total}",
   "shortcuts.navWithArrows": "下一条／上一条（或方向键）",

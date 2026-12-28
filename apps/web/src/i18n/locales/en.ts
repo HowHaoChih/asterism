@@ -855,7 +855,7 @@ export const MESSAGES_EN: MessageDict = {
   "explore.newBadgeLabel": "NEW",
   "explore.selectionStatus": "Item {index} of {total}: {repo}",
   "explore.listHint": "Use J / K to move between items (arrow keys scroll while a control is focused). Enter opens the deep-reading drawer. Press V to select, Shift+J / K to extend the selection.",
-  "explore.onlyNewEmptyNotice": "Sync stars, then try “New only”.",
+  "explore.onlyNewEmptyNotice": "There are no new signals. Sync stars to try again.",
   "explore.pager.more": "Show more (+{count})",
   "explore.pager.shown": "Showing {shown} of {total}",
   "shortcuts.navWithArrows": "Next / previous (or arrow keys)",
