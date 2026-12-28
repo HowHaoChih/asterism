@@ -838,12 +838,13 @@ describe("Star Lists sync", () => {
   });
 });
 
-describe("gist push after a reset", () => {
+describe("queuing failed Gist updates", () => {
   it.each([
-    [false, [["push_gist", "global"]]],
-    [true, []],
-  ])("queues a failed push only for the data it was started with (reset: %s)", async (reset, queued) => {
-    const store = renderLists();
+    [true, false, [["push_gist", "global"]]],
+    [true, true, []],
+    [false, false, []],
+  ])("queues a failed update only for the data it started with (linked: %s, reset: %s)", async (linked, reset, queued) => {
+    const store = renderLists(linked ? { gistSync: { gistId: "abc123def456" } } : {});
     const slow = gate();
     store.port.answer = async () => (await slow.opened, OFFLINE);
     let pending!: Promise<unknown>;

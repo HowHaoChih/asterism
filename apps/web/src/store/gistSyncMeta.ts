@@ -393,6 +393,16 @@ export function forgetOtherGist(state: AsterismState, gistId: string | undefined
   return next;
 }
 
+/** The state without its gist link. */
+export function withoutGist(state: AsterismState): AsterismState {
+  const { gistSync: _gistSync, ...config } = state.config;
+  const next = forgetOtherGist({ ...state, config: { ...config, autoGistSync: false } }, "");
+  const { syncQueue } = next;
+  if (!syncQueue) return next;
+  const items = syncQueue.items.filter((item) => item.kind !== "push_gist");
+  return { ...next, syncQueue: { ...syncQueue, items } };
+}
+
 /** Remembers `payload` as the current content of the gist. */
 export function rememberGistContent(state: AsterismState, payload: GistSyncPayload): AsterismState {
   const seenRows = { ...getGistSyncMeta(state).seenRows };

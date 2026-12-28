@@ -4,11 +4,11 @@ import {
   computeConsensus,
   computeGems,
   computeTasteFingerprint,
-  discoverPrivateSyncGists,
   daysAgoIso,
   fetchGithubStarLists,
   fetchTrendingDiscovery,
   getLocaleOption,
+  GITHUB_ERROR_CODES,
   GitHubApiError,
   GitHubClient,
   isCuratedListRepo,
@@ -42,7 +42,7 @@ import {
 } from "@asterism/core";
 import { INITIAL_LOCAL_BRIDGE_STATE, type LocalBridgeState } from "../adapters/bridge";
 import { createRuntimeAdapters, type RuntimeAdapters } from "../adapters";
-import { notifyDesktopSignals, TauriSecretPort } from "../adapters/tauri";
+import { notifyDesktopSignals } from "../adapters/tauri";
 import { deviceFetch } from "../adapters/githubDeviceLogin";
 import { detectBrowserLocale, ensureLocaleLoaded, isLocaleLoaded, t } from "../i18n";
 import { downloadTextFile } from "../lib/download";
@@ -174,7 +174,11 @@ import { isBlankRepo } from "./quickCapture";
 import { reposToHydrate } from "./starManager";
 import { setSyncBudgetSource } from "./syncBudgetSource";
 import { useStarManager } from "./useStarManager";
-import { GIST_AUTO_QUEUE, rememberGistAutoPending } from "./gistAutoStatus";
+import { GIST_AUTO_QUEUE, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
+import { createGithubCredentialStore } from "./githubCredentialStore";
+import { discoverSyncGists, type GistDiscoveryResult } from "./gistStudioAccess";
+import { clearGistSyncJournal } from "./gistSyncJournal";
+import { withoutGist } from "./gistSyncMeta";
 
 export interface ToastMessage {
   id: number;
@@ -480,6 +484,17 @@ export function useAsterism() {
   useEffect(() => publishLibrarySource(state), [state]);
   const [localeRevision, setLocaleRevision] = useState(0);
   const [githubToken, setGithubTokenState] = useState("");
+  const githubCredentials = useMemo(() => createGithubCredentialStore(secrets), []);
+  const credentialAttemptRef = useRef(0);
+  const liveGithubTokenRef = useRef("");
+  const verifiedGithubLoginRef = useRef<string | undefined>(undefined);
+  const [gistCredential, setGistCredential] = useState(() => ({
+    controller: new AbortController(),
+    allowInjected: false,
+  }));
+  const liveGistCredentialRef = useRef(gistCredential);
+  const deviceGistReplacesLinkRef = useRef(false);
+  const deviceGistChoicesRef = useRef<GistDiscoveryResult | null>(null);
   const [llmApiKey, setLlmApiKeyState] = useState("");
   const [localBridge, setLocalBridge] = useState<LocalBridgeState>(INITIAL_LOCAL_BRIDGE_STATE);
   const [syncProgress, setSyncProgress] = useState<SyncProgress>(IDLE_SYNC);
@@ -742,11 +757,12 @@ export function useAsterism() {
     if (hydratedRef.current) return;
     let active = true;
     const epoch = generationRef.current;
+    const credentialAttempt = credentialAttemptRef.current;
     (async () => {
       const [saved, ghTok, llmKey, bridge] = await Promise.all([
         storage.loadState(),
-        secrets.getSecret("github_token"),
-        secrets.getSecret("llm_api_key"),
+        githubCredentials.load().catch(() => null),
+        secrets.getSecret("llm_api_key").catch(() => ""),
         runtime.bootstrap(),
       ]);
       if (!active) return;
@@ -758,7 +774,6 @@ export function useAsterism() {
 
       http.setBridgeState(bridge);
       setLocalBridge(bridge);
-      setGithubTokenState(ghTok);
       setLlmApiKeyState(llmKey);
 
       let nextRaw: AsterismState;
@@ -852,6 +867,13 @@ export function useAsterism() {
       // the port's revision check refuses that write if data actually exists.
       hydratedStateRef.current = saved ? nextState : null;
       storage.acknowledgeHydratedState?.(nextState);
+      if (credentialAttemptRef.current === credentialAttempt) {
+        liveGithubTokenRef.current = ghTok ?? "";
+        setGithubTokenState(liveGithubTokenRef.current);
+        const session = { ...liveGistCredentialRef.current, allowInjected: ghTok !== null };
+        liveGistCredentialRef.current = session;
+        setGistCredential(session);
+      }
       setState(nextState);
       setHydrated(true);
       // Surface (never auto-merge) recovery backups left by an earlier tab conflict.
@@ -929,30 +951,63 @@ export function useAsterism() {
     };
   }, [hydrated, flushPersist, saveBeforeLeaving]);
 
+  const commitGithubCredential = useCallback(
+    (token: string, login?: string) => {
+      const changed = token !== liveGithubTokenRef.current;
+      const previousVerified = verifiedGithubLoginRef.current;
+      const previousLogin = previousVerified ?? stateRef.current.config.me.trim();
+      const sameLogin = login?.toLowerCase() === previousLogin.toLowerCase();
+      // The editable profile name is not proof of the old token's identity.
+      const unverifiedReplacement = changed && !previousVerified && Boolean(liveGithubTokenRef.current);
+      const unlink = login ? !sameLogin || unverifiedReplacement : changed;
+      verifiedGithubLoginRef.current = login;
+      if (changed || login) {
+        bumpGeneration();
+        liveGistCredentialRef.current.controller.abort();
+        const session = { controller: new AbortController(), allowInjected: Boolean(token) };
+        liveGistCredentialRef.current = session;
+        setGistCredential(session);
+        deviceGistChoicesRef.current = null;
+        rememberGistAutoPending();
+        rememberGistAutoHistoryReview();
+        if (unlink) clearGistSyncJournal();
+      }
+      deviceGistReplacesLinkRef.current = Boolean(login && unlink);
+      liveGithubTokenRef.current = token;
+      setGithubTokenState(token);
+      setStateNow((prev) => {
+        const next = unlink ? withoutGist(prev) : prev;
+        const { gistSync } = next.config;
+        const config = changed && gistSync?.gistId
+          ? { ...next.config, autoGistSync: false, gistSync: { ...gistSync, writeVerified: false, etag: undefined } }
+          : next.config;
+        if (login) return { ...next, config: { ...config, mode: "live", me: login } };
+        return config === next.config ? next : { ...next, config };
+      });
+    },
+    [bumpGeneration, setStateNow],
+  );
+
   const setGithubToken = useCallback(
-    async (val: string, deviceLogin = false) => {
-      if (deviceLogin) {
-        if (secrets instanceof TauriSecretPort) await secrets.setSecret("github_token", val, true);
-        else {
-          await secrets.setSecret("github_token", val);
-          if (await secrets.getSecret("github_token") !== val) throw new Error("Credential storage failed.");
+    async (value: string, deviceLogin = false) => {
+      const attempt = ++credentialAttemptRef.current;
+      const check = () => {
+        if (credentialAttemptRef.current !== attempt) throw new Error("Credential change superseded.");
+      };
+      const token = value.trim();
+      const source = deviceLogin ? "device" : "manual";
+      try {
+        await githubCredentials.save(token, source, check, () => commitGithubCredential(token));
+      } catch (error) {
+        // Manual saves are fire-and-forget from Settings.
+        if (deviceLogin) throw error;
+        if (attempt === credentialAttemptRef.current) {
+          const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
+          showErrorToast(translateError(lang, { code: GITHUB_ERROR_CODES.unknownError }));
         }
       }
-      if (val.trim() !== githubToken.trim()) {
-        cancelSync();
-        setState((prev) => {
-          const { gistSync } = prev.config;
-          if (!gistSync?.gistId) return prev;
-          return {
-            ...prev,
-            config: { ...prev.config, autoGistSync: false, gistSync: { ...gistSync, writeVerified: false, etag: undefined } },
-          };
-        });
-      }
-      setGithubTokenState(val);
-      if (!deviceLogin) await secrets.setSecret("github_token", val);
     },
-    [cancelSync, githubToken],
+    [commitGithubCredential, githubCredentials, showErrorToast],
   );
 
   const setLlmApiKey = useCallback(async (val: string) => {
@@ -964,44 +1019,53 @@ export function useAsterism() {
     setStateNow((prev) => applyConfigUpdate(prev, updater));
   }, []);
 
-  const connectGitHubDevice = async (token: string, signal: AbortSignal): Promise<string> => {
+  const connectGitHubDevice = async (rawToken: string, signal: AbortSignal): Promise<string> => {
+    const token = rawToken.trim();
+    const attempt = ++credentialAttemptRef.current;
+    const epoch = generationRef.current;
+    const check = () => {
+      signal.throwIfAborted();
+      if (credentialAttemptRef.current !== attempt || generationRef.current !== epoch) {
+        throw new Error("GitHub sign-in superseded.");
+      }
+    };
+    check();
+    if (!token) throw new Error("GitHub account verification failed.");
     const client = new GitHubClient({ http, token });
     const { data } = await client.getJson<{ login?: string }>("https://api.github.com/user", undefined, {
       signal,
       retryNetwork: false,
     });
+    check();
     const login = data?.login;
     if (typeof login !== "string" || !/^[a-z0-9-]{1,39}$/i.test(login)) {
       throw new Error("GitHub account verification failed.");
     }
-    signal.throwIfAborted();
-    await setGithubToken(token, true);
-    updateConfig((config) => ({ ...config, me: login, mode: "live" }));
+    await githubCredentials.save(token, "device", check, () => commitGithubCredential(token, login));
     return login;
   };
 
   const discoverDeviceSyncGists = async (token: string): Promise<DiscoveredPrivateSyncGist[]> => {
-    if (stateRef.current.config.gistSync?.gistId) return [];
-    const fetchImpl: typeof fetch = async (input, init) => {
-      const response = await http.request({
-        url: String(input), method: "GET",
-        headers: init?.headers ? Object.fromEntries(new Headers(init.headers).entries()) : {},
-        signal: init?.signal ?? undefined, timeoutMs: 15_000,
-      });
-      return new Response(response.text, { status: response.status, headers: response.headers });
-    };
-    const found = await discoverPrivateSyncGists({ token, fetchImpl });
-    if (found.length === 1) {
-      setState((prev) => prev.config.gistSync?.gistId ? prev : {
-        ...prev, config: { ...prev.config, gistSync: { ...prev.config.gistSync, gistId: found[0].id } },
-      });
-    }
-    return found;
+    const session = liveGistCredentialRef.current;
+    const epoch = generationRef.current;
+    const selectedToken = token.trim();
+    if (!selectedToken || liveGithubTokenRef.current !== selectedToken) return [];
+    const replacingLink = deviceGistReplacesLinkRef.current;
+    deviceGistReplacesLinkRef.current = false;
+    deviceGistChoicesRef.current = null;
+    const result = await discoverSyncGists({
+      http, token: selectedToken, signal: session.controller.signal,
+      getGeneration: () => generationRef.current,
+      getState: () => stateRef.current,
+      setState: setStateNow,
+    }, { onlyUnlinked: true, replacingLink });
+    if (generationRef.current !== epoch || session !== liveGistCredentialRef.current) return [];
+    if (result.gists.length === 1) result.select(result.gists[0].id);
+    if (result.gists.length > 1) deviceGistChoicesRef.current = result;
+    return result.gists;
   };
 
-  const selectDeviceSyncGist = (id: string) => setState((prev) => ({
-    ...prev, config: { ...prev.config, gistSync: { ...prev.config.gistSync, gistId: id } },
-  }));
+  const selectDeviceSyncGist = (id: string) => deviceGistChoicesRef.current?.select(id);
 
   const setSyncKeepToGithub = useCallback((enabled: boolean) => {
     setStateNow((prev) => applySyncKeepToGithub(prev, enabled));
@@ -1582,6 +1646,8 @@ export function useAsterism() {
     generationRef,
     githubToken,
     hasInjectedGithubAuth: localBridge.available && localBridge.hasGithubToken,
+    gistCredentialSignal: gistCredential.controller.signal,
+    gistAllowsInjectedAuth: gistCredential.allowInjected,
     llmClient,
     onTransientFailure: enqueueSync,
   });
@@ -1602,6 +1668,7 @@ export function useAsterism() {
   const drainSyncQueueNow = useCallback(
     async (opts: { queue?: SyncQueueState } = {}): Promise<DrainQueueResult | null> => {
     if (drainInFlightRef.current) return null;
+    const epoch = generationRef.current;
     const queue = opts.queue ?? stateRef.current.syncQueue;
     if (!queue || queue.items.length === 0) return null;
     drainInFlightRef.current = true;
@@ -1621,8 +1688,11 @@ export function useAsterism() {
           };
         },
         runGistPush: async () => {
+          if (generationRef.current !== epoch) return { ok: false, error: "gist_sync.superseded" };
           const { autoGistSync, gistSync } = stateRef.current.config;
-          if (autoGistSync && gistSync?.gistId) {
+          // Older queues may contain an unlinked create whose response was lost.
+          if (!gistSync?.gistId) return { ok: true };
+          if (autoGistSync) {
             rememberGistAutoPending(gistSync.gistId);
             window.dispatchEvent(new Event(GIST_AUTO_QUEUE));
             return { ok: true };
@@ -1635,6 +1705,7 @@ export function useAsterism() {
           };
         },
       });
+      if (generationRef.current !== epoch) return null;
       setState((prev) => ({ ...prev, syncQueue: result.state }));
       return result;
     } finally {

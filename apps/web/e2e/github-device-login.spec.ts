@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const token = "gho_mock_device_token";
-type Outcome = "success" | "pending" | "expired";
+type Outcome = "success" | "late-success" | "expired";
 
 async function openGitHubSettings(page: Page, outcome: Outcome, theme = "light") {
   // The native stand-in intercepts IPC and the route guard denies all real GitHub traffic.
@@ -39,7 +39,13 @@ async function openGitHubSettings(page: Page, outcome: Outcome, theme = "light")
               });
               set("polls", String(++polls));
               if (outcome === "expired") return response({ error: "expired_token" });
-              if (outcome === "pending" || polls === 1) return response({ error: "authorization_pending" });
+              if (outcome === "late-success") {
+                await new Promise<void>((resolve) => {
+                  window.addEventListener("test:release-oauth", () => resolve(), { once: true });
+                });
+              } else if (polls === 1) {
+                return response({ error: "authorization_pending" });
+              }
               return response({ access_token: token, token_type: "bearer", scope: "read:user,gist" });
             }
             if (req.url === "https://api.github.com/user") {
@@ -107,16 +113,20 @@ test("shows expiry and lets the user start over", async ({ page }) => {
 
 test("cancels authorization and stops polling", async ({ page }) => {
   await page.clock.install();
-  const login = await openGitHubSettings(page, "pending");
+  const login = await openGitHubSettings(page, "late-success");
   await login.getByRole("button", { name: "使用 GitHub 登入" }).click();
+  await expect(login.getByTestId("github-device-code")).toBeVisible();
+  // The fixture holds the first response, so polling cannot advance while CI waits here.
   await expect.poll(() => read(page, "polls")).toBe("1");
+
   await login.getByRole("button", { name: "取消登入" }).click();
   await expect(login.getByRole("status")).toHaveText("已取消登入。");
   await expect(login.getByTestId("github-device-code")).toHaveCount(0);
-  // Count after cancellation: the clock can advance while the click is being processed.
-  const pollsAtCancellation = await read(page, "polls");
-  // Wait beyond the next scheduled poll.
-  await page.clock.fastForward(1_500);
-  expect(await read(page, "polls")).toBe(pollsAtCancellation);
+
+  // Let the in-flight native request return a valid token after cancellation.
+  await page.evaluate(() => window.dispatchEvent(new Event("test:release-oauth")));
+  await page.clock.runFor(46_000);
+  expect(await read(page, "polls")).toBe("1");
   expect(await read(page, "token")).toBeNull();
+  await expect(login.getByRole("status")).toHaveText("已取消登入。");
 });
