@@ -759,7 +759,7 @@ function AppShell() {
   );
   const pendingTraySummary = useRef(Promise.resolve());
   useEffect(() => {
-    if (!app.hydrated || !isTauriRuntime() || mobilePlatform()) return;
+    if (!app.hydrated) return;
     // Keep a native write already in flight from overwriting a newer language selection.
     let current = true;
     pendingTraySummary.current = pendingTraySummary.current.then(async () => {
