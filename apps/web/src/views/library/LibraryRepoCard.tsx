@@ -22,9 +22,12 @@ import { compactAge, formatStars, languageColor } from "../../lib/format";
 import { cleanRepoDescription } from "../../lib/repoText";
 import type { StarSyncStatus } from "../../store/githubStarSync";
 import { CollectionMenu } from "./CollectionMenu";
+import { LIBRARY_MOBILE_COPY, type LibraryMobileCopy } from "./mobileStrings";
 import { isStale, type LibraryEntry, type StarManagerActions, type Translate } from "./model";
 import { MENU_ITEM_CLASS, Popover } from "./Popover";
+import { RowActionsSheet } from "./RowActionsSheet";
 import { StageRing } from "./StageRing";
+import { addTags, TagTokenInput } from "./TagTokenInput";
 
 const MAX_TAGS = 2;
 /** Tags one repository can carry. Rows that already have more (auto-tagging) keep them. */
@@ -60,27 +63,28 @@ function StarSyncFailure({
 
 function NoteEditor({
   tr,
+  copy,
   note,
   tags,
   onSave,
   onClose,
 }: {
   tr: Translate;
+  copy: LibraryMobileCopy;
   note: string;
   tags: readonly string[];
   onSave: (note: string, tags: string[]) => void;
   onClose: () => void;
 }) {
   const [noteDraft, setNoteDraft] = useState(note);
-  const [tagsDraft, setTagsDraft] = useState(tags.join(", "));
+  const [tagList, setTagList] = useState<string[]>(() => [...tags]);
+  const [tagDraft, setTagDraft] = useState("");
+  const limit = Math.max(TAG_LIMIT, tags.length);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const nextTags = tagsDraft
-      .split(/[,，\s]+/)
-      .filter(Boolean)
-      .slice(0, Math.max(TAG_LIMIT, tags.length));
-    onSave(noteDraft.trim(), nextTags);
+    // A word that was typed but not yet turned into a token counts too.
+    onSave(noteDraft.trim(), addTags(tagList, tagDraft, limit));
     onClose();
   };
 
@@ -114,12 +118,15 @@ function NoteEditor({
           autoFocus
         />
       )}
-      <input
-        type="text"
-        value={tagsDraft}
-        onChange={(event) => setTagsDraft(event.target.value)}
-        placeholder={tr("library.tagsPlaceholder")}
-        className="field-input text-[13px]"
+      <TagTokenInput
+        copy={copy}
+        tags={tagList}
+        draft={tagDraft}
+        limit={limit}
+        onChange={(nextTags, nextDraft) => {
+          setTagList(nextTags);
+          setTagDraft(nextDraft);
+        }}
       />
       <div className="flex items-center justify-end gap-2">
         <button
@@ -148,6 +155,10 @@ export interface LibraryRepoCardProps {
   starManager?: StarManagerActions;
   syncStatus?: StarSyncStatus;
   selected: boolean;
+  /** A tap anywhere on the row picks it. */
+  selecting?: boolean;
+  /** Actions open in a sheet from the bottom. */
+  phone?: boolean;
   /** The row that the list shortcuts act on. */
   current?: boolean;
   /** Its place in the whole list, from 1. The page holds only some of the rows. */
@@ -182,6 +193,8 @@ export function LibraryRepoCard({
   starManager,
   syncStatus,
   selected,
+  selecting = false,
+  phone = false,
   current = false,
   position,
   listSize,
@@ -198,6 +211,8 @@ export function LibraryRepoCard({
 }: LibraryRepoCardProps) {
   const rowRef = useRef<HTMLLIElement>(null);
   const [editing, setEditing] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const copy = LIBRARY_MOBILE_COPY[locale];
   // The unstar action is destructive, so it needs its own confirmation.
   const [confirmingUnstar, setConfirmingUnstar] = useState(false);
   const { star } = entry;
@@ -248,6 +263,18 @@ export function LibraryRepoCard({
       aria-setsize={listSize}
       onFocus={onActivate}
       onClick={onActivate}
+      onClickCapture={
+        selecting
+          ? (event) => {
+              // The checkbox toggles by itself; anything else on the row toggles it too.
+              if ((event.target as Element).closest("input.library-checkbox, .library-row-extra")) return;
+              event.preventDefault();
+              event.stopPropagation();
+              onActivate?.();
+              onToggleSelected();
+            }
+          : undefined
+      }
       className={`library-row ${current ? "row-selected" : "row-interactive"}`}
     >
       <span className="library-row-check">
@@ -415,6 +442,17 @@ export function LibraryRepoCard({
               <NotePencil size={14} weight="regular" />
             </button>
             <span className="library-row-menu inline-flex">
+              {phone ? (
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-label={tr("library.row.more", { repo: fullName })}
+                  className="btn-ghost library-icon-button"
+                  onClick={() => setSheetOpen(true)}
+                >
+                  <DotsThree size={18} weight="bold" />
+                </button>
+              ) : (
               <Popover
                 label={tr("library.row.more", { repo: fullName })}
                 trigger={<DotsThree size={16} weight="bold" />}
@@ -513,10 +551,34 @@ export function LibraryRepoCard({
                   </>
                 )}
               </Popover>
+              )}
             </span>
           </div>
         </div>
       </div>
+
+      {sheetOpen && (
+        <RowActionsSheet
+          tr={tr}
+          copy={copy}
+          entry={entry}
+          health={health}
+          summary={summary}
+          details={details.filter((detail): detail is string => Boolean(detail))}
+          noteLabel={noteLabel}
+          collections={collections}
+          starManager={starManager}
+          smart={smart}
+          onClose={() => setSheetOpen(false)}
+          onEdit={() => setEditing(true)}
+          onKeep={onKeep}
+          onRemove={onRemove}
+          onRemoveFromList={onRemoveFromList}
+          onUnstar={
+            star.fromGithubStar && onUnstarFromGithub ? () => setConfirmingUnstar(true) : undefined
+          }
+        />
+      )}
 
       <div className="library-row-extra">
         {confirmingUnstar && (
@@ -561,6 +623,7 @@ export function LibraryRepoCard({
         {editing && (
           <NoteEditor
             tr={tr}
+            copy={copy}
             note={note}
             tags={tags}
             onSave={onUpdateNote}

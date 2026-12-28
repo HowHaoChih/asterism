@@ -84,6 +84,17 @@ async function openLibrary(page: Page, viewport: { width: number; height: number
   await page.getByRole("tab", { name: /^相似工具/ }).click();
 }
 
+async function clickCompare(page: Page, count: number): Promise<void> {
+  for (const cluster of await page.getByTestId("library-cluster").all()) {
+    const expand = cluster.getByRole("button", { name: /再顯示/ });
+    if ((await expand.count()) > 0) await expand.click();
+    if ((await cluster.locator("li").count()) < count) continue;
+    await cluster.getByRole("button", { name: "並排比較" }).click();
+    return;
+  }
+  throw new Error(`No similar tools group has at least ${count} repositories`);
+}
+
 async function compareGroup(page: Page, count: 6): Promise<Locator> {
   const clusters = page.getByTestId("library-cluster");
   for (const cluster of await clusters.all()) {
@@ -128,6 +139,15 @@ const viewports = [
 for (const viewport of viewports) {
   test(`matrix stays usable at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await openLibrary(page, viewport);
+    if (viewport.width < 640) {
+      // A phone shows one repository after another instead of a table.
+      await clickCompare(page, 6);
+      const cards = page.getByTestId("compare-cards");
+      await expect(cards.locator(":scope > li")).toHaveCount(6);
+      await expect(cards.locator(":scope > li").first().locator("dt")).toHaveCount(5);
+      expect(await cards.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      return;
+    }
     const dialog = await compareGroup(page, 6);
     const region = dialog.getByRole("region");
     await expect(region).toHaveAttribute("tabindex", "0");
