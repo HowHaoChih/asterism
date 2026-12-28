@@ -56,19 +56,26 @@ export async function checkPhoneSettingsTargets(page: Page) {
         const controls: string[] = [];
         const misses: string[] = [];
         for (const el of pane.querySelectorAll<HTMLElement>(selector)) {
-          if (el.closest("[hidden], .sr-only")) continue;
-          const box = el.getBoundingClientRect();
+          if (el.closest("[hidden]")) continue;
+          // Native closed details still give their descendants layout boxes in Chromium.
+          const closedDetails = el.closest("details:not([open])");
+          if (closedDetails && el.closest("summary")?.parentElement !== closedDetails) continue;
+          // A visually hidden checkbox is activated by its rendered label.
+          const target = el.matches(".sr-only") && el instanceof HTMLInputElement ? el.labels?.[0] : el;
+          if (!target || target.closest(".sr-only")) continue;
+          const box = target.getBoundingClientRect();
           if (box.width === 0 || box.height === 0) continue;
           const x = box.left + box.width / 2;
           const y = box.top + box.height / 2;
           // Sample only when the full hit area should clear the sticky header and viewport.
           if (y - 21 < top - 0.5 || y + 21 > bottom + 0.5) continue;
           if (x - 21 < 0 || x + 21 > document.documentElement.clientWidth) continue;
-          const name = el.dataset.testid || el.id || el.getAttribute("aria-label") || el.textContent?.trim().slice(0, 32) || el.tagName;
+          const name = el.dataset.testid || el.id || el.getAttribute("aria-label")
+            || target.textContent?.trim().slice(0, 32) || el.getAttribute("autocomplete") || el.tagName;
           controls.push(name);
           const directions = [[0, 0], [-21, 0], [21, 0], [0, -21], [0, 21]].filter(([dx, dy]) => {
             const hit = document.elementFromPoint(x + dx, y + dy);
-            return !hit || (hit !== el && !el.contains(hit));
+            return !hit || (hit !== target && !target.contains(hit));
           });
           if (directions.length) misses.push(`${name} at ${Math.round(x)},${Math.round(y)}: ${directions.join(" / ")}`);
         }
@@ -126,8 +133,10 @@ export async function checkPhoneSettingsCopy(page: Page) {
       await expect(toggle.locator(".settings-caret")).toHaveCSS("transition-duration", "0s");
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-expanded", "true");
-      await expect(form.getByTestId("github-follow-sync-switch")).toBeVisible();
-      await expect(form.getByTestId("github-follow-sync-switch")).toHaveAccessibleDescription(/\S/);
+      const following = form.getByTestId("github-follow-sync-switch");
+      await expect(following).toBeVisible();
+      await expect(following).toHaveAccessibleName(/GitHub Following/);
+      await expect(following).toHaveAccessibleDescription(/\S/);
       await expect(form.getByTestId("github-following-import")).toContainText(/GitHub Following/);
       await toggle.click();
       await expect(form).toBeHidden();
