@@ -285,12 +285,8 @@ export function StarsPanel({
     setSelected(new Set());
     setSelectAsked(false);
   };
-  useBackLayer(selecting, () => {
-    // Back closes an open menu first, as Escape does.
-    const menu = sectionRef.current?.querySelector("[data-popover]");
-    if (menu) menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    else exitSelection();
-  });
+  // An open menu holds its own, newer place on the back stack, so it closes first.
+  useBackLayer(selecting, exitSelection);
 
   const selectScope = (next: LibraryScope) => {
     exitSelection();
