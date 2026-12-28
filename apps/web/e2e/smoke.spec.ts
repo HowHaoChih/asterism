@@ -374,7 +374,7 @@ test.describe("Asterism web smoke", () => {
     await expect(async () => {
       await page.keyboard.press("n");
       await expect(page.getByTestId("explore-shortcut-notice")).toContainText(
-        "目前沒有新訊號可篩選",
+        /沒有新訊號.*同步星標/,
         { timeout: 1_000 },
       );
     }).toPass({ timeout: 10_000 });
@@ -716,7 +716,7 @@ test.describe("Asterism web smoke", () => {
     const card = page.getByTestId("coldstart-card");
     await expect(card).toBeVisible();
     await expect(card).toContainText("目前顯示的是範例追蹤名單");
-    await expect(card).toContainText("這些是內建範例人物");
+    await expect(card).toContainText(/套用 Starter Pack.*取代範例/);
     await expect(card).not.toContainText("還沒追蹤任何人");
     await expect(page.getByRole("tab", { name: /追蹤中/ })).toContainText("8");
 
@@ -761,8 +761,9 @@ test.describe("Asterism web smoke", () => {
     await expect(page.getByRole("button", { name: "立即掃描最新版本" })).toBeEnabled();
 
     await page.getByTestId("nav-settings").click();
-    await page.getByTestId("settings-gist-form-toggle").click();
-    await expect(page.getByTestId("gist-push")).toBeVisible();
+    await page.getByTestId("gist-studio-open").click();
+    await expect(page.getByTestId("gist-sync-dialog")).toBeVisible();
+    await page.getByTestId("gist-sync-close").click();
 
     // A repository of the star chart opens in the drawer, with the people who starred it.
     // The local bridge answers on localhost, so keep the brief from calling a real model.

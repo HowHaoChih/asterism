@@ -24,6 +24,7 @@ import {
   type WeeklyBriefSectionItem,
 } from "@asterism/core";
 import { useDialogFocus } from "../hooks/useDialogFocus";
+import "./mobile-tool-workspace.css";
 import { createTranslator, type MessageKey } from "../i18n";
 import { canShareOnMobile, shareOrCopyText } from "../lib/mobileShare";
 import { downloadTextFile } from "../lib/download";
@@ -418,7 +419,7 @@ export function WeeklyDigestModal({
   ];
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
+    <div className="mobile-tool-workspace fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
       <div
         ref={backdropRef}
         data-testid="weekly-digest-backdrop"

@@ -651,6 +651,42 @@ pub async fn configure_sync_folder(state: State<'_, AppState>, change: Change) -
     blocking(state, |root| configure(root, change)).await
 }
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn pick_sync_folder(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<Option<PathBuf>> {
+    use tauri::Manager;
+    use tauri_plugin_dialog::DialogExt;
+
+    const UNAVAILABLE: &str = "sync_folder_picker_unavailable";
+    static PICKER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _picker = PICKER.try_lock().map_err(|_| UNAVAILABLE)?;
+    // The Rust builder does not grant filesystem or asset scopes.
+    let mut dialog = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_can_create_directories(false);
+    if let Ok(home) = window.path().home_dir() {
+        dialog = dialog.set_directory(home);
+    }
+    let (send, receive) = tokio::sync::oneshot::channel();
+    dialog.pick_folder(move |picked| {
+        let _ = send.send(picked);
+    });
+    let Some(picked) = receive.await.map_err(|_| UNAVAILABLE)? else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|_| INVALID_PATH)?;
+    blocking(state, move |root| {
+        open_path(&path, root)?;
+        Ok(Some(path))
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn read_sync_folder(
     state: State<'_, AppState>,
@@ -713,6 +749,30 @@ mod tests {
     }
 
     #[test]
+    fn validates_deep_candidate_without_binding_then_round_trips_after_explicit_bind() {
+        let f = Fixture::new();
+        let candidate = f
+            .share
+            .join("Library/Mobile Documents/com~apple~CloudDocs/測試/Deep Folder");
+        assert_eq!(open_path(&candidate, &f.config).err(), Some(MISSING));
+        fs::create_dir_all(&candidate).unwrap();
+        open_path(&candidate, &f.config).unwrap();
+        assert_eq!(binding(&f.config).unwrap().unwrap().path, f.share);
+        assert_eq!(fs::read_dir(&candidate).unwrap().count(), 0);
+
+        let bound = configure(&f.config, Change::Bind { path: candidate.clone() }).unwrap();
+        assert_eq!(bound.path.as_deref(), Some(candidate.as_path()));
+        assert!(!bound.automatic);
+        let empty = snapshot(&f.config, false).unwrap();
+        write(&f.config, &empty.revision, DATA, false, false).unwrap();
+        let round_trip = snapshot(&f.config, false).unwrap();
+        assert_eq!(
+            payload(round_trip.main.as_deref().unwrap()).unwrap(),
+            payload(DATA).unwrap()
+        );
+    }
+
+    #[test]
     fn rejects_roots_sensitive_and_parent_paths() {
         let f = Fixture::new();
         let root = f.share.ancestors().last().unwrap();
@@ -726,10 +786,9 @@ mod tests {
             assert_eq!(validate_path(&bad, &f.config), Err(INVALID_PATH), "{bad:?}");
         }
         #[cfg(unix)]
-        assert_eq!(
-            validate_path(Path::new("/etc/ssl"), &f.config),
-            Err(INVALID_PATH)
-        );
+        for bad in ["/etc/ssl", "/private/var/folders/asterism-test", "/tmp"] {
+            assert_eq!(validate_path(Path::new(bad), &f.config), Err(INVALID_PATH));
+        }
         #[cfg(windows)]
         for bad in [
             r"C:\WINDOWS\System32",
@@ -766,6 +825,10 @@ mod tests {
         fs::rename(&f.share, &target).unwrap();
         fs::create_dir(target.join("child")).unwrap();
         link_dir(&target, &f.share);
+        assert_eq!(
+            open_path(&f.share.join("child"), &f.config).err(),
+            Some(INVALID_PATH)
+        );
         assert_eq!(snapshot(&f.config, true).unwrap_err(), INVALID_PATH);
         assert_eq!(
             configure(

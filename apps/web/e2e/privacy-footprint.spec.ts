@@ -37,6 +37,7 @@ async function openSettings(page: Page, width: number) {
   await page.goto("/");
   await expect(page.getByTestId("repo-row").first()).toBeVisible();
   await page.getByTestId(width < 640 ? "nav-settings-mobile" : "nav-settings").click();
+  if (width < 768) await page.getByTestId("settings-mobile-data").click();
   const section = page.getByTestId("privacy-footprint-section");
   await section.scrollIntoViewIfNeeded();
   return { section, toggle: section.getByTestId("privacy-footprint-toggle") };

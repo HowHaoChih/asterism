@@ -2,9 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <!-- Apple allows numbers only. CFBundleVersion tells pre-releases apart; its value comes from
+         apps/desktop/scripts/macos-bundle-version.mjs and a test keeps it current. -->
     <key>CFBundleShortVersionString</key>
     <string>0.3.0</string>
     <key>CFBundleVersion</key>
-    <string>0.3.0</string>
+    <string>3.0.32</string>
 </dict>
 </plist>

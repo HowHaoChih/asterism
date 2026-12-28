@@ -14,7 +14,7 @@ Vite `local-bridge` dev server.
 | `SecretPort` | `secret_get` / `secret_set` / `secret_clear` use the desktop OS keychain with a desktop-only `localStorage` fallback, Android Keystore-backed encryption, or iOS process memory | `src-tauri/src/secrets.rs`, `src-tauri/src/android_secrets.rs` |
 | Window | `desktop_set_window_badge`: shows the unread signal count in the window title (`Asterism (5 new)`); window geometry is saved to `window-state.json` in the app data dir | `src-tauri/src/badge.rs`, `window_state.rs` |
 | Window theme | `desktop_set_window_theme`: `"dark"`, `"light"` or `"system"` for the native title bar and window frame | `src-tauri/src/theme.rs` |
-| System tray | native tray icon with a tooltip set by `desktop_set_tray_summary` (`Asterism · 12 unread signals`), a menu for quick navigation, Quick Capture, star sync and quit (`asterism:tray-action` event; Quick Capture uses `asterism://open-quick-capture`), left-click and double-click to restore the window, and close-to-tray | `src-tauri/src/tray.rs` |
+| System tray | Native tooltip, quick navigation, Quick Capture, star sync, quit, and close-to-tray. The macOS template icon opens a translated menu on left-click. Windows retains left-click and double-click to restore the window. | `src-tauri/src/tray.rs` |
 | Single instance | a second launch exits and brings the running window back to the foreground, through `tauri-plugin-single-instance` | `src-tauri/src/lib.rs` |
 | Notifications | `desktop_notify_signals`: native OS notifications for new signals; the title and body are sanitized (control characters and bidi overrides stripped, length capped) before the OS sees them | `src-tauri/src/notifications.rs` |
 | Links | `desktop_open_external_url`: opens `http`/`https` links in the default browser through `tauri-plugin-opener`; a click handler and `window.open` wrapper in `adapters/tauri.ts` route links there | `src-tauri/src/opener.rs` |
@@ -58,6 +58,7 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   `configure_sync_folder`, `read_sync_folder`, `write_sync_folder`, `desktop_set_window_badge`,
   `desktop_set_window_theme`, `desktop_set_tray_summary`, `desktop_open_data_dir`,
   `desktop_set_global_shortcut`.
+  - macOS only — `pick_sync_folder` selects and validates a candidate directory for the Sync Folder path field.
   - Android only — `take_pending_share_intent` consumes the latest pending text share.
 
   `capabilities/desktop.json` grants the 33 native commands and `core:event:allow-listen` /
@@ -117,11 +118,9 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
 
 ## System tray, notifications, and close-to-tray
 
-- **Native system tray.** `src-tauri/src/tray.rs` creates a tray icon (`main-tray`) with a
-  tooltip that tracks the unread signal count (see "Tray summary" below) and a right-click menu
-  (see "Tray menu and the `asterism:tray-action` event" below). Left-clicking or double-clicking the icon calls
-  `unminimize()`, `show()`, and `set_focus()` so the main window comes back to the foreground
-  from a minimized or hidden state.
+- **Native system tray.** macOS uses a monochrome template icon. Left-click opens the menu,
+  whose labels follow the app language. Choose **Show Asterism** to restore the main window.
+  Windows retains click-to-restore, and Linux uses its tray menu when available.
 - **Quick Capture from the tray and shortcut.** The tray menu's `Quick Capture` entry and the
   default global shortcut both call `open_quick_capture` in `tray.rs`: the main window is restored,
   shown, and focused, then `asterism://open-quick-capture` (`tray::QUICK_CAPTURE_EVENT`) is emitted.
@@ -139,23 +138,34 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   detected before the tray is asked for, because `libappindicator` panics when it is absent).
   When the tray could not be created, `should_hide_to_tray` returns `false` and the window
   closes for real, so the app never becomes unreachable.
-- **Tray summary.** `desktop_set_tray_summary(unread_count, status_text)` sets the tooltip:
+- **Tray summary.** `desktop_set_tray_summary(unread_count, status_text, locale)` sets the tooltip:
   `Asterism · 12 unread signals`, `Asterism · 12 unread signals — <status>`,
   `Asterism — <status>`, or `Asterism — All caught up` when nothing is unread and no status is
   given. Control characters and bidi overrides are stripped from the status, which is capped at
   120 characters; the whole tooltip is cut to 120 UTF-16 units, which fits the Windows buffer. Without a tray
   the command succeeds and does nothing. `desktop_set_window_badge` also updates the tooltip, but
-  only when the count changed, so it does not wipe a status sent with the same count.
+  only when the count changed, so it does not wipe a status sent with the same count. On
+  macOS the unread count and empty state follow the app language, even if the menu update fails.
 - **Single instance.** `tauri-plugin-single-instance` is registered first and Rust-side only.
   Starting Asterism again exits the new process before it opens a window or touches the stored
   state, and the running instance calls `unminimize()`, `show()`, and `set_focus()` on its main
   window. The lock is keyed by the app identifier, so `pnpm desktop:dev` also hands over to an
   installed Asterism that is already running; quit that one from the tray first.
-- **Native notifications.** `desktop_notify_signals` posts an OS notification for new high
-  priority alerts of the Signal watchlist, at most one per scan and only after the switch in that
-  dialog is turned on. It goes through the notification plugin (`src-tauri/src/notifications.rs`),
-  which is registered Rust-side only; the webview gets no notification permission of its own. The
-  title and body are sanitized before they are shown.
+- **Native notifications.** `desktop_notify_signals` submits new signals with a sanitized title
+  and body. The watchlist switch opts into one summary per scan for high-priority alerts.
+  macOS checks UserNotifications authorization. Choose **Allow Notifications** in the Asterism
+  menu bar to request permission. After a denial, use **System Settings → Notifications →
+  Asterism**. The watchlist rechecks on window focus and after a menu-bar authorization request.
+  There is no startup prompt. The webview can check permission through the existing command.
+  It has no grant to request authorization.
+- **macOS results.** `scheduled` means the OS accepted a request. macOS controls when and how it
+  appears. The other submission results are `permission-not-determined`, `permission-denied`,
+  `permission-unavailable`, and `outcome-unknown`. A read-only check can return
+  `permission-granted`. On permission recovery the watchlist can include up to 20 still-unread
+  matches from the watchlist's existing source window in one summary, with at most one retry
+  per rejected submission. New matches can trigger a permission recheck after a temporary
+  failure. Other matches stay in the watchlist. An unconfirmed submission is kept separately from
+  scheduled alerts and is skipped on later scans to avoid a duplicate if the OS responds late.
 - **TLS.** Desktop uses the operating system's certificate verification. Android and iOS
   use rustls with ring and bundled WebPKI public roots, with the same per-hop SSRF checks,
   DNS pinning, request timeout and cancellation. Mobile bootstrap skips local Ollama discovery
@@ -514,7 +524,8 @@ Ubuntu, macOS and Windows, and treats warnings as errors. The JS `verify` job st
   `icon.ico` ships 16/24/32/48/64/128/256 frames, and the 16/24/32 frames use a
   small-size-optimised redraw (bolder trails, no field dust) so the taskbar icon stays legible.
   The set also includes macOS `icon.icns`, PNG sizes, and Windows Store logos.
-- Windows installers and macOS DMGs are distributed without publisher signing or notarization.
+- Windows installers have no publisher signature. macOS builds are ad-hoc signed and not notarized,
+  so Gatekeeper blocks a downloaded copy; see [the release guide](../../docs/releasing.md#macos-signing-and-gatekeeper).
   The Android release job signs the arm64 APK with the project's release key. Updates install
   manually. See the [release guide](../../docs/releasing.md).
 
@@ -534,7 +545,7 @@ after uninstalling the app or clearing its data.
 `desktop_notify_signals` checks notification availability on Android and uses the notification
 plugin's merged `POST_NOTIFICATIONS` manifest declaration and Android 13+ permission request.
 On Android it returns a `status` of `sent`, `permission-denied`, or `permission-unavailable`.
-The desktop return value is still `true` when the OS accepts the notification.
+Windows and Linux use the Rust-side notification plugin and return `true` on successful submission.
 Enable system notifications in the Signal watchlist dialog. Android checks permission the next
 time a scan produces a new high-priority alert.
 

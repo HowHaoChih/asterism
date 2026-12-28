@@ -416,7 +416,7 @@ describe("web discovery store coordination", () => {
         progress: { ...baseProgress, degraded: true },
         meta: { ...baseMeta, degraded: true, degradedReason: "anonymous_budget" },
       }),
-    ).toContain("節流模式");
+    ).toContain("額度受限");
 
     expect(
       formatDiscoveryToast("ja", {

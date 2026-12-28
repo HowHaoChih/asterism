@@ -1,0 +1,13 @@
+.library-popover-sheet {
+  position: fixed;
+  z-index: 40;
+  inset-inline: max(8px, var(--safe-left)) max(8px, var(--safe-right));
+  bottom: calc(var(--popover-dock) + 8px);
+  max-height: min(65dvh, calc(100dvh - var(--popover-dock) - var(--safe-top) - 16px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.library-popover-sheet .library-menu-item {
+  min-height: 44px;
+}

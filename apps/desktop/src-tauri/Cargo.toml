@@ -47,6 +47,7 @@ windows-sys = { version = "0.101", features = ["Win32_UI_WindowsAndMessaging", "
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = "4"
+tauri-plugin-dialog = { version = "2", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = "4"

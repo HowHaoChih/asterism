@@ -62,7 +62,10 @@ export function LlmAdvancedPanel({
         <SettingsRow
           label={tr("settings.ai.protocol")}
           htmlFor="settings-llm-protocol"
-          desc={<span className="font-mono-code break-all">{protocolMeta.endpointHint}</span>}
+          detail={{
+            label: tr("settings.detailLabel", { label: tr("settings.ai.protocol") }),
+            text: <span className="font-mono-code break-all">{protocolMeta.endpointHint}</span>,
+          }}
         >
           <SelectField
             id="settings-llm-protocol"

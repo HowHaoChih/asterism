@@ -12,6 +12,7 @@ import {
   type SecretPort,
   type StoragePort,
   type StoredStateEnvelope,
+  type SupportedLocale,
 } from "@asterism/core";
 import { BrowserSecretPort, BrowserStoragePort, isNewer, unwrapStoredState } from "./browser";
 import type { LocalBridgeState, LocalFollowConfig } from "./bridge";
@@ -23,7 +24,7 @@ import {
   removeUnloadJournal,
   writeUnloadJournal,
 } from "./unloadJournal";
-import { mobilePlatform } from "../lib/platform";
+import { isApplePlatform, mobilePlatform } from "../lib/platform";
 
 /**
  * Tauri v2 desktop runtime adapter.
@@ -53,6 +54,10 @@ export function isTauriRuntime(target: unknown = typeof window === "undefined" ?
 
 export function signalNotificationsAvailable(): boolean {
   return isTauriRuntime() && mobilePlatform() !== "ios";
+}
+
+export function usesMacSignalNotifications(): boolean {
+  return isTauriRuntime() && !mobilePlatform() && isApplePlatform();
 }
 
 let defaultInvokePromise: Promise<TauriInvoke> | null = null;
@@ -655,17 +660,18 @@ export async function setDesktopWindowTheme(
 }
 
 /**
- * Sets the tray tooltip from the unread count and an optional status line, which Rust sanitizes
- * and shortens. Outside the desktop shell this does nothing; it never rejects.
+ * Sets the tray tooltip and syncs the native macOS menu with the current app language.
+ * Outside the desktop shell this does nothing; it never rejects.
  */
 export async function setDesktopTraySummary(
   unreadCount: number,
   statusText?: string,
+  locale?: SupportedLocale,
   source?: InvokeSource,
 ): Promise<void> {
   await runShellCommand(
     "desktop_set_tray_summary",
-    { unreadCount: toU32(unreadCount), statusText: statusText ?? null },
+    { unreadCount: toU32(unreadCount), statusText: statusText ?? null, locale: locale ?? null },
     source,
   );
 }
@@ -1076,9 +1082,9 @@ export async function listenDesktopTrayActions(
 }
 
 /**
- * Shows a native notification about new signals. Outside the desktop shell this does nothing.
- * Rust sanitizes and truncates both texts. Resolves to whether the OS accepted it and never
- * rejects, so callers can fire and forget.
+ * Submits a native notification about new signals. Outside the desktop shell this does nothing.
+ * Rust sanitizes and truncates both texts. A true result means the native submission succeeded.
+ * Presentation is controlled by the OS. This function never rejects.
  */
 export async function notifyDesktopSignals(
   title: string,
@@ -1089,9 +1095,52 @@ export async function notifyDesktopSignals(
   try {
     const invoke = await makeInvoker(source)();
     const result = await invoke<boolean | { status: string }>("desktop_notify_signals", { title, body });
-    return result === true || (typeof result === "object" && result?.status === "sent");
+    return result === true || (typeof result === "object" &&
+      (result?.status === "sent" || result?.status === "scheduled"));
   } catch {
     return false;
+  }
+}
+
+const MAC_NOTIFICATION_STATUSES = [
+  "scheduled",
+  "permission-granted",
+  "permission-not-determined",
+  "permission-denied",
+  "permission-unavailable",
+  "outcome-unknown",
+] as const;
+export type MacNotificationStatus = (typeof MAC_NOTIFICATION_STATUSES)[number];
+
+/** Without a payload this checks authorization. Only the native tray can request permission. */
+export async function macSignalNotification(
+  payload?: { title: string; body: string },
+): Promise<MacNotificationStatus> {
+  if (!usesMacSignalNotifications()) return "permission-unavailable";
+  try {
+    const invoke = await loadTauriInvoke();
+    const result = await invoke<{ status?: unknown } | null>(
+      "desktop_notify_signals",
+      payload ?? { title: "", body: "", checkPermission: true },
+    );
+    const status = MAC_NOTIFICATION_STATUSES.find((known) => known === result?.status);
+    if ((payload && status === "permission-granted") || (!payload && status === "scheduled")) {
+      return "outcome-unknown";
+    }
+    return status ?? "outcome-unknown";
+  } catch {
+    return "outcome-unknown";
+  }
+}
+
+export async function listenMacNotificationPermissionChanged(handler: () => void): Promise<() => void> {
+  if (!usesMacSignalNotifications()) return () => {};
+  try {
+    const { listen } = await import("@tauri-apps/api/event");
+    return await listen("asterism:notification-permission-changed", handler);
+  } catch {
+    // The next window focus still refreshes the permission.
+    return () => {};
   }
 }
 
@@ -1124,15 +1173,25 @@ export async function openExternalUrl(url: string, source?: InvokeSource): Promi
     const invoke = await makeInvoker(source)();
     await invoke("desktop_open_external_url", { url: target.href });
     return true;
-  } catch (err) {
-    if (typeof console !== "undefined") {
-      console.warn(`[asterism:tauri] desktop_open_external_url failed: ${errorMessage(err)}`);
-    }
+  } catch {
+    // Native errors can include the full URL, including private paths or query parameters.
     return false;
   }
 }
 
 const externalLinkHandlers = new WeakMap<Window, () => void>();
+export const EXTERNAL_LINK_FAILED = "asterism:external-link-failed";
+
+interface ExternalLinkFailure {
+  retry: () => Promise<boolean>;
+  dismiss: () => void;
+}
+
+const externalLinkFailures = new WeakMap<Window, ExternalLinkFailure>();
+
+export function getExternalLinkFailure(target: Window): ExternalLinkFailure | undefined {
+  return externalLinkFailures.get(target);
+}
 
 /**
  * WebView2 does not hand `target="_blank"` links or `window.open` to the system browser, so this
@@ -1148,6 +1207,44 @@ export function installTauriExternalLinkHandler(
   const installed = externalLinkHandlers.get(target);
   if (installed) return installed;
 
+  let active = true;
+  let latestRequest = 0;
+  const pending = new Set<string>();
+  const notify = () => {
+    // No event detail. The URL stays in this adapter and is used only for the native opener.
+    const event = target.document.createEvent("Event");
+    event.initEvent(EXTERNAL_LINK_FAILED, false, false);
+    target.dispatchEvent(event);
+  };
+  const requestOpen = async (href: string) => {
+    if (pending.has(href) || externalLinkFailures.has(target)) return;
+    const request = ++latestRequest;
+    pending.add(href);
+    const opened = await openExternalUrl(href, source);
+    pending.delete(href);
+    if (opened || !active || request !== latestRequest) return;
+
+    let retryUrl: string | undefined = href;
+    const failure: ExternalLinkFailure = {
+      async retry() {
+        const url = retryUrl;
+        retryUrl = undefined;
+        if (!url || !active || externalLinkFailures.get(target) !== failure) return false;
+        const reopened = await openExternalUrl(url, source);
+        if (reopened) failure.dismiss();
+        return reopened;
+      },
+      dismiss() {
+        retryUrl = undefined;
+        if (externalLinkFailures.get(target) !== failure) return;
+        externalLinkFailures.delete(target);
+        notify();
+      },
+    };
+    externalLinkFailures.set(target, failure);
+    notify();
+  };
+
   const onClick = (event: MouseEvent): void => {
     if (event.defaultPrevented || event.button !== 0) return;
     const anchor = (event.target as Partial<Element> | null)?.closest?.("a[href]");
@@ -1158,14 +1255,14 @@ export function installTauriExternalLinkHandler(
     if (!url) return;
     if (url.origin === target.location.origin && anchor.getAttribute("target") !== "_blank") return;
     event.preventDefault();
-    void openExternalUrl(url.href, source);
+    void requestOpen(url.href);
   };
 
   const originalOpen = target.open;
   const open: Window["open"] = (url, name, features) => {
     const external = url ? toExternalWebUrl(String(url), target.document.baseURI) : null;
     if (external && external.origin !== target.location.origin) {
-      void openExternalUrl(external.href, source);
+      void requestOpen(external.href);
       return null;
     }
     return originalOpen.call(target, url, name, features);
@@ -1175,6 +1272,8 @@ export function installTauriExternalLinkHandler(
   target.open = open;
 
   const uninstall = (): void => {
+    active = false;
+    getExternalLinkFailure(target)?.dismiss();
     target.document.removeEventListener("click", onClick, true);
     if (target.open === open) target.open = originalOpen;
     externalLinkHandlers.delete(target);

@@ -279,10 +279,11 @@ describe("focus session planner: the shell", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
-  it("shows the title and the subtitle", () => {
+  it("opens with a named dialog and the time budget choices", () => {
     renderModal();
     expect(screen.getByTestId("focus-session-title").textContent).toBe("Focus session planner");
-    expect(screen.getByText("Turn the weekend reading list into a time-boxed study plan.")).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Focus session planner" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Time budget" })).toBeTruthy();
   });
 
   it("tells assistive technology which language it speaks", () => {

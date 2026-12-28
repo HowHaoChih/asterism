@@ -18,6 +18,7 @@ import {
   type SupportedLocale,
 } from "@asterism/core";
 import { isTopmostDialog, useDialogFocus } from "../hooks/useDialogFocus";
+import "./mobile-tool-workspace.css";
 import { formatStars, languageColor } from "../lib/format";
 import { UserAvatar } from "./UserAvatar";
 
@@ -504,7 +505,7 @@ function RetrospectiveDialog({
   const atEnd = slide === SLIDE_COUNT - 1;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
+    <div className="mobile-tool-workspace fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
       <div
         data-testid="retrospective-backdrop"
         className="drawer-backdrop fixed inset-0"

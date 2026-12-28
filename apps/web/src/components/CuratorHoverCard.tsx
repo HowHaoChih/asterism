@@ -8,6 +8,10 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import { createPortal } from "react-dom";
+import { X } from "@phosphor-icons/react";
+import { useDialogFocus } from "../hooks/useDialogFocus";
+import { t as translate } from "../i18n";
 import { formatStars, languageColor } from "../lib/format";
 
 /* ============================================================================
@@ -555,6 +559,7 @@ export interface CuratorHoverCardPanelProps {
   /** Position measured by the trigger. */
   placement?: CSSProperties;
   panelRef?: Ref<HTMLDivElement>;
+  modal?: boolean;
 }
 
 /**
@@ -570,6 +575,7 @@ export function CuratorHoverCardPanel({
   pager,
   placement,
   panelRef,
+  modal,
 }: CuratorHoverCardPanelProps) {
   const t = (key: CuratorCardMessageKey) => translateCuratorCard(locale, key);
 
@@ -602,10 +608,11 @@ export function CuratorHoverCardPanel({
     <div
       ref={panelRef}
       role="dialog"
+      aria-modal={modal || undefined}
       // A click on plain text keeps the focus, and so the card, in here.
       tabIndex={-1}
       data-testid="curator-card"
-      className="modal-enter"
+      className={modal ? "dialog-surface" : "modal-enter"}
       aria-label={`${t("card.title")} @${displayLogin}`}
       onMouseEnter={handlers?.onMouseEnter}
       onMouseLeave={handlers?.onMouseLeave}
@@ -671,6 +678,16 @@ export function CuratorHoverCardPanel({
           </span>
         </span>
         {pager}
+        {modal && (
+          <button
+            type="button"
+            className="btn-ghost ml-auto h-11 w-11 shrink-0 p-0"
+            aria-label={translate(normalizeCuratorCardLocale(locale), "app.close")}
+            onClick={onClose}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        )}
       </div>
 
       {curator.bio?.trim() ? (
@@ -842,6 +859,31 @@ export function CuratorHoverCardPanel({
   );
 }
 
+const PHONE = "(max-width: 47.99rem) and (pointer: coarse)";
+
+function CuratorSheet(props: CuratorHoverCardPanelProps) {
+  const panelRef = useDialogFocus<HTMLDivElement>(true, { onClose: props.onClose });
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[70] flex items-end"
+      onClick={(event) => event.stopPropagation()}
+    >
+      <div className="drawer-backdrop fixed inset-0" onClick={props.onClose} aria-hidden="true" />
+      <CuratorHoverCardPanel
+        {...props}
+        modal
+        panelRef={panelRef}
+        placement={{
+          position: "relative", inset: "auto", width: "100%",
+          maxHeight: "min(70dvh, 100%)", overflowY: "auto", overscrollBehavior: "contain",
+          borderRadius: "var(--radius-lg) var(--radius-lg) 0 0",
+        }}
+      />
+    </div>,
+    document.body,
+  );
+}
+
 export function CuratorHoverCard({
   curator,
   locale,
@@ -857,6 +899,7 @@ export function CuratorHoverCard({
     [hoverDelayMs, closeDelayMs],
   );
   const [open, setOpen] = useState(false);
+  const [sheet, setSheet] = useState(false);
   const [placement, setPlacement] = useState<CSSProperties>();
   const rootRef = useRef<HTMLSpanElement | null>(null);
   const triggerRef = useRef<HTMLSpanElement | null>(null);
@@ -893,29 +936,42 @@ export function CuratorHoverCard({
   /** In a list driven by the keyboard, rows scroll under a resting pointer: that is no hover. */
   const handlePointer = () => {
     if (hoveringRef.current) return;
+    if (window.matchMedia(PHONE).matches) return;
     if (rootRef.current?.closest('[data-input="keyboard"]')) return;
     hoveringRef.current = true;
     triggerHandlers.onMouseEnter();
   };
 
   const preview = open ? (typeof curator === "function" ? curator() : curator) : null;
+  const openFromTrigger = () => {
+    const mobile = window.matchMedia(PHONE).matches;
+    setSheet(mobile);
+    if (mobile) triggerRef.current?.focus({ preventScroll: true });
+    machine.openNow();
+  };
 
   // Before paint, and again when another person makes the card taller or shorter.
   useLayoutEffect(() => {
     const root = rootRef.current;
     const panel = panelRef.current;
-    if (!open || !root || !panel) return;
+    if (!open || sheet || !root || !panel) return;
     setPlacement(
       placeCuratorCard(root.getBoundingClientRect(), visibleBounds(root), panel.offsetHeight),
     );
-  }, [open, preview?.login]);
+  }, [open, sheet, preview?.login]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || sheet) return;
     const isInside = (target: EventTarget | null) =>
       target instanceof Node && Boolean(rootRef.current?.contains(target));
     // Capture phase: Escape closes the card alone, not the drawer around it as well.
     const onKeyDown = (ev: KeyboardEvent) => {
+      const modal = ev.target instanceof Element ? ev.target.closest('[aria-modal="true"]') : null;
+      if (modal && !modal.contains(rootRef.current)) {
+        // A separate dialog (for example, external-link recovery) owns its own Escape.
+        machine.closeNow();
+        return;
+      }
       if (ev.key === "Escape") {
         if (ev.defaultPrevented) return;
         ev.preventDefault();
@@ -939,7 +995,7 @@ export function CuratorHoverCard({
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("pointerdown", onPointerDown, true);
     };
-  }, [open, machine, cardHandlers]);
+  }, [open, sheet, machine, cardHandlers]);
 
   const t = (key: CuratorCardMessageKey) => translateCuratorCard(locale, key);
 
@@ -964,20 +1020,31 @@ export function CuratorHoverCard({
         onMouseEnter={handlePointer}
         onMouseMove={handlePointer}
         onMouseLeave={() => {
+          if (window.matchMedia(PHONE).matches) return;
           hoveringRef.current = false;
           triggerHandlers.onMouseLeave();
         }}
         onFocus={() => {
-          if (!returningRef.current) triggerHandlers.onFocus();
+          if (!returningRef.current && !window.matchMedia(PHONE).matches) {
+            setSheet(false);
+            triggerHandlers.onFocus();
+          }
         }}
-        onBlur={triggerHandlers.onBlur}
-        onClick={triggerHandlers.onClick}
-        onKeyDown={(event) =>
+        onBlur={() => {
+          if (!window.matchMedia(PHONE).matches) triggerHandlers.onBlur();
+        }}
+        onClick={openFromTrigger}
+        onKeyDown={(event) => {
+          if (window.matchMedia(PHONE).matches && ACTIVATION_KEYS.has(event.key)) {
+            event.preventDefault();
+            openFromTrigger();
+            return;
+          }
           triggerHandlers.onKeyDown({
             key: event.key,
             preventDefault: () => event.preventDefault(),
-          })
-        }
+          });
+        }}
         style={{
           display: "inline-flex",
           alignItems: "center",
@@ -990,7 +1057,15 @@ export function CuratorHoverCard({
         {children}
       </span>
 
-      {preview ? (
+      {preview && sheet ? (
+        <CuratorSheet
+          pager={pager}
+          curator={preview}
+          locale={locale}
+          onFilterByCurator={onFilterByCurator}
+          onClose={() => machine.closeNow()}
+        />
+      ) : preview ? (
         <CuratorHoverCardPanel
           panelRef={panelRef}
           placement={placement}

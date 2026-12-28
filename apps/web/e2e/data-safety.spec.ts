@@ -387,7 +387,7 @@ test.describe("data safety journeys", () => {
     const item = page.locator(`[data-testid="library-saved-item"][data-repo="${target}"]`);
     await expect(item).toHaveCount(1);
     await item.getByRole("button", { name: /加筆記|編輯筆記/ }).click();
-    await item.getByPlaceholder(/寫一句備忘/).fill("重要筆記-請保留");
+    await item.getByPlaceholder("寫下備註", { exact: true }).fill("重要筆記-請保留");
     await item.getByPlaceholder(/自訂標籤/).fill("keepme");
     await item.getByRole("button", { name: "儲存筆記" }).click();
     await expect(item).toContainText("重要筆記-請保留");

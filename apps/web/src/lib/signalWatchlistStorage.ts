@@ -30,6 +30,10 @@ export interface SignalWatchlistState {
   notifyDesktop: boolean;
   /** Alerts that need no desktop notification any more; only kept up while it is on. */
   notifiedAlertKeys: readonly string[];
+  /** Already on screen when the user enabled a rule or opted into macOS notifications. */
+  quietAlertKeys: readonly string[];
+  /** An in-flight or unconfirmed macOS request. Do not resubmit after a lost acknowledgement. */
+  unconfirmedAlertKeys: readonly string[];
 }
 
 export type NewWatchRule = Pick<
@@ -67,6 +71,8 @@ export function defaultSignalWatchlist(): SignalWatchlistState {
     seenAlertKeys: [],
     notifyDesktop: false,
     notifiedAlertKeys: [],
+    quietAlertKeys: [],
+    unconfirmedAlertKeys: [],
   };
 }
 
@@ -173,6 +179,8 @@ export function readSignalWatchlist(
     seenAlertKeys: cleanKeys(record.seenAlertKeys),
     notifyDesktop: record.notifyDesktop === true,
     notifiedAlertKeys: cleanKeys(record.notifiedAlertKeys),
+    quietAlertKeys: cleanKeys(record.quietAlertKeys),
+    unconfirmedAlertKeys: cleanKeys(record.unconfirmedAlertKeys),
   };
 }
 
@@ -218,6 +226,8 @@ export function removeWatch(state: SignalWatchlistState, id: string): SignalWatc
     watches: state.watches.filter((watch) => watch.id !== id),
     seenAlertKeys: state.seenAlertKeys.filter(foreign),
     notifiedAlertKeys: state.notifiedAlertKeys.filter(foreign),
+    quietAlertKeys: state.quietAlertKeys.filter(foreign),
+    unconfirmedAlertKeys: state.unconfirmedAlertKeys.filter(foreign),
   };
 }
 
@@ -233,4 +243,26 @@ export function markAlertsNotified(
   keys: readonly string[],
 ): SignalWatchlistState {
   return { ...state, notifiedAlertKeys: cleanKeys([...state.notifiedAlertKeys, ...keys]) };
+}
+
+export function silenceAlerts(state: SignalWatchlistState, keys: readonly string[]): SignalWatchlistState {
+  return { ...state, quietAlertKeys: cleanKeys([...state.quietAlertKeys, ...keys]) };
+}
+
+export function beginNotification(state: SignalWatchlistState, keys: readonly string[]): SignalWatchlistState {
+  return { ...state, unconfirmedAlertKeys: cleanKeys([...state.unconfirmedAlertKeys, ...keys]) };
+}
+
+export function resolveNotification(
+  state: SignalWatchlistState,
+  keys: readonly string[],
+  scheduled: boolean,
+): SignalWatchlistState {
+  const candidates = new Set(keys);
+  const unconfirmedAlertKeys = state.unconfirmedAlertKeys.filter((key) => !candidates.has(key));
+  const next = { ...state, unconfirmedAlertKeys };
+  // A rule deleted while the OS was scheduling cannot have its alert history resurrected.
+  return scheduled
+    ? markAlertsNotified(next, state.unconfirmedAlertKeys.filter((key) => candidates.has(key)))
+    : next;
 }
