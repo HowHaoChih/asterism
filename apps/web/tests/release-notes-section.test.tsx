@@ -337,11 +337,13 @@ describe("without a connection", () => {
     const newer = choose("new.md");
     await newer.finish("## 2.0.0\n- New");
     expect(document.activeElement).toBe(id("results"));
+    // Opening the form clears its error, so open it before the older read ends.
+    fireEvent.click(id("paste-toggle"));
     id("toggle").focus();
     await (outcome === "fails" ? older.fail() : older.finish("## 1.0.0\n- Old"));
     expect(rows()).toEqual(["2.0.0"]);
     expect(document.activeElement).toBe(id("toggle"));
-    fireEvent.click(id("paste-toggle"));
+    expect(id("text")).toBeTruthy();
     absent("paste-error");
   });
 
