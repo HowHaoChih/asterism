@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- On phones the top bar is gone and the page starts at the top edge. The tab bar has five places with search in the middle; sync and the light / dark switch are in Settings and in the search, language is in Settings, and a running sync shows above the tabs with a cancel button.
+- On phones short dialogs open from the bottom edge, search and drawers take the whole screen, and decisions that cannot be undone wait in the middle for a button. Touch screens show no keycaps and keep an undo for eight seconds.
+
 ### Fixed
 
+- A key pressed right after the list, a drawer or a dialog appears is no longer lost.
 - macOS: the app in the DMG is now fully ad-hoc signed as `dev.asterism.desktop` with its resources sealed, instead of carrying only the linker's signature. It is still not notarized, so Gatekeeper blocks a downloaded copy until you allow it.
 - macOS: `CFBundleVersion` now tells pre-releases apart (`3.0.32` for 0.3.0-beta.2).
 

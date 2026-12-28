@@ -3,6 +3,7 @@ import { Warning, X } from "@phosphor-icons/react";
 import type { SupportedLocale } from "@asterism/core";
 import { t } from "../i18n";
 import { useDialogFocus } from "../hooks/useDialogFocus";
+import { usePhoneLayout, useTouchUi } from "../hooks/useTouchUi";
 import { ghostDialogExit } from "./CommandPalette";
 import {
   getPendingSafetyConfirm,
@@ -23,6 +24,9 @@ export function SafetyConfirmDialog({ locale }: { locale: SupportedLocale }) {
     getPendingSafetyConfirm,
   );
   const open = Boolean(pending);
+  // A thumb brushes the scrim without meaning to: there, only a button (or "back") answers.
+  const touchUi = useTouchUi();
+  const strict = usePhoneLayout() || touchUi;
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const answer = (confirmed: boolean) => {
     ghostDialogExit(backdropRef.current, panelRef.current);
@@ -36,7 +40,7 @@ export function SafetyConfirmDialog({ locale }: { locale: SupportedLocale }) {
   const danger = spec.tone === "danger";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={cancel}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={strict ? undefined : cancel}>
       {/* A sibling of the panel, so the two can leave with different motion. */}
       <div ref={backdropRef} aria-hidden="true" className="drawer-backdrop absolute inset-0" />
       <div
@@ -45,6 +49,7 @@ export function SafetyConfirmDialog({ locale }: { locale: SupportedLocale }) {
         aria-modal="true"
         aria-label={spec.title}
         data-testid="safety-confirm-dialog"
+        data-mobile="center"
         tabIndex={-1}
         className="dialog-surface relative flex max-h-[calc(100dvh-32px)] w-full max-w-[440px] flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
@@ -98,7 +103,7 @@ export function SafetyConfirmDialog({ locale }: { locale: SupportedLocale }) {
           )}
         </div>
         <div
-          className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-5 py-3"
+          className="thumb-dock flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-5 py-3"
           style={{ borderColor: "var(--divider)" }}
         >
           <button

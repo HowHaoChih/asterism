@@ -310,6 +310,7 @@ export function ContributionRadarModal(props: ContributionRadarModalProps) {
         lang={copy.locale}
         data-testid="contribution-radar-dialog"
         tabIndex={-1}
+        data-mobile="page"
         className="dialog-surface relative flex max-h-full w-full max-w-[820px] flex-col overflow-hidden sm:h-[760px]"
       >
         <div className="flex h-12 shrink-0 items-center gap-3 border-0 border-b border-solid border-[var(--divider)] pl-4 pr-3 sm:pl-6">

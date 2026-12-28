@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * The app shell: rail, top bar, tab bar, skip link and loading state. Measured on the rendered
+ * The app shell: rail, tab bar, skip link and loading state. Measured on the rendered
  * page, fully offline, on the demo snapshot.
  */
 const LOCAL_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
@@ -70,7 +70,6 @@ for (const colorScheme of ["light", "dark"] as const) {
     test("the rail marks the current view and moves nothing", async ({ page }) => {
       await openApp(page);
       await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
-      await expect(page.getByTestId("shell-topbar")).toBeHidden();
       await expect(page.getByTestId("shell-tabbar")).toBeHidden();
       const measure = () => Promise.all(VIEWS.map((view) => boxOf(page, `nav-${view}`)));
       const before = await measure();
@@ -163,7 +162,7 @@ for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
       for (const width of [390, 320]) {
         await page.setViewportSize({ width, height: 844 });
         const boxes = await measure();
-        expect(boxes).toHaveLength(8);
+        expect(boxes).toHaveLength(5);
         for (const box of boxes) {
           expect(box.size, `${width}px`).toBeGreaterThanOrEqual(TARGET);
           expect(box.left).toBeGreaterThanOrEqual(0);
@@ -276,7 +275,7 @@ for (const [width, isMobile] of [
             column: [document.querySelector(".workspace-scroll")!.clientWidth],
             rail: rects(".shell-rail"),
             search: rects(".shell-rail .search-well").map(([x, y, , height]) => [x, y, height]),
-            bars: rects(".shell-topbar, .shell-tabbar, .shell-tab"),
+            bars: rects(".shell-tabbar, .shell-tab"),
           };
         };
         const store = window as unknown as { shell: Record<string, unknown> };
@@ -313,3 +312,65 @@ test("the browser's own bar takes the colour of the chosen theme", async ({ page
   expect(dark).not.toBe(light);
   expect(await colors()).toEqual([dark, dark]);
 });
+
+/** What a screen reader announces: the bar, its five places in order, and the title each view opens with. */
+const PHONE_TABS = {
+  "zh-TW": {
+    bar: "主導覽",
+    names: ["探索", "我的清單", "搜尋", "人物", "設定"],
+    titles: ["探索訊號", "我的清單", "人物與品味", "設定"],
+  },
+  "zh-CN": {
+    bar: "主导航",
+    names: ["探索", "我的清单", "搜索", "人物", "设置"],
+    titles: ["探索信号", "我的清单", "人物与品味", "设置"],
+  },
+  en: {
+    bar: "Primary navigation",
+    names: ["Explore", "Library", "Search", "People", "Settings"],
+    titles: ["Explore Signals", "Library", "People & Taste", "Settings"],
+  },
+  ja: {
+    bar: "メインナビゲーション",
+    names: ["探索", "マイリスト", "検索", "注目人物", "設定"],
+    titles: ["シグナル探索", "マイリスト", "注目人物と嗜好", "設定"],
+  },
+  ko: {
+    bar: "기본 탐색",
+    names: ["탐색", "내 목록", "검색", "인물", "설정"],
+    titles: ["시그널 탐색", "내 목록", "인물과 취향", "설정"],
+  },
+};
+
+for (const [locale, { bar, names, titles }] of Object.entries(PHONE_TABS)) {
+  test.describe(`390px ${locale}`, () => {
+    test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale });
+
+    test("the five places have names in this language and a tap opens each", async ({ page }) => {
+      await openApp(page);
+      const tabs = page.getByRole("navigation", { name: bar, exact: true }).getByRole("button");
+      await expect(tabs).toHaveCount(5);
+      for (const [index, name] of names.entries()) await expect(tabs.nth(index)).toHaveAccessibleName(name);
+      // No label is cut off.
+      const cut = await page
+        .locator(".shell-tab-label")
+        .evaluateAll((labels) => labels.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
+      expect(cut).toEqual([]);
+
+      const views = [names[1]!, names[3]!, names[4]!, names[0]!];
+      const headings = [titles[1]!, titles[2]!, titles[3]!, titles[0]!];
+      for (const [index, name] of views.entries()) {
+        const tab = tabs.and(page.getByRole("button", { name, exact: true }));
+        await tab.tap();
+        await expect(tab).toHaveAttribute("aria-current", "page");
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText(headings[index]!);
+      }
+      const search = tabs.nth(2);
+      await search.tap();
+      await expect(page.getByTestId("command-palette").getByRole("combobox")).toBeFocused();
+      await page.goBack();
+      await expect(page.getByTestId("command-palette")).toHaveCount(0);
+      await expect(tabs.first()).toHaveAttribute("aria-current", "page");
+    });
+  });
+}

@@ -164,6 +164,7 @@ function SinceLastVisitPanel({
         data-testid="since-last-visit-modal"
         data-status={status}
         tabIndex={-1}
+        data-mobile="page"
         // One height while sections open and close, so that they stay under the pointer.
         className={`dialog-surface relative flex max-h-full w-full max-w-[640px] flex-col overflow-hidden ${
           calm ? "" : "h-[720px]"

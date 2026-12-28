@@ -50,7 +50,8 @@ export function Popover({
   const rootRef = useRef<HTMLSpanElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  const [dock, setDock] = useState<string | null>(null);
+  /** On a phone the panel is a sheet above the tab bar; popover.css places it. */
+  const [docked, setDocked] = useState(false);
   const panelId = useId();
 
   const close = () => {
@@ -61,8 +62,8 @@ export function Popover({
 
   // A portaled panel no longer follows the trigger in the DOM's tab order.
   useLayoutEffect(() => {
-    if (open && dock !== null) panelRef.current?.focus({ preventScroll: true });
-  }, [open, dock]);
+    if (open && docked) panelRef.current?.focus({ preventScroll: true });
+  }, [open, docked]);
 
   useEffect(() => {
     if (!open) return;
@@ -88,11 +89,7 @@ export function Popover({
       close();
       return;
     }
-    setDock(
-      window.matchMedia(PHONE).matches && rootRef.current
-        ? getComputedStyle(rootRef.current).getPropertyValue("--shell-bottom").trim() || "var(--safe-bottom)"
-        : null,
-    );
+    setDocked(window.matchMedia(PHONE).matches);
     const trigger = buttonRef.current?.getBoundingClientRect();
     if (trigger) {
       // Left-aligned with the trigger, else right-aligned, but never past the left screen edge.
@@ -117,15 +114,15 @@ export function Popover({
       ref={panelRef}
       id={panelId}
       role="group"
-      tabIndex={dock !== null ? -1 : undefined}
+      tabIndex={docked ? -1 : undefined}
       data-popover
       aria-label={label}
-      data-side={dock === null ? side : undefined}
-      className={`library-popover ${dock === null ? "absolute z-30" : "library-popover-sheet"} rounded-[var(--radius-md)] bg-[var(--surface-elevated)] p-1.5 text-left shadow-[var(--shadow-dialog)]`}
+      data-side={docked ? undefined : side}
+      className={`library-popover ${docked ? "library-popover-sheet" : "absolute z-30"} rounded-[var(--radius-md)] bg-[var(--surface-elevated)] p-1.5 text-left shadow-[var(--shadow-dialog)]`}
       style={
-        dock === null
-          ? { width, maxWidth: `calc(100vw - ${2 * SCREEN_MARGIN}px)`, maxHeight, ...position }
-          : ({ "--popover-dock": dock } as CSSProperties)
+        docked
+          ? undefined
+          : { width, maxWidth: `calc(100vw - ${2 * SCREEN_MARGIN}px)`, maxHeight, ...position }
       }
     >
       {children(close)}
@@ -161,7 +158,7 @@ export function Popover({
       >
         {trigger}
       </button>
-      {panel && (dock === null ? panel : createPortal(panel, document.body))}
+      {panel && (docked ? createPortal(panel, document.body) : panel)}
     </span>
   );
 }
