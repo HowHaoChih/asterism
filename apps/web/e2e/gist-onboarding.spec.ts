@@ -364,6 +364,10 @@ test.describe("phone", () => {
   });
 
   const writes = (github: NativeGithub) => github.calls.filter((call) => !call.startsWith("GET "));
+  const attempts = (page: Page) => page.evaluate(() => Object.fromEntries(
+    Object.entries({ ...localStorage }).filter(([key]) => key.startsWith("asterism:gist-create-pending"))
+      .map(([key, value]) => [key.split(":")[2] ?? "", String(value).split(":")[0]]),
+  ));
   const reopen = async (page: Page) => {
     await page.reload();
     await page.getByTestId("nav-settings-mobile").tap();
@@ -395,7 +399,7 @@ test.describe("phone", () => {
     await sync(page, "create").dblclick();
     await expect(sync(page, "done")).toBeVisible();
     expect(writes(github)).toEqual(["POST /gists", "POST /gists"]);
-    expect(await page.evaluate(() => localStorage.getItem("asterism:gist-create-pending"))).toBeNull();
+    expect(await attempts(page)).toEqual({});
   });
 
   test("a reload during the creation leads to the gist it made", async ({ page }) => {
@@ -430,23 +434,45 @@ test.describe("phone", () => {
     expect(writes(github)).toEqual(["POST /gists"]);
   });
 
-  test("another account cannot repeat the creation of the first", async ({ page }) => {
+  test("two accounts each keep and settle their own unclear creation", async ({ page }) => {
     const github = account();
-    github.accounts.gho_other = "other";
+    github.accounts = { gho_reader: "reader", gho_other: "other" };
+    const switchTo = async (token: string) => {
+      await page.evaluate((next) => sessionStorage.setItem("test:github-token", next), token);
+      await reopen(page);
+    };
     await openSettings(page, github, { token: "gho_reader" });
     await openSync(page);
     await view(page, "none");
     github.loseCreateAnswer = true;
     await sync(page, "create").tap();
     await view(page, "unsure");
-    await page.evaluate(() => sessionStorage.setItem("test:github-token", "gho_other"));
-    await reopen(page);
-    await view(page, "unsure");
-    await expect(sync(page, "state")).toContainText("請用當時的帳號登入");
+    github.gists = [];
+
+    // The second account is offered a creation of its own, and learns nothing about the first.
+    await switchTo("gho_other");
+    await view(page, "none");
+    await expect(sync(page, "unsure")).toHaveCount(0);
     await expect(sync(page, "dialog")).not.toContainText(/reader|c{32}/);
+    await expectLayout(page, "second account");
+    expect(writes(github)).toHaveLength(1);
+    await sync(page, "create").tap();
+    await view(page, "unsure");
+    expect(writes(github)).toHaveLength(2);
+    expect(await attempts(page)).toEqual({ 1: "unknown", 2: "unknown" });
+    github.gists = [];
+    github.loseCreateAnswer = false;
+
+    // Back to the first one: it needs its own search and its own yes.
+    await switchTo("gho_reader");
+    await expect(sync(page, "unsure")).toBeVisible();
     await expect(sync(page, "create")).toHaveCount(0);
-    await expect(sync(page, "create-anyway")).toHaveCount(0);
-    expect(writes(github)).toEqual(["POST /gists"]);
+    await sync(page, "create-anyway").tap();
+    await sync(page, "create").dblclick();
+    await expect(sync(page, "done")).toBeVisible();
+    expect(writes(github)).toHaveLength(3);
+    expect(await attempts(page)).toEqual({ 2: "unknown" });
+    expect(github.gists.map(({ owner }) => owner)).toEqual(["reader"]);
   });
 
   test("a classic token without the gist scope is not an empty account", async ({ page }) => {
@@ -550,6 +576,62 @@ test.describe("phone", () => {
 });
 
 for (const { name, viewport } of DEVICES.filter(({ touch }) => touch)) {
+  test.describe(`${name} account check`, () => {
+    test.use({ viewport, hasTouch: true, isMobile: true });
+    test("a 401 of the account check alone asks for the sign-in, not for a creation", async ({ page }, testInfo) => {
+      const github = account();
+      github.accounts.gho_renewed = "reader";
+      github.nextToken = "gho_renewed";
+      const posts = () => github.calls.filter((call) => call === "POST /gists").length;
+      const marker = () => page.evaluate(() => localStorage.getItem("asterism:gist-create-pending:1"));
+      await openSettings(page, github, { token: "gho_reader" });
+      await openSync(page);
+      await view(page, "none");
+      github.loseCreateAnswer = true;
+      await sync(page, "create").tap();
+      await view(page, "unsure");
+      github.gists = [];
+      github.loseCreateAnswer = false;
+      const kept = await marker();
+      expect(kept).toMatch(/^unknown:/);
+
+      github.refuseAccount = () => ({ status: 429, headers: {}, text: "{}" });
+      await sync(page, "retry").tap();
+      await view(page, "failed");
+      await expect(sync(page, "state")).toContainText("請求上限");
+      await expect(sync(page, "create")).toHaveCount(0);
+      github.refuseAccount = () => "offline";
+      await sync(page, "retry").tap();
+      await expect(sync(page, "state")).toContainText("無法連線到 GitHub");
+
+      github.refuseAccount = () => ({ status: 401, headers: {}, text: "{}" });
+      await sync(page, "retry").tap();
+      await expect(sync(page, "state")).toContainText("GitHub 登入已失效（401）");
+      for (const gone of ["create", "create-anyway", "retry", "content"]) await expect(sync(page, gone)).toHaveCount(0);
+      await expect(sync(page, "fix-token")).toBeInViewport();
+      await expectLayout(page, "account check 401");
+      await page.screenshot({ path: testInfo.outputPath("account-401.png") });
+      expect([posts(), await marker()]).toEqual([1, kept]);
+
+      github.refuseAccount = null;
+      await sync(page, "fix-token").tap();
+      await expect(sync(page, "unsure")).toBeVisible();
+      expect([posts(), await marker()]).toEqual([1, kept]);
+
+      // Another window repeats it first: the yes given here was for the earlier attempt.
+      await sync(page, "create-anyway").tap();
+      await page.evaluate(() => localStorage.setItem("asterism:gist-create-pending:1", "unknown:0b:1"));
+      await sync(page, "create").tap();
+      await expect(sync(page, "create-anyway")).toBeEnabled();
+      await expect(sync(page, "create-anyway")).not.toBeChecked();
+      await expect(sync(page, "create")).toHaveCount(0);
+      expect([posts(), await marker()]).toEqual([1, "unknown:0b:1"]);
+      await sync(page, "create-anyway").tap();
+      await sync(page, "create").dblclick();
+      await expect(sync(page, "done")).toBeVisible();
+      expect([posts(), await marker()]).toEqual([2, null]);
+    });
+  });
   for (const step of ["preview", "creation"] as const) {
     test.describe(`${name} ${step}`, () => {
       test.use({ viewport, hasTouch: true, isMobile: true });

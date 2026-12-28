@@ -89,8 +89,10 @@ export interface GistSyncDialogProps {
   /** Lists the sync gists of the account. Changes nothing. */
   onFind: () => Promise<GistSearchResult>;
   onPreview: (gistId?: string) => Promise<GistStudioPreview | GistStudioFailure>;
-  /** `acceptDuplicate`: the reader confirmed a second try after one without a clear answer. */
-  onCreate: (acceptDuplicate: boolean) => Promise<GistStudioDone | GistStudioFailure>;
+  /** The attempt without a clear answer that may be repeated now. */
+  creationAttempt?: () => string | null;
+  /** `acceptedAttempt`: the one the reader agreed to repeat. */
+  onCreate: (acceptedAttempt?: string) => Promise<GistStudioDone | GistStudioFailure>;
   onSync: (request: GistSyncRequest) => Promise<GistStudioDone | GistStudioFailure | GistStudioOutdated>;
   onUnlink: () => Promise<{ ok: true } | GistStudioFailure>;
   onOpenGithubSettings: () => void;
@@ -107,6 +109,7 @@ const COUNTS = {
   conflict: "conflicts",
 } as const satisfies Record<GistSyncChange, keyof GistSyncComparison["totals"]>;
 const MAX_ROWS = 100;
+const SIGN_IN_NEEDED: GistStudioFailure = { ok: false, code: "gist_sync.unauthorized" };
 
 const BODY =
   "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-4 pt-3 sm:px-6 sm:pt-1";
@@ -129,6 +132,7 @@ export function GistSyncDialog({
   verifyWrite,
   content,
   creationStatus = () => "clear",
+  creationAttempt = () => null,
   onFind,
   onPreview,
   onCreate,
@@ -150,7 +154,10 @@ export function GistSyncDialog({
   const [appeared, setAppeared] = useState(false);
   /** The search the compared gist was picked from. */
   const [found, setFound] = useState<GistDiscoveryResult>();
-  const [createAnyway, setCreateAnyway] = useState(false);
+  /** The attempt the reader agreed to repeat. A newer one needs another yes. */
+  const [accepted, setAccepted] = useState<string | null>(null);
+  /** Whether a gist might be created when the reader asked for it. */
+  const [asked, setAsked] = useState<{ status: GistCreateStatus; attempt: string | null }>({ status: "clear", attempt: null });
   const [lastFailure, setFailure] = useState<{ result: GistStudioFailure; session?: AbortSignal } | null>(null);
   const failure = lastFailure?.session === session ? (lastFailure?.result ?? null) : null;
   const [preview, setPreview] = useState<GistStudioPreview | null>(null);
@@ -246,7 +253,7 @@ export function GistSyncDialog({
       const result = await find();
       if (!result) return;
       setSearch(result);
-      setCreateAnyway(false);
+      setAccepted(null);
       const wanted = linked ?? picked;
       if (!result.ok || !result.gists.some((gist) => gist.id === wanted)) return;
       await (linked ? compare() : compare(wanted, result));
@@ -262,7 +269,9 @@ export function GistSyncDialog({
   }, [begin, hasAuth, initialGistId, linkedId]);
 
   const search = currentSearch(lastSearch);
-  const creation = creationStatus();
+  // While a creation runs its outcome is open anyway; that is no news yet.
+  const { status: creation, attempt } = busy === "create" ? asked : { status: creationStatus(), attempt: creationAttempt() };
+  const createAnyway = attempt !== null && accepted === attempt;
   const unsure = creation !== "clear";
   const gists = search?.ok ? search.gists : [];
   const chosenGist = gists.find((gist) => gist.id === selected) ?? gists[0];
@@ -302,18 +311,20 @@ export function GistSyncDialog({
   }, [panelRef, step, view]);
 
   const create = async () => {
+    setAsked({ status: creation, attempt });
     // Another device may have created one since, or an earlier try whose answer got lost.
     const result = await find("create");
     if (!result) return;
     const status = creationStatus();
     setSearch(result);
-    const mayCreate = status === "clear" || (status === "retry" && createAnyway);
+    const mayCreate = status === "clear" || (status === "retry" && accepted !== null && creationAttempt() === accepted);
     if (!result.ok || result.gists.length > 0 || !mayCreate) {
       setAppeared(result.ok && result.gists.length > 0);
       return;
     }
-    setCreateAnyway(false);
-    await perform("create", () => onCreate(status === "retry"), (created: GistStudioDone) => setDone(created));
+    await perform("create", () => onCreate(status === "retry" ? accepted! : undefined), (created: GistStudioDone) => setDone(created));
+    // A yes is good for one try.
+    setAccepted(null);
   };
   const sync = (request: GistSyncRequest) =>
     void perform("sync", () => onSync(request), (result: GistStudioDone) => setDone(result));
@@ -613,7 +624,7 @@ export function GistSyncDialog({
         one: [s.foundOne, s.previewHint],
         many: [s.foundMany, s.chooseHint + space + s.previewHint],
         none: [s.noneTitle, s.noneHint],
-        unsure: [s.unsureTitle, creation === "locked" ? s.unsureLocked : s.unsureHint],
+        unsure: [s.unsureTitle, creation === "locked" ? s.unsureLocked : creation === "unnamed" ? s.unsureUnnamed : s.unsureHint],
         foreign: [s.foreignTitle, s.foreignHint],
         failed: [linkedId ? s.compareFailed : s.searchFailed, blocker ? errorText(blocker.code) : undefined],
       };
@@ -672,7 +683,7 @@ export function GistSyncDialog({
                   checked={createAnyway}
                   disabled={busy !== null}
                   aria-describedby={`${id}-unsure`}
-                  onChange={(event) => setCreateAnyway(event.target.checked)}
+                  onChange={(event) => setAccepted(event.target.checked ? attempt : null)}
                   className={`m-0 mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[var(--accent)] ${FOCUS_RING}`}
                 />
                 {s.createAnyway}
@@ -705,7 +716,7 @@ export function GistSyncDialog({
           ? main("open-github", device ? s.signInAction : t.openGithub, device ? onSignIn : onOpenGithubSettings)
           : view === "searching" || view === "comparing"
             ? null
-            : (access(blocker ?? failure) ??
+            : (access(view === "unsure" && creation === "unnamed" ? SIGN_IN_NEEDED : (blocker ?? failure)) ??
               (view === "failed"
                 ? main("retry", s.retry, () => void begin(linkedId, initialGistId))
                 : view === "foreign"

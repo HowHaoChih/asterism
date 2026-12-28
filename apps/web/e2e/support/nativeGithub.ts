@@ -60,6 +60,8 @@ export class NativeGithub {
   codePending = false;
   /** Answers instead of the gist API; "offline" fails like a missing connection. */
   refuse: ((request: NativeRequest) => NativeResponse | "offline" | null) | null = null;
+  /** Answers instead of the account check only. */
+  refuseAccount: (() => NativeResponse | "offline" | null) | null = null;
   /** Creates the gist but loses the answer. */
   loseCreateAnswer = false;
   /** Holds every gist answer until it resolves. */
@@ -101,6 +103,8 @@ export class NativeGithub {
     const header = Object.entries(request.headers ?? {}).find(([name]) => name.toLowerCase() === "authorization");
     const login = this.accounts[(header?.[1] ?? "").replace(/^Bearer /, "")];
     if (url === "https://api.github.com/user") {
+      const refused = this.refuseAccount?.();
+      if (refused) return refused;
       // Every sign-in of an account has its number.
       const id = [...new Set(Object.values(this.accounts))].indexOf(login) + 1;
       return login ? answer(200, { login, id }) : answer(401, {});

@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { GistCreateStatus } from "../src/store/gistCreateRecovery";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
@@ -351,7 +351,7 @@ describe("the dialog", () => {
         if (status === "search") status = "retry";
         return found();
       });
-      open({ onCreate, onFind, creationStatus: () => status });
+      open({ onCreate, onFind, creationStatus: () => status, creationAttempt: () => status === "retry" ? "first" : null });
       await settled("none");
       click("create");
       await settled("unsure");
@@ -381,7 +381,7 @@ describe("the dialog", () => {
       let status: GistCreateStatus = "retry";
       const onCreate = vi.fn<GistSyncDialogProps["onCreate"]>();
       const onFind = vi.fn<GistSyncDialogProps["onFind"]>(async () => found());
-      open({ onCreate, onFind, creationStatus: () => status });
+      open({ onCreate, onFind, creationStatus: () => status, creationAttempt: () => status === "retry" ? "first" : null });
       await screen.findByTestId("gist-sync-unsure");
       click("create-anyway");
       status = "locked";
@@ -391,10 +391,56 @@ describe("the dialog", () => {
       expect(onCreate).not.toHaveBeenCalled();
     });
 
+    it.each(["clear", "retry"] as const)("raises no doubt while a creation is still running (%s before)", async (before) => {
+      let status: GistCreateStatus = before;
+      let finish!: (result: GistStudioDone) => void;
+      const onCreate = vi.fn(() => {
+        status = "search";
+        return new Promise<GistStudioDone>((done) => (finish = done));
+      });
+      open({ onCreate, creationStatus: () => status, creationAttempt: () => status === "retry" ? "first" : null });
+      await settled("none");
+      if (before === "retry") click("create-anyway");
+      click("create");
+      await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(1));
+      expect(view()).toBe("none");
+      expect(none("unsure")).toBe(before === "clear");
+      expect([el("create").disabled, none("retry")]).toEqual([true, true]);
+      await act(async () => finish({ ...DONE, mode: "create" }));
+      expect(el("done")).toBeTruthy();
+    });
+
+    it("asks again when another window replaced the attempt after the yes", async () => {
+      let attempt = "first";
+      const onCreate = vi.fn<GistSyncDialogProps["onCreate"]>(async () => ({ ...DONE, mode: "create" }));
+      open({ onCreate, creationStatus: () => "retry", creationAttempt: () => attempt });
+      await screen.findByTestId("gist-sync-unsure");
+      click("create-anyway");
+      attempt = "second";
+      click("create");
+      await waitFor(() => expect(none("create")).toBe(true));
+      await waitFor(() => expect(el<HTMLInputElement>("create-anyway").disabled).toBe(false));
+      expect(el<HTMLInputElement>("create-anyway").checked).toBe(false);
+      expect(onCreate).not.toHaveBeenCalled();
+      click("create-anyway");
+      click("create");
+      await screen.findByTestId("gist-sync-done");
+      expect(onCreate).toHaveBeenCalledExactlyOnceWith("second");
+    });
+
+    it.each(SUPPORTED_LOCALES)("leads to a new sign-in when GitHub names no account (%s)", async (locale) => {
+      const owner = open({ locale, oauth: true, canSignIn: true, creationStatus: () => "unnamed" });
+      await settled("unsure");
+      expect(el("state").textContent).toContain(GIST_ONBOARDING_STRINGS[locale].unsureUnnamed);
+      expect([none("create"), none("create-anyway")]).toEqual([true, true]);
+      click("fix-token");
+      expect(owner.onSignIn).toHaveBeenCalledTimes(1);
+    });
+
     it("asks before it repeats a creation another window left without an answer", async () => {
       let status: GistCreateStatus = "clear";
       const onCreate = vi.fn<GistSyncDialogProps["onCreate"]>(async () => ({ ...DONE, mode: "create" }));
-      open({ onCreate, creationStatus: () => status });
+      open({ onCreate, creationStatus: () => status, creationAttempt: () => status === "retry" ? "first" : null });
       await settled("none");
       status = "retry";
       click("create");
@@ -403,7 +449,7 @@ describe("the dialog", () => {
       click("create-anyway");
       click("create");
       await screen.findByTestId("gist-sync-done");
-      expect(onCreate).toHaveBeenCalledExactlyOnceWith(true);
+      expect(onCreate).toHaveBeenCalledExactlyOnceWith("first");
     });
 
     it.each(["preview", "creation"])("offers a new sign-in when the %s is refused, but not to the next account", async (step) => {

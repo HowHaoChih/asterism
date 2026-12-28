@@ -155,9 +155,10 @@ export async function discoverSyncGists(
   const isCurrent = () => writeAuthorization.isCurrent() && current.getState().config.gistSync === original;
   if (options.onlyUnlinked && original?.gistId) return { gists: [], isCurrent, select: () => false };
 
-  const completeEmptySearch = await beginGistRecoverySearch({ http: current.http, token: current.token, signal }, isCurrent);
+  let completeEmptySearch: () => void;
   let gists: DiscoveredPrivateSyncGist[];
   try {
+    completeEmptySearch = await beginGistRecoverySearch({ http: current.http, token: current.token, signal }, isCurrent);
     gists = await discoverPrivateSyncGists({ token: current.token, http: current.http, signal });
   } catch (error) {
     if (!writeAuthorization.isCurrent()) throw { code: "gist_sync.superseded" };

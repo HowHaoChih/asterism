@@ -23,6 +23,7 @@ export interface GistOnboardingStrings {
   unsureTitle: string;
   unsureHint: string;
   unsureLocked: string;
+  unsureUnnamed: string;
   searchAgain: string;
   unsureNone: string;
   checkGithub: string;
@@ -61,7 +62,8 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
     appeared: "剛剛找到既有的同步 Gist，因此沒有另外建立。",
     unsureTitle: "還不確定 Gist 是否已建立",
     unsureHint: "GitHub 沒有回覆明確的建立結果。請等約一分鐘再重新尋找，確認後再決定。",
-    unsureLocked: "上次建立沒有明確結果，也無法確認是用目前的帳號建立的。為了避免重複，這裡不會再建立。請用當時的帳號登入後重新尋找，或在另一台裝置建立後再回來尋找。",
+    unsureLocked: "先前有一次建立沒有明確結果，也無法得知是用哪個帳號建立的。為了避免重複，這台裝置不會再建立。請先重新尋找；如果 GitHub 上沒有，請在另一台裝置建立，再回來尋找。",
+    unsureUnnamed: "上次建立沒有明確結果，而 GitHub 沒有說明目前是哪個帳號，因此無法確認能否再建立。請重新登入，或改用能讀取帳號資料的 Token。",
     searchAgain: "重新尋找",
     unsureNone: "剛才重新尋找仍沒有找到，但上次的 Gist 可能稍後才會出現。再建立一次可能會有兩份。",
     checkGithub: "到 GitHub 查看我的 Gist",
@@ -106,7 +108,8 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
     appeared: "刚刚找到已有的同步 Gist，因此没有另外创建。",
     unsureTitle: "还不确定 Gist 是否已创建",
     unsureHint: "GitHub 没有返回明确的创建结果。请等约一分钟再重新查找，确认后再决定。",
-    unsureLocked: "上次创建没有明确结果，也无法确认是用当前账号创建的。为了避免重复，这里不会再创建。请用当时的账号登录后重新查找，或在另一台设备创建后再回来查找。",
+    unsureLocked: "之前有一次创建没有明确结果，也无法得知是用哪个账号创建的。为了避免重复，这台设备不会再创建。请先重新查找；如果 GitHub 上没有，请在另一台设备创建，再回来查找。",
+    unsureUnnamed: "上次创建没有明确结果，而 GitHub 没有说明当前是哪个账号，因此无法确认能否再创建。请重新登录，或改用能读取账号信息的 Token。",
     searchAgain: "重新查找",
     unsureNone: "刚才重新查找仍没有找到，但上次的 Gist 可能稍后才会出现。再创建一次可能会有两份。",
     checkGithub: "到 GitHub 查看我的 Gist",
@@ -152,7 +155,8 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
     appeared: "A sync Gist was found just now, so no second one was created.",
     unsureTitle: "The Gist may or may not exist",
     unsureHint: "GitHub did not give a clear answer to the creation. Wait about a minute, search again, then decide.",
-    unsureLocked: "The last creation got no clear answer, and it may not have come from this account. To avoid a second Gist, none is created here. Sign in with the account used then and search again, or create it on another device and search here afterwards.",
+    unsureLocked: "An earlier creation got no clear answer, and it is not known which account it came from. To avoid a second Gist, this device does not create one. Search again first. If GitHub has none, create it on another device and search here afterwards.",
+    unsureUnnamed: "The last creation got no clear answer, and GitHub does not say which account this is, so it is not clear whether another one is safe. Sign in again, or use a token that can read the account.",
     searchAgain: "Search again",
     unsureNone: "The search found nothing just now, but the Gist of the last try may appear later. Creating again could leave you with two.",
     checkGithub: "See my Gists on GitHub",
@@ -200,7 +204,8 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
     appeared: "既存の同期用 Gist が見つかったため、新しく作成しませんでした。",
     unsureTitle: "Gist が作成されたか確認できません",
     unsureHint: "GitHub から作成結果の明確な応答がありませんでした。1 分ほど待って探し直してから決めてください。",
-    unsureLocked: "前回の作成結果が確認できず、現在のアカウントで作成したかどうかも分かりません。重複を避けるため、ここでは作成しません。作成時のアカウントでログインして探し直すか、別の端末で作成してからここで探してください。",
+    unsureLocked: "以前の作成結果が確認できず、どのアカウントで作成したかも分かりません。重複を避けるため、この端末では作成しません。先に探し直してください。GitHub にない場合は、別の端末で作成してからここで探してください。",
+    unsureUnnamed: "前回の作成結果が確認できず、現在のアカウントも GitHub から確認できないため、再作成してよいか判断できません。ログインし直すか、アカウント情報を読み取れるトークンを使ってください。",
     searchAgain: "もう一度探す",
     unsureNone: "探し直しても見つかりませんでしたが、前回の Gist が後から現れることがあります。もう一度作成すると 2 つになる可能性があります。",
     checkGithub: "GitHub で自分の Gist を確認",
@@ -248,7 +253,8 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
     appeared: "방금 기존 동기화용 Gist를 찾아 새로 만들지 않았습니다.",
     unsureTitle: "Gist가 만들어졌는지 확실하지 않습니다",
     unsureHint: "GitHub에서 만들기 결과를 명확히 알려 주지 않았습니다. 1분쯤 기다렸다가 다시 찾은 뒤 결정하세요.",
-    unsureLocked: "지난번 만들기 결과를 확인하지 못했고, 현재 계정으로 만든 것인지도 알 수 없습니다. 중복을 막기 위해 여기서는 만들지 않습니다. 당시 계정으로 로그인해 다시 찾거나, 다른 기기에서 만든 뒤 여기서 찾으세요.",
+    unsureLocked: "이전 만들기 결과를 확인하지 못했고, 어느 계정으로 만든 것인지도 알 수 없습니다. 중복을 막기 위해 이 기기에서는 만들지 않습니다. 먼저 다시 찾아보세요. GitHub에 없으면 다른 기기에서 만든 뒤 여기서 찾으세요.",
+    unsureUnnamed: "지난번 만들기 결과를 확인하지 못했고, GitHub에서 현재 계정도 확인할 수 없어 다시 만들어도 되는지 알 수 없습니다. 다시 로그인하거나 계정 정보를 읽을 수 있는 토큰을 사용하세요.",
     searchAgain: "다시 찾기",
     unsureNone: "다시 찾아도 없었지만 지난번 Gist가 나중에 나타날 수 있습니다. 다시 만들면 두 개가 될 수 있습니다.",
     checkGithub: "GitHub에서 내 Gist 보기",

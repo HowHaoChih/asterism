@@ -704,10 +704,10 @@ function settle(
 
 /**
  * Creates a private gist with the data of this device and links it. After a creation without a clear
- * answer this needs a new search and `acceptDuplicate`, the reader's yes to a possible second one.
+ * answer this needs a new search and `acceptedAttempt`, the one the reader agreed to repeat.
  */
 export function createGist(
-  preferences?: GistPreferenceAccess, acceptDuplicate = false,
+  preferences?: GistPreferenceAccess, acceptedAttempt?: string,
 ): Promise<GistStudioDone | GistStudioFailure> {
   return run<GistStudioDone>("push", async (access, isStale) => {
     if (linkedId(access)) return fail("gist_sync.superseded");
@@ -717,7 +717,7 @@ export function createGist(
     const linkGeneration = access.getLinkGeneration?.();
     const current = () => !isStale() && !linkedId(access) && access.getLinkGeneration?.() === linkGeneration;
     const authorization = captureGistWriteAuthorization(access, current);
-    const pushed = await createPrivateGist(access.http, upload, access.token, access.credentialSignal, current, acceptDuplicate);
+    const pushed = await createPrivateGist(access.http, upload, access.token, access.credentialSignal, current, acceptedAttempt);
     if (authorization.revokeIfRefused(pushed.error)) return fail(pushed.error?.code ?? GIST_SYNC_ERROR_CODES.invalidPayload);
     if (!current()) return fail("gist_sync.superseded");
     if (!pushed.ok || !pushed.gistId) {

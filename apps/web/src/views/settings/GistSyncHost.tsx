@@ -12,7 +12,7 @@ import {
   unlinkGist,
   type GistPreferenceAccess,
 } from "../../store/gistStudio";
-import { getGistCreateStatus } from "../../store/gistCreateRecovery";
+import { getGistCreateAttempt, getGistCreateStatus } from "../../store/gistCreateRecovery";
 import { getGistDiscoveryRevision, getGistStudioAccess, subscribeGistStudio } from "../../store/gistStudioAccess";
 import { hasVerifiedGistWrite } from "../../store/gistAutoStatus";
 import { readGistSyncJournal, subscribeGistSyncJournal } from "../../store/gistSyncJournal";
@@ -80,7 +80,8 @@ export function GistSyncHost(props: GistSyncHostProps) {
       onFind={searchSyncGists}
       onPreview={onPreview}
       creationStatus={() => getGistCreateStatus(getGistStudioAccess()?.credentialSignal)}
-      onCreate={(acceptDuplicate) => createGist(preferences, acceptDuplicate)}
+      creationAttempt={() => getGistCreateAttempt(getGistStudioAccess()?.credentialSignal)}
+      onCreate={(acceptedAttempt) => createGist(preferences, acceptedAttempt)}
       onSync={(request) => syncGist(request, preferences)}
       onUnlink={unlinkGist}
       onOpenGithubSettings={onOpenGithubSettings}
