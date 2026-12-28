@@ -535,7 +535,7 @@ fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             }
         });
     #[cfg(target_os = "macos")]
-    let builder = builder.icon(tray_template::icon()).icon_as_template(true);
+    let builder = builder.icon_templated(tray_template::icon());
     #[cfg(not(target_os = "macos"))]
     let builder = match app.default_window_icon() {
         Some(icon) => builder.icon(icon.clone()),
