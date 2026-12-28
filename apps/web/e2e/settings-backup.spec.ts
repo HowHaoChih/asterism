@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { checkPhoneSettingsCopy, checkPhoneSettingsTargets } from "./settings-phone-checks";
 
 /**
  * Settings → Local snapshots in a real browser: the web notice, and the whole snapshot and restore
@@ -285,3 +286,25 @@ test("a settings fragment opens its field from another view", async ({ page }) =
   await expect(page.getByTestId("settings-language")).toBeFocused();
   await expect(page.locator(".settings-anchor:visible")).toHaveCount(1);
 });
+
+test.describe("phone settings touch targets", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+
+  test("every section exposes measurable, unobstructed touch targets", async ({ page }) => {
+    await page.goto("/");
+    await page.getByTestId("nav-settings-mobile").click();
+    await checkPhoneSettingsTargets(page);
+  });
+});
+
+for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
+  test.describe(`phone settings copy (${locale})`, () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "reduce", locale });
+
+    test("has visible, unclipped text and a stable keyboard outline", async ({ page }) => {
+      await page.goto("/");
+      await page.getByTestId("nav-settings-mobile").click();
+      await checkPhoneSettingsCopy(page);
+    });
+  });
+}

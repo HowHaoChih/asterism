@@ -1656,6 +1656,7 @@ function AppShell() {
                   onVerifyGitHub={app.verifyGitHub}
                   onTestLlm={app.testLlm}
                   onSync={() => void app.syncStars()}
+                  syncingGithubStars={app.syncProgress.phase === "running"}
                   recoveryBackups={app.recoveryBackups}
                   onExportRecoveryBackup={app.exportRecoveryBackup}
                   onDiscardRecoveryBackup={app.discardRecoveryBackup}

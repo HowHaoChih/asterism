@@ -78,6 +78,41 @@ const press = (key: string) => fireEvent.keyDown(finder(), { key });
 const frame = () => act(() => new Promise((done) => setTimeout(done, 40)));
 const sections = () => document.querySelector<HTMLElement>(".settings-sections")!;
 
+describe("the GitHub stars sync entry", () => {
+  it.each([false, true])("sits outside the phone PAT fold and reflects busy=%s", (syncingGithubStars) => {
+    const realMatchMedia = window.matchMedia.bind(window);
+    const media = vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+      const result = realMatchMedia(query);
+      if (query === "(max-width: 767px)") Object.defineProperty(result, "matches", { value: true });
+      return result;
+    });
+    try {
+      const onSync = vi.fn();
+      show({
+        githubToken: "",
+        githubDeviceLogin: {
+          native: false,
+          nativeFetch: vi.fn<typeof fetch>(),
+          connect: vi.fn(async () => "octocat"),
+          disconnect: vi.fn(async () => {}),
+        },
+        onSync,
+        syncingGithubStars,
+      });
+      fireEvent.click(screen.getByTestId("settings-mobile-github"));
+      const button = screen.getByTestId<HTMLButtonElement>("github-stars-sync-now");
+      expect(button.closest("#settings-github-form")).toBeNull();
+      expect(document.getElementById("settings-github-form")?.hasAttribute("hidden")).toBe(true);
+      expect(button.disabled).toBe(syncingGithubStars);
+      expect(button.getAttribute("aria-busy")).toBe(String(syncingGithubStars));
+      fireEvent.click(button);
+      expect(onSync).toHaveBeenCalledTimes(syncingGithubStars ? 0 : 1);
+    } finally {
+      media.mockRestore();
+    }
+  });
+});
+
 describe("finding a setting", () => {
   it("offers nothing before there is a word, and says so when nothing matches", () => {
     show();

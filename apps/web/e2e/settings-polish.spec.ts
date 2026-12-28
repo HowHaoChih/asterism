@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { checkPhoneSettingsCopy, checkPhoneSettingsTargets } from "./settings-phone-checks";
 
 /**
  * Settings polish, measured on the rendered page: one title per section, an index that stays in
@@ -346,21 +347,8 @@ test.describe("390px touch", () => {
 
   test("a finger finds 44px on every control of the page", async ({ page }) => {
     await openSettings(page);
-    const root = page.getByTestId("settings-mobile-root");
-    const rows = root.getByRole("button");
-    await expect(rows).toHaveCount(7);
-    for (let index = 0; index < 7; index += 1) {
-      const row = rows.nth(index);
-      expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(52);
-      await row.tap();
-      await expect(page.locator(".settings-anchor:visible")).toHaveCount(1);
-      const back = page.getByTestId("settings-mobile-back");
-      const box = (await back.boundingBox())!;
-      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
-      await expectNoSidewaysScroll(page, `section ${index + 1}`);
-      await back.tap();
-      await expect(row).toBeFocused();
-    }
+    await checkPhoneSettingsTargets(page);
+    await expectNoSidewaysScroll(page, "after visiting all seven sections");
   });
 });
 
@@ -376,13 +364,7 @@ for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
       await expect(finder).toHaveAccessibleName(FINDER_LABEL[locale]);
       await expectNoSidewaysScroll(page, "at rest");
 
-      // Headings and labels are never cut off at this width.
-      const clipped = await page.evaluate(() =>
-        [...document.querySelectorAll<HTMLElement>(".settings-sections :is(h2, h3, h4), .settings-sections [data-setting-label]")]
-          .filter((el) => el.getBoundingClientRect().width > 0 && el.scrollWidth > el.clientWidth + 1)
-          .map((el) => el.textContent?.trim().slice(0, 40)),
-      );
-      expect(clipped).toEqual([]);
+      await checkPhoneSettingsCopy(page);
 
       await finder.fill("GitHub");
       const listbox = page.getByRole("listbox");
@@ -402,13 +384,6 @@ for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
         .toBe(true);
       await expect(listbox).toHaveCount(0);
       await expectNoSidewaysScroll(page, "after finding a setting");
-
-      // Under reduced motion the index and the caret do not glide.
-      const motion = await page.evaluate(() => {
-        const settings = getComputedStyle(document.querySelector(".settings-view")!);
-        return settings.animationName;
-      });
-      expect(motion).toBe("none");
 
       await page.getByTestId("settings-mobile-back").click();
       await page.getByTestId("settings-mobile-data").click();

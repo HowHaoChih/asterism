@@ -67,6 +67,7 @@ export function SettingsView({
   onVerifyGitHub,
   onTestLlm,
   onSync,
+  syncingGithubStars,
   recoveryBackups,
   onExportRecoveryBackup,
   onDiscardRecoveryBackup,
@@ -247,6 +248,8 @@ export function SettingsView({
                 manualSetupLabel={phone ? phoneCopy.manual : undefined}
                 onVerifyGitHub={onVerifyGitHub}
                 onSync={onSync}
+                syncingGithubStars={syncingGithubStars}
+                syncStarsLabel={phone ? phoneCopy.syncStars : undefined}
                 onSyncStarLists={onSyncStarLists}
                 syncingStarLists={syncingStarLists}
                 pendingSyncCount={pendingSyncCount}

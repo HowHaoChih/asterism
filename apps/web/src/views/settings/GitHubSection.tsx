@@ -40,6 +40,8 @@ interface GitHubSectionProps {
     limit: number | null;
   }>;
   onSync: () => void;
+  syncingGithubStars?: boolean;
+  syncStarsLabel?: string;
   /** Runs the two-way sync with the native GitHub Star Lists. */
   onSyncStarLists?: () => Promise<GithubListsSyncResult>;
   /** True while the Star Lists sync is running. */
@@ -69,6 +71,8 @@ export function GitHubSection({
   manualSetupLabel,
   onVerifyGitHub,
   onSync,
+  syncingGithubStars,
+  syncStarsLabel,
   onSyncStarLists,
   syncingStarLists,
   pendingSyncCount,
@@ -605,12 +609,24 @@ export function GitHubSection({
           </div>
         </div>
 
-        <div {...SETTING} className="settings-actions min-h-[52px] px-4 py-2.5">
-          <button {...SETTING_LABEL} type="button" onClick={onSync} className="btn-primary">
-            {tr("settings.github.syncNow")}
-          </button>
-        </div>
       </SettingsFold>
+
+      <div {...SETTING} className="settings-actions min-h-[52px] px-4 py-2.5">
+        <button
+          type="button"
+          data-testid="github-stars-sync-now"
+          className="btn-primary"
+          disabled={syncingGithubStars}
+          aria-busy={syncingGithubStars}
+          onClick={onSync}
+        >
+          <span {...SETTING_LABEL}>{syncStarsLabel ?? tr("settings.github.syncNow")}</span>
+          {syncingGithubStars && (
+            <ArrowsClockwise size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />
+          )}
+        </button>
+        {syncingGithubStars && <span role="status">{tr("sidebar.syncingButton")}</span>}
+      </div>
 
       {/* The offline outbox stays outside the fold, so waiting or failed writes are never hidden. */}
       {(pendingSyncCount?.total ?? 0) > 0 && (
