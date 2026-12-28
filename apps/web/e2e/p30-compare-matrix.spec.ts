@@ -146,6 +146,21 @@ for (const viewport of viewports) {
       await expect(cards.locator(":scope > li")).toHaveCount(6);
       await expect(cards.locator(":scope > li").first().locator("dt")).toHaveCount(5);
       expect(await cards.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      // One column: every card starts at the same edge, below the one before it.
+      const boxes = await cards
+        .locator(":scope > li")
+        .evaluateAll((items) => items.map((item) => item.getBoundingClientRect()));
+      expect(new Set(boxes.map((box) => Math.round(box.x))).size).toBe(1);
+      for (let i = 1; i < boxes.length; i += 1) {
+        expect(boxes[i].y).toBeGreaterThanOrEqual(boxes[i - 1].y + boxes[i - 1].height - 1);
+      }
+      // Every card has its values, and the most starred one, listed first, is marked as such.
+      for (const value of await cards.locator("dd").allInnerTexts()) expect(value.trim()).not.toBe("");
+      const stars = cards.getByTestId("compare-stars");
+      await expect(stars).toHaveCount(6);
+      for (const value of await stars.locator("dd").allInnerTexts()) expect(value).toMatch(/\d/);
+      await expect(stars.first().locator(".badge-subtle")).toBeVisible();
+      await expect(stars.locator(".badge-subtle")).toHaveCount(1);
       return;
     }
     const dialog = await compareGroup(page, 6);

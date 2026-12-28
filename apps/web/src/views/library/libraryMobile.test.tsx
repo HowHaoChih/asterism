@@ -11,7 +11,10 @@ afterEach(cleanup);
 
 describe("addTags", () => {
   it("splits on every separator, drops repeats and stops at the limit", () => {
-    expect(addTags(["cli"], "#ai, cli，工具、web extra", 4)).toEqual(["cli", "ai", "工具", "web"]);
+    expect(addTags(["cli"], "#ai, cli，工具、web extra", 4)).toEqual({
+      tags: ["cli", "ai", "工具", "web"],
+      rest: ["extra"],
+    });
   });
 });
 
@@ -41,6 +44,33 @@ describe("TagTokenInput", () => {
     fireEvent.click(screen.getByRole("button", { name: copy.removeTag("ai") }));
     fireEvent.keyDown(field, { key: "Backspace" });
     expect(tokens()).toEqual(["#cli"]);
+  });
+});
+
+describe("TagTokenInput limits", () => {
+  function Harness() {
+    const [state, setState] = useState({ tags: ["cli"], draft: "" });
+    return (
+      <TagTokenInput
+        copy={copy}
+        tags={state.tags}
+        draft={state.draft}
+        limit={2}
+        onChange={(tags, draft) => setState({ tags, draft })}
+      />
+    );
+  }
+
+  it("leaves a word being composed alone, and keeps what no longer fits", () => {
+    render(<Harness />);
+    const field = screen.getByRole("textbox", { name: copy.addTag }) as HTMLInputElement;
+    fireEvent.input(field, { target: { value: "ni hao" }, isComposing: true });
+    expect(field.value).toBe("ni hao");
+    expect(screen.queryAllByRole("button")).toHaveLength(1);
+    fireEvent.change(field, { target: { value: "ai web " } });
+    expect(screen.queryAllByRole("button")).toHaveLength(2);
+    expect(field.value.trim()).toBe("web");
+    expect(screen.getByRole("status").textContent).toBe(copy.tagLimit(2));
   });
 });
 

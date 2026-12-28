@@ -56,6 +56,19 @@
     max-height: calc(100dvh - 200px - var(--shell-bottom, 0px)) !important;
   }
 
+  .library-bar {
+    margin-bottom: 2px;
+  }
+
+  /* The buttons keep their size; the name or the chips take what is left. */
+  .library-bar > .library-bar-heading {
+    flex: 1 1 0;
+  }
+
+  .library-bar > .library-bar-tools:not(:has(.library-bar-progress)) {
+    flex: 0 0 auto;
+  }
+
   /* While filters are on, their chips stand where the name of the list was. */
   .library-bar-heading[data-chips="true"] > h2 {
     position: absolute;
@@ -65,7 +78,7 @@
     clip-path: inset(50%);
   }
 
-  .library-bar-heading[data-chips="true"] > :is([data-testid="library-visible-count"], span, button) {
+  .library-bar-heading[data-chips="true"] > :is([data-testid="library-visible-count"], span, button:not([data-testid="library-clear-filters"])) {
     display: none;
   }
 

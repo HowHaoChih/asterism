@@ -84,7 +84,10 @@ function NoteEditor({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     // A word that was typed but not yet turned into a token counts too.
-    onSave(noteDraft.trim(), addTags(tagList, tagDraft, limit));
+    const added = addTags(tagList, tagDraft, limit);
+    // Too many: the form stays open and says so, instead of dropping some.
+    if (added.rest.length > 0) return;
+    onSave(noteDraft.trim(), added.tags);
     onClose();
   };
 
@@ -266,8 +269,11 @@ export function LibraryRepoCard({
       onClickCapture={
         selecting
           ? (event) => {
+              const target = event.target as Element;
+              // A sheet in a portal bubbles here through React, but is not part of the row.
+              if (!event.currentTarget.contains(target)) return;
               // The checkbox toggles by itself; anything else on the row toggles it too.
-              if ((event.target as Element).closest("input.library-checkbox, .library-row-extra")) return;
+              if (target.closest("input.library-checkbox, .library-row-extra")) return;
               event.preventDefault();
               event.stopPropagation();
               onActivate?.();

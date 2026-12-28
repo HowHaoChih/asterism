@@ -14,6 +14,7 @@ export interface LibraryMobileCopy {
   unorganized: string;
   addTag: string;
   removeTag: (tag: string) => string;
+  tagLimit: (count: number) => string;
 }
 
 export const LIBRARY_MOBILE_COPY: Record<SupportedLocale, LibraryMobileCopy> = {
@@ -30,6 +31,7 @@ export const LIBRARY_MOBILE_COPY: Record<SupportedLocale, LibraryMobileCopy> = {
     unorganized: "No list or tag",
     addTag: "Add tag",
     removeTag: (tag) => `Remove tag ${tag}`,
+    tagLimit: (count) => `Up to ${count} tags`,
   },
   "zh-TW": {
     filters: "篩選",
@@ -44,6 +46,7 @@ export const LIBRARY_MOBILE_COPY: Record<SupportedLocale, LibraryMobileCopy> = {
     unorganized: "尚未分類",
     addTag: "新增標籤",
     removeTag: (tag) => `移除標籤 ${tag}`,
+    tagLimit: (count) => `最多 ${count} 個標籤`,
   },
   "zh-CN": {
     filters: "筛选",
@@ -58,6 +61,7 @@ export const LIBRARY_MOBILE_COPY: Record<SupportedLocale, LibraryMobileCopy> = {
     unorganized: "尚未分类",
     addTag: "添加标签",
     removeTag: (tag) => `移除标签 ${tag}`,
+    tagLimit: (count) => `最多 ${count} 个标签`,
   },
   ja: {
     filters: "絞り込み",
@@ -72,6 +76,7 @@ export const LIBRARY_MOBILE_COPY: Record<SupportedLocale, LibraryMobileCopy> = {
     unorganized: "未分類",
     addTag: "タグを追加",
     removeTag: (tag) => `タグ ${tag} を削除`,
+    tagLimit: (count) => `タグは ${count} 個まで`,
   },
   ko: {
     filters: "필터",
@@ -86,5 +91,6 @@ export const LIBRARY_MOBILE_COPY: Record<SupportedLocale, LibraryMobileCopy> = {
     unorganized: "미분류",
     addTag: "태그 추가",
     removeTag: (tag) => `${tag} 태그 삭제`,
+    tagLimit: (count) => `태그는 ${count}개까지`,
   },
 };

@@ -478,7 +478,10 @@ describe("LibraryView workspace", () => {
 
     fireEvent.click(row("kept").getByRole("button", { name: "Edit note" }));
     fireEvent.change(row("kept").getByPlaceholderText(/short note/), { target: { value: "new" } });
-    fireEvent.change(row("kept").getByPlaceholderText(/Tags/), { target: { value: "a, b" } });
+    fireEvent.click(row("kept").getByRole("button", { name: "Remove tag agents" }));
+    fireEvent.change(row("kept").getByRole("textbox", { name: "Add tag" }), {
+      target: { value: "a, b" },
+    });
     fireEvent.click(row("kept").getByRole("button", { name: "Save note" }));
     expect(onUpdateNote).toHaveBeenCalledWith("acme/kept", "new", ["a", "b"]);
 

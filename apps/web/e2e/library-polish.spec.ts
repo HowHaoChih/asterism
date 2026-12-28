@@ -276,6 +276,11 @@ test.describe("390px touch", () => {
   test("the buttons beside the search stay in reach while the list scrolls", async ({ page }) => {
     await openLibrary(page);
     await scrollTo(page, 600);
+    await page.getByRole("searchbox").focus();
+    await page.keyboard.press("Tab");
+    // The search has its help button; the next stop is beside the field.
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("library-quick-capture")).toBeFocused();
     await expect(page.getByTestId("library-quick-capture")).toBeInViewport({ ratio: 1 });
     await expect(page.getByTestId("library-export")).toBeInViewport({ ratio: 1 });
   });
@@ -287,8 +292,12 @@ for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
 
     test("toolbar and filters are one line each and menus fit", async ({ page }) => {
       await openLibrary(page);
+      // Without a filter the name of the list is not squeezed out by the tools.
+      const heading = page.locator(".library-bar h2");
+      expect(await heading.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
       await page.getByRole("searchbox").fill("stars:>100");
       await expect(page.getByTestId("library-clear-filters")).toBeVisible();
+      await expectNoSidewaysScroll(page, "filtered");
       const layout = await page.evaluate(() =>
         [".library-bar", ".library-header-row"].map((selector) => {
           const row = document.querySelector(selector)!;
@@ -308,9 +317,9 @@ for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
         { outside: 0, excess: 0 },
         { outside: 0, excess: 0 },
       ]);
-      // The name of the list is not squeezed out by the tools.
-      const heading = page.locator(".library-bar h2");
-      expect(await heading.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      // The way out of the filters is not squeezed out by the tools.
+      await expect(page.getByTestId("library-clear-filters")).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId("library-sort")).toBeInViewport({ ratio: 1 });
 
       await page.getByTestId("library-export").click();
       const menu = page.locator(".library-popover");

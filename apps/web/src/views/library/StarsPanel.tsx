@@ -285,7 +285,12 @@ export function StarsPanel({
     setSelected(new Set());
     setSelectAsked(false);
   };
-  useBackLayer(selecting, exitSelection);
+  useBackLayer(selecting, () => {
+    // Back closes an open menu first, as Escape does.
+    const menu = sectionRef.current?.querySelector("[data-popover]");
+    if (menu) menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    else exitSelection();
+  });
 
   const selectScope = (next: LibraryScope) => {
     exitSelection();
@@ -518,6 +523,7 @@ export function StarsPanel({
             </span>
             <h2 className="heading-section m-0 truncate">{title}</h2>
             {phone && filtered && !selecting && (
+              <>
               <div className="library-scroll-x library-bar-chips" data-testid="library-filters">
                 <QueryChips tr={tr} query={query} onChange={onQueryChange} />
                 {tag !== null && (
@@ -529,8 +535,9 @@ export function StarsPanel({
                     onChange={onTagChange}
                   />
                 )}
-                <ClearFiltersButton label={CLEAR_FILTERS_LABEL[locale]} onClear={clearFilters} />
               </div>
+              <ClearFiltersButton label={CLEAR_FILTERS_LABEL[locale]} onClear={clearFilters} />
+              </>
             )}
             <span
               data-testid="library-visible-count"
