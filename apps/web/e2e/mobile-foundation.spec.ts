@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { checkPhoneSettingsTargets } from "./settings-phone-checks";
 
 /**
  * The phone shell every view builds on: five tabs with search in the middle, the three shapes of
@@ -476,6 +477,185 @@ for (const viewport of PHONES) {
       });
     });
   }
+}
+
+for (const viewport of [
+  { width: 740, height: 390 },
+  { width: 844, height: 390 },
+  { width: 390, height: 844 },
+]) {
+  test.describe(`${viewport.width}x${viewport.height} side insets`, () => {
+    test.use({ viewport, isMobile: true, hasTouch: true });
+
+    test("the reader fills the screen and keeps its controls out of the notch", async ({ page }) => {
+      await openApp(page);
+      await page.locator("[data-row-open]").first().tap();
+      const drawer = page.getByTestId("triage-drawer");
+      const full = viewport.width < 768;
+      const frame = await settledBox(drawer);
+      if (full) expect(frame).toEqual({ x: 0, y: 0, ...viewport });
+      else expect(frame.x + frame.width).toBe(viewport.width);
+      const bar = drawer.getByTestId("drawer-footer-bar");
+      const keys = {
+        prev: drawer.getByTestId("drawer-prev"),
+        next: drawer.getByTestId("drawer-next"),
+        skip: bar.locator(".triage-skip-key"),
+        keep: bar.locator(".triage-keep-key"),
+        close: drawer.getByRole("button", { name: "關閉抽屜" }),
+      };
+      const leftmost = async () => {
+        const lefts = await Promise.all(
+          [drawer.getByTestId("drawer-header"), bar].map((part) =>
+            part.locator("button:visible").evaluateAll((all) =>
+              Math.min(...all.map((el) => el.getBoundingClientRect().left)),
+            ),
+          ),
+        );
+        return Math.min(...lefts);
+      };
+      const atRest = await leftmost();
+
+      for (const [left, right] of [
+        [47, 0],
+        [0, 47],
+        [47, 47],
+        [0, 0],
+      ] as const) {
+        const where = `left ${left}, right ${right}`;
+        await page.evaluate(
+          ([l, r]) => {
+            document.documentElement.style.setProperty("--safe-left", `${l}px`);
+            document.documentElement.style.setProperty("--safe-right", `${r}px`);
+          },
+          [left, right],
+        );
+        // The surface itself does not move, and its strips have its own colour.
+        expect(await drawer.boundingBox(), where).toEqual(frame);
+        const strips = await drawer.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return {
+            left: parseFloat(style.borderLeftWidth),
+            right: parseFloat(style.borderRightWidth),
+            painted: [style.borderLeftColor, style.borderRightColor].every((c) => c === style.backgroundColor),
+            sideways: el.scrollWidth - el.clientWidth,
+          };
+        });
+        expect(strips, where).toEqual({ left: full ? left : 0, right, painted: true, sideways: 0 });
+
+        // Everything that can be tapped or read lies between the insets.
+        const outside = await drawer.evaluate(
+          (el, [min, max]) => {
+            const found: string[] = [];
+            for (const part of el.querySelectorAll<HTMLElement>("button, a, h1, h2, h3, p, input")) {
+              const box = part.getBoundingClientRect();
+              if (box.width <= 1 || !part.checkVisibility() || part.closest(".sr-only, .overflow-x-auto")) continue;
+              if (box.left < min - 0.5 || box.right > max + 0.5) {
+                found.push(`${part.tagName} ${part.textContent?.trim().slice(0, 30)} ${box.left}-${box.right}`);
+              }
+            }
+            return found;
+          },
+          [full ? left : 0, viewport.width - right] as const,
+        );
+        expect(outside, where).toEqual([]);
+        // Once, not twice: the inset moves the controls by its own width.
+        if (full && right === 0) expect(await leftmost(), where).toBeCloseTo(atRest + left, 0);
+
+        const tops = new Set<number>();
+        for (const [name, key] of Object.entries(keys)) {
+          const hit = await key.evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            return [box.left + 3, box.left + box.width / 2, box.right - 3].every((x) => {
+              const target = document.elementFromPoint(x, box.top + box.height / 2);
+              return target !== null && el.contains(target);
+            });
+          });
+          expect(hit, `${name}, ${where}`).toBe(true);
+          if (!full || name === "close" || (name === "prev" && viewport.width < 640)) continue;
+          const box = await settledBox(key);
+          expect(box.height, `${name}, ${where}`).toBeGreaterThanOrEqual(48);
+          tops.add(Math.round(box.y));
+        }
+        expect(tops.size, where).toBeLessThanOrEqual(1);
+
+        const first = (await drawer.getAttribute("data-repo"))!;
+        await keys.next.tap();
+        await expect(drawer).not.toHaveAttribute("data-repo", first);
+        await keys.prev.tap();
+        await expect(drawer).toHaveAttribute("data-repo", first);
+      }
+    });
+  });
+}
+
+for (const viewport of PHONES) {
+  test.describe(`${viewport.width}px fingers and focus at the edges`, () => {
+    test.use({ viewport, isMobile: true, hasTouch: true, locale: "en", colorScheme: "dark", reducedMotion: "reduce" });
+
+    test("a short project name is a 44px target that leaves its neighbours alone", async ({ page }) => {
+      await openApp(page);
+      const row = page.getByTestId("repo-row").first();
+      const repo = (await row.getAttribute("data-repo"))!;
+      const drawer = page.getByTestId("triage-drawer");
+      const name = (await row.locator("[data-row-open]").boundingBox())!;
+      expect(name.width, "a name narrower than a finger").toBeLessThan(44);
+      const x = name.x + name.width / 2;
+      const y = name.y + name.height / 2;
+      for (const [dx, dy] of [[0, 0], [-21, 0], [21, 0], [0, -21], [0, 21]]) {
+        await page.touchscreen.tap(x + dx, y + dy);
+        await expect(drawer, `${dx},${dy}`).toHaveAttribute("data-repo", repo);
+        await page.keyboard.press("Escape");
+        await expect(drawer).toHaveCount(0);
+      }
+
+      const others = await row.locator("button:visible:not([data-row-open])").evaluateAll((all) =>
+        all.map((el) => el.getBoundingClientRect().top),
+      );
+      expect(others.length).toBeGreaterThanOrEqual(3);
+      expect(Math.min(...others), "no other key within the 44px").toBeGreaterThanOrEqual(y + 22);
+      // The upper edge of a key below is still that key.
+      const save = row.getByRole("button", { name: `Save: ${repo}` });
+      const key = (await save.boundingBox())!;
+      await page.touchscreen.tap(key.x + key.width / 2, key.y + 1);
+      await expect(page.locator(`[data-testid="repo-row"][data-repo="${repo}"]`)).toHaveCount(0);
+      await expect(drawer).toHaveCount(0);
+    });
+
+    test("settings at the largest text: every target, and the focus is never under the header", async ({ page }) => {
+      test.slow();
+      await page.addInitScript(() =>
+        localStorage.setItem(
+          "asterism:appearance-preferences",
+          JSON.stringify({ accent: "ink", fontScale: "large", motion: "system" }),
+        ),
+      );
+      await openApp(page);
+      await expect(page.locator("html")).toHaveAttribute("data-font-size", "large");
+      await tab(page, "settings").click();
+      await checkPhoneSettingsTargets(page);
+
+      await page.getByTestId("settings-mobile-general").click();
+      const reset = page.getByTestId("appearance-studio").getByRole("button", { name: "Restore defaults" });
+      await expect(reset).toBeVisible();
+      const headerBottom = await page
+        .locator(".settings-chrome")
+        .evaluate((el) => el.getBoundingClientRect().bottom);
+      // Leave the key half under the header, step off it and back on. It is never pressed.
+      await reset.focus();
+      await page.keyboard.press("Tab");
+      await reset.evaluate((el, edge) => {
+        el.closest("main")!.scrollTop += el.getBoundingClientRect().top + 22 - edge;
+      }, headerBottom);
+      expect((await reset.boundingBox())!.y).toBeLessThan(headerBottom);
+      await page.keyboard.press("Shift+Tab");
+      await expect(reset).toBeFocused();
+      const box = (await reset.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(headerBottom);
+      const main = (await page.locator("main").boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(main.y + main.height);
+      await expect(page.locator("html")).toHaveAttribute("data-font-size", "large");
+    });
+  });
 }
 
 for (const width of [390, 640, 767, 768]) {

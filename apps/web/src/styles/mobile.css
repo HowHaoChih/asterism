@@ -84,7 +84,8 @@
   border-width: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
 }
 
-/* Drawers reach the edges; their content stays inside, and scrolls within these borders. */
+/* Drawers reach the edges; their content stays inside, and scrolls within these borders. The left
+ * one is only needed where a drawer is as wide as the screen, see below. */
 .fixed.inset-0 > .drawer-panel {
   border-style: solid;
   border-color: var(--surface-elevated);
@@ -120,6 +121,8 @@
     --sheet-radius: 18px;
     --surface-below: 0 var(--safe-bottom) 0 0 var(--surface-elevated);
     --surface-above: 0 calc(-1 * var(--safe-top)) 0 0 var(--surface-elevated);
+    --surface-beside: calc(-1 * var(--safe-left)) 0 0 0 var(--surface-elevated),
+      var(--safe-right) 0 0 0 var(--surface-elevated);
   }
 
   /* The class is repeated to outweigh the shape selectors above and a dialog's own rules. */
@@ -155,7 +158,7 @@
     max-height: none;
     margin: 0;
     border-radius: 0;
-    box-shadow: var(--surface-below), var(--surface-above);
+    box-shadow: var(--surface-below), var(--surface-above), var(--surface-beside);
   }
 
   /* The palette is glass; as a page there must be nothing to see through it. */
@@ -167,6 +170,7 @@
   .fixed.inset-0 > .drawer-panel.drawer-panel[class] {
     width: 100%;
     max-width: none;
+    border-left: var(--safe-left) solid var(--surface-elevated);
   }
 
   /* A sheet has its buttons where the toast would be, so the toast comes in at the top. */
@@ -222,7 +226,14 @@
   }
 }
 
-/* The keys of the reader are one row of one height, also when large text gives one a second line. */
+/* The keys of the reader are 48px on every phone, also on its side. */
+@media (max-width: 47.99rem) and (pointer: coarse) {
+  :root .triage-footer .triage-footer-bar button {
+    min-height: 48px;
+  }
+}
+
+/* One row of one height, also when large text gives one a second line. */
 @media (max-width: 639.98px) {
   :root .triage-footer-bar > :is(button, .triage-skip) {
     align-self: stretch;
@@ -382,4 +393,10 @@
   :root [aria-hidden="true"]:has(> .kbd-key:only-child):not([data-keycaps="keep"] *, [data-testid="keyboard-shortcuts-studio-modal"] *) {
     display: none;
   }
+}
+
+/* The keyboard may go back to a control that is half under the pinned header of a settings page: the
+ * browser counts it as visible, so the margin tells it how much of the top is covered. */
+.settings-view[data-settings-phone] .settings-anchor :is(button, input, select, textarea, a, summary) {
+  scroll-margin-top: calc(var(--settings-pinned) + 20px);
 }

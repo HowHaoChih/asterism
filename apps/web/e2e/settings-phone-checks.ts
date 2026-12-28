@@ -48,8 +48,12 @@ export async function checkPhoneSettingsTargets(page: Page) {
     for (let top = 0; ; top = Math.min(top + step, limit)) {
       await main.evaluate((el, y) => { el.scrollTop = y; }, top);
       const sample = await section.evaluate(async (pane, selector) => {
-        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-        const main = pane.closest("main")!.getBoundingClientRect();
+        const painted = () =>
+          new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        await painted();
+        const scroller = pane.closest("main")!;
+        const start = scroller.scrollTop;
+        const main = scroller.getBoundingClientRect();
         const header = document.querySelector(".settings-chrome")!.getBoundingClientRect();
         const top = Math.max(main.top, header.bottom, 0);
         const bottom = Math.min(main.bottom, innerHeight);
@@ -63,13 +67,24 @@ export async function checkPhoneSettingsTargets(page: Page) {
           // A visually hidden checkbox is activated by its rendered label.
           const target = el.matches(".sr-only") && el instanceof HTMLInputElement ? el.labels?.[0] : el;
           if (!target || target.closest(".sr-only")) continue;
-          const box = target.getBoundingClientRect();
+          let box = target.getBoundingClientRect();
           if (box.width === 0 || box.height === 0) continue;
+          if (box.bottom <= top || box.top >= bottom) continue;
+          // Partly under the sticky header or the lower edge: bring it to the middle of what can be
+          // seen, as a reader would, and measure it there.
+          let y = box.top + box.height / 2;
+          const covered = Math.min(box.top, y - 21) < top || Math.max(box.bottom, y + 21) > bottom;
+          if (covered) {
+            scroller.scrollTop += y - (top + bottom) / 2;
+            await painted();
+            box = target.getBoundingClientRect();
+            y = box.top + box.height / 2;
+          }
           const x = box.left + box.width / 2;
-          const y = box.top + box.height / 2;
-          // Sample only when the full hit area should clear the sticky header and viewport.
-          if (y - 21 < top - 0.5 || y + 21 > bottom + 0.5) continue;
-          if (x - 21 < 0 || x + 21 > document.documentElement.clientWidth) continue;
+          if (x - 21 < 0 || x + 21 > document.documentElement.clientWidth) {
+            scroller.scrollTop = start;
+            continue;
+          }
           const name = el.dataset.testid || el.id || el.getAttribute("aria-label")
             || target.textContent?.trim().slice(0, 32) || el.getAttribute("autocomplete") || el.tagName;
           controls.push(name);
@@ -78,6 +93,10 @@ export async function checkPhoneSettingsTargets(page: Page) {
             return !hit || (hit !== target && !target.contains(hit));
           });
           if (directions.length) misses.push(`${name} at ${Math.round(x)},${Math.round(y)}: ${directions.join(" / ")}`);
+          if (covered) {
+            scroller.scrollTop = start;
+            await painted();
+          }
         }
         return { controls, misses };
       }, CONTROL);
