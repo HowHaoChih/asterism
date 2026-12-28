@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { configureSyncFolder, readSyncFolderView, type SyncFolderStatus } from "../src/lib/desktopSyncFolder";
 import SyncFolderSection from "../src/views/settings/SyncFolderSection";
@@ -51,7 +51,48 @@ it("leaves the manual draft and saved sync status untouched on native cancellati
   });
   expect(input.value).toBe("/Users/test/Draft");
   expect(readSyncFolderView()).toBe(view);
+  expect(document.activeElement).toBe(choose);
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("clears the picker error on retry, blocks repeated activation and restores focus on cancel", async () => {
+  const input = await openPanel();
+  const choose = screen.getByRole("button", { name: "Choose folder…" });
+  fireEvent.change(input, { target: { value: "/Users/test/Draft" } });
+  mock.invoke.mockRejectedValueOnce("sync_folder_invalid_path");
+  fireEvent.click(screen.getByRole("button", { name: "Change folder" }));
+  const validation = await screen.findByRole("alert");
+  expect(validation.textContent).toMatch(/System directories and links are blocked/);
+  const view = readSyncFolderView();
+
+  mock.invoke.mockRejectedValueOnce("sync_folder_picker_unavailable");
+  fireEvent.click(choose);
+  const pickerError = await screen.findByText(/picker could not open/);
+  expect(document.activeElement).toBe(choose);
+  expect(input.getAttribute("aria-describedby")).toBe(`sync-folder-path-hint ${pickerError.id}`);
+  expect(choose.getAttribute("aria-describedby")).toBe(pickerError.id);
+
+  let resolvePicker!: (selection: null) => void;
+  const pending = new Promise<null>((resolve) => { resolvePicker = resolve; });
+  mock.invoke.mockClear().mockReturnValueOnce(pending);
+  act(() => {
+    fireEvent.click(choose);
+    fireEvent.click(choose);
+  });
+  await waitFor(() => expect(mock.invoke).toHaveBeenCalledExactlyOnceWith("pick_sync_folder"));
+  expect(choose.getAttribute("aria-disabled")).toBe("true");
+  expect(screen.queryByText(/picker could not open/)).toBeNull();
+  expect(input.getAttribute("aria-describedby")).toBe("sync-folder-path-hint");
+  expect(choose.hasAttribute("aria-describedby")).toBe(false);
+  expect(screen.getByRole("alert")).toBe(validation);
+  choose.blur();
+  await act(async () => resolvePicker(null));
+
+  expect(choose.getAttribute("aria-disabled")).toBe("false");
+  expect(document.activeElement).toBe(choose);
+  expect(screen.getByRole("alert")).toBe(validation);
+  expect(input.value).toBe("/Users/test/Draft");
+  expect(readSyncFolderView()).toBe(view);
 });
 
 it("fills in a deep iCloud path verbatim and binds it only after confirmation", async () => {
@@ -60,6 +101,7 @@ it("fills in a deep iCloud path verbatim and binds it only after confirmation", 
   fireEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
 
   await waitFor(() => expect(input.value).toBe(deepPath));
+  expect(document.activeElement).toBe(input);
   expect(mock.invoke).toHaveBeenCalledExactlyOnceWith("pick_sync_folder");
   expect(readSyncFolderView().status).toEqual(bound);
 

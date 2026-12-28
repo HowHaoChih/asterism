@@ -12,6 +12,7 @@ export default function SyncFolderPanel({ copy, locale }: { copy: SyncFolderCopy
   const [picking, setPicking] = useState(false);
   const [pickerError, setPickerError] = useState<keyof SyncFolderCopy>();
   const inputRef = useRef<HTMLInputElement>(null);
+  const pickerPending = useRef(false);
   const canPick = isTauriRuntime() && !mobilePlatform() && isApplePlatform();
   const currentPath = status?.path ?? "";
   const input = edit ?? currentPath;
@@ -20,20 +21,24 @@ export default function SyncFolderPanel({ copy, locale }: { copy: SyncFolderCopy
   const time = (value: number) => new Date(value).toLocaleString(locale);
   const problem = error ?? (status?.problem ? syncFolderError(status.problem) : undefined);
 
-  async function pickFolder() {
-    if (busy || picking) return;
+  async function pickFolder(trigger: HTMLButtonElement) {
+    if (pickerPending.current || readSyncFolderView().busy) return;
+    pickerPending.current = true;
     setPicking(true);
+    setPickerError(undefined);
+    let focusTarget: HTMLElement | null = trigger;
     try {
       const invoke = await loadTauriInvoke();
       const path = await invoke<string | null>("pick_sync_folder");
       if (path === null) return;
       setEdit(path);
-      setPickerError(undefined);
-      inputRef.current?.focus();
+      focusTarget = inputRef.current;
     } catch (cause) {
       setPickerError(syncFolderError(cause, "pickerUnavailable"));
     } finally {
+      pickerPending.current = false;
       setPicking(false);
+      focusTarget?.focus({ preventScroll: true });
     }
   }
 
@@ -58,12 +63,18 @@ export default function SyncFolderPanel({ copy, locale }: { copy: SyncFolderCopy
           readOnly={picking}
           autoComplete="off"
           spellCheck={false}
-          aria-describedby="sync-folder-path-hint"
+          aria-describedby={pickerError ? "sync-folder-path-hint sync-folder-picker-error" : "sync-folder-path-hint"}
         />
         <p id="sync-folder-path-hint" className="text-[12px] text-[var(--ink-muted)]">{tr(canPick ? "pickerHint" : "hint")}</p>
         <div className="settings-actions">
           {canPick && (
-            <button type="button" className="btn-secondary" aria-disabled={busy || picking} onClick={() => void pickFolder()}>
+            <button
+              type="button"
+              className="btn-secondary aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:shadow-none"
+              aria-disabled={busy || picking}
+              aria-describedby={pickerError ? "sync-folder-picker-error" : undefined}
+              onClick={(event) => void pickFolder(event.currentTarget)}
+            >
               {tr("choose")}
             </button>
           )}
@@ -80,7 +91,7 @@ export default function SyncFolderPanel({ copy, locale }: { copy: SyncFolderCopy
             </button>
           )}
         </div>
-        {pickerError && <p role="alert" className="text-[13px] text-[var(--status-danger)]">{tr(pickerError)}</p>}
+        {pickerError && <p id="sync-folder-picker-error" role="alert" className="text-[13px] text-[var(--status-danger)]">{tr(pickerError)}</p>}
       </form>
       {currentPath && (
         <>
