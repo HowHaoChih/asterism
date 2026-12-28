@@ -28,7 +28,7 @@ describe("GitHub device login settings", () => {
   it("waits for sign-in before sending the public configuration to a personal proxy", async () => {
     const transport = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ error: "access_denied" }));
     vi.stubGlobal("fetch", transport);
-    render(<GitHubDeviceLogin tr={tr} actions={actions({ native: false })} connectedLogin={null} />);
+    render(<GitHubDeviceLogin tr={tr} locale="en" actions={actions({ native: false })} connectedLogin={null} />);
     expect((start() as HTMLButtonElement).disabled).toBe(true);
     expect(transport).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText("Advanced OAuth settings"));
@@ -47,7 +47,7 @@ describe("GitHub device login settings", () => {
   it("cancels the request in flight without surfacing its secret or calling connect", async () => {
     const nativeFetch = vi.fn<typeof fetch>(() => new Promise(() => {}));
     const handlers = actions({ nativeFetch });
-    render(<GitHubDeviceLogin tr={tr} actions={handlers} connectedLogin={null} />);
+    render(<GitHubDeviceLogin tr={tr} locale="en" actions={handlers} connectedLogin={null} />);
     fireEvent.click(start());
     fireEvent.click(screen.getByRole("button", { name: "Cancel sign-in" }));
     expect(await screen.findByText("Sign-in cancelled.")).toBeTruthy();

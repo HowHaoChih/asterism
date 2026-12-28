@@ -306,7 +306,7 @@ export function GitHubSection({
       }
     >
       {githubDeviceLogin && (
-        <GitHubDeviceLogin tr={tr} actions={githubDeviceLogin}
+        <GitHubDeviceLogin tr={tr} locale={locale} linkedGistId={config.gistSync?.gistId} actions={githubDeviceLogin}
           connectedLogin={oauthConnected ? storedLogin : null} />
       )}
       <SettingsFold

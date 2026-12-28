@@ -12,9 +12,9 @@ import type { AppConfig, SupportedLocale } from "@asterism/core";
 import type { MessageKey } from "../../i18n";
 import type { GistSyncActionErrorCode, GistSyncActionResult } from "../../store/useStarManager";
 import type { SettingsHealth, Translator } from "./types";
-import { GistDiscovery } from "../../components/GistDiscovery";
+import { openGistStudio } from "../../components/gistOnboarding";
+import { GIST_ONBOARDING_STRINGS } from "../../components/gistOnboardingStrings";
 import { SettingsGroup, SettingsRow } from "./controls";
-import { SettingsFold, useFold } from "./SettingsFold";
 
 export interface GistSyncSectionProps {
   tr: Translator;
@@ -54,19 +54,11 @@ export function GistSyncSection({
   onHealthChange,
 }: GistSyncSectionProps) {
   const storedId = config.gistSync?.gistId ?? "";
-  // `null` follows the stored id, so an id created by the first push shows up on its own.
-  const [draft, setDraft] = useState<string | null>(null);
   const [pending, setPending] = useState<"push" | "pull" | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
 
-  const gistId = draft ?? storedId;
-  const typedId = gistId.trim();
-  // A push always writes to the stored gist, so an id that was only typed must be pulled first.
-  const unpulledId = typedId !== "" && typedId !== storedId;
   const active = gistSyncing ?? pending;
-  // Until a gist exists, this optional section is one row; a draft, a sync or its result opens it.
-  const fold = useFold(!storedId, unpulledId || active !== null || outcome !== null);
-  const showSummary = fold.showSummary && !storedId;
+  const s = GIST_ONBOARDING_STRINGS[locale];
   const { lastSyncedAt, lastDirection } = config.gistSync ?? {};
 
   const health: SettingsHealth = outcome && !outcome.ok ? "error" : storedId ? "ok" : "off";
@@ -78,7 +70,6 @@ export function GistSyncSection({
     try {
       const result = await task();
       setOutcome(result);
-      if (result.ok) setDraft(null);
     } catch {
       setOutcome({ ok: false, code: "unknown" });
     } finally {
@@ -92,28 +83,38 @@ export function GistSyncSection({
       })
     : tr("settings.gist.neverSynced");
 
-  return (
-    <SettingsGroup
-      title={tr("settings.gist.title")}
-      // The summary row already says both.
-      desc={showSummary ? undefined : tr("settings.gist.desc")}
-      aside={!showSummary && <span data-testid="gist-last-sync">{lastSyncText}</span>}
-    >
-      <SettingsFold
-        tr={tr}
-        id="settings-gist-form"
-        title={tr("settings.gist.title")}
-        fold={{ ...fold, showSummary }}
-        openLabel={tr("settings.fold.setup")}
-        summary={
-          <div className="min-w-0">
+  // Which gist to use is decided in the sync dialog only: after a search, a preview and a yes.
+  if (!storedId) {
+    return (
+      <SettingsGroup title={tr("settings.gist.title")}>
+        <div className="flex flex-wrap items-center gap-3 px-4 py-3" data-testid="gist-not-set-up">
+          <div className="min-w-0 flex-1 basis-[220px]">
             <p className="m-0 text-[13px] font-medium">{tr("settings.gist.notSetUp")}</p>
             <p className="m-0 mt-0.5 text-[12px]" style={{ color: "var(--ink-muted)" }}>
               {tr("settings.gist.desc")}
             </p>
           </div>
-        }
-      >
+          <button
+            type="button"
+            data-testid="gist-set-up"
+            aria-haspopup="dialog"
+            onClick={() => openGistStudio()}
+            className="btn-primary max-w-full max-sm:w-full"
+          >
+            {s.setUp}
+          </button>
+        </div>
+      </SettingsGroup>
+    );
+  }
+
+  return (
+    <SettingsGroup
+      title={tr("settings.gist.title")}
+      desc={tr("settings.gist.desc")}
+      aside={<span data-testid="gist-last-sync">{lastSyncText}</span>}
+    >
+      <div className="divide-y divide-[var(--divider)]">
         <details className="group" data-testid="gist-safety-note">
           <summary
             className="settings-summary flex min-h-11 cursor-pointer list-none items-center gap-2.5 px-4 py-2 text-[12px] leading-[1.6] select-none"
@@ -153,31 +154,19 @@ export function GistSyncSection({
             id="settings-gist-id"
             type="text"
             data-testid="gist-id-input"
-            value={gistId}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={() => {
-              if (!typedId) setDraft(null);
-            }}
-            disabled={active !== null}
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={tr("settings.gist.idPlaceholder")}
-            className="field-input h-8 w-full py-0 font-mono-code placeholder:font-sans"
+            value={storedId}
+            readOnly
+            className="field-input h-8 w-full py-0 font-mono-code"
           />
         </SettingsRow>
-
-        {/** Uses the active OAuth or PAT credential and only sets the selected Gist id. */}
-        <div className="px-4 pb-2">
-          <GistDiscovery locale={locale} />
-        </div>
 
         <div className="px-4 py-2.5">
           <div className="settings-actions">
             <button
               type="button"
               data-testid="gist-pull"
-              disabled={active !== null || !typedId}
-              onClick={() => void run("pull", () => onPullGistSync(typedId))}
+              disabled={active !== null}
+              onClick={() => void run("pull", () => onPullGistSync(storedId))}
               className="btn-secondary"
             >
               <CloudArrowDown size={14} weight="regular" />
@@ -186,7 +175,7 @@ export function GistSyncSection({
             <button
               type="button"
               data-testid="gist-push"
-              disabled={active !== null || unpulledId}
+              disabled={active !== null}
               onClick={() => void run("push", onPushGistSync)}
               className="btn-secondary"
             >
@@ -194,20 +183,11 @@ export function GistSyncSection({
               {active === "push" ? tr("settings.gist.pushing") : tr("settings.gist.push")}
             </button>
           </div>
-          {unpulledId && (
-            <p
-              className="m-0 mt-1.5 text-[12px] sm:text-right"
-              style={{ color: "var(--ink-muted)" }}
-              data-testid="gist-pull-first"
-            >
-              {tr("settings.gist.pullFirst")}
-            </p>
-          )}
           <div role="status" aria-live="polite">
             {outcome && <GistOutcome tr={tr} outcome={outcome} />}
           </div>
         </div>
-      </SettingsFold>
+      </div>
     </SettingsGroup>
   );
 }

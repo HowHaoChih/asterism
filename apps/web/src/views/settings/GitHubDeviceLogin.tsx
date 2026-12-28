@@ -7,9 +7,12 @@ import {
   githubDeviceScopes,
   pollGitHubDeviceToken,
   requestGitHubDeviceCode,
+  type SupportedLocale,
 } from "@asterism/core";
 import type { GitHubDeviceLoginActions } from "../../adapters/githubDeviceLogin";
-import type { DiscoveredPrivateSyncGist } from "@asterism/core";
+import { openGistStudio, registerGistSignIn } from "../../components/gistOnboarding";
+import { getGistStudioAccess } from "../../store/gistStudioAccess";
+import { GistNextStep } from "./GistNextStep";
 import { openExternalUrl } from "../../adapters/tauri";
 import type { Translator } from "./types";
 
@@ -51,8 +54,19 @@ function httpsOrigin(value: string): string | undefined {
   }
 }
 
-export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
+/** The gist actions follow the new token one render later. */
+async function gistAccessFollows(token: string, signal: AbortSignal): Promise<boolean> {
+  for (let tries = 0; tries < 50 && !signal.aborted; tries += 1) {
+    if (getGistStudioAccess()?.token === token) return true;
+    await new Promise((resolve) => window.setTimeout(resolve, 20));
+  }
+  return false;
+}
+
+export function GitHubDeviceLogin({ tr, locale, linkedGistId, actions, connectedLogin }: {
   tr: Translator;
+  locale: SupportedLocale;
+  linkedGistId?: string;
   actions: GitHubDeviceLoginActions;
   connectedLogin: string | null;
 }) {
@@ -63,8 +77,8 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [now, setNow] = useState(Date.now);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [discovered, setDiscovered] = useState<DiscoveredPrivateSyncGist[]>([]);
-  const [discoveryNote, setDiscoveryNote] = useState("");
+  /** Signed in just now, with access to gists: the sync is the next step. */
+  const [syncNext, setSyncNext] = useState(false);
   const attempt = useRef<AbortController | null>(null);
   const connected = connectedLogin !== null;
   const busy = step !== "idle";
@@ -80,17 +94,19 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
     return () => window.clearInterval(timer);
   }, [challenge]);
 
-  const start = async () => {
+  const start = async (forSync = false) => {
     if (attempt.current || !ready) return;
     const controller = new AbortController();
     attempt.current = controller;
+    const withGist = forSync || includeGist;
     setNotice(null);
+    setSyncNext(false);
     setStep("requesting");
     const fetchImpl = actions.native ? actions.nativeFetch : globalThis.fetch;
     const endpoint = (url: string) => proxy && !actions.native ? proxy + "/github" + new URL(url).pathname : url;
     try {
       const code = await requestGitHubDeviceCode({
-        clientId, scopes: githubDeviceScopes(includeGist), fetchImpl, signal: controller.signal,
+        clientId, scopes: githubDeviceScopes(withGist), fetchImpl, signal: controller.signal,
         endpoint: endpoint(GITHUB_DEVICE_CODE_URL),
       });
       controller.signal.throwIfAborted();
@@ -108,18 +124,9 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
       setChallenge(null);
       setStep("connecting");
       await actions.connect(accessToken, controller.signal);
-      if (includeGist) {
-        try {
-          const found = await actions.discoverSyncGists?.(accessToken) ?? [];
-          if (!controller.signal.aborted) {
-            setDiscovered(found.length > 1 ? found : []);
-            if (found.length === 1) setDiscoveryNote(tr("settings.gist.discover.foundOne", {
-              time: found[0].updatedAt ? new Date(found[0].updatedAt).toLocaleString() : "—",
-            }));
-          }
-        } catch {
-          // A failed optional discovery does not turn a successful login into an error.
-        }
+      if (withGist && await gistAccessFollows(accessToken, controller.signal)) {
+        // Back to where an expired sign-in interrupted the sync.
+        if (!forSync || !openGistStudio()) setSyncNext(true);
       }
       setNotice(null);
     } catch (error) {
@@ -133,8 +140,15 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
     }
   };
 
+  const startRef = useRef(start);
+  useEffect(() => {
+    startRef.current = start;
+  });
+  useEffect(() => (ready ? registerGistSignIn(() => void startRef.current(true)) : undefined), [ready]);
+
   const disconnect = async () => {
     setNotice(null);
+    setSyncNext(false);
     setStep("disconnecting");
     try {
       await actions.disconnect();
@@ -225,19 +239,7 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
       {!actions.native && !proxy && (
         <p className="m-0 text-[12px] text-[var(--ink-muted)]">{tr("settings.github.oauth.proxyRequired")}</p>
       )}
-      {discoveryNote && <p role="status" className="m-0 break-words text-[12.5px]">{discoveryNote}</p>}
-      {discovered.length > 1 && <div className="min-w-0 space-y-2" data-testid="gist-discovery-candidates">
-        <p className="m-0 text-[12.5px]">{tr("settings.gist.discover.foundMany", { count: discovered.length })}</p>
-        {discovered.map((gist) => <div key={gist.id} className="min-w-0 rounded-lg border border-[var(--divider)] p-3">
-          <p className="m-0 break-words text-[13px]">{gist.description || gist.filename}</p>
-          <p className="m-0 break-all font-mono-code text-[12px] text-[var(--ink-muted)]">{gist.id}</p>
-          <p className="m-0 text-[12px] text-[var(--ink-muted)]">{gist.updatedAt ? new Date(gist.updatedAt).toLocaleString() : "—"}</p>
-          <button type="button" className="btn-secondary mt-2 h-11 min-h-11 max-w-full whitespace-normal" onClick={() => {
-            actions.selectSyncGist?.(gist.id); setDiscovered([]);
-            setDiscoveryNote(tr("settings.gist.discover.foundOne", { time: gist.updatedAt ? new Date(gist.updatedAt).toLocaleString() : "—" }));
-          }}>{tr("settings.gist.discover.choose")}</button>
-        </div>)}
-      </div>}
+      {syncNext && connected && <GistNextStep tr={tr} locale={locale} linkedGistId={linkedGistId} />}
       <details className="min-w-0 text-[12px] text-[var(--ink-muted)]">
         <summary className="min-h-11 cursor-pointer py-3">{tr("settings.github.oauth.advanced")}</summary>
         <label className="mt-2 block">

@@ -16,6 +16,8 @@ import {
 } from "@asterism/core";
 import { createDemoState } from "@asterism/core/demo";
 import { GistSyncDialog, type GistSyncDialogProps } from "../src/components/GistSyncDialog";
+import { GIST_ONBOARDING_STRINGS } from "../src/components/gistOnboardingStrings";
+import type { GistSearchResult } from "../src/components/gistSearch";
 import { GIST_SYNC_STRINGS } from "../src/components/gistSyncStrings";
 import { ensureLocaleLoaded } from "../src/i18n";
 import { DEFAULT_APPEARANCE_PREFERENCES } from "../src/lib/appearancePreferences";
@@ -73,13 +75,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const found = (...ids: string[]): GistSearchResult => ({
+  ok: true,
+  gists: ids.map((id) => ({ id, description: "", updatedAt: now, createdAt: now, filename: "asterism-sync-v1.json" })),
+});
+
 function open(props: Partial<GistSyncDialogProps> = {}) {
   const owner = {
+    onFind: vi.fn<GistSyncDialogProps["onFind"]>(async () => found()),
     onPreview: vi.fn<GistSyncDialogProps["onPreview"]>(async () => previewOf()),
     onCreate: vi.fn<GistSyncDialogProps["onCreate"]>(async () => ({ ...DONE, mode: "create" })),
     onSync: vi.fn<GistSyncDialogProps["onSync"]>(async () => DONE),
     onUnlink: vi.fn<GistSyncDialogProps["onUnlink"]>(async () => ({ ok: true })),
     onOpenGithubSettings: vi.fn(),
+    onSignIn: vi.fn(),
     onClose: vi.fn(),
   };
   const all: GistSyncDialogProps = {
@@ -103,12 +112,12 @@ const el = <T extends HTMLElement = HTMLButtonElement>(name: string) => screen.g
 const none = (name: string) => screen.queryByTestId(`gist-sync-${name}`) === null;
 const click = (name: string) => fireEvent.click(el(name));
 const check = async (text: string) => {
-  fireEvent.change(el<HTMLInputElement>("reference"), { target: { value: text } });
+  fireEvent.change(await screen.findByTestId("gist-sync-reference"), { target: { value: text } });
   click("check");
 };
 
 describe("the dialog", () => {
-  it("asks for nothing until the reader acts, then links by URL through a preview", async () => {
+  it("only searches until the reader acts, then links by URL through a preview", async () => {
     const owner = open();
     expect(owner.onPreview).not.toHaveBeenCalled();
     await check("https://gist.github.com/reader");
@@ -137,7 +146,7 @@ describe("the dialog", () => {
 
   it("does not compare a gist that it has just created", async () => {
     const owner = open();
-    click("create");
+    fireEvent.click(await screen.findByTestId("gist-sync-create"));
     await screen.findByTestId("gist-sync-done");
     owner.rerender({ linkedId: GIST_ID });
     expect(owner.onPreview).not.toHaveBeenCalled();
@@ -191,10 +200,11 @@ describe("the dialog", () => {
   it("stays open while it writes", async () => {
     let finish = (_: GistStudioDone) => {};
     const owner = open({ onCreate: () => new Promise((done) => (finish = done)) });
-    click("create");
+    fireEvent.click(await screen.findByTestId("gist-sync-create"));
     expect(el("close").disabled).toBe(true);
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     expect(owner.onClose).not.toHaveBeenCalled();
+    await waitFor(() => expect(finish.length).toBe(1));
     finish({ ...DONE, mode: "create" });
     await screen.findByTestId("gist-sync-done");
     fireEvent.click(el("finish"));
@@ -246,6 +256,166 @@ describe("the dialog", () => {
     expect(owner.onOpenGithubSettings).toHaveBeenCalledTimes(1);
   });
 
+  describe("the first step", () => {
+    const s = GIST_ONBOARDING_STRINGS.en;
+    const view = () => screen.getByTestId("gist-sync-state").dataset.view;
+    const settled = (name: string) => waitFor(() => expect(view()).toBe(name));
+
+    it("previews the only gist without a choice, and links nothing by itself", async () => {
+      const owner = open({ onFind: async () => found(GIST_ID) });
+      await settled("one");
+      expect(none("create")).toBe(true);
+      expect(owner.onPreview).not.toHaveBeenCalled();
+      click("preview-gist");
+      await screen.findByTestId("gist-sync-preview");
+      expect(owner.onPreview).toHaveBeenCalledExactlyOnceWith(GIST_ID);
+      expect(owner.onSync).not.toHaveBeenCalled();
+    });
+
+    it("previews the chosen one of several", async () => {
+      const owner = open({ onFind: async () => found("newer", "older") });
+      await settled("many");
+      fireEvent.click(screen.getAllByRole("radio")[1]);
+      click("preview-gist");
+      await screen.findByTestId("gist-sync-preview");
+      expect(owner.onPreview).toHaveBeenCalledExactlyOnceWith("older");
+    });
+
+    it("goes straight to the gist picked before, if the account has it", async () => {
+      const owner = open({ initialGistId: "older", onFind: async () => found("newer", "older") });
+      await screen.findByTestId("gist-sync-preview");
+      expect(owner.onPreview).toHaveBeenCalledExactlyOnceWith("older");
+      cleanup();
+      const other = open({ initialGistId: "gone", onFind: async () => found("newer") });
+      await settled("one");
+      expect(other.onPreview).not.toHaveBeenCalled();
+    });
+
+    it("never offers to create after a failed search, and tries again in place", async () => {
+      const onFind = vi.fn<GistSyncDialogProps["onFind"]>()
+        .mockResolvedValueOnce({ ok: false, code: "gist_sync.network_error" })
+        .mockResolvedValueOnce(found());
+      open({ onFind });
+      await settled("failed");
+      expect(none("create")).toBe(true);
+      expect(el("state").textContent).toContain(s.problems.offline);
+      click("retry");
+      await settled("none");
+      expect(el("create")).toBeTruthy();
+    });
+
+    it("drops the candidates of an earlier search when the next one fails", async () => {
+      const onFind = vi.fn<GistSyncDialogProps["onFind"]>()
+        .mockResolvedValueOnce(found())
+        .mockResolvedValueOnce(found(GIST_ID))
+        .mockRejectedValueOnce(new Error("ghp_raw"));
+      const owner = open({ onFind });
+      await settled("none");
+      click("create");
+      await settled("one");
+      expect(el("appeared")).toBeTruthy();
+      expect(owner.onCreate).not.toHaveBeenCalled();
+      cleanup();
+      open({ linkedId: undefined, onFind });
+      await settled("failed");
+      expect(screen.queryAllByTestId("gist-sync-candidate")).toEqual([]);
+      expect(document.body.textContent).not.toContain("ghp_raw");
+    });
+
+    it.each([
+      ["gist_sync.unauthorized", s.signInAgain, s.problems.signIn],
+      ["gist_sync.missing_scope", s.authorize, s.problems.permission],
+    ] as const)("sends an OAuth reader with %s back to sign in, without talk of tokens", async (code, label, text) => {
+      const owner = open({ oauth: true, canSignIn: true, onFind: async () => ({ ok: false, code }) });
+      await settled("failed");
+      expect(el("fix-token").textContent).toBe(label);
+      expect(el("state").textContent).toContain(text);
+      expect(el("dialog").textContent).not.toMatch(/token/i);
+      click("fix-token");
+      expect(owner.onSignIn).toHaveBeenCalledTimes(1);
+      expect(owner.onOpenGithubSettings).not.toHaveBeenCalled();
+    });
+
+    it("searches after a creation without a clear answer, and creates again only on request", async () => {
+      const onCreate = vi.fn<GistSyncDialogProps["onCreate"]>()
+        .mockResolvedValueOnce({ ok: false, code: "gist_sync.network_error" })
+        .mockResolvedValueOnce({ ...DONE, mode: "create" });
+      open({ onCreate });
+      await settled("none");
+      click("create");
+      await settled("unsure");
+      expect(none("create")).toBe(true);
+      click("retry");
+      await screen.findByTestId("gist-sync-unsure");
+      expect(none("create")).toBe(true);
+      click("create-anyway");
+      click("create");
+      await screen.findByTestId("gist-sync-done");
+      expect(onCreate).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps the doubt after closing, but not after a clear refusal", async () => {
+      open({ creationUnsure: true });
+      await screen.findByTestId("gist-sync-unsure");
+      expect(none("create")).toBe(true);
+      cleanup();
+      open({ onCreate: async () => ({ ok: false, code: "gist_sync.rate_limit" }) });
+      await settled("none");
+      click("create");
+      await screen.findByTestId("gist-sync-problem");
+      expect(none("unsure")).toBe(true);
+      expect(el("create")).toBeTruthy();
+    });
+
+    it("stops at a linked gist that is not in the account", async () => {
+      const owner = open({ linkedId: GIST_ID, verifyWrite: true, onFind: async () => found("mine") });
+      await settled("foreign");
+      expect(owner.onPreview).not.toHaveBeenCalled();
+      click("relink");
+      await waitFor(() => expect(owner.onUnlink).toHaveBeenCalledTimes(1));
+      owner.rerender({ linkedId: undefined });
+      await settled("one");
+      expect(owner.onSync).not.toHaveBeenCalled();
+    });
+
+    it("compares an unproven link once the account is known to have it", async () => {
+      const owner = open({ linkedId: GIST_ID, verifyWrite: true, onFind: async () => found(GIST_ID) });
+      await screen.findByTestId("gist-sync-preview");
+      expect(owner.onPreview).toHaveBeenCalledExactlyOnceWith(undefined);
+    });
+
+    it.each(["preview-gist", "confirm"])("clears the screen when %s finds another account signed in", async (at) => {
+      const superseded = { ok: false, code: "gist_sync.superseded" } as const;
+      const onFind = vi.fn<GistSyncDialogProps["onFind"]>(async () => found("mine")).mockResolvedValueOnce(found(GIST_ID));
+      open({
+        onFind,
+        onSync: async () => superseded,
+        ...(at === "preview-gist" && { onPreview: async () => superseded }),
+      });
+      await settled("one");
+      click("preview-gist");
+      if (at === "confirm") {
+        await screen.findByTestId("gist-sync-preview");
+        click("confirm");
+      }
+      await settled("failed");
+      expect(none("preview")).toBe(true);
+      expect(el("dialog").textContent).not.toContain(GIST_ID);
+      click("retry");
+      await settled("one");
+      expect(el("candidate").textContent).toContain("mine");
+    });
+
+    it("ignores an answer that comes after closing", async () => {
+      let answer = (_: GistSearchResult) => {};
+      const owner = open({ initialGistId: GIST_ID, onFind: () => new Promise((done) => (answer = done)) });
+      cleanup();
+      answer(found(GIST_ID));
+      await Promise.resolve();
+      expect(owner.onPreview).not.toHaveBeenCalled();
+    });
+  });
+
   it("says when the browser kept only a part", async () => {
     open({
       linkedId: GIST_ID,
@@ -272,6 +442,7 @@ describe("the copy", () => {
 
   it.each([
     ["dialog", GIST_SYNC_STRINGS],
+    ["onboarding", GIST_ONBOARDING_STRINGS],
     ["row", GIST_STUDIO_SECTION_COPY],
   ])("is complete in five languages (%s)", (_, copy) => {
     const english = flatten(copy.en);
@@ -343,7 +514,7 @@ describe("the Settings row", () => {
     fireEvent.click(screen.getByTestId("gist-studio-open"));
     await screen.findByTestId("gist-sync-dialog");
     // No store is mounted here, so there is no token either.
-    expect(el("sign-in")).toBeTruthy();
+    expect(el("state").dataset.view).toBe("signIn");
     click("close");
     await waitFor(() => expect(none("dialog")).toBe(true));
   });

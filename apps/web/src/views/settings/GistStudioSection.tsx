@@ -1,7 +1,8 @@
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { ArrowsLeftRight } from "@phosphor-icons/react";
 import type { AppConfig, AsterismState, SupportedLocale } from "@asterism/core";
 import { AppErrorBoundary } from "../../components/AppErrorBoundary";
+import { registerGistStudioOpener, signInForGist } from "../../components/gistOnboarding";
 import type { AppearancePreferences } from "../../lib/appearancePreferences";
 import { lazyView } from "../../lib/lazyView";
 import { SettingsGroup, SettingsRow } from "./controls";
@@ -11,7 +12,6 @@ import { GistSyncHealth } from "./GistSyncHealth";
 import type { PreferenceHandlers } from "./preferencesPackAccess";
 import { sectionAnchorId } from "./SettingsNav";
 import type { Translator } from "./types";
-import { GistDiscovery } from "../../components/GistDiscovery";
 
 const GistSyncHost = lazyView(() => import("./GistSyncHost").then((m) => m.GistSyncHost));
 
@@ -81,7 +81,20 @@ export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
   const { state, locale } = props;
   const copy = GIST_STUDIO_SECTION_COPY[locale];
   const [open, setOpen] = useState<false | "compare" | "history">(false);
-  const close = () => setOpen(false);
+  const [previewId, setPreviewId] = useState<string>();
+  const close = () => {
+    setOpen(false);
+    setPreviewId(undefined);
+  };
+  // The sign-in card and the quick sync section lead here too.
+  useEffect(
+    () =>
+      registerGistStudioOpener((id) => {
+        setPreviewId(id);
+        setOpen("compare");
+      }),
+    [],
+  );
   const openGithub = () => {
     close();
     // After the dialog has given the focus back.
@@ -90,6 +103,10 @@ export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
       section?.focus({ preventScroll: true });
       section?.scrollIntoView({ block: "start" });
     });
+  };
+  const signIn = () => {
+    openGithub();
+    signInForGist();
   };
   const autoSync = {
     tr, config: state.config, locale, hasAuth: props.hasAuth, onUpdateConfig: props.onUpdateConfig,
@@ -131,7 +148,6 @@ export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
             <ArrowsLeftRight size={14} weight="regular" aria-hidden />
             {gistId ? copy.open : copy.setUp}
           </button>
-          <GistDiscovery locale={locale} />
         </div>
         {open && (
           <AppErrorBoundary locale={locale} onClose={close}>
@@ -148,6 +164,8 @@ export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
                 }}
                 autoSync={autoSync}
                 onOpenGithubSettings={openGithub}
+                onSignIn={signIn}
+                initialGistId={previewId}
                 onClose={close}
                 showHistory={open === "history"}
               />

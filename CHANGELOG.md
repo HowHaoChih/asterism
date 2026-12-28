@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Setting up Gist sync is one guided flow. Signing in or opening Gist sync looks for the sync Gist of the account: a single one leads to the preview, several to a choice, and only an account without one is offered a new private Gist. Nothing is linked, downloaded into this device or uploaded before a confirmation, and entering a Gist ID moved under Advanced.
+- On phones the sync dialog is a full page with one main action.
+
 ### Fixed
 
+- A failed search for sync Gists is no longer mistaken for an account without one. Expired sign-ins, missing Gist permission, rate limits and connection problems each offer their own way on, and signing in again returns to the sync.
+- Creating a sync Gist searches again first, so a lost answer or a second device does not lead to a duplicate. A linked Gist that is not in the signed-in account is not compared.
 - macOS: the app in the DMG is now fully ad-hoc signed as `dev.asterism.desktop` with its resources sealed, instead of carrying only the linker's signature. It is still not notarized, so Gatekeeper blocks a downloaded copy until you allow it.
 - macOS: `CFBundleVersion` now tells pre-releases apart (`3.0.32` for 0.3.0-beta.2).
 

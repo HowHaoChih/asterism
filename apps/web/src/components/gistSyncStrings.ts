@@ -7,19 +7,12 @@ export interface GistSyncStrings {
   close: string;
   cancel: string;
   done: string;
-  intro: string;
-  signInTitle: string;
-  signIn: string;
   openGithub: string;
   included: string;
   sections: Record<GistSyncSection, string>;
-  createTitle: string;
-  createHint: string;
   create: string;
   creating: string;
-  existingTitle: string;
   reference: string;
-  referenceHint: string;
   invalidReference: string;
   check: string;
   linked: string;
@@ -69,10 +62,6 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     close: "關閉",
     cancel: "取消",
     done: "完成",
-    intro: "把你的整理存進自己帳號的私有 Gist，再合併到其他裝置。資料仍以本機為主，沒有 Gist 也能照常使用。",
-    signInTitle: "需要 GitHub Token",
-    signIn:
-      "請先在 GitHub 區塊設定 Token：classic token 勾選 gist scope，或在 fine-grained token 開啟 Gists 讀寫權限。Token 只留在這台裝置。",
     openGithub: "前往 GitHub 設定",
     included: "會同步的內容",
     sections: {
@@ -90,13 +79,9 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
       taste: "品味偏好",
       preferences: "介面偏好",
     },
-    createTitle: "第一次使用",
-    createHint: "以這台裝置的資料建立新的私有 Gist。",
     create: "建立私有 Gist",
     creating: "建立中…",
-    existingTitle: "已經有同步用的 Gist",
     reference: "Gist ID 或網址",
-    referenceHint: "先比對差異，確認前不會變更任何資料。",
     invalidReference: "這不是 Gist ID 或 gist.github.com 網址。",
     check: "檢查並比對",
     linked: "已綁定的 Gist",
@@ -105,7 +90,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     copyFailed: "無法複製，請手動選取 ID。",
     unlink: "解除綁定",
     unlinkQuestion: "要解除這台裝置與 Gist 的綁定嗎？",
-    unlinkHint: "GitHub 上的 Gist 不會刪除，這台裝置的資料也會保留；自動備份會一併關閉。",
+    unlinkHint: "GitHub 上的 Gist 不會刪除，這台裝置的資料也會保留；自動同步會關閉，並清除待上傳紀錄與寫入確認。之後綁定任何 Gist，都要重新預覽並確認。",
     unlinked: "已解除綁定。Gist 仍保留在 GitHub 上。",
     comparing: "正在比對這台裝置與 Gist…",
     compareAgain: "重新比對",
@@ -159,7 +144,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     notWritable: "Token 讀得到這個 Gist，但 GitHub 拒絕寫入，Gist 沒有被更新。請確認 Gist 屬於你的帳號，且 Token 具備 Gist 寫入權限（gist scope 或 Gists 讀寫權限），再試一次。",
     localApplied: "合併結果已存在這台裝置，只差上傳到 Gist。",
     created: "已建立私有 Gist，並綁定這台裝置。",
-    nextDevice: "在另一台裝置開啟 Gist 同步，貼上這個 ID 即可。",
+    nextDevice: "在另一台裝置登入同一個 GitHub 帳號，再開啟 Gist 同步，就會自動找到這份資料。",
     notStored: "瀏覽器沒有存下部分的研讀清單、智慧清單或介面偏好。請檢查儲存空間後再同步一次。",
   },
   "zh-CN": {
@@ -167,10 +152,6 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     close: "关闭",
     cancel: "取消",
     done: "完成",
-    intro: "把你的整理存进自己账号的私有 Gist，再合并到其他设备。数据仍以本机为主，没有 Gist 也能照常使用。",
-    signInTitle: "需要 GitHub Token",
-    signIn:
-      "请先在 GitHub 区块设置 Token：classic token 勾选 gist scope，或在 fine-grained token 开启 Gists 读写权限。Token 只留在这台设备。",
     openGithub: "前往 GitHub 设置",
     included: "会同步的内容",
     sections: {
@@ -188,13 +169,9 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
       taste: "品味偏好",
       preferences: "界面偏好",
     },
-    createTitle: "第一次使用",
-    createHint: "以这台设备的数据创建新的私有 Gist。",
     create: "创建私有 Gist",
     creating: "创建中…",
-    existingTitle: "已经有同步用的 Gist",
     reference: "Gist ID 或网址",
-    referenceHint: "先比对差异，确认前不会更改任何数据。",
     invalidReference: "这不是 Gist ID 或 gist.github.com 网址。",
     check: "检查并比对",
     linked: "已绑定的 Gist",
@@ -203,7 +180,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     copyFailed: "无法复制，请手动选取 ID。",
     unlink: "解除绑定",
     unlinkQuestion: "要解除这台设备与 Gist 的绑定吗？",
-    unlinkHint: "GitHub 上的 Gist 不会删除，这台设备的数据也会保留；自动备份会一并关闭。",
+    unlinkHint: "GitHub 上的 Gist 不会删除，这台设备的数据也会保留；自动同步会关闭，并清除待上传记录与写入确认。之后绑定任何 Gist，都要重新预览并确认。",
     unlinked: "已解除绑定。Gist 仍保留在 GitHub 上。",
     comparing: "正在比对这台设备与 Gist…",
     compareAgain: "重新比对",
@@ -257,7 +234,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     notWritable: "Token 能读取这个 Gist，但 GitHub 拒绝写入，Gist 没有被更新。请确认 Gist 属于你的账号，且 Token 具有 Gist 写入权限（gist scope 或 Gists 读写权限），再试一次。",
     localApplied: "合并结果已存在这台设备，只差上传到 Gist。",
     created: "已创建私有 Gist，并绑定这台设备。",
-    nextDevice: "在另一台设备打开 Gist 同步，粘贴这个 ID 即可。",
+    nextDevice: "在另一台设备登录同一个 GitHub 账号，再打开 Gist 同步，就会自动找到这份数据。",
     notStored: "浏览器没有存下部分的研读清单、智能清单或界面偏好。请检查存储空间后再同步一次。",
   },
   en: {
@@ -265,11 +242,6 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     close: "Close",
     cancel: "Cancel",
     done: "Done",
-    intro:
-      "Keep your curation in a private Gist on your own account and merge it on your other devices. Your data stays on this device first, with or without a Gist.",
-    signInTitle: "A GitHub token is needed",
-    signIn:
-      "Set a token in the GitHub section first: a classic token with the gist scope, or a fine-grained token with Gists read and write. The token stays on this device.",
     openGithub: "Go to GitHub settings",
     included: "What is synced",
     sections: {
@@ -287,13 +259,9 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
       taste: "Taste",
       preferences: "Preferences",
     },
-    createTitle: "First time here",
-    createHint: "Creates a new private Gist with the data of this device.",
     create: "Create private Gist",
     creating: "Creating…",
-    existingTitle: "You already have a sync Gist",
     reference: "Gist ID or URL",
-    referenceHint: "Compares first. Nothing changes until you confirm.",
     invalidReference: "This is not a Gist ID or a gist.github.com URL.",
     check: "Check and compare",
     linked: "Linked Gist",
@@ -302,8 +270,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     copyFailed: "Could not copy. Select the ID yourself.",
     unlink: "Unlink",
     unlinkQuestion: "Unlink this device from the Gist?",
-    unlinkHint:
-      "The Gist on GitHub is not deleted, and the data on this device stays. Automatic backup is turned off.",
+    unlinkHint: "The Gist on GitHub is not deleted, and the data on this device stays. Auto-sync turns off, and waiting uploads and the confirmed write access are cleared. Linking any Gist afterwards needs a new preview and confirmation.",
     unlinked: "Unlinked. The Gist is still on GitHub.",
     comparing: "Comparing this device with the Gist…",
     compareAgain: "Compare again",
@@ -363,7 +330,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
       "The token can read this Gist but GitHub refused the write, so the Gist was not updated. Check that the Gist belongs to your account and that the token has Gist write access (gist scope or Gists read and write), then try again.",
     localApplied: "The merged data is saved on this device. Only the upload to the Gist is missing.",
     created: "Private Gist created and linked to this device.",
-    nextDevice: "On another device, open Gist sync and paste this ID.",
+    nextDevice: "On another device, sign in to the same GitHub account and open Gist sync. It finds this Gist by itself.",
     notStored:
       "The browser did not save part of the reading queue, smart collections or preferences. Check its storage, then sync again.",
   },
@@ -372,11 +339,6 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     close: "閉じる",
     cancel: "キャンセル",
     done: "完了",
-    intro:
-      "整理した内容を自分のアカウントの非公開 Gist に保存し、ほかの端末で統合できます。データは常にこの端末にあり、Gist がなくても使えます。",
-    signInTitle: "GitHub トークンが必要です",
-    signIn:
-      "先に GitHub の項目でトークンを設定してください。classic token は gist スコープ、fine-grained token は Gists の読み書き権限が必要です。トークンはこの端末にだけ保存されます。",
     openGithub: "GitHub の設定へ",
     included: "同期する内容",
     sections: {
@@ -394,13 +356,9 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
       taste: "好み",
       preferences: "表示設定",
     },
-    createTitle: "はじめて使う",
-    createHint: "この端末のデータで新しい非公開 Gist を作成します。",
     create: "非公開 Gist を作成",
     creating: "作成中…",
-    existingTitle: "同期用の Gist がある",
     reference: "Gist ID または URL",
-    referenceHint: "まず差分を比べます。確認するまで何も変わりません。",
     invalidReference: "Gist ID または gist.github.com の URL ではありません。",
     check: "確認して比較",
     linked: "リンク中の Gist",
@@ -409,8 +367,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     copyFailed: "コピーできませんでした。ID を選択してコピーしてください。",
     unlink: "リンクを解除",
     unlinkQuestion: "この端末と Gist のリンクを解除しますか？",
-    unlinkHint:
-      "GitHub 上の Gist は削除されず、この端末のデータも残ります。自動バックアップはオフになります。",
+    unlinkHint: "GitHub 上の Gist は削除されず、この端末のデータも残ります。自動同期はオフになり、未送信の記録と書き込みの確認は消去されます。その後どの Gist をリンクする場合も、プレビューと確認が必要です。",
     unlinked: "リンクを解除しました。Gist は GitHub に残っています。",
     comparing: "この端末と Gist を比較しています…",
     compareAgain: "もう一度比較",
@@ -466,7 +423,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
       "この Gist は読み取れますが、GitHub が書き込みを拒否したため Gist は更新されていません。Gist が自分のアカウントのもので、トークンに Gist の書き込み権限（gist スコープまたは Gists の読み書き）があるか確認して再試行してください。",
     localApplied: "統合した内容はこの端末に保存済みです。Gist へのアップロードだけが残っています。",
     created: "非公開 Gist を作成し、この端末とリンクしました。",
-    nextDevice: "別の端末で Gist 同期を開き、この ID を貼り付けてください。",
+    nextDevice: "別の端末で同じ GitHub アカウントにログインして Gist 同期を開くと、この Gist が自動で見つかります。",
     notStored:
       "読書キュー、スマートコレクション、表示設定の一部をブラウザに保存できませんでした。保存容量を確認して、もう一度同期してください。",
   },
@@ -475,11 +432,6 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     close: "닫기",
     cancel: "취소",
     done: "완료",
-    intro:
-      "정리한 내용을 내 계정의 비공개 Gist에 저장하고 다른 기기에서 병합합니다. 데이터는 항상 이 기기에 있으며 Gist가 없어도 그대로 쓸 수 있습니다.",
-    signInTitle: "GitHub 토큰이 필요합니다",
-    signIn:
-      "먼저 GitHub 항목에서 토큰을 설정하세요. classic token은 gist scope, fine-grained token은 Gists 읽기 및 쓰기 권한이 필요합니다. 토큰은 이 기기에만 남습니다.",
     openGithub: "GitHub 설정으로 이동",
     included: "동기화하는 내용",
     sections: {
@@ -497,13 +449,9 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
       taste: "취향",
       preferences: "환경설정",
     },
-    createTitle: "처음 사용",
-    createHint: "이 기기의 데이터로 새 비공개 Gist를 만듭니다.",
     create: "비공개 Gist 만들기",
     creating: "만드는 중…",
-    existingTitle: "동기화용 Gist가 이미 있음",
     reference: "Gist ID 또는 URL",
-    referenceHint: "먼저 비교합니다. 확인하기 전에는 아무것도 바뀌지 않습니다.",
     invalidReference: "Gist ID 또는 gist.github.com URL이 아닙니다.",
     check: "확인하고 비교",
     linked: "연결된 Gist",
@@ -512,7 +460,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     copyFailed: "복사하지 못했습니다. ID를 직접 선택하세요.",
     unlink: "연결 해제",
     unlinkQuestion: "이 기기와 Gist의 연결을 해제할까요?",
-    unlinkHint: "GitHub의 Gist는 삭제되지 않고 이 기기의 데이터도 남습니다. 자동 백업은 꺼집니다.",
+    unlinkHint: "GitHub의 Gist는 삭제되지 않고 이 기기의 데이터도 남습니다. 자동 동기화가 꺼지고 대기 중인 업로드와 쓰기 확인이 지워집니다. 이후 어떤 Gist를 연결하든 다시 미리 보고 확인해야 합니다.",
     unlinked: "연결을 해제했습니다. Gist는 GitHub에 남아 있습니다.",
     comparing: "이 기기와 Gist를 비교하는 중…",
     compareAgain: "다시 비교",
@@ -568,7 +516,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
       "이 Gist는 읽을 수 있지만 GitHub가 쓰기를 거부해 Gist가 업데이트되지 않았습니다. Gist가 내 계정의 것이고 토큰에 Gist 쓰기 권한(gist 스코프 또는 Gists 읽기/쓰기)이 있는지 확인한 뒤 다시 시도하세요.",
     localApplied: "병합한 내용은 이 기기에 저장되었습니다. Gist 업로드만 남았습니다.",
     created: "비공개 Gist를 만들고 이 기기에 연결했습니다.",
-    nextDevice: "다른 기기에서 Gist 동기화를 열고 이 ID를 붙여 넣으세요.",
+    nextDevice: "다른 기기에서 같은 GitHub 계정으로 로그인하고 Gist 동기화를 열면 이 Gist를 자동으로 찾습니다.",
     notStored:
       "독서 큐, 스마트 컬렉션 또는 환경설정의 일부가 브라우저에 저장되지 않았습니다. 저장 공간을 확인한 뒤 다시 동기화하세요.",
   },

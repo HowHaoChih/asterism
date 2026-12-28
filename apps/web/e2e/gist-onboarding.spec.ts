@@ -1,0 +1,336 @@
+import { expect, test, type Page } from "@playwright/test";
+import { NativeGithub, syncContent, type FakeGist } from "./support/nativeGithub";
+import { settle } from "./support/settle";
+
+/**
+ * From signing in to the first sync, on a native shell with a fake GitHub: what the reader sees
+ * for each answer, that nothing is written before a yes, and how each failure is recovered from.
+ */
+
+const ONE = "1".repeat(32);
+const TWO = "2".repeat(32);
+const CREATED = "c".repeat(32);
+const T1 = "2026-01-01T00:00:00.000Z";
+const gist = (id: string, over: Partial<FakeGist> = {}): FakeGist => ({
+  id,
+  owner: "reader",
+  updatedAt: "2026-03-01T00:00:00Z",
+  content: syncContent({
+    decisions: [{ repo: "acme/remote", status: "keep", decidedAt: T1, note: `Note of ${id[0]}`, tags: [] }],
+  }),
+  ...over,
+});
+const stateWith = (gistSync?: object, login = "reader") => ({
+  demoSeed: false,
+  config: { mode: "live", me: login, uiLanguage: "zh-TW", tastemakers: [], ...(gistSync && { gistSync }) },
+  repos: {},
+  events: [],
+  decisions: { "acme/local": { repo: "acme/local", decision: "keep", decidedAt: T1, note: "Local note", tags: [] } },
+});
+
+let pageErrors: string[] = [];
+test.beforeEach(({ page }) => {
+  pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(String(error)));
+});
+test.afterEach(() => expect(pageErrors).toEqual([]));
+
+const sync = (page: Page, name: string) => page.getByTestId(`gist-sync-${name}`);
+const view = (page: Page, name: string) =>
+  expect(sync(page, "state")).toHaveAttribute("data-view", name);
+
+async function openSettings(page: Page, github: NativeGithub, seed: Parameters<NativeGithub["install"]>[1]) {
+  await github.install(page, { state: stateWith(), ...seed });
+  await page.goto("/");
+  await page.locator('[data-testid="nav-settings"]:visible, [data-testid="nav-settings-mobile"]:visible').first().click();
+  await expect(page.getByTestId("gist-studio")).toBeVisible();
+}
+async function openSync(page: Page) {
+  await page.getByTestId("gist-studio-open").click();
+  await expect(sync(page, "dialog")).toBeVisible();
+}
+const linkedId = (page: Page) => page.getByTestId("gist-studio-state");
+
+function account(...gists: FakeGist[]): NativeGithub {
+  const github = new NativeGithub();
+  github.accounts = { gho_reader: "reader" };
+  github.nextToken = "gho_reader";
+  github.gists = gists;
+  return github;
+}
+
+/** One main action in reach, nothing cut off, and a full page on a phone. */
+async function expectLayout(page: Page, where: string) {
+  await settle(page);
+  const report = await page.evaluate(() => {
+    const dialog = document.querySelector<HTMLElement>('[data-testid="gist-sync-dialog"]')!;
+    const box = dialog.getBoundingClientRect();
+    const nodes = [...dialog.querySelectorAll<HTMLElement>("*:not(.sr-only):not(input)")];
+    const visible = (el: HTMLElement) => el.checkVisibility() && el.getBoundingClientRect().width > 0;
+    const main = [...dialog.querySelectorAll<HTMLElement>(".btn-primary")].filter(visible);
+    return {
+      page: document.documentElement.scrollWidth - innerWidth,
+      box: [box.left, box.top, box.width, box.height].map(Math.round),
+      cut: nodes
+        .filter(visible)
+        .filter((el) => el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0)
+        .map((el) => `${el.tagName} ${el.textContent?.slice(0, 40)}`),
+      main: main.map((el) => {
+        const { left, right, top, bottom, height } = el.getBoundingClientRect();
+        return { inside: left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight, height };
+      }),
+      size: [innerWidth, innerHeight],
+    };
+  });
+  expect(report.page, where).toBe(0);
+  expect(report.cut, where).toEqual([]);
+  expect(report.main, `${where}: one main action`).toHaveLength(1);
+  expect(report.main[0].inside, where).toBe(true);
+  if (report.size[0] < 640) {
+    await expect(sync(page, "cancel").and(page.locator(":visible")), where).toHaveCount(0);
+    expect(report.box, `${where}: full page`).toEqual([0, 0, ...report.size]);
+    expect(report.main[0].height, where).toBeGreaterThanOrEqual(44);
+  } else {
+    expect(report.box[2], where).toBeLessThanOrEqual(640);
+  }
+}
+
+const DEVICES = [
+  { name: "390x844", viewport: { width: 390, height: 844 }, touch: true },
+  { name: "412x915", viewport: { width: 412, height: 915 }, touch: true },
+  { name: "1440", viewport: { width: 1440, height: 900 }, touch: false },
+];
+for (const device of DEVICES) {
+  for (const theme of ["light", "dark"]) {
+    test.describe(`${device.name} ${theme}`, () => {
+      test.use({ viewport: device.viewport, hasTouch: device.touch, isMobile: device.touch });
+
+      test("each state has one main action, fits, and recovers", async ({ page }, testInfo) => {
+        const github = account();
+        await openSettings(page, github, { token: "gho_reader", theme });
+        const shot = async (name: string) => {
+          await expectLayout(page, name);
+          await page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
+        };
+        github.refuse = () => "offline";
+        await openSync(page);
+        await view(page, "failed");
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+        await shot("offline");
+
+        github.refuse = null;
+        await sync(page, "retry").click();
+        await view(page, "none");
+        await expect(sync(page, "privacy")).toContainText("知道連結的人仍可讀取");
+        await expect(sync(page, "reference")).toBeHidden();
+        await shot("none");
+
+        github.gists = [gist(ONE)];
+        await sync(page, "create").click();
+        await expect(sync(page, "appeared")).toBeVisible();
+        await view(page, "one");
+        await shot("one");
+        await sync(page, "preview-gist").click();
+        await expect(sync(page, "preview")).toBeVisible();
+        await shot("preview");
+        expect(github.uploads).toEqual([]);
+
+        github.gists = [gist(ONE), gist(TWO, { updatedAt: "2026-04-01T00:00:00Z" })];
+        await sync(page, "close").click();
+        await openSync(page);
+        await view(page, "many");
+        await shot("many");
+        await sync(page, "candidate").last().click();
+        await sync(page, "preview-gist").click();
+        await expect(sync(page, "preview")).toContainText(ONE);
+        await sync(page, "confirm").click();
+        await expect(sync(page, "done")).toBeVisible();
+        await shot("done");
+        await sync(page, "finish").click();
+        await expect(linkedId(page)).toContainText(ONE);
+        expect(github.gists[0].content).toContain("Local note");
+        expect(github.gists[1].content).not.toContain("Local note");
+        expect(github.calls).not.toContain("POST /gists");
+        expect(github.unexpected.filter((call) => !call.startsWith("GET "))).toEqual([]);
+      });
+    });
+  }
+}
+
+test.describe("phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("signs in, previews the only gist and merges after a yes", async ({ page }) => {
+    const github = account(
+      gist("a".repeat(32), { isPublic: true }),
+      gist("b".repeat(32), { sync: false }),
+      gist(ONE),
+    );
+    await openSettings(page, github, {});
+    await openSync(page);
+    await view(page, "signIn");
+    await expectLayout(page, "sign in");
+    await expect(sync(page, "dialog")).not.toContainText("Token");
+    expect(github.calls).toEqual([]);
+    await sync(page, "open-github").click();
+    await expect(sync(page, "dialog")).toHaveCount(0);
+    await expect(page.getByTestId("github-device-code")).toBeInViewport();
+
+    // The dialog comes back by itself once GitHub has said yes.
+    await view(page, "one");
+    await expect(sync(page, "candidate")).toContainText(ONE);
+    await expect(linkedId(page)).toHaveCount(0);
+    await sync(page, "preview-gist").click();
+    await expect(sync(page, "preview")).toBeVisible();
+    await expect(linkedId(page)).toHaveCount(0);
+    expect(github.uploads).toEqual([]);
+    await sync(page, "confirm").click();
+    await expect(sync(page, "done")).toBeVisible();
+    expect(github.gists[2].content).toContain("Local note");
+    expect(github.gists[2].content).toContain("Note of 1");
+    expect(github.uploads.join()).not.toContain("gho_reader");
+  });
+
+  test("leads from the sign-in card to the preview", async ({ page }) => {
+    const github = account(gist(ONE));
+    await openSettings(page, github, {});
+    await page.getByTestId("github-device-login").getByRole("button", { name: "使用 GitHub 登入" }).click();
+    const next = page.getByTestId("gist-next-step");
+    await expect(next).toContainText("找到你的同步 Gist");
+    await expect(linkedId(page)).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    await page.getByTestId("gist-next-step-action").click();
+    await expect(sync(page, "preview")).toBeVisible();
+    expect(github.calls.every((call) => call.startsWith("GET "))).toBe(true);
+  });
+
+  test("an expired sign-in is renewed and the sync goes on", async ({ page }) => {
+    const github = account(gist(ONE));
+    await openSettings(page, github, {
+      token: "gho_expired",
+      state: stateWith({ gistId: ONE, lastSyncedAt: T1, lastDirection: "push" }),
+    });
+    await openSync(page);
+    await view(page, "failed");
+    await expect(sync(page, "state")).toContainText("GitHub 登入已失效（401）");
+    await expect(sync(page, "dialog")).not.toContainText("Token");
+    await expect(sync(page, "create")).toHaveCount(0);
+    await expectLayout(page, "expired");
+    await sync(page, "fix-token").click();
+    await expect(sync(page, "preview")).toBeVisible();
+    await expect(sync(page, "confirm")).toBeEnabled();
+    expect(github.uploads).toEqual([]);
+  });
+
+  test("missing permission and a rate limit lead to different ways out", async ({ page }) => {
+    const github = account(gist(ONE));
+    const refuse = (headers: Record<string, string>) => () => ({ status: 403, headers, text: "{}" });
+    github.refuse = refuse({ "x-ratelimit-remaining": "0" });
+    await openSettings(page, github, { token: "gho_reader" });
+    await openSync(page);
+    await view(page, "failed");
+    await expect(sync(page, "state")).toContainText("請求上限");
+    await expect(sync(page, "fix-token")).toHaveCount(0);
+    github.refuse = refuse({});
+    await sync(page, "retry").click();
+    await expect(sync(page, "state")).toContainText("沒有 Gist 權限（403）");
+    await expect(sync(page, "retry")).toHaveCount(0);
+    github.refuse = null;
+    await sync(page, "fix-token").click();
+    await view(page, "one");
+  });
+
+  test("a lost answer does not lead to a second gist", async ({ page }) => {
+    const github = account();
+    await openSettings(page, github, { token: "gho_reader" });
+    await openSync(page);
+    await view(page, "none");
+    github.loseCreateAnswer = true;
+    // The account does not list the new gist yet.
+    const list = github.gists;
+    await sync(page, "create").click();
+    await view(page, "unsure");
+    await expectLayout(page, "lost answer");
+    github.gists = [];
+    await sync(page, "close").click();
+    await openSync(page);
+    await expect(sync(page, "unsure")).toContainText("可能會有兩份");
+    await expect(sync(page, "create")).toHaveCount(0);
+    await expectLayout(page, "still nothing");
+    github.gists = list;
+    await sync(page, "retry").click();
+    await view(page, "one");
+    await expect(sync(page, "candidate")).toContainText(CREATED);
+    expect(github.calls.filter((call) => call.startsWith("POST"))).toHaveLength(1);
+    expect(JSON.parse(github.uploads[0]).public).toBe(false);
+  });
+
+  test("another account neither reads nor writes the gist of the first", async ({ page }) => {
+    const github = account(gist(ONE), gist(TWO, { owner: "other" }));
+    github.accounts.gho_other = "other";
+    await openSettings(page, github, {
+      token: "gho_other",
+      state: stateWith({ gistId: ONE, writeVerified: false }, "other"),
+    });
+    await openSync(page);
+    await view(page, "foreign");
+    await expectLayout(page, "foreign");
+    expect(github.calls).toEqual(["GET /gists"]);
+    await sync(page, "relink").click();
+    await view(page, "one");
+    await expect(sync(page, "candidate")).toContainText(TWO);
+    await sync(page, "preview-gist").click();
+    await sync(page, "confirm").click();
+    await expect(sync(page, "done")).toBeVisible();
+    expect(github.calls.filter((call) => call.includes(ONE))).toEqual([]);
+    expect(github.gists[0].content).not.toContain("Local note");
+  });
+
+  test("an answer for the first account is dropped after signing in as another", async ({ page }) => {
+    const github = account(gist(ONE), gist(TWO, { owner: "other" }));
+    github.accounts.gho_other = "other";
+    await openSettings(page, github, {});
+    let release = () => {};
+    github.gate = new Promise((resolve) => (release = resolve));
+    const login = page.getByTestId("github-device-login");
+    await login.getByRole("button", { name: "使用 GitHub 登入" }).click();
+    await expect.poll(() => github.calls.length).toBe(1);
+    await login.getByRole("button", { name: "登出", exact: true }).click();
+    github.nextToken = "gho_other";
+    github.gate = null;
+    await login.getByRole("button", { name: "使用 GitHub 登入" }).click();
+    await expect.poll(() => github.calls.length).toBe(2);
+    release();
+    await page.getByTestId("gist-next-step-action").click();
+    await expect(sync(page, "preview")).toContainText(TWO);
+    await expect(sync(page, "dialog")).not.toContainText(ONE);
+  });
+});
+
+for (const locale of ["zh-CN", "en", "ja", "ko"]) {
+  test.describe(`390px ${locale}`, () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale });
+    test("the first steps fit", async ({ page }) => {
+      const github = account();
+      const state = stateWith();
+      state.config.uiLanguage = locale;
+      await openSettings(page, github, { token: "gho_reader", locale, state });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+      github.refuse = () => ({ status: 401, headers: {}, text: "{}" });
+      await openSync(page);
+      await view(page, "failed");
+      await expectLayout(page, `${locale} expired`);
+      await expect(sync(page, "dialog")).not.toContainText(/token|トークン|토큰/i);
+      github.refuse = null;
+      await sync(page, "close").click();
+      await openSync(page);
+      await view(page, "none");
+      await sync(page, "advanced").locator("summary").click();
+      await expectLayout(page, `${locale} none`);
+      github.gists = [gist(ONE), gist(TWO)];
+      await sync(page, "create").click();
+      await view(page, "many");
+      await expectLayout(page, `${locale} many`);
+    });
+  });
+}
