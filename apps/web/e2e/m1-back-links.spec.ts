@@ -130,9 +130,14 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 412, height: 915 }
         await opener.tap();
         const dialog = page.getByTestId(dialogId);
         await expect(dialog).toBeVisible();
-        const bounds = await dialog.boundingBox();
-        expect(bounds!.width).toBe(viewport.width);
-        expect(bounds!.height).toBe(viewport.height);
+        // The entrance animation briefly scales the box. Measure its settled size.
+        await expect.poll(async () => {
+          const bounds = await dialog.boundingBox();
+          return bounds && {
+            width: Math.round(bounds.width),
+            height: Math.round(bounds.height),
+          };
+        }).toEqual(viewport);
         await expect.poll(() => markers(page)).toBe(overflow ? 2 : 1);
         expect(await page.evaluate(() => window.asterismDispatchBack?.())).toBe(true);
         await expect(dialog).toBeHidden();
