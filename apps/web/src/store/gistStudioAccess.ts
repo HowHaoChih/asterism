@@ -135,10 +135,13 @@ export function captureGistWriteAuthorization(
   };
 }
 
-/** Returns candidates with a selection bound to the account and local data used for the search. */
+/**
+ * Returns candidates with a selection bound to the account and local data used for the search.
+ * `accepted`: the yes this search checks right before the creation.
+ */
 export async function discoverSyncGists(
   source?: DiscoveryAccess,
-  options: { onlyUnlinked?: boolean } = {},
+  options: { onlyUnlinked?: boolean; accepted?: string } = {},
 ): Promise<GistDiscoveryResult> {
   const registered = source ? null : getGistStudioAccess();
   const current: DiscoveryAccess | null = source ?? registered;
@@ -158,7 +161,7 @@ export async function discoverSyncGists(
   let completeEmptySearch: () => void;
   let gists: DiscoveredPrivateSyncGist[];
   try {
-    completeEmptySearch = await beginGistRecoverySearch({ http: current.http, token: current.token, signal }, isCurrent);
+    completeEmptySearch = await beginGistRecoverySearch({ http: current.http, token: current.token, signal }, isCurrent, options.accepted);
     gists = await discoverPrivateSyncGists({ token: current.token, http: current.http, signal });
   } catch (error) {
     if (!writeAuthorization.isCurrent()) throw { code: "gist_sync.superseded" };

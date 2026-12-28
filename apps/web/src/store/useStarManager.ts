@@ -61,7 +61,7 @@ import {
 import { isDemoSession } from "./demoCleanup";
 import { applyQuickCapture, blankRepo, isBlankRepo, type QuickCaptureInput } from "./quickCapture";
 import { captureGistWriteAuthorization, mayHaveWrittenGist, registerGistStudio } from "./gistStudioAccess";
-import { createPrivateGist, GIST_CREATE_UNKNOWN, GIST_REVIEW_REQUIRED } from "./gistCreateRecovery";
+import { createPrivateGist, GIST_ACCOUNT_UNKNOWN, GIST_CREATE_UNKNOWN, GIST_REVIEW_REQUIRED } from "./gistCreateRecovery";
 import { forgetOtherGist, recordRemovedRow, rememberGistContent, removeLegacyGistPushes, requireGistReview } from "./gistSyncMeta";
 import {
   applyAutoTags,
@@ -135,6 +135,7 @@ export type GistSyncActionErrorCode =
   /** As above, but the upload was on its way already and may have changed the gist. */
   | "gist_sync.write_unconfirmed"
   | typeof GIST_CREATE_UNKNOWN
+  | typeof GIST_ACCOUNT_UNKNOWN
   | typeof GIST_REVIEW_REQUIRED;
 
 export type GistSyncActionResult =

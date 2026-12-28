@@ -1,19 +1,29 @@
 import {
   GIST_SYNC_ERROR_CODES, pushToPrivateGist, readGistAccount,
-  type GistSyncError, type GistSyncHttpPort, type GistSyncPayload, type GistSyncPushResult,
+  type AsterismState, type GistSyncError, type GistSyncHttpPort, type GistSyncPayload, type GistSyncPushResult,
 } from "@asterism/core";
 
 export const GIST_CREATE_PENDING_KEY = "asterism:gist-create-pending";
+/** Per account, the last creation it began in spite of an old upload of an unknown account. */
+const RECOVERED_KEY = "asterism:gist-create-recovered:";
 export const GIST_CREATE_UNKNOWN = "gist_sync.create_unknown" as const;
+/** GitHub does not say whose sign-in this is, so nothing is created with it. */
+export const GIST_ACCOUNT_UNKNOWN = "gist_sync.account_unknown" as const;
 export const GIST_REVIEW_REQUIRED = "gist_sync.review_required" as const;
 
 /** A native request may outlive the page that sent it. It has timed out long before this. */
 const IN_FLIGHT_MS = 60_000;
 
-/** A complete empty search, and what was stored about an unclear creation of its account then. */
+/** A complete empty search, and what was stored then about unclear creations. */
 type Grant = {
+  /** This search. A yes to an old upload is only good for the search it was given after. */
+  id: string;
   account: string;
+  /** The unclear creation of this account. */
   marker: string | null;
+  /** The old uploads of an unknown account, and what this account last created in spite of them. */
+  legacy: string | null;
+  recovered: string | null;
   session: AbortSignal | undefined;
   isCurrent: () => boolean;
 };
@@ -44,7 +54,13 @@ function isSettled(marker: string): boolean | null {
 
 /** Each account has its own entry, named by its public number. The one without is for an unknown account. */
 const UNKNOWN_ACCOUNT = "";
-const keyOf = (account: string) => account ? `${GIST_CREATE_PENDING_KEY}:${account}` : GIST_CREATE_PENDING_KEY;
+const keyOf = (account: string) => `${GIST_CREATE_PENDING_KEY}:${account}`;
+/**
+ * What the queue of an earlier version leaves in the entry without an account: one part per queued
+ * upload, so that another one makes it another record. It is never removed, as nobody knows whose it is.
+ */
+const LEGACY = "legacy";
+const isLegacy = (marker: string) => marker === LEGACY || marker.startsWith(LEGACY + ":");
 
 /** The unclear creations on this device by account. One that cannot be read may be of any account. */
 function readAttempts(): Map<string, string> {
@@ -53,6 +69,10 @@ function readAttempts(): Map<string, string> {
     const key = localStorage.key(index);
     if (key !== GIST_CREATE_PENDING_KEY && !key?.startsWith(GIST_CREATE_PENDING_KEY + ":")) continue;
     const marker = localStorage.getItem(key) ?? "";
+    if (key === GIST_CREATE_PENDING_KEY && isLegacy(marker)) {
+      attempts.set(LEGACY, marker);
+      continue;
+    }
     const account = key.slice(GIST_CREATE_PENDING_KEY.length + 1);
     const readable = /^[1-9]\d*$/.test(account) && isSettled(marker) !== null;
     attempts.set(readable ? account : UNKNOWN_ACCOUNT, marker);
@@ -62,16 +82,40 @@ function readAttempts(): Map<string, string> {
 
 const idOf = (marker: string) => marker.split(":")[1];
 
+type Stored = Pick<Grant, "marker" | "legacy" | "recovered">;
+const storedFor = (account: string, attempts: Map<string, string>): Stored => ({
+  marker: attempts.get(account) ?? null,
+  legacy: attempts.get(LEGACY) ?? null,
+  recovered: localStorage.getItem(RECOVERED_KEY + account),
+});
+const isSame = (a: Stored, b: Stored) =>
+  a.marker === b.marker && a.legacy === b.legacy && a.recovered === b.recovered;
+
 const holds = (given: Grant | undefined, attempts: Map<string, string>, session: AbortSignal | undefined): given is Grant =>
-  given !== undefined && !attempts.has(UNKNOWN_ACCOUNT) && given.marker === (attempts.get(given.account) ?? null) &&
+  given !== undefined && !attempts.has(UNKNOWN_ACCOUNT) && isSame(given, storedFor(given.account, attempts)) &&
   given.session === session && !session?.aborted && given.isCurrent();
 
-export function rememberUncertainGistCreate(): void {
+/** What the reader has to agree to before this grant is good for a creation. */
+const consentFor = ({ id, marker, legacy }: Grant): string | null => legacy ? id : marker && idOf(marker);
+
+/**
+ * Earlier versions queued an upload that was limited or got no answer. Without a linked Gist it may
+ * have created one, for an account the queue does not name. Returns whether the state has such an upload.
+ */
+export function rememberUncertainGistCreate({ config, syncQueue }: Pick<AsterismState, "config" | "syncQueue">): boolean {
+  const uploads = config.gistSync?.gistId ? [] : syncQueue?.items.filter((item) => item.kind === "push_gist") ?? [];
+  if (uploads.length === 0) return false;
   try {
-    if (!localStorage.getItem(GIST_CREATE_PENDING_KEY)) {
-      localStorage.setItem(GIST_CREATE_PENDING_KEY, "legacy");
+    const marker = localStorage.getItem(GIST_CREATE_PENDING_KEY);
+    if (!marker || isLegacy(marker)) {
+      // The queue kept one item per kind, whose id stayed the same when it was queued or tried again.
+      const parts = uploads.map(({ id, enqueuedAt, attempts }) =>
+        [id.replace(/[^\w-]/g, "_"), Date.parse(enqueuedAt), attempts].join("."));
+      const next = [LEGACY, ...new Set([...(marker?.split(":").slice(1) ?? []), ...parts])].join(":");
+      if (next !== marker) localStorage.setItem(GIST_CREATE_PENDING_KEY, next);
     }
   } catch { /* Starting a POST requires writable storage. */ }
+  return true;
 }
 
 export function invalidateGistCreateRetry(): void {
@@ -86,11 +130,16 @@ export function invalidateGistCreateRetry(): void {
  *
  * A refused sign-in throws at once. When the account could not be checked for another reason, the
  * search may still find something, but the callback throws: without the account, empty is no answer.
+ *
+ * `accepted`: this is the check right before a creation the reader said yes to. The yes stays good
+ * if nothing it was about has changed; any other search needs a new one.
  */
 export async function beginGistRecoverySearch(
   { http, token, signal: session }: { http: GistSyncHttpPort; token: string; signal?: AbortSignal },
   isCurrent: () => boolean,
+  accepted?: string,
 ): Promise<() => void> {
+  const previous = grant;
   invalidateGistCreateRetry();
   const revision = searchRevision;
   const nothing = () => {};
@@ -110,39 +159,42 @@ export async function beginGistRecoverySearch(
       if (searchRevision === revision) unnamed = { session, isCurrent };
     };
   }
-  const marker = attempts.get(account.id) ?? null;
-  if (isCreating(account.id) || (marker && !isSettled(marker))) return nothing;
+  const stored = storedFor(account.id, attempts);
+  if (isCreating(account.id) || (stored.marker && !isSettled(stored.marker))) return nothing;
+  const checked = previous?.id === accepted && holds(previous, attempts, session) && previous.account === account.id;
+  const id = checked ? previous.id : crypto.randomUUID();
   return () => {
     if (searchRevision === revision && !isCreating(account.id) && isCurrent()) {
-      grant = { account: account.id, marker, session, isCurrent };
+      grant = { id, account: account.id, ...stored, session, isCurrent };
     }
   };
 }
 
 /**
  * `clear`: this account may create. `search`: it has to search first, because of an unclear creation.
- * `retry`: that creation was its own, and the search was complete and empty. `locked`: nobody knows
- * whose creation it was, so no search can tell. `unnamed`: GitHub does not say whose sign-in this is,
- * so another one is needed. Nothing here says that another account has an unclear creation.
+ * `retry`: that creation was its own, and the search was complete and empty. `legacy`: the same
+ * after an old upload that may have been for any account. `locked`: an entry cannot be read, so no
+ * search can tell. `unnamed`: GitHub does not say whose sign-in this is, so another one is needed.
+ * Nothing here says that another account has an unclear creation.
  */
-export type GistCreateStatus = "clear" | "search" | "retry" | "locked" | "unnamed";
+export type GistCreateStatus = "clear" | "search" | "retry" | "legacy" | "locked" | "unnamed";
 
 export function getGistCreateStatus(session: AbortSignal | undefined): GistCreateStatus {
   try {
     const attempts = readAttempts();
     if (attempts.size === 0) return "clear";
     if (attempts.has(UNKNOWN_ACCOUNT)) return "locked";
-    if (holds(grant, attempts, session)) return grant.marker ? "retry" : "clear";
+    if (holds(grant, attempts, session)) return grant.legacy ? "legacy" : grant.marker ? "retry" : "clear";
     return unnamed && unnamed.session === session && unnamed.isCurrent() ? "unnamed" : "search";
   } catch {
     return "locked";
   }
 }
 
-/** The attempt that may be repeated now. The reader's yes is for this one only. */
+/** What the reader may agree to now: to repeat this attempt, or to create after this search. */
 export function getGistCreateAttempt(session: AbortSignal | undefined): string | null {
   try {
-    return holds(grant, readAttempts(), session) && grant.marker ? idOf(grant.marker) : null;
+    return holds(grant, readAttempts(), session) ? consentFor(grant) : null;
   } catch {
     return null;
   }
@@ -153,7 +205,7 @@ const UNNAMED: ReadonlySet<string> = new Set([
   GIST_SYNC_ERROR_CODES.missingScope, GIST_SYNC_ERROR_CODES.notFound, GIST_SYNC_ERROR_CODES.invalidPayload,
 ]);
 
-/** `acceptedAttempt`: the reader was told that this earlier one may still show up, and said yes. */
+/** `acceptedAttempt`: from `getGistCreateAttempt`. The reader knows that the earlier Gist may still show up. */
 export async function createPrivateGist(
   http: GistSyncHttpPort,
   payload: GistSyncPayload,
@@ -161,13 +213,15 @@ export async function createPrivateGist(
   session?: AbortSignal,
   isCurrent: () => boolean = () => true,
   acceptedAttempt?: string,
-): Promise<GistSyncPushResult | typeof blocked | { ok: false; error: GistSyncError }> {
+): Promise<GistSyncPushResult | typeof blocked | { ok: false; error: GistSyncError | { code: typeof GIST_ACCOUNT_UNKNOWN; message: string; status?: undefined } }> {
   if (inFlight || session?.aborted || !isCurrent()) return blocked;
   let given: Grant | undefined;
   try {
     const attempts = readAttempts();
     if (attempts.size > 0) {
-      if (!holds(grant, attempts, session) || (grant.marker && idOf(grant.marker) !== acceptedAttempt)) return blocked;
+      if (!holds(grant, attempts, session)) return blocked;
+      const consent = consentFor(grant);
+      if (consent && consent !== acceptedAttempt) return blocked;
       given = grant;
     }
   } catch {
@@ -180,25 +234,31 @@ export async function createPrivateGist(
   try {
     const owner = await readGistAccount(http, { token, signal: session });
     if (session?.aborted || !isCurrent()) return blocked;
-    if (!owner.ok && !UNNAMED.has(owner.error.code)) return owner;
-    const account = owner.ok ? owner.id : UNKNOWN_ACCOUNT;
+    if (!owner.ok) {
+      // An answer lost now could never be told apart from the ones of other accounts.
+      return UNNAMED.has(owner.error.code)
+        ? { ok: false, error: { code: GIST_ACCOUNT_UNKNOWN, message: "GitHub did not say which account this is." } } : owner;
+    }
+    const account = owner.id;
     if (given && given.account !== account) return blocked;
     creating = account;
-    const previous = given?.marker ?? null;
+    const expected: Stored = given ?? storedFor(account, new Map());
+    const previous = expected.marker;
     const key = keyOf(account);
-    // Without a named account this attempt cannot be repeated from here if its answer gets lost.
     const id = crypto.randomUUID();
     const startedAt = Date.now();
     const pending = markerOf("pending", id, startedAt);
     let attempted = false;
     const result = await pushToPrivateGist({
       async request(request) {
-        // Another window may have started one since, or a newer search may know better. An account without a number could be any of them.
+        // Another window may have started one since, or a newer search may know better.
         const attempts = readAttempts();
-        if (attempts.has(UNKNOWN_ACCOUNT) || (!account && attempts.size > 0) ||
-          (attempts.get(account) ?? null) !== previous || (given && searchRevision !== revision) || !isCurrent()) {
+        if (attempts.has(UNKNOWN_ACCOUNT) || !isSame(expected, storedFor(account, attempts)) ||
+          (given && searchRevision !== revision) || !isCurrent()) {
           throw new Error("The Gist create attempt was superseded.");
         }
+        // The old record stays, so this is what tells another window that its search is out of date.
+        if (expected.legacy) localStorage.setItem(RECOVERED_KEY + account, id);
         // Across reloads, keep only this ID, the public number of the account, the phase and the time.
         localStorage.setItem(key, pending);
         attempted = true;

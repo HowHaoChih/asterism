@@ -28,6 +28,19 @@ const stateWith = (gistSync?: object, login = "reader") => ({
   decisions: { "acme/local": { repo: "acme/local", decision: "keep", decidedAt: T1, note: "Local note", tags: [] } },
 });
 
+/** An unlinked quick upload whose first POST was limited or got no answer, as 0.3.0-beta.2 stored it. */
+const queuedUpload = (login = "reader") => ({
+  version: 2,
+  ...stateWith(undefined, login),
+  syncQueue: {
+    items: [{
+      id: "sq_mk2v8c1s_1_x7k2pd", kind: "push_gist", target: "global",
+      enqueuedAt: "2026-03-01T00:00:00.000Z", attempts: 0, status: "pending",
+    }],
+    updatedAt: "2026-03-01T00:00:00.000Z",
+  },
+});
+
 let pageErrors: string[] = [];
 test.beforeEach(({ page }) => {
   pageErrors = [];
@@ -475,6 +488,63 @@ test.describe("phone", () => {
     expect(github.gists.map(({ owner }) => owner)).toEqual(["reader"]);
   });
 
+  test("an upload left by the beta is recovered once per account, each after its own search and yes", async ({ page }) => {
+    const github = account();
+    await openSettings(page, github, { token: "gho_reader", state: queuedUpload() });
+    expect(github.calls).toEqual([]);
+    expect(await attempts(page)).toEqual({ "": "legacy" });
+    await openSync(page);
+    await expect(sync(page, "unsure")).toContainText("不知道當時用的是哪個帳號");
+    await expect(sync(page, "content")).toBeVisible();
+    await expect(sync(page, "create")).toHaveCount(0);
+    await expectLayout(page, "old upload");
+    await sync(page, "create-anyway").tap();
+    await expect(sync(page, "create")).toBeEnabled();
+
+    // The yes does not outlive the page.
+    await reopen(page);
+    await expect(sync(page, "create-anyway")).not.toBeChecked();
+    await expect(sync(page, "create")).toHaveCount(0);
+    expect(writes(github)).toEqual([]);
+
+    // A gist that shows up in the check right before the creation is compared instead.
+    await sync(page, "create-anyway").tap();
+    github.gists = [gist(ONE)];
+    await sync(page, "create").tap();
+    await view(page, "one");
+    expect(writes(github)).toEqual([]);
+    github.gists = [];
+    await sync(page, "close").tap();
+    await openSync(page);
+    await sync(page, "create-anyway").tap();
+    await sync(page, "create").dblclick();
+    await expect(sync(page, "done")).toBeVisible();
+    expect(writes(github)).toEqual(["POST /gists"]);
+    // The local note of now, and the record is kept for the other accounts.
+    expect(github.uploads[0]).toContain("Local note");
+    expect(await attempts(page)).toEqual({ "": "legacy" });
+  });
+
+  test("nothing is sent for a sign-in GitHub names no account for", async ({ page }) => {
+    const github = account();
+    await openSettings(page, github, { token: "gho_reader" });
+    await openSync(page);
+    await view(page, "none");
+    for (const status of [403, 404, 200]) {
+      github.refuseAccount = () => ({ status, headers: {}, text: '{"login":"reader"}' });
+      await sync(page, "create").tap();
+      await expect(sync(page, "problem")).toContainText("沒有送出任何資料");
+      await expect(sync(page, "fix-token")).toHaveText("重新登入 GitHub");
+      await expect(sync(page, "create")).toHaveCount(0);
+      await expectLayout(page, `unnamed ${status}`);
+      await sync(page, "close").tap();
+      await openSync(page);
+      await view(page, "none");
+    }
+    expect(writes(github)).toEqual([]);
+    expect(await attempts(page)).toEqual({});
+  });
+
   test("a classic token without the gist scope is not an empty account", async ({ page }) => {
     const github = account();
     github.accounts = { ghp_classic: "reader" };
@@ -716,6 +786,25 @@ for (const { name, viewport } of DEVICES.filter(({ touch }) => touch)) {
           await view(page, "unsure");
           await expect(sync(page, "create")).toHaveCount(0);
           await shot("locked");
+          await sync(page, "close").click();
+          await page.evaluate(() => localStorage.setItem("asterism:gist-create-pending", "legacy:sq_1.0.0"));
+          await openSync(page);
+          await sync(page, "create-anyway").check();
+          await expect(sync(page, "create")).toBeEnabled();
+          await shot("legacy");
+          await sync(page, "create-anyway").scrollIntoViewIfNeeded();
+          await shot("legacy-yes");
+          github.refuseAccount = () => ({ status: 403, headers: {}, text: "{}" });
+          await sync(page, "create").click();
+          await view(page, "unsure");
+          await shot("unnamed");
+          await sync(page, "close").click();
+          await page.evaluate(() => localStorage.removeItem("asterism:gist-create-pending"));
+          await openSync(page);
+          await sync(page, "create").click();
+          await expect(sync(page, "problem")).toBeVisible();
+          await sync(page, "problem").scrollIntoViewIfNeeded();
+          await shot("not-sent");
           expect(github.calls.every((call) => call === "GET /gists")).toBe(true);
         });
       });

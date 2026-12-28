@@ -275,7 +275,7 @@ describe("release scan", () => {
 describe("gist sync", () => {
   it("creates a private gist, then updates the same one", async () => {
     const { result } = await mount();
-    respond = () => reply(201, { id: GIST_ID, html_url: `https://gist.github.com/me/${GIST_ID}` });
+    respond = (req) => req.method === "GET" ? reply(200, { login: "me", id: 1 }) : reply(201, { id: GIST_ID, html_url: `https://gist.github.com/me/${GIST_ID}` });
     await act(async () => {
       const [a, b] = await Promise.all([result.current.pushGistSync(), result.current.pushGistSync()]);
       expect(a).toMatchObject({ ok: true, direction: "push", gistId: GIST_ID });
@@ -303,8 +303,13 @@ describe("gist sync", () => {
       });
       return res;
     };
-    respond = () => reply(404, { message: "Not Found" });
+    respond = (req) => req.method === "GET" ? reply(200, { login: "me", id: 1 }) : reply(404, { message: "Not Found" });
     expect(await push()).toMatchObject({ ok: false, code: "gist_sync.missing_scope", status: 404 });
+    // Nothing is created for a sign-in GitHub names no account for.
+    requests.length = 0;
+    respond = () => reply(404, { message: "Not Found" });
+    expect(await push()).toMatchObject({ ok: false, code: "gist_sync.account_unknown" });
+    expect(requests.map((r) => r.method)).toEqual(["GET"]);
     respond = () => reply(401, {});
     expect(await push()).toMatchObject({ ok: false, code: "gist_sync.unauthorized" });
     // Without a connection the account cannot be checked, so no creation goes out.

@@ -86,12 +86,12 @@ export interface GistSyncDialogProps {
   content: GistSyncComparison;
   /** Whether a gist may be created, read on every render. */
   creationStatus?: () => GistCreateStatus;
-  /** Lists the sync gists of the account. Changes nothing. */
-  onFind: () => Promise<GistSearchResult>;
+  /** Lists the sync gists of the account. Changes nothing. `accepted`: the yes it checks before a creation. */
+  onFind: (accepted?: string) => Promise<GistSearchResult>;
   onPreview: (gistId?: string) => Promise<GistStudioPreview | GistStudioFailure>;
-  /** The attempt without a clear answer that may be repeated now. */
+  /** What the reader may agree to now, after a creation without a clear answer. */
   creationAttempt?: () => string | null;
-  /** `acceptedAttempt`: the one the reader agreed to repeat. */
+  /** `acceptedAttempt`: the one the reader agreed to. */
   onCreate: (acceptedAttempt?: string) => Promise<GistStudioDone | GistStudioFailure>;
   onSync: (request: GistSyncRequest) => Promise<GistStudioDone | GistStudioFailure | GistStudioOutdated>;
   onUnlink: () => Promise<{ ok: true } | GistStudioFailure>;
@@ -154,7 +154,7 @@ export function GistSyncDialog({
   const [appeared, setAppeared] = useState(false);
   /** The search the compared gist was picked from. */
   const [found, setFound] = useState<GistDiscoveryResult>();
-  /** The attempt the reader agreed to repeat. A newer one needs another yes. */
+  /** What the reader agreed to. A newer attempt or another search needs another yes. */
   const [accepted, setAccepted] = useState<string | null>(null);
   /** Whether a gist might be created when the reader asked for it. */
   const [asked, setAsked] = useState<{ status: GistCreateStatus; attempt: string | null }>({ status: "clear", attempt: null });
@@ -237,12 +237,12 @@ export function GistSyncDialog({
       setBusy(kind);
       setFailure(null);
       setAppeared(false);
-      const result = await onFind().catch((): GistStudioFailure => ({ ok: false, code: "unknown" }));
+      const result = await onFind(kind === "create" ? (accepted ?? undefined) : undefined).catch((): GistStudioFailure => ({ ok: false, code: "unknown" }));
       if (!mounted.current) return null;
       setBusy(null);
       return result;
     },
-    [onFind],
+    [accepted, onFind],
   );
 
   /** Looks for what can be compared, and compares it when there is no choice left to make. */
@@ -294,7 +294,7 @@ export function GistSyncDialog({
           : !search
             ? "searching"
             : gists.length === 0
-              ? unsure && creation !== "retry"
+              ? unsure && attempt === null
                 ? "unsure"
                 : "none"
               : gists.length === 1
@@ -317,12 +317,12 @@ export function GistSyncDialog({
     if (!result) return;
     const status = creationStatus();
     setSearch(result);
-    const mayCreate = status === "clear" || (status === "retry" && accepted !== null && creationAttempt() === accepted);
+    const mayCreate = status === "clear" || (accepted !== null && creationAttempt() === accepted);
     if (!result.ok || result.gists.length > 0 || !mayCreate) {
       setAppeared(result.ok && result.gists.length > 0);
       return;
     }
-    await perform("create", () => onCreate(status === "retry" ? accepted! : undefined), (created: GistStudioDone) => setDone(created));
+    await perform("create", () => onCreate(status === "clear" ? undefined : accepted!), (created: GistStudioDone) => setDone(created));
     // A yes is good for one try.
     setAccepted(null);
   };
@@ -339,7 +339,7 @@ export function GistSyncDialog({
   const errorText = (code: GistStudioErrorCode) => {
     const kind = gistProblem(code);
     // Advice about tokens is no help to someone who signed in without one.
-    const plain = kind === "rateLimit" || kind === "offline" || (oauth && kind !== "other");
+    const plain = kind === "rateLimit" || kind === "offline" || kind === "account" || (oauth && kind !== "other");
     return plain ? s.problems[kind] : code === "gist_sync.not_writable" ? t.notWritable : shared.error(code);
   };
   // The state itself says what an unclear creation means.
@@ -353,7 +353,7 @@ export function GistSyncDialog({
   /** The main action when only another sign-in or more permission helps. */
   const access = (failed: GistStudioFailure | null) => {
     const kind = failed && gistProblem(failed.code);
-    if (kind !== "signIn" && kind !== "permission" && kind !== "notWritable") return null;
+    if (kind !== "signIn" && kind !== "permission" && kind !== "notWritable" && kind !== "account") return null;
     return (
       <button
         type="button"
@@ -665,7 +665,7 @@ export function GistSyncDialog({
           {view === "none" && unsure && (
             <Notice tone="warn" testId="gist-sync-unsure">
               <p id={`${id}-unsure`} className="m-0">
-                {s.unsureNone}
+                {creation === "legacy" ? s.legacyNone : s.unsureNone}
               </p>
               <a
                 href="https://gist.github.com/mine"
@@ -686,7 +686,7 @@ export function GistSyncDialog({
                   onChange={(event) => setAccepted(event.target.checked ? attempt : null)}
                   className={`m-0 mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[var(--accent)] ${FOCUS_RING}`}
                 />
-                {s.createAnyway}
+                {creation === "legacy" ? s.legacyCreate : s.createAnyway}
               </label>
             </Notice>
           )}
@@ -746,6 +746,7 @@ export function GistSyncDialog({
         aria-labelledby={`${id}-title`}
         data-testid="gist-sync-dialog"
         tabIndex={-1}
+        data-mobile="page"
         className="dialog-surface relative flex max-h-full w-full max-w-[640px] flex-col overflow-hidden max-sm:h-full max-sm:max-w-none max-sm:rounded-none! max-sm:shadow-none!"
       >
         <div className="flex min-h-12 shrink-0 items-center gap-3 pl-4 pr-3 sm:pl-6">

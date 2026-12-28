@@ -488,6 +488,7 @@ export const MESSAGES_ZH_TW = {
   "settings.gist.error.reviewRequired": "Gist 同步需要重新確認。請預覽目前的 Gist 並確認差異。本機資料仍保留。",
   "settings.gist.error.createUnknown": "GitHub 可能已建立 Gist，請先重新尋找。只有同一個帳號完整尋找後仍沒有結果，並由你再次確認，才會再建立一次。",
   "settings.gist.error.writeUnconfirmed": "上傳已送出，但期間登入或本機資料有變更，無法確認結果。Gist 可能已經更新，不會自動重試。請用原本的帳號登入，先比對 Gist 的內容。",
+  "settings.gist.error.accountUnknown": "GitHub 沒有說明目前是哪個帳號，因此沒有送出任何資料。請重新登入 GitHub，或改用能讀取帳號資料的 Token，再建立一次。",
   "settings.gist.error.discoveryFailed": "未能完成 Gist 搜尋。請檢查連線後再試。",
   "settings.gist.error.unknown": "同步失敗，沒有變更任何資料。請再試一次；若持續失敗，請檢查網路連線與 Token 的 Gist 權限。",
 

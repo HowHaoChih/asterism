@@ -437,6 +437,49 @@ describe("the dialog", () => {
       expect(owner.onSignIn).toHaveBeenCalledTimes(1);
     });
 
+    it.each(SUPPORTED_LOCALES)("explains an old upload of an unknown account, and binds the yes to one search (%s)", async (locale) => {
+      const copy = GIST_ONBOARDING_STRINGS[locale];
+      let search = 0;
+      // The check before the creation keeps the yes; a search the reader starts does not.
+      const onFind = vi.fn<GistSyncDialogProps["onFind"]>(async (accepted) => {
+        if (!accepted) search++;
+        return found();
+      });
+      const onCreate = vi.fn<GistSyncDialogProps["onCreate"]>(async () => ({ ok: false, code: "gist_sync.network_error" }));
+      open({ locale, onFind, onCreate, creationStatus: () => "legacy", creationAttempt: () => `search-${search}` });
+      await screen.findByTestId("gist-sync-unsure");
+      expect(el("unsure").textContent).toContain(copy.legacyNone);
+      expect(el("unsure").textContent).toContain(copy.legacyCreate);
+      // What would be uploaded is on screen beside the question.
+      expect([el("dialog").dataset.mobile, view(), none("create")]).toEqual(["page", "none", true]);
+      click("create-anyway");
+      click("create");
+      await waitFor(() => expect(onCreate).toHaveBeenCalledExactlyOnceWith("search-1"));
+      expect(onFind).toHaveBeenLastCalledWith("search-1");
+      // The yes was good for one try.
+      await waitFor(() => expect(none("create")).toBe(true));
+      expect(el<HTMLInputElement>("create-anyway").checked).toBe(false);
+      click("create-anyway");
+      expect(el("create")).toBeTruthy();
+      search++;
+      click("create");
+      await waitFor(() => expect(none("create")).toBe(true));
+      expect(onCreate).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(SUPPORTED_LOCALES)("says how to go on when a creation was not sent for an unnamed account (%s)", async (locale) => {
+      const onCreate = vi.fn<GistSyncDialogProps["onCreate"]>(async () => ({ ok: false, code: "gist_sync.account_unknown" }));
+      const owner = open({ locale, oauth: true, canSignIn: true, onCreate });
+      await settled("none");
+      click("create");
+      await screen.findByTestId("gist-sync-problem");
+      expect(el("problem").textContent).toBe(GIST_ONBOARDING_STRINGS[locale].problems.account);
+      expect(none("create")).toBe(true);
+      click("fix-token");
+      expect(owner.onSignIn).toHaveBeenCalledTimes(1);
+      expect(onCreate).toHaveBeenCalledTimes(1);
+    });
+
     it("asks before it repeats a creation another window left without an answer", async () => {
       let status: GistCreateStatus = "clear";
       const onCreate = vi.fn<GistSyncDialogProps["onCreate"]>(async () => ({ ...DONE, mode: "create" }));

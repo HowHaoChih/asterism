@@ -11,9 +11,9 @@ export type GistSearchResult = ({ ok: true } & GistDiscoveryResult) | GistStudio
 const CODES: readonly GistStudioErrorCode[] = [...Object.values(GIST_SYNC_ERROR_CODES), "gist_sync.superseded"];
 export const SUPERSEDED: GistStudioFailure = { ok: false, code: "gist_sync.superseded" };
 
-export async function searchSyncGists(): Promise<GistSearchResult> {
+export async function searchSyncGists(accepted?: string): Promise<GistSearchResult> {
   try {
-    return { ok: true, ...(await discoverSyncGists()) };
+    return { ok: true, ...(await discoverSyncGists(undefined, { accepted })) };
   } catch (error) {
     const code = (error as { code?: unknown } | null)?.code;
     return { ok: false, code: CODES.find((known) => known === code) ?? "unknown" };

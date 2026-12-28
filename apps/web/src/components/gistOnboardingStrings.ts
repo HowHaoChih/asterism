@@ -1,7 +1,7 @@
 import type { SupportedLocale } from "@asterism/core";
 
 /** Why a step could not go on, in terms of what helps. */
-export type GistProblem = "signIn" | "permission" | "rateLimit" | "offline" | "notFound" | "notWritable" | "other";
+export type GistProblem = "signIn" | "permission" | "rateLimit" | "offline" | "notFound" | "notWritable" | "account" | "other";
 
 /** Copy of the steps that lead to the first sync, on the sign-in card and in the sync dialog. */
 export interface GistOnboardingStrings {
@@ -28,6 +28,9 @@ export interface GistOnboardingStrings {
   unsureNone: string;
   checkGithub: string;
   createAnyway: string;
+  /** After an old upload of an unknown account: what is not known, and the yes to it. */
+  legacyNone: string;
+  legacyCreate: string;
   advanced: string;
   foreignTitle: string;
   foreignHint: string;
@@ -68,6 +71,9 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
     unsureNone: "剛才重新尋找仍沒有找到，但上次的 Gist 可能稍後才會出現。再建立一次可能會有兩份。",
     checkGithub: "到 GitHub 查看我的 Gist",
     createAnyway: "我已確認 GitHub 上沒有這份 Gist，要再建立一次。",
+    legacyNone:
+      "舊版留下一次結果不明的上傳：不知道當時用的是哪個帳號，也不知道 GitHub 是否已建立 Gist。剛才用目前的帳號完整尋找後沒有找到，但它可能稍後才出現，或屬於其他帳號。再建立一次可能會有兩份。",
+    legacyCreate: "我知道原本的結果不明、可能會重複，要用目前的帳號以上方內容建立一次。",
     advanced: "進階：輸入 Gist ID",
     foreignTitle: "已綁定的 Gist 不在這個帳號中",
     foreignHint: "可能換了帳號，或 Gist 已刪除。為避免混入其他帳號的資料，已停止比對。這台裝置的資料會保留。",
@@ -84,6 +90,8 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
       offline: "無法連線到 GitHub，請檢查網路後再試。",
       notFound: "找不到這個 Gist（404）。它可能已刪除，或屬於其他帳號。",
       notWritable: "目前的帳號無法寫入這個 Gist，Gist 沒有更新。請用擁有它的帳號重新登入。",
+      account:
+        "GitHub 沒有說明目前是哪個帳號，因此沒有送出任何資料。請重新登入 GitHub，或改用能讀取帳號資料的 Token，再建立一次。",
       other: "GitHub 沒有傳回可用的結果，請再試一次。",
     },
     setUp: "設定 Gist 同步",
@@ -114,6 +122,9 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
     unsureNone: "刚才重新查找仍没有找到，但上次的 Gist 可能稍后才会出现。再创建一次可能会有两份。",
     checkGithub: "到 GitHub 查看我的 Gist",
     createAnyway: "我已确认 GitHub 上没有这份 Gist，要再创建一次。",
+    legacyNone:
+      "旧版留下一次结果不明的上传：不知道当时用的是哪个账号，也不知道 GitHub 是否已创建 Gist。刚才用当前账号完整查找后没有找到，但它可能稍后才出现，或属于其他账号。再创建一次可能会有两份。",
+    legacyCreate: "我知道原来的结果不明、可能会重复，要用当前账号以上方内容创建一次。",
     advanced: "高级：输入 Gist ID",
     foreignTitle: "已绑定的 Gist 不在这个账号中",
     foreignHint: "可能换了账号，或 Gist 已删除。为避免混入其他账号的数据，已停止比对。这台设备的数据会保留。",
@@ -130,6 +141,8 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
       offline: "无法连接到 GitHub，请检查网络后再试。",
       notFound: "找不到这个 Gist（404）。它可能已删除，或属于其他账号。",
       notWritable: "当前的账号无法写入这个 Gist，Gist 没有更新。请用拥有它的账号重新登录。",
+      account:
+        "GitHub 没有说明当前是哪个账号，因此没有发送任何数据。请重新登录 GitHub，或改用能读取账号信息的 Token，再创建一次。",
       other: "GitHub 没有返回可用的结果，请再试一次。",
     },
     setUp: "设置 Gist 同步",
@@ -161,6 +174,9 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
     unsureNone: "The search found nothing just now, but the Gist of the last try may appear later. Creating again could leave you with two.",
     checkGithub: "See my Gists on GitHub",
     createAnyway: "I checked that the Gist is not on GitHub. Create it again.",
+    legacyNone:
+      "An earlier version left an upload with an unknown result: it is not known which account it used, or whether GitHub created the Gist. A complete search with the current account found nothing just now, but the Gist may appear later or belong to another account. Creating one now could leave you with two.",
+    legacyCreate: "I know that the earlier result is unknown and that this may be a duplicate. Create one Gist with the current account and the content above.",
     advanced: "Advanced: enter a Gist ID",
     foreignTitle: "The linked Gist is not in this account",
     foreignHint:
@@ -179,6 +195,8 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
       notFound: "This Gist was not found (404). It may be deleted or belong to another account.",
       notWritable:
         "This account cannot write to the Gist, so the Gist was not updated. Sign in with the account that owns it.",
+      account:
+        "GitHub does not say which account this is, so nothing was sent. Sign in to GitHub again, or use a token that can read the account, then create the Gist.",
       other: "GitHub did not return a usable result. Try again.",
     },
     setUp: "Set up Gist sync",
@@ -210,6 +228,9 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
     unsureNone: "探し直しても見つかりませんでしたが、前回の Gist が後から現れることがあります。もう一度作成すると 2 つになる可能性があります。",
     checkGithub: "GitHub で自分の Gist を確認",
     createAnyway: "GitHub にこの Gist がないことを確認しました。もう一度作成します。",
+    legacyNone:
+      "以前のバージョンに、結果の分からないアップロードが残っています。どのアカウントで送ったか、GitHub に Gist が作成されたかは分かりません。現在のアカウントで最後まで探しても見つかりませんでしたが、後から現れるか、別のアカウントにある可能性があります。いま作成すると 2 つになる可能性があります。",
+    legacyCreate: "以前の結果が不明で、重複する可能性があることを理解しました。現在のアカウントで、上の内容を使って 1 回作成します。",
     advanced: "詳細設定：Gist ID を入力",
     foreignTitle: "リンク中の Gist はこのアカウントにありません",
     foreignHint:
@@ -228,6 +249,8 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
       notFound: "この Gist が見つかりません（404）。削除されたか、別のアカウントのものかもしれません。",
       notWritable:
         "このアカウントでは書き込めないため、Gist は更新されていません。所有するアカウントで再ログインしてください。",
+      account:
+        "現在のアカウントを GitHub から確認できないため、何も送信していません。GitHub に再ログインするか、アカウント情報を読み取れるトークンを使って、もう一度作成してください。",
       other: "GitHub から有効な結果が返りませんでした。もう一度お試しください。",
     },
     setUp: "Gist 同期を設定",
@@ -259,6 +282,9 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
     unsureNone: "다시 찾아도 없었지만 지난번 Gist가 나중에 나타날 수 있습니다. 다시 만들면 두 개가 될 수 있습니다.",
     checkGithub: "GitHub에서 내 Gist 보기",
     createAnyway: "GitHub에 이 Gist가 없음을 확인했습니다. 다시 만듭니다.",
+    legacyNone:
+      "이전 버전에 결과를 알 수 없는 업로드가 남아 있습니다. 어느 계정으로 보냈는지, GitHub에 Gist가 만들어졌는지 알 수 없습니다. 현재 계정으로 끝까지 찾아도 없었지만 나중에 나타나거나 다른 계정에 있을 수 있습니다. 지금 만들면 두 개가 될 수 있습니다.",
+    legacyCreate: "이전 결과를 알 수 없고 중복될 수 있음을 이해했습니다. 현재 계정으로 위 내용을 사용해 한 번 만듭니다.",
     advanced: "고급: Gist ID 입력",
     foreignTitle: "연결된 Gist가 이 계정에 없습니다",
     foreignHint:
@@ -277,6 +303,8 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
       notFound: "이 Gist를 찾을 수 없습니다(404). 삭제되었거나 다른 계정의 것일 수 있습니다.",
       notWritable:
         "현재 계정은 이 Gist에 쓸 수 없어 Gist가 업데이트되지 않았습니다. Gist를 소유한 계정으로 다시 로그인하세요.",
+      account:
+        "GitHub에서 현재 계정을 확인할 수 없어 아무것도 보내지 않았습니다. GitHub에 다시 로그인하거나 계정 정보를 읽을 수 있는 토큰을 사용한 뒤 다시 만드세요.",
       other: "GitHub에서 쓸 수 있는 결과를 받지 못했습니다. 다시 시도하세요.",
     },
     setUp: "Gist 동기화 설정",
@@ -298,6 +326,8 @@ export function gistProblem(code: string): GistProblem {
       return "offline";
     case "gist_sync.not_found":
       return "notFound";
+    case "gist_sync.account_unknown":
+      return "account";
     case "gist_sync.not_writable":
       return "notWritable";
     default:

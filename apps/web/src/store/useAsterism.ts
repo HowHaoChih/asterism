@@ -867,8 +867,7 @@ export function useAsterism() {
       const restoredGistWork = legacyGistPush || readGistSyncJournal().queue !== null ||
         (linkedGist && gistAutoPending(linkedGist));
       if (restoredGistWork) {
-        if (legacyGistPush && !linkedGist) {
-          rememberUncertainGistCreate();
+        if (rememberUncertainGistCreate(nextState)) {
           showToast(t(normalizeLocale(nextState.config.uiLanguage, "zh-TW"), "settings.gist.error.createUnknown"));
         }
         // Restored jobs do not prove which credential authorized the write.
@@ -974,10 +973,7 @@ export function useAsterism() {
       const unlink = login ? !sameLogin || unverifiedReplacement : changed;
       verifiedGithubLoginRef.current = login;
       if (changed || login) {
-        const before = stateRef.current;
-        if (!before.config.gistSync?.gistId && before.syncQueue?.items.some((item) => item.kind === "push_gist")) {
-          rememberUncertainGistCreate();
-        }
+        rememberUncertainGistCreate(stateRef.current);
         bumpGeneration();
         liveGistCredentialRef.current.controller.abort();
         const session = { controller: new AbortController(), allowInjected: Boolean(token) };
@@ -1713,9 +1709,7 @@ export function useAsterism() {
         },
       });
       if (generationRef.current !== epoch) return null;
-      const legacy = queue.items.some((item) => item.kind === "push_gist");
-      if (legacy && !stateRef.current.config.gistSync?.gistId) {
-        rememberUncertainGistCreate();
+      if (rememberUncertainGistCreate({ config: stateRef.current.config, syncQueue: queue })) {
         const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
         showToast(t(lang, "settings.gist.error.createUnknown"));
       }
@@ -2286,12 +2280,13 @@ export function useAsterism() {
       setCanRestorePreImport(true);
 
       if (classified.kind === "backup") {
-        setStateNow(
-          migrateAndNormalizeState(
-            classified.state,
-            demoTrendingSeed ? { demoTrendingSeed } : undefined,
-          ),
+        const imported = migrateAndNormalizeState(
+          classified.state,
+          demoTrendingSeed ? { demoTrendingSeed } : undefined,
         );
+        // Now, not on the next start: a creation may follow right away.
+        rememberUncertainGistCreate(imported);
+        setStateNow(imported);
         showToast(t(lang, "toast.backupImported"));
         return { ok: true, kind: "backup" };
       }

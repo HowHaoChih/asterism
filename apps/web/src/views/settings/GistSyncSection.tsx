@@ -42,6 +42,7 @@ export const GIST_ERROR_KEYS: Record<GistSyncActionErrorCode, MessageKey> = {
   "gist_sync.superseded": "settings.gist.error.superseded",
   "gist_sync.write_unconfirmed": "settings.gist.error.writeUnconfirmed",
   "gist_sync.create_unknown": "settings.gist.error.createUnknown",
+  "gist_sync.account_unknown": "settings.gist.error.accountUnknown",
   "gist_sync.review_required": "settings.gist.error.reviewRequired",
 };
 

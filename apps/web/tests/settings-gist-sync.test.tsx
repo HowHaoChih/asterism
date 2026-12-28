@@ -158,7 +158,7 @@ describe("GistSyncSection", () => {
       seen.add(text);
       cleanup();
     }
-    expect(seen.size).toBe(15);
+    expect(seen.size).toBe(16);
   });
 
   it("shows a generic message when the action throws", async () => {
