@@ -52,6 +52,13 @@ async function openGitHubSettings(page: Page, outcome: Outcome, theme = "light")
               if (req.headers?.Authorization !== `Bearer ${token}`) throw new Error("Expected the new token");
               return response({ login: "mock-octocat" });
             }
+            if (outcome === "success" && req.url === "https://api.github.com/gists?per_page=100") {
+              // Keep post-login discovery in flight so the two live regions overlap reliably.
+              set("discovery-started", "yes");
+              await new Promise<void>((resolve) => {
+                window.addEventListener("test:release-gist-discovery", () => resolve(), { once: true });
+              });
+            }
             return response([]);
           }
           return null;
@@ -91,11 +98,19 @@ for (const width of [1440, 390]) {
         return Math.max(document.documentElement.scrollWidth - innerWidth, section.scrollWidth - section.clientWidth);
       })).toBeLessThanOrEqual(1);
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-      await expect(login.getByRole("status")).toHaveText("已連線為 @mock-octocat");
+      const statuses = login.getByRole("status");
+      const signOut = login.getByRole("button", { name: "登出", exact: true });
+      await expect.poll(() => read(page, "discovery-started")).toBe("yes");
+      await expect(statuses.filter({ hasText: /^已連線為 @mock-octocat$/ })).toBeVisible();
+      await expect(statuses.filter({ hasText: /^正在連線至 GitHub…$/ })).toBeVisible();
+      await expect(signOut).toBeDisabled();
+      await page.evaluate(() => window.dispatchEvent(new Event("test:release-gist-discovery")));
+      await expect(signOut).toBeEnabled();
+      await expect(statuses).toHaveText(["已連線為 @mock-octocat"]);
       expect(await read(page, "polls")).toBe("2");
       expect(await read(page, "token")).toBe(token);
       expect(await page.locator("body").innerText()).not.toContain(token);
-      await login.getByRole("button", { name: "登出", exact: true }).click();
+      await signOut.click();
       await expect(login.getByRole("button", { name: "使用 GitHub 登入" })).toBeEnabled();
       expect(await read(page, "token")).toBe("");
     });
