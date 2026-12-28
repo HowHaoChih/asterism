@@ -118,6 +118,15 @@ describe("taste groups on a phone", () => {
   });
 });
 
+describe("folded roster styles", () => {
+  it("shows the phone button after the rule that hides it", () => {
+    const css = readFileSync("src/views/people/peopleLayout.css", "utf8").replace(/\r\n/g, "\n");
+    const hidden = css.indexOf(".rt-expand,\n.rt-weight-now {");
+    expect(hidden).toBeGreaterThan(-1);
+    expect(css.indexOf(".rt-expand {\n      display: inline-flex")).toBeGreaterThan(hidden);
+  });
+});
+
 describe("panel entrance", () => {
   it("never starts invisible, and is off under reduced motion", () => {
     const css = readFileSync("src/views/people/peopleLayout.css", "utf8");

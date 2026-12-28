@@ -485,6 +485,12 @@
   }
 }
 
+/* Hidden in the table. Must come before the phone rules below, which show them. */
+.rt-expand,
+.rt-weight-now {
+  display: none;
+}
+
 /*
  * A phone: every person is a small card with all the measures, instead of a table that hides
  * most of its columns. With a mouse the narrow table scrolls sideways.
@@ -662,11 +668,6 @@
 }
 
 /* ----------------------------------------------------- Taste profile: phone */
-
-.rt-expand,
-.rt-weight-now {
-  display: none;
-}
 
 /* One group at a time: the index is a segmented control, not a table of contents. */
 @media (hover: none) and (max-width: 639.98px) {
