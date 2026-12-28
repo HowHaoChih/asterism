@@ -37,6 +37,7 @@ import {
   type Tastemaker,
 } from "@asterism/core";
 import { useDialogFocus } from "../hooks/useDialogFocus";
+import { PHONE_LAYOUT, useMediaQuery } from "../hooks/useMediaQuery";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { t } from "../i18n";
 import {
@@ -751,6 +752,9 @@ interface Option {
   tail?: React.ReactNode;
 }
 
+/** What an empty search lists on a phone, so that the tools stay a short scroll away. */
+const PHONE_LIMITS = { repos: 5, people: 3 } as const;
+
 /** Long enough that a screen reader hears one count after typing, not one per letter. */
 const ANNOUNCE_DELAY_MS = 400;
 
@@ -784,6 +788,7 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const copy = COPY[locale] ?? COPY.en;
   const strings = PALETTE_STRINGS[locale] ?? PALETTE_STRINGS.en;
+  const phone = useMediaQuery(PHONE_LAYOUT);
   const [query, setQuery] = useState("");
   const [usedActionIds, setUsedActionIds] = useState(() => readPaletteHistory(ACTION_IDS));
   const [announcement, setAnnouncement] = useState("");
@@ -899,7 +904,7 @@ export function CommandPalette({
             </span>
           </span>
           {repo.description && (
-            <span className="ml-2.5 text-[12px]" style={{ color: "var(--ink-muted)" }}>
+            <span className="palette-note ml-2.5 text-[12px]" style={{ color: "var(--ink-muted)" }}>
               {repo.description}
             </span>
           )}
@@ -939,7 +944,9 @@ export function CommandPalette({
     };
   };
 
-  const peopleOptions: Option[] = results.tastemakers.map((tm) => ({
+  const searching = query.trim() !== "";
+  const people = phone && !searching ? shownTastemakers.slice(0, PHONE_LIMITS.people) : results.tastemakers;
+  const peopleOptions: Option[] = people.map((tm) => ({
     key: `person:${tm.login}`,
     run: () => choose(() => onSelectTastemaker(tm.login)),
     // Public avatar link, no API quota; offline it stays a monogram.
@@ -948,7 +955,7 @@ export function CommandPalette({
       <>
         <span className="font-mono-code">@{tm.login}</span>
         {tm.note && (
-          <span className="ml-2.5 text-[12px]" style={{ color: "var(--ink-muted)" }}>
+          <span className="palette-note ml-2.5 text-[12px]" style={{ color: "var(--ink-muted)" }}>
             {tm.note}
           </span>
         )}
@@ -956,7 +963,6 @@ export function CommandPalette({
     ),
   }));
 
-  const searching = query.trim() !== "";
   // While searching, all actions stay one list so the best match comes first.
   const sectionOf = ({ id }: PaletteAction) =>
     searching
@@ -977,25 +983,36 @@ export function CommandPalette({
       .filter((action) => sectionOf(action) === id)
       .map(toActionOption),
   });
-  const groups = [
-    {
-      id: "recent",
-      label: copy.recent,
-      options: results.recent.map((result) => toRepoOption(result, true)),
-    },
+  const recentGroup = {
+    id: "recent",
+    label: copy.recent,
+    options: results.recent.map((result) => toRepoOption(result, true)),
+  };
+  const toolGroups = [
     { id: "used", label: strings.used, options: results.used.map(toActionOption) },
     actionGroup("actions", copy.actions),
     actionGroup("views", copy.views),
     actionGroup("read", strings.read),
     actionGroup("discover", strings.discover),
     actionGroup("font", (FONT_SIZE_COPY[locale] ?? FONT_SIZE_COPY.en).title),
-    {
-      id: "repos",
-      label: searching ? copy.repos : copy.popular,
-      options: results.repos.map((result) => toRepoOption(result)),
-    },
-    { id: "people", label: t(locale, "nav.people"), options: peopleOptions },
-  ].filter((group) => group.options.length > 0);
+  ];
+  const repoGroup = {
+    id: "repos",
+    label: searching ? copy.repos : copy.popular,
+    options: results.repos
+      .slice(0, phone && !searching ? PHONE_LIMITS.repos : undefined)
+      .map((result) => toRepoOption(result)),
+  };
+  const peopleGroup = { id: "people", label: t(locale, "nav.people"), options: peopleOptions };
+  // Repositories that are only about the same concept do not push a tool found by its name down.
+  const onlyRelated = searching && results.repos[0]?.semanticScore !== undefined;
+  const groups = (
+    !phone
+      ? [recentGroup, ...toolGroups, repoGroup, peopleGroup]
+      : onlyRelated
+        ? [peopleGroup, ...toolGroups, repoGroup]
+        : [recentGroup, repoGroup, peopleGroup, ...toolGroups]
+  ).filter((group) => group.options.length > 0);
   const options = groups.flatMap((group) => group.options);
   // The list can shrink underneath the selection (e.g. a sync finishing while open).
   const active = Math.min(activeIndex, Math.max(0, options.length - 1));
@@ -1090,7 +1107,7 @@ export function CommandPalette({
   return (
     <div
       ref={panelRef}
-      className="fixed inset-0 z-50 flex items-start justify-center p-3 pt-[8vh] sm:p-4 sm:pt-[14vh]"
+      className="palette-frame fixed inset-0 z-50 flex items-start justify-center sm:p-4 sm:pt-[14vh]"
       onMouseDown={(ev) => {
         pressedInsideRef.current = surfaceRef.current?.contains(ev.target as Node) ?? false;
       }}
@@ -1137,8 +1154,11 @@ export function CommandPalette({
             aria-describedby="command-palette-keys"
             aria-autocomplete="list"
             aria-label={copy.placeholder}
-            placeholder={copy.placeholder}
+            placeholder={phone ? strings.shortPlaceholder : copy.placeholder}
             autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            enterKeyHint="go"
             spellCheck={false}
             value={query}
             onChange={(ev) => {

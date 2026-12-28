@@ -1,0 +1,39 @@
+/* Quick Capture on touch screens and phones. Unlayered, like mobile.css, whose keyboard and
+ * safe-area rules keep the dialog inside what is visible. */
+
+/* iOS zooms the page into any smaller field. */
+@media (max-width: 639.98px), (pointer: coarse) {
+  .quick-capture-surface .field-input {
+    font-size: 16px;
+  }
+}
+
+/* A page of its own, with pasting as its first and widest control. */
+@media (max-width: 639.98px) {
+  .fixed.inset-0.quick-capture-frame[data-testid="quick-capture-backdrop"]:has([aria-modal="true"]) {
+    padding: 0;
+    border-color: var(--surface-elevated);
+  }
+
+  .dialog-surface.quick-capture-surface {
+    height: 100%;
+    max-width: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .quick-capture-source {
+    flex-wrap: wrap;
+    min-height: 44px;
+  }
+
+  .quick-capture-source .quick-capture-paste {
+    flex: 1 0 100%;
+    min-height: 48px;
+    font-size: 15px;
+  }
+
+  .quick-capture-footer button {
+    min-height: 48px;
+  }
+}

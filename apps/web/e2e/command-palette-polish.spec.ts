@@ -27,6 +27,9 @@ test.afterEach(() => expect(pageErrors, "the page must not throw").toEqual([]));
 const palette = (page: Page) => page.getByTestId("command-palette");
 const input = (page: Page) => palette(page).getByRole("combobox");
 const options = (page: Page) => palette(page).getByRole("option");
+/** The commands. On a phone, projects and people come before them. */
+const tools = (page: Page) =>
+  palette(page).locator('[role="option"]:not([data-key^="repo:"], [data-key^="person:"])');
 const selected = (page: Page) => palette(page).locator('[role="option"][aria-selected="true"]');
 
 async function openApp(page: Page, { locale = "zh-TW", used = [] as string[] } = {}) {
@@ -100,7 +103,7 @@ for (const [width, height] of [
         await trigger.focus();
         await openPalette(page);
         await expect(palette(page).getByRole("group", { name: "常用動作", exact: true })).toBeVisible();
-        await expect(options(page).first()).toHaveAttribute("data-key", "weekly-review");
+        await expect(tools(page).first()).toHaveAttribute("data-key", "weekly-review");
         await expect(palette(page).locator('[data-key="weekly-review"]')).toHaveCount(1);
         await expectFits(page);
 
@@ -172,7 +175,7 @@ for (const [locale, text] of Object.entries(TEXTS)) {
     await palette(page).getByRole("button", { name: text.reset }).click();
     await expect(input(page)).toBeFocused();
     await expect(input(page)).toHaveValue("");
-    await expect(options(page).first()).toHaveAttribute("data-key", "weekly-review");
+    await expect(tools(page).first()).toHaveAttribute("data-key", "weekly-review");
   });
 }
 
@@ -245,7 +248,8 @@ test.describe("touch", () => {
       expect(await target.evaluate((el: HTMLElement) => el.offsetHeight)).toBeGreaterThanOrEqual(44);
     }
     await expectFits(page);
-    await options(page).first().tap();
+    await expect(options(page).first()).toHaveAttribute("data-key", /^repo:/);
+    await tools(page).first().tap();
     await expect(palette(page)).toHaveCount(0);
     await expect(page.getByTestId("nav-library-mobile")).toHaveAttribute("aria-current", "page");
   });
