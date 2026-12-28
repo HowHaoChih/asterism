@@ -317,11 +317,13 @@
 
 @media (hover: none) {
   .library-token {
-    min-height: 36px;
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
   }
 
   .library-tokens > input {
-    min-height: 36px;
+    min-height: 44px;
     font-size: 16px;
   }
 }

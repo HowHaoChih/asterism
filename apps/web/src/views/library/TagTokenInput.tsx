@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { X } from "@phosphor-icons/react";
 import type { LibraryMobileCopy } from "./mobileStrings";
 
@@ -41,6 +41,17 @@ export function TagTokenInput({
   hint?: string;
   onChange: (tags: string[], draft: string) => void;
 }) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const removedAt = useRef<number | null>(null);
+  // The focused token is gone: go on with the one that took its place, or with the field.
+  useLayoutEffect(() => {
+    const index = removedAt.current;
+    if (index === null) return;
+    removedAt.current = null;
+    const root = rootRef.current;
+    const next = root?.querySelectorAll<HTMLElement>(".library-token")[index];
+    (next ?? root?.querySelector("input"))?.focus();
+  }, [tags]);
   const take = (value: string) => {
     if (!SEPARATOR.test(value)) return onChange([...tags], value);
     // The last word is still being typed unless a separator follows it.
@@ -57,19 +68,20 @@ export function TagTokenInput({
   const full = addTags(tags, draft, limit).rest.length > 0;
   return (
     <>
-    <div className="field-input library-tokens">
-      {tags.map((tag) => (
+    <div ref={rootRef} className="field-input library-tokens">
+      {tags.map((tag, index) => (
         <button
           key={tag}
           type="button"
           className="library-token"
           aria-label={copy.removeTag(tag)}
-          onClick={() =>
+          onClick={() => {
+            removedAt.current = index;
             onChange(
               tags.filter((other) => other !== tag),
               draft,
-            )
-          }
+            );
+          }}
         >
           #{tag}
           <X size={10} weight="bold" aria-hidden="true" />

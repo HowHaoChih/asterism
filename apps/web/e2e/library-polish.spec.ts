@@ -79,10 +79,7 @@ const pinned = (page: Page) =>
       main: main.top,
       header: box(".library-chrome").bottom,
       bar: { top: box(".library-bar").top, bottom: box(".library-bar").bottom },
-      // A phone shows the filters on the toolbar line.
-      filters: document.querySelector(".library-filters")
-        ? { top: box(".library-filters").top, bottom: box(".library-filters").bottom }
-        : { top: box(".library-bar").bottom, bottom: box(".library-bar").bottom },
+      filters: { top: box(".library-filters").top, bottom: box(".library-filters").bottom },
       search: box(".library-search").top,
       title: box(".library-header-row h1").bottom,
     };
@@ -142,11 +139,22 @@ for (const device of [
       const now = await pinned(page);
       expect(now.search).toBeGreaterThanOrEqual(now.main);
       expect(Math.abs(now.bar.top - now.header)).toBeLessThanOrEqual(0.5);
-      expect(Math.abs(now.filters.top - now.bar.bottom)).toBeLessThanOrEqual(0.5);
+      if (device.touch) {
+        // A phone shows the chips inside the toolbar line.
+        expect(now.filters.top).toBeGreaterThanOrEqual(now.bar.top - 0.5);
+        expect(now.filters.bottom).toBeLessThanOrEqual(now.bar.bottom + 0.5);
+        await page
+          .getByRole("group", { name: "使用中的篩選條件" })
+          .getByRole("button")
+          .first()
+          .click({ trial: true });
+      } else {
+        expect(Math.abs(now.filters.top - now.bar.bottom)).toBeLessThanOrEqual(0.5);
+      }
       // A phone has no title line to scroll away.
       if (!device.touch) expect(now.title).toBeGreaterThan(now.main);
       // Never more than a third of the window.
-      expect(now.filters.bottom).toBeLessThan(device.viewport.height / 3);
+      expect(Math.max(now.bar.bottom, now.filters.bottom)).toBeLessThan(device.viewport.height / 3);
 
       // Nothing shines through or lies on top of the pinned controls.
       for (const control of [
@@ -161,7 +169,10 @@ for (const device of [
       // A new result starts at its first row, right below the filters.
       await page.getByTestId("library-sort").selectOption("name");
       await expect
-        .poll(async () => Math.round((await top(page, ROW)) - (await pinned(page)).filters.bottom))
+        .poll(async () => {
+          const { bar, filters } = await pinned(page);
+          return Math.round((await top(page, ROW)) - (device.touch ? bar : filters).bottom);
+        })
         .toBe(2);
       await expectNoSidewaysScroll(page, "pinned");
     });

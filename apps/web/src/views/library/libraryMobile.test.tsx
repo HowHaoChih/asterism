@@ -40,7 +40,12 @@ describe("TagTokenInput", () => {
     fireEvent.change(field, { target: { value: "web " } });
     expect(tokens()).toEqual(["#cli", "#ai", "#web"]);
     expect(field.value).toBe("");
+    // The focus goes on to the token that moved up, and from the last one to the field.
     fireEvent.click(screen.getByRole("button", { name: copy.removeTag("ai") }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: copy.removeTag("web") }));
+    fireEvent.click(screen.getByRole("button", { name: copy.removeTag("web") }));
+    expect(document.activeElement).toBe(field);
+    fireEvent.change(field, { target: { value: "web " } });
     fireEvent.keyDown(field, { key: "Backspace" });
     expect(tokens()).toEqual(["#cli"]);
   });

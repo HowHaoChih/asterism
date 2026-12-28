@@ -85,6 +85,61 @@ for (const viewport of [
   }
 }
 
+test.describe("390px tag tokens", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("tags are removed by key and by touch, and none is lost over the limit", async ({ page }) => {
+    await openLibrary(page, "light");
+    const row = page.locator(ROW).first();
+    const edit = async () => {
+      await row.locator(".library-row-menu button").tap();
+      await page.getByTestId("library-row-sheet").getByRole("button", { name: /筆記/ }).tap();
+    };
+    await edit();
+    const field = row.getByRole("textbox", { name: "新增標籤" });
+    const tokens = row.locator(".library-token");
+    const kept = await tokens.count();
+    await field.pressSequentially("aa bb ");
+    await expect(tokens).toHaveCount(kept + 2);
+    for (const token of await tokens.all()) {
+      const box = (await token.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+
+    // By key: the focus moves to the token that took the place, and from the last to the field.
+    const second = (await tokens.nth(1).textContent())!;
+    await tokens.first().focus();
+    await page.keyboard.press("Enter");
+    await expect(tokens).toHaveCount(kept + 1);
+    await expect(tokens.first()).toHaveText(second);
+    await expect(tokens.first()).toBeFocused();
+    await tokens.last().focus();
+    await page.keyboard.press("Enter");
+    await expect(tokens).toHaveCount(kept);
+    await expect(field).toBeFocused();
+    // By touch.
+    await tokens.first().tap();
+    await expect(tokens).toHaveCount(kept - 1);
+
+    // Over the limit: the words stay in the field, and Enter does not save without them.
+    await field.pressSequentially("t1 t2 t3 t4 t5 t6 t7 ");
+    await expect(tokens).toHaveCount(6);
+    await expect(row.getByText("最多 6 個標籤")).toBeVisible();
+    await field.press("Enter");
+    await expect(field).toBeVisible();
+    await expect(field).toHaveValue(/t7/);
+
+    // Within it, Enter saves the typed word too.
+    await tokens.first().tap();
+    await field.fill("zz");
+    await field.press("Enter");
+    await expect(field).toHaveCount(0);
+    await edit();
+    await expect(row.getByRole("button", { name: "移除標籤 zz" })).toBeVisible();
+  });
+});
+
 for (const viewport of [
   { width: 1440, height: 900 },
   { width: 2560, height: 1440 },
