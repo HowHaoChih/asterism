@@ -51,11 +51,12 @@ mod tests {
     fn template_uses_only_black_and_alpha() {
         let icon = icon();
         assert_eq!((icon.width(), icon.height()), (18, 18));
-        let pixels = icon.rgba();
-        assert_eq!(pixels.len(), 18 * 18 * 4);
-        assert!(pixels.chunks_exact(4).all(|pixel| pixel[..3] == [0, 0, 0]));
+        let (pixels, remainder) = icon.rgba().as_chunks::<4>();
+        assert!(remainder.is_empty());
+        assert_eq!(pixels.len(), 18 * 18);
+        assert!(pixels.iter().all(|pixel| pixel[..3] == [0, 0, 0]));
         for alpha in [0, 128, 255] {
-            assert!(pixels.chunks_exact(4).any(|pixel| pixel[3] == alpha));
+            assert!(pixels.iter().any(|pixel| pixel[3] == alpha));
         }
     }
 }
