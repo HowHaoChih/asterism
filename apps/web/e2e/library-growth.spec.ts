@@ -178,10 +178,16 @@ for (const width of [1440, 390]) {
         // The chart describes the whole library, and folded it leaves no gap behind.
         const total = chart.getByTestId("library-growth-figures");
         const before = await total.innerText();
+        // On a phone the language spectrum is in the filter sheet.
+        if (width < 640) await page.getByTestId("library-filter-button").click();
         await page.getByTestId("library-spectrum").locator('[data-language="Rust"]').click();
         await expect(page.getByTestId("library-visible-count")).not.toContainText(count);
         expect(await total.innerText()).toBe(before);
         await page.getByTestId("library-spectrum").locator('[data-language="Rust"]').click();
+        if (width < 640) {
+          await page.keyboard.press("Escape");
+          await expect(page.getByTestId("library-filter-sheet")).toHaveCount(0);
+        }
         await toggle.click();
         await expect(chart).toHaveCount(0);
         await expect.poll(async () => (await row.boundingBox())!.y).toBe(folded);

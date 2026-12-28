@@ -643,7 +643,6 @@ function LibraryViewInner({
             {/* In the tab row, where it takes no width from the search. Narrow screens scroll
                 the tabs underneath it. */}
             <span className="library-tab-tools">
-              {phone && hasGrowth && subTab === "saved" && spectrumAction}
               <button
                 type="button"
                 data-testid="library-match-stack"
@@ -658,6 +657,8 @@ function LibraryViewInner({
                 <Stack size={14} weight="regular" />
                 <span className="hidden lg:inline">{MATCH_STACK_LABEL[locale]}</span>
               </button>
+              {/* Last in the header, so Tab goes on from it into the chart. */}
+              {phone && hasGrowth && subTab === "saved" && spectrumAction}
             </span>
           </div>
         </div>
