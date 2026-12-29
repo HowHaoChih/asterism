@@ -210,6 +210,8 @@ export interface ToastMessage {
   exportUnsaved?: boolean;
   keepAgain?: () => boolean;
   starRecovery?: string;
+  /** A recovery error that a later confirmed star in the same session makes stale. */
+  unresolvedStar?: { repo: string; signal: AbortSignal };
 }
 
 export interface ToastOptions {
@@ -1637,7 +1639,8 @@ export function useAsterism() {
             const text = code === "ok" ? t(locale, "explore.starSync.synced")
               : code === "rate_limit" ? t(locale, "settings.github.queueRateLimited")
                 : t(locale, "settings.github.keepAgainUnconfirmed");
-            setToast((previous) => previous?.starRecovery === starRecovery ? { ...previous, text } : previous);
+            const unresolvedStar = sync && code !== "ok" ? { repo: repo.toLowerCase(), signal: sync.lease.signal } : undefined;
+            setToast((previous) => previous?.starRecovery === starRecovery ? { ...previous, text, unresolvedStar } : previous);
           });
         } else if (scheduleKeep && sync) scheduleKeep(run);
         else void run(false);
@@ -2314,6 +2317,10 @@ export function useAsterism() {
             if (job.kind === "star_repo") {
               getStarSync()?.controller.rememberKeepSuccess(job.target, attempt.basis);
               setState((prev) => attempt.isCurrent() ? applyStarSyncStatus(prev, job.target, "synced") : prev);
+              const locale = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
+              setToast((previous) => previous?.unresolvedStar?.signal === lease.signal &&
+                previous.unresolvedStar.repo === job.target.toLowerCase()
+                ? { ...previous, text: t(locale, "explore.starSync.synced"), unresolvedStar: undefined } : previous);
             }
             if (ticket && job.kind === "unstar_repo") {
               const { me } = stateRef.current.config;
