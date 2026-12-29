@@ -1266,7 +1266,8 @@ export function createGithubWriteAuthorization(
         const stamp = source.resumed ?? source.stamp;
         if (effectiveIntent && intent === effectiveIntent) return faultMatches ? "current" : "unknown";
         if (startingIntent !== undefined && intent !== startingIntent) {
-          return latest.suspended || latest.resumed === stamp ? "unknown" : "withdrawn";
+          return latest.suspended || latest.resumed === stamp || (stamp && latest.retained === stamp)
+            ? "unknown" : "withdrawn";
         }
         if (original === intent && (!intent || intent.startsWith(job.kind + ":"))) return faultMatches ? "current" : "unknown";
         if (!intent || latest.suspended === stamp || (stamp && latest.retained === stamp)) return "unknown";

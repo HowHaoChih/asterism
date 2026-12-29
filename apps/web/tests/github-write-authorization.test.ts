@@ -1028,6 +1028,45 @@ describe("GitHub write authorization", () => {
     expect(starred.has(`a:${STAR}`)).toBe(true);
   });
 
+  it("keeps the original job when a replacement parks an in-flight queue probe", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    failWrites = true;
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    const firstAction = app.result.current.state.decisions[REPO]!.actionId;
+    const firstJob = JSON.parse(localStorage.getItem(JOURNAL)!).jobs[0].id;
+    const requests = () => calls.filter(({ path }) => path === STAR).map(({ owner, method }) => [owner, method]);
+    calls.length = 0;
+    const holdProbe = () => holdRequest(({ path, method }) => path === STAR && method === "GET");
+    const finishQueueProbe = holdProbe();
+    await act(async () => { void app.result.current.drainSyncQueueNow(); });
+    await waitFor(() => expect(requests()).toEqual([["a", "GET"]]));
+    const finishReplacement = holdProbe();
+    try {
+      await act(async () => { app.result.current.decide(REPO, "keep"); });
+      await waitFor(() => expect(JSON.parse(localStorage.getItem(`asterism:github-write-intent:star:${REPO}`)!).intent)
+        .toContain('"retained":'));
+      await act(async () => { finishQueueProbe(reply(503)); });
+      await waitFor(() => expect(requests()).toEqual([["a", "GET"], ["a", "GET"]]));
+      await act(async () => { expect(await app.result.current.undoLastDecision()).toBe(REPO); });
+      expect(app.result.current.state.decisions[REPO]?.actionId).toBe(firstAction);
+    } finally {
+      await act(async () => {
+        finishQueueProbe(reply(503));
+        finishReplacement(reply(503));
+      });
+    }
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toMatchObject([{ id: firstJob }]);
+    intercept = () => undefined;
+    failWrites = false;
+    await drain(app);
+    expect(requests()).toEqual([["a", "GET"], ["a", "GET"], ["a", "GET"], ["a", "PUT"]]);
+    expect(app.result.current.starSyncStatus[REPO]).toBe("synced");
+    expect(starred.has(`a:${STAR}`)).toBe(true);
+  });
+
   it("does not reuse a Keep claim after observing its star gone and a failed re-Keep", async () => {
     const app = await open();
     await signIn(app, A);
