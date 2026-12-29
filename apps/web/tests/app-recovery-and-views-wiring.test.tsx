@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { AsterismState } from "@asterism/core";
+import type { AsterismState, HttpRequest } from "@asterism/core";
 import { createDemoState } from "@asterism/core/demo";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "../src/i18n";
 
-const store = vi.hoisted(() => ({ state: null as unknown, saved: [] as unknown[] }));
+const store = vi.hoisted(() => ({
+  state: null as unknown, saved: [] as unknown[], token: "", requests: [] as HttpRequest[],
+}));
 
 vi.mock("../src/adapters", () => ({
   createRuntimeAdapters: () => ({
@@ -17,10 +19,17 @@ vi.mock("../src/adapters", () => ({
       getCache: async () => null,
       setCache: async () => {},
     },
-    secrets: { getSecret: async () => "", setSecret: async () => {} },
+    secrets: { getSecret: async (key: string) => key === "github_token" ? store.token : "", setSecret: async () => {} },
     http: {
       setBridgeState: () => {},
-      request: async () => ({ status: 500, headers: {}, text: "" }),
+      request: async (req: HttpRequest) => {
+        store.requests.push(req);
+        if (req.url === "https://api.github.com/user") return { status: 200, headers: {}, text: '{"id":1,"login":"fixture"}' };
+        if (req.url === "https://api.github.com/user/starred/acme/tool") {
+          return { status: req.method === "GET" ? 404 : 204, headers: {}, text: "" };
+        }
+        return { status: 500, headers: {}, text: "" };
+      },
     },
     bootstrap: async () => ({
       available: false,
@@ -41,6 +50,8 @@ const lastSaved = () => store.saved.at(-1) as AsterismState | undefined;
 beforeEach(() => {
   localStorage.clear();
   store.saved = [];
+  store.token = "";
+  store.requests = [];
   store.state = createDemoState();
 });
 
@@ -96,27 +107,25 @@ describe("store actions reach the views through the real App", () => {
     expect(screen.queryByRole("button", { name: label })).toBeNull();
   });
 
-  it("offers a retry for failed sync operations", async () => {
+  it("offers a retry only for failed sync operations belonging to the verified account", async () => {
     const demo = createDemoState();
+    store.token = "fixture-token";
     store.state = {
-      ...demo,
-      syncQueue: {
-        items: [
-          {
-            id: "op-1",
-            kind: "star_repo",
-            target: "acme/tool",
-            enqueuedAt: "2026-12-01T00:00:00.000Z",
-            attempts: 5,
-            lastError: "HTTP 500",
-            status: "dead_letter",
-          },
-        ],
-        updatedAt: "2026-12-01T00:00:00.000Z",
-      },
+      ...demo, demoSeed: false,
+      config: { ...demo.config, mode: "live", me: "fixture" },
     };
+    localStorage.setItem("asterism:github-write-permissions:1", JSON.stringify({ star: true, revision: 1 }));
+    localStorage.setItem("asterism:github-write-account:1", JSON.stringify({ jobs: [
+      { id: "op-1", kind: "star_repo", target: "acme/tool", enqueuedAt: "2026-12-01T00:00:00.000Z",
+        attempts: 5, lastError: "HTTP 500", status: "dead_letter" },
+    ] }));
     await openTab("settings");
     const retry = await screen.findByTestId("github-sync-queue-retry-failed");
     expect(retry.textContent).toBe(t("zh-TW", "settings.syncQueue.retryFailed", { count: 1 }));
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByTestId("github-sync-queue-retry-failed")).toBeNull());
+    expect(store.requests.filter(({ method }) => method === "PUT")).toEqual([
+      expect.objectContaining({ url: "https://api.github.com/user/starred/acme/tool" }),
+    ]);
   });
 });
