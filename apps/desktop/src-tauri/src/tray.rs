@@ -1005,7 +1005,8 @@ mod tests {
         let mut open = Vec::new();
         assert!(claim_notice(&mut open, MacPermissionNotice::Denied));
         assert!(!claim_notice(&mut open, MacPermissionNotice::Denied));
-        assert!(claim_notice(&mut open, MacPermissionNotice::Allowed));
+        // Another answer must not cover the dialog that is still open.
+        assert!(!claim_notice(&mut open, MacPermissionNotice::Allowed));
         open.retain(|shown| *shown != MacPermissionNotice::Denied);
         assert!(claim_notice(&mut open, MacPermissionNotice::Denied));
     }

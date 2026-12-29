@@ -28,6 +28,9 @@ static UNAuthorizationStatus current;
 static int prompts;
 static int scheduled;
 static FakeAnswer answer;
+// While holding, each settings read keeps the status it saw until deliver() returns it.
+static BOOL holding;
+static NSMutableArray<dispatch_block_t> *reads;
 
 @interface FakeCenter : NSObject
 @property(class, readonly) FakeCenter *currentNotificationCenter;
@@ -43,7 +46,11 @@ static FakeAnswer answer;
 - (void)getNotificationSettingsWithCompletionHandler:(void (^)(FakeSettings *))handler {
     FakeSettings *settings = [FakeSettings new];
     settings.authorizationStatus = current;
-    handler(settings);
+    if (holding) {
+        [reads addObject:^{ handler(settings); }];
+    } else {
+        handler(settings);
+    }
 }
 - (void)requestAuthorizationWithOptions:(UNAuthorizationOptions)options
                       completionHandler:(FakeAnswer)handler {
@@ -83,6 +90,118 @@ static void click(int *result) {
     *result = WAITING;
     asterism_macos_request_notification_permission(result, record);
     settle();
+}
+
+static void deliver(NSUInteger index) {
+    if (index >= reads.count) {
+        failures++;
+        fprintf(stderr, "no held settings read at %lu\n", (unsigned long)index);
+        return;
+    }
+    dispatch_block_t read = reads[index];
+    [reads removeObjectAtIndex:index];
+    read();
+    settle();
+}
+
+static void reply(BOOL granted, NSError *error, UNAuthorizationStatus status) {
+    current = status;
+    FakeAnswer handler = answer;
+    answer = nil;
+    if (handler) handler(granted, error);
+    settle();
+}
+
+static void hold(UNAuthorizationStatus status) {
+    current = status;
+    holding = YES;
+    reads = [NSMutableArray new];
+    prompts = 0;
+}
+
+static void test_overlapping_clicks(NSError *refused) {
+    static int first, second, third;
+
+    // The second click read "undecided" while the prompt was open, but hears back only after
+    // the refusal is complete. It must read again instead of prompting.
+    hold(UNAuthorizationStatusNotDetermined);
+    click(&first);
+    deliver(0);
+    click(&second);
+    reply(NO, refused, UNAuthorizationStatusDenied);
+    deliver(1);
+    expect("overlap: refusal in the prompt", first, 5);
+    deliver(0);
+    expect("late read after a refusal: prompts", prompts, 1);
+    if (reads.count) deliver(0);
+    expect("late read after a refusal", second, 2);
+    click(&third);
+    if (reads.count) deliver(0);
+    expect("next click after a refusal", third, 2);
+
+    // The same late answer, but before the refusal was read back.
+    hold(UNAuthorizationStatusNotDetermined);
+    click(&first);
+    deliver(0);
+    click(&second);
+    reply(NO, refused, UNAuthorizationStatusDenied);
+    deliver(0);
+    while (reads.count) deliver(0);
+    expect("late read right after the answer", second, 2);
+    expect("late read right after the answer: first click", first, 5);
+    expect("late read right after the answer: prompts", prompts, 1);
+
+    // The same after an approval, which needs no read back.
+    hold(UNAuthorizationStatusNotDetermined);
+    click(&first);
+    deliver(0);
+    click(&second);
+    reply(YES, nil, UNAuthorizationStatusAuthorized);
+    while (reads.count) deliver(0);
+    expect("late read after an approval", second, 4);
+    expect("late read after an approval: prompts", prompts, 1);
+
+    // macOS could not ask. The late click may not ask either, but a new one may.
+    hold(UNAuthorizationStatusNotDetermined);
+    click(&first);
+    deliver(0);
+    click(&second);
+    reply(NO, refused, UNAuthorizationStatusNotDetermined);
+    deliver(1);
+    while (reads.count) deliver(0);
+    expect("late read after a failed prompt", second, 3);
+    expect("late read after a failed prompt: first click", first, 7);
+    expect("late read after a failed prompt: prompts", prompts, 1);
+    click(&third);
+    while (reads.count) deliver(0);
+    expect("next click after a failed prompt: prompts", prompts, 2);
+    reply(NO, refused, UNAuthorizationStatusDenied);
+    while (reads.count) deliver(0);
+    expect("next click after a failed prompt", third, 5);
+
+    // Two quick clicks lead to one prompt, and only the newer one answers.
+    hold(UNAuthorizationStatusNotDetermined);
+    click(&first);
+    click(&second);
+    deliver(0);
+    expect("older of two quick clicks", first, 7);
+    expect("older of two quick clicks: prompts", prompts, 0);
+    deliver(0);
+    expect("two quick clicks: prompts", prompts, 1);
+    reply(YES, nil, UNAuthorizationStatusAuthorized);
+    expect("newer of two quick clicks", second, 5);
+
+    // Reads that come back in reverse order do not show the older permission.
+    hold(UNAuthorizationStatusDenied);
+    click(&first);
+    current = UNAuthorizationStatusAuthorized;
+    click(&second);
+    deliver(1);
+    expect("newer read that arrives first", second, 4);
+    deliver(0);
+    expect("older read that arrives last", first, 7);
+    expect("decided permission: prompts", prompts, 0);
+    holding = NO;
 }
 
 static int check(void) {
@@ -145,6 +264,7 @@ int main(void) {
         settle();
         expect("prompt that could not open", first, 3);
         expect("prompts in total", prompts, 3);
+        test_overlapping_clicks(refused);
         expect("notifications sent by permission checks", scheduled, 0);
     }
     return failures ? 1 : 0;
