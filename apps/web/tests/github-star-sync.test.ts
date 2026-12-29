@@ -307,8 +307,8 @@ describe("Keep in the store", () => {
     expect(hook.result.current.toast?.text).not.toContain("Starring");
   });
 
-  it("records a network failure and lets it be retried", async () => {
-    github.override.PUT = () => Promise.reject(new Error("offline"));
+  it("records a known 503 failure and lets it be retried", async () => {
+    github.override.PUT = () => ({ status: 503, headers: {}, text: "" });
     const hook = await hydratedHook();
     await run(() => hook.result.current.decide("owner/repo", "keep"));
     expect(hook.result.current.state.decisions["owner/repo"].decision).toBe("keep");

@@ -307,12 +307,13 @@ const focusRepo = "fixture-owner/fixture-repo";
 const focusStar = "/user/starred/" + focusRepo;
 const focusJournal = "asterism:github-write-account:41";
 
-for (const scenario of ["skip-undo", "keep-undo", "reload-get", "reload-put", "refused-put"] as const) {
+for (const scenario of ["skip-undo", "keep-undo", "skipped-reply", "reload-get", "reload-put", "refused-put", "ordinary-lost"] as const) {
   test(`Focus triage preserves the current Keep across ${scenario}`, async ({ context, page, baseURL }) => {
     await context.route("**/*", (route) => new URL(route.request().url()).origin === baseURL
       ? route.continue() : route.abort());
     const calls: string[] = [];
-    const undo = scenario === "skip-undo" || scenario === "keep-undo";
+    const skip = scenario === "skip-undo" || scenario === "skipped-reply";
+    const undo = skip || scenario === "keep-undo";
     let phase = "original";
     let starred = false;
     let release!: () => void;
@@ -331,7 +332,7 @@ for (const scenario of ["skip-undo", "keep-undo", "reload-get", "reload-put", "r
       }
       calls.push(phase + ":" + req.method);
       if (undo && phase === "original" && req.method === "GET") await held;
-      if (!undo && phase === "original" && req.method === "PUT") return response(503);
+      if (!undo && phase === "original" && req.method === "PUT") return response(scenario === "ordinary-lost" ? 502 : 503);
       if (phase === "replacement") {
         if (scenario === "reload-get" && req.method === "GET") { await held; return response(404); }
         if (scenario === "reload-put" && req.method === "PUT") { await held; return response(502); }
@@ -394,6 +395,18 @@ for (const scenario of ["skip-undo", "keep-undo", "reload-get", "reload-put", "r
         uncertain: !!saved.restAttempts?.["star:" + target],
       };
     }, { target: focusRepo, journal: focusJournal });
+    const verifyUncertain = async (sent: string[], job: { jobs: string[]; actionId?: string }) => {
+      const retry = page.getByTestId("github-sync-queue-retry-failed");
+      await retry.click();
+      await expect.poll(() => calls).toEqual([...sent, "retry:GET"]);
+      await expect(page.getByText("The star is awaiting confirmation.", { exact: false })).toBeVisible();
+      expect(starred).toBe(false);
+      expect(await state()).toMatchObject({ jobs: job.jobs, actionId: job.actionId, uncertain: true });
+      // Fake the delayed effect of the original request. Verification may settle it.
+      starred = true;
+      await retry.click();
+      await expect.poll(() => calls).toEqual([...sent, "retry:GET", "retry:GET"]);
+    };
     await page.goto("/");
     const focus = page.getByRole("dialog", { name: "Focus triage" });
     const originalCard = focus.locator(`[data-testid="zen-card"][data-repo="${focusRepo}"]`);
@@ -404,6 +417,20 @@ for (const scenario of ["skip-undo", "keep-undo", "reload-get", "reload-put", "r
       await page.keyboard.press("s");
       await expect.poll(async () => (await state()).decision).toBe("keep");
       const first = (await state()).actionId;
+      if (scenario === "ordinary-lost") {
+        const sent = ["original:GET", "original:PUT"];
+        await expect.poll(async () => (await state()).jobs.length).toBe(1);
+        const saved = await state();
+        expect(saved.uncertain).toBe(true);
+        expect(calls).toEqual(sent);
+        phase = "retry";
+        await page.goto("/?restarted=1#settings-section-github");
+        await expect(page.getByTestId("github-sync-queue-retry")).toHaveCount(0);
+        await verifyUncertain(sent, saved);
+        await expect.poll(async () => (await state()).jobs).toEqual([]);
+        expect(await state()).toMatchObject({ decision: "keep", actionId: first, uncertain: false });
+        return;
+      }
       if (undo) {
         await expect.poll(() => calls).toEqual(["original:GET"]);
       } else {
@@ -412,14 +439,24 @@ for (const scenario of ["skip-undo", "keep-undo", "reload-get", "reload-put", "r
       }
       await page.keyboard.press("k");
       await expect(originalCard).toBeVisible();
-      await page.keyboard.press(scenario === "skip-undo" ? "x" : "s");
+      await page.keyboard.press(skip ? "x" : "s");
       await expect.poll(async () => (await state()).actionId).not.toBe(first);
-      expect((await state()).decision).toBe(scenario === "skip-undo" ? "skip" : "keep");
+      expect((await state()).decision).toBe(skip ? "skip" : "keep");
       if (undo) {
+        if (scenario === "skipped-reply") {
+          release();
+          await expect.poll(() => page.evaluate(async (target) =>
+            (await navigator.locks.query()).held?.some(({ name }) => name === `asterism:github-write-account:41:star:${target}`),
+          focusRepo)).toBe(false);
+          expect(calls).toEqual(["original:GET"]);
+          expect((await state()).jobs).toEqual([]);
+        }
         await page.keyboard.press("z");
         await expect.poll(async () => (await state()).actionId).toBe(first);
         release();
-        await expect.poll(() => calls).toEqual(["original:GET", "original:PUT"]);
+        await expect.poll(() => calls).toEqual(scenario === "skipped-reply"
+          ? ["original:GET", "original:GET", "original:PUT"]
+          : ["original:GET", "original:PUT"]);
       } else {
         const replacement = scenario === "reload-get" ? ["replacement:GET"] : ["replacement:GET", "replacement:PUT"];
         await expect.poll(() => calls).toEqual(["original:GET", "original:PUT", ...replacement]);
@@ -437,16 +474,7 @@ for (const scenario of ["skip-undo", "keep-undo", "reload-get", "reload-put", "r
         }
         release();
         if (scenario === "reload-put") {
-          const retry = page.getByTestId("github-sync-queue-retry-failed");
-          await retry.click();
-          await expect.poll(() => calls).toEqual(["original:GET", "original:PUT", ...replacement, "retry:GET"]);
-          await expect(page.getByText("The star is awaiting confirmation.", { exact: false })).toBeVisible();
-          expect(starred).toBe(false);
-          expect(await state()).toMatchObject({ jobs: saved.jobs, actionId: saved.actionId, uncertain: true });
-          // Fake the delayed effect of the original request. Verification may settle it.
-          starred = true;
-          await retry.click();
-          await expect.poll(() => calls).toEqual(["original:GET", "original:PUT", ...replacement, "retry:GET", "retry:GET"]);
+          await verifyUncertain(["original:GET", "original:PUT", ...replacement], saved);
         } else {
           await page.getByTestId("github-sync-queue-retry").click();
           await expect.poll(() => calls).toEqual(["original:GET", "original:PUT", ...replacement, "retry:GET", "retry:PUT"]);

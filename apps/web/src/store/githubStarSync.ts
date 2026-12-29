@@ -197,6 +197,8 @@ export interface StarSyncContext extends StarCredentials {
 
 export interface StarSyncControllerOptions {
   http: GithubWriteHttp;
+  recoveryLimit?: number;
+  hasUnconfirmedPut?: (repo: string) => boolean;
   intentGuard?: (repo: string, action: "star" | "unstar") => () => boolean;
   onIntent?: (repo: string, action: "star" | "unstar", onlyObsoleteStar?: boolean, current?: () => boolean) => void;
   rememberStarClaim?: (repo: string, stillCurrent: () => boolean) => Promise<string | undefined>;
@@ -222,8 +224,8 @@ export interface StarSyncController {
   keep: (repo: string, reconcile?: boolean, version?: string, authorized?: () => boolean) => Promise<StarSyncCode | void>;
   /** Removes the star only when this session created it with the current credentials. */
   undoKeep: (repo: string, reconcile?: boolean, version?: string, authorized?: () => boolean) => Promise<void>;
-  /** Restores an earlier local Keep without sending a new request. */
-  restoreKeep: (repo: string, from: string, to: string, current: () => boolean) => void;
+  restoreKeep: (repo: string, from: string, to: string, current: () => boolean, suspended?: { queued: boolean }) => void;
+  rememberKeepSuccess: (repo: string, version?: string) => void;
   /** Removes the star on explicit request, even one from before this session. */
   unstarExplicitly: (repo: string, reconcile?: boolean, authorized?: () => boolean) => Promise<StarSyncResult>;
   /** Records a confirmed PUT after an absent-star probe for a queued Keep. */
@@ -242,9 +244,16 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     current: () => boolean;
     adopted?: KeepWish;
   }
+  interface KeepReceipt {
+    code: StarSyncCode | "unsent";
+    added?: boolean;
+  }
   /** Latest wish per repo; queued work that no longer matches it is dropped. */
   const wanted = new Map<string, KeepWish>();
   const activeKeeps = new Map<string, Set<KeepWish>>();
+  // The controller lives for one verified grant. Completed receipts outlive
+  // the transport and are consulted only for the exact action restored by undo.
+  const completedKeeps = new Map<string, KeepReceipt>();
   const pendingUndo = new Map<string, { version?: string; current: () => boolean }>();
   /** Stars created by this session, with the credentials that created them. */
   const ours = new Map<string, { identity: string; version?: string; claim?: string }>();
@@ -255,6 +264,14 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
   const keyOf = (repo: string) => repo.trim().toLowerCase();
   const identityOf = (ctx: StarSyncContext) => (ctx.token?.trim() ? `pat:${ctx.token.trim()}` : "env");
   const canWrite = (ctx: StarSyncContext) => ctx.enabled && hasCredentials(ctx);
+  const receiptKey = (repo: string, version: string) => `${keyOf(repo)}:${version}`;
+  const rememberReceipt = (repo: string, version: string | undefined, receipt: KeepReceipt) => {
+    if (!version || !options.recoveryLimit) return;
+    const key = receiptKey(repo, version);
+    completedKeeps.delete(key);
+    completedKeeps.set(key, receipt);
+    if (completedKeeps.size > options.recoveryLimit) completedKeeps.delete(completedKeeps.keys().next().value!);
+  };
 
   /** Reports a finished write that is still wanted; see `onFailure`. */
   const settle = (repo: string, action: "star" | "unstar", code: StarSyncCode) => {
@@ -289,7 +306,15 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     };
   };
 
-  const keep: StarSyncController["keep"] = (repo, reconcile = false, version, authorized) => {
+  const publishKeepResult = async (repo: string, code: Exclude<StarSyncCode, "aborted">, current: () => boolean) => {
+    if (options.settleKeep) await options.settleKeep(repo, code, current);
+    else settle(repo, "star", code);
+    if (!current()) return;
+    onStatus(repo, code === "ok" ? "synced" : code);
+    onKeepSettled?.(repo, code);
+  };
+
+  const keep = (repo: string, reconcile = false, version?: string, authorized?: () => boolean, resuming = false) => {
     const key = keyOf(repo);
     if (!canWrite(getContext())) return Promise.resolve();
     const current = authorized ?? options.intentGuard?.(repo, "star") ?? (() => true);
@@ -312,55 +337,70 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
       const wish = currentWish();
       return !!wish && wish.version === version;
     };
-    return runTarget(repo, "PUT", async (mustReconcile) => {
-      if (!canSend()) return;
-      let ctx = getContext();
-      if (!canWrite(ctx)) return onStatus(repo, null);
-      const retireClaim = captureStarRemoval(repo);
-      let rateLimited = false;
-      const before = await isRepoStarredOnGithub(guardWriteIntent(http, canSend, (_req, response) => {
-        rateLimited = isRateLimited(response);
-      }), repo, ctx);
-      if (before === false) await retireClaim();
-
-      const identity = identityOf(ctx);
-      ctx = getContext();
-      // Credentials or mode changed while probing: the probe no longer says anything.
-      if (!canWrite(ctx) || identityOf(ctx) !== identity) return onStatus(repo, null);
-
-      if (!currentWish()) return;
-      const { code } = before === true ? { code: "ok" as const }
-        : !canSend() || (before === "unknown" && (reconcile || mustReconcile || http.sequence))
-          ? { code: rateLimited ? "rate_limit" as const : "network_error" as const }
-        : await starRepoOnGithub(guardWriteIntent(http, canSend), repo, ctx);
-      if (before === false && code === "ok") {
-        // A newer decision on this page may adopt our confirmed PUT. A decision
-        // from another page invalidates its guard, even when the star exists.
-        const operation = wanted.get(key) ?? pendingUndo.get(key);
-        if (operation) await confirmAddedStar(repo, operation.version, () =>
-          identityOf(getContext()) === identity &&
-            (wanted.get(key) ?? pendingUndo.get(key)) === operation && operation.current());
-      } else if (before === true && current()) {
-        const owned = ours.get(key);
-        if (owned?.identity === identity && (!options.readStarClaim || owned.claim === options.readStarClaim(repo))) {
-          ours.set(key, { ...owned, version });
-        }
-      }
-      const wish = currentWish();
-      const stillCurrent = () => !!wish && currentWish() === wish && canWrite(getContext());
-      if (!stillCurrent()) return;
-      const result = code === "aborted" && wish?.adopted === keepAction ? "network_error" : code;
-      if (result === "aborted") return onStatus(repo, null);
-      if (options.settleKeep) await options.settleKeep(repo, result, stillCurrent);
-      else settle(repo, "star", result);
-      if (!stillCurrent()) return;
-      onStatus(repo, result === "ok" ? "synced" : result);
-      onKeepSettled?.(repo, result);
-      return result;
-    }).finally(() => {
+    const finish = () => {
       active.delete(keepAction);
-      if (!active.size) activeKeeps.delete(key);
-    });
+      if (!active.size && activeKeeps.get(key) === active) activeKeeps.delete(key);
+    };
+    return runTarget(repo, "PUT", async (mustReconcile) => {
+      let receipt: KeepReceipt = { code: "unsent" };
+      try {
+        if (!canSend()) return;
+        let ctx = getContext();
+        if (!canWrite(ctx)) return onStatus(repo, null);
+        if (resuming && options.hasUnconfirmedPut?.(repo)) {
+          receipt = { code: "network_error" };
+          await publishKeepResult(repo, "network_error", canSend);
+          return "network_error" as const;
+        }
+        const retireClaim = captureStarRemoval(repo);
+        let rateLimited = false;
+        const before = await isRepoStarredOnGithub(guardWriteIntent(http, canSend, (_req, response) => {
+          rateLimited = isRateLimited(response);
+        }), repo, ctx);
+        if (before === false) await retireClaim();
+
+        const identity = identityOf(ctx);
+        ctx = getContext();
+        // Credentials or mode changed while probing: the probe no longer says anything.
+        if (!canWrite(ctx) || identityOf(ctx) !== identity) return onStatus(repo, null);
+
+        if (before === true) receipt = { code: "ok" };
+        else if (before === "unknown") receipt = { code: rateLimited ? "rate_limit" : "network_error" };
+        if (!currentWish()) return;
+        const canPut = before !== true && canSend() &&
+          !(before === "unknown" && (reconcile || mustReconcile || http.sequence));
+        const code = canPut
+          ? (await starRepoOnGithub(guardWriteIntent(http, canSend), repo, ctx)).code
+          : before === true ? "ok" : rateLimited ? "rate_limit" : "network_error";
+        if (canPut) receipt = { code, added: before === false && code === "ok" };
+        if (before === false && code === "ok") {
+          // A newer decision on this page may adopt our confirmed PUT. A decision
+          // from another page invalidates its guard, even when the star exists.
+          const operation = wanted.get(key) ?? pendingUndo.get(key);
+          if (operation) await confirmAddedStar(repo, operation.version, () =>
+            identityOf(getContext()) === identity &&
+              (wanted.get(key) ?? pendingUndo.get(key)) === operation && operation.current());
+        } else if (before === true && current()) {
+          const owned = ours.get(key);
+          if (owned?.identity === identity && (!options.readStarClaim || owned.claim === options.readStarClaim(repo))) {
+            ours.set(key, { ...owned, version });
+          }
+        }
+        let wish = currentWish();
+        while (wish && canWrite(getContext())) {
+          const settling = wish;
+          const stillCurrent = () => currentWish() === settling && canWrite(getContext());
+          const result = code === "aborted" && settling.adopted === keepAction ? "network_error" : code;
+          if (result === "aborted") return onStatus(repo, null);
+          await publishKeepResult(repo, result, stillCurrent);
+          wish = currentWish();
+          if (wish === settling) return result;
+        }
+      } finally {
+        rememberReceipt(repo, version, receipt);
+        finish();
+      }
+    }).finally(finish);
   };
 
   const undoKeep: StarSyncController["undoKeep"] = (repo, reconcile = false, version, authorized) => {
@@ -392,20 +432,38 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     });
   };
 
-  const restoreKeep: StarSyncController["restoreKeep"] = (repo, from, to, current) => {
+  const restoreKeep: StarSyncController["restoreKeep"] = (repo, from, to, current, suspended) => {
     const ctx = getContext();
     if (!canWrite(ctx) || !current()) return;
     const key = keyOf(repo);
     const replaced = wanted.get(key);
     const active = activeKeeps.get(key);
     const original = active && [...active].find((wish) => wish.version === to);
-    wanted.set(key, { version: to, current, adopted: original ?? (replaced?.version === from ? replaced.adopted ?? replaced : undefined) });
+    const wish = { version: to, current, adopted: original ?? (replaced?.version === from ? replaced.adopted ?? replaced : undefined) };
+    wanted.set(key, wish);
     pendingUndo.delete(key);
     const owned = ours.get(key);
     if (owned?.identity === identityOf(ctx) && (owned.version === from || owned.version === to) &&
         (!options.readStarClaim || owned.claim === options.readStarClaim(repo))) {
       ours.set(key, { ...owned, version: to });
     }
+    if (!suspended || wish.adopted) return;
+    const receipt = completedKeeps.get(receiptKey(repo, to));
+    if (!receipt) return;
+    const authorized = () => wanted.get(key) === wish && current() && canWrite(getContext());
+    if (receipt.code === "unsent") {
+      if (!suspended.queued) void keep(repo, true, to, current, true);
+      return;
+    }
+    if (receipt.code === "aborted") return;
+    const result = receipt.code;
+    void runTarget(repo, "PUT", async () => {
+      if (!authorized()) return;
+      if (receipt.added && !ours.has(key)) await confirmAddedStar(repo, to, authorized);
+      if (!authorized()) return;
+      if (suspended.queued && result !== "ok") onStatus(repo, result);
+      else await publishKeepResult(repo, result, authorized);
+    });
   };
 
   const unstarExplicitly: StarSyncController["unstarExplicitly"] = async (repo, reconcile = false, authorized) => {
@@ -443,6 +501,7 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     keep,
     undoKeep,
     restoreKeep,
+    rememberKeepSuccess: (repo, version) => rememberReceipt(repo, version, { code: "ok" }),
     unstarExplicitly,
     confirmAddedStar,
     captureStarRemoval,

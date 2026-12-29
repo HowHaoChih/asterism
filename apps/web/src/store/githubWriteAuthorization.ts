@@ -810,7 +810,7 @@ export function createGithubWriteAuthorization(
 
   function undoStarDecision(
     target: string, from: string, to: string, kind: "star_repo" | "unstar_repo" | undefined,
-    stillLocal: () => boolean, apply: (current?: () => boolean) => void, importedSkip: boolean,
+    stillLocal: () => boolean, apply: (current?: () => boolean, suspended?: { queued: boolean }) => void, importedSkip: boolean,
   ) {
     const session = readCredentialRevision();
     const id = ownsCredentialSession() ? accountId : undefined;
@@ -845,10 +845,20 @@ export function createGithubWriteAuthorization(
       }
       storeStarIntent(key, next, to);
       const current = intentGuard(kind ?? "unstar_repo", target);
+      let suspended: { queued: boolean } | undefined;
+      if (kind === "star_repo" && previous.suspended && previous.basis === to) {
+        const lease = capture("star");
+        const journal = lease && readJournal(lease.accountId);
+        if (lease?.isCurrent() && journal) {
+          suspended = { queued: journal.jobs.some((job) =>
+            job.kind === "star_repo" && intentKey(job.kind, job.target) === key &&
+            jobStamp(journal, job) === previous.suspended && sameGrant(journal.context[job.id], lease)) };
+        }
+      }
       apply(kind ? () => {
         try { return current() && starIntent(key).decision === to; }
         catch { failStorage(); return false; }
-      } : undefined);
+      } : undefined, suspended);
       if (kind === "unstar_repo" && id && next !== prior.intent) {
         await editJournal(id, (journal) => {
           if (accountId !== id || session !== credentialRevision || !ownsCredentialSession()) return;
@@ -988,6 +998,11 @@ export function createGithubWriteAuthorization(
     return readJournal(lease.accountId)?.starClaims[repo.trim().toLowerCase()];
   }
 
+  function hasUnconfirmedStarPut(lease: GithubWriteLease, repo: string) {
+    const journal = readJournal(lease.accountId);
+    return !journal || journal.restAttempts[restKey("star", repo)]?.method === "PUT";
+  }
+
   function hasPendingUnstar(lease: GithubWriteLease, repo: string) {
     const key = repo.trim().toLowerCase();
     const journal = readJournal(lease.accountId);
@@ -1080,9 +1095,13 @@ export function createGithubWriteAuthorization(
           const raw = readIntent(job.kind, job.target);
           const intent = details(raw);
           const continuation = keepContinuation(journal, job, intent);
+          const receipt = journal.restAttempts[restKey("star", job.target)];
+          if (receipt?.method === "PUT" && (continuation || raw === (journal.intents[job.id] ?? ""))) {
+            return { ...job, status: "dead_letter", lastError: "write_unconfirmed" };
+          }
           const exactDecision = exactKeepDecision(journal, job, raw, intent);
           if (continuation || exactDecision) {
-            if (journal.restAttempts[restKey("star", job.target)]) return { ...job, status: "dead_letter", lastError: "write_unconfirmed" };
+            if (receipt) return { ...job, status: "dead_letter", lastError: "write_unconfirmed" };
             if (intent.restoredKeep || continuation === "replacement" || exactDecision) {
               const lease = capture("star");
               if (!lease || !sameGrant(journal.context[job.id], lease)) {
@@ -1262,7 +1281,7 @@ export function createGithubWriteAuthorization(
     const initialJournal = readJournal(id);
     let basis = initialJournal?.context[job.id]?.basis;
     const wasUnconfirmed = initialJournal?.submitted.includes(job.id) === true;
-    const unresolvedStar = job.kind === "star_repo" && !!initialJournal?.restAttempts[restKey("star", job.target)];
+    const starReceipt = job.kind === "star_repo" ? initialJournal?.restAttempts[restKey("star", job.target)] : undefined;
     let reviewKeep = false;
     if (job.kind === "star_repo") {
       try {
@@ -1272,10 +1291,13 @@ export function createGithubWriteAuthorization(
         // job. Any replaced foreground send has finished or lost its page.
         if (initialJournal && keepContinuation(initialJournal, job, latest)) {
           basis = latest.basis;
-          reviewKeep = wasUnconfirmed || unresolvedStar;
+          reviewKeep = wasUnconfirmed || !!starReceipt;
         }
         if (initialJournal && exactKeepDecision(initialJournal, job, raw, latest)) {
-          reviewKeep = wasUnconfirmed || unresolvedStar;
+          reviewKeep = wasUnconfirmed || !!starReceipt;
+        }
+        if (raw === (initialJournal?.intents[job.id] ?? "") && (wasUnconfirmed || starReceipt?.method === "PUT")) {
+          reviewKeep = true;
         }
       } catch { failStorage(); }
     }
@@ -1441,7 +1463,7 @@ export function createGithubWriteAuthorization(
     setPermissions, capture, foregroundHttp, recordIntent, recordStarDecision, recordExplicitUnstar, undoStarDecision,
     hasSharedStarDecision, waitForStarIntents, captureUndoSession,
     reconcileRestoredKeep, intentGuard, listsPlanGuard, publishListsPlan, discard, enqueue, jobs, runJob, openJob, runListsForeground,
-    starClaim, hasPendingUnstar, rememberStarClaim, captureStarRemoval,
+    starClaim, hasPendingUnstar, hasUnconfirmedStarPut, rememberStarClaim, captureStarRemoval,
     uncertainListsWork, discardUncertainLists,
     observesJournal(key: string | null) { return !!accountId && key === STORAGE_PREFIX + accountId; },
     observeStorage(key: string | null) {

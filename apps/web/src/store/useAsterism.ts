@@ -1328,6 +1328,8 @@ export function useAsterism() {
     if (starSyncRef.current?.lease.signal === lease.signal) return starSyncRef.current;
     const controller = createStarSyncController({
       http: githubWrites.foregroundHttp(lease, "star", reportWriteQueueFull),
+      recoveryLimit: MAX_UNDO_STACK * 2,
+      hasUnconfirmedPut: (repo) => githubWrites.hasUnconfirmedStarPut(lease, repo),
       intentGuard: (repo, action) => githubWrites.intentGuard(action === "star" ? "star_repo" : "unstar_repo", repo),
       onIntent: (repo, action, onlyObsoleteStar, current) => discardSync(action === "star" ? "star_repo" : "unstar_repo", repo,
         action === "star" ? "unstar_repo" : onlyObsoleteStar ? "star_repo" : undefined,
@@ -1522,7 +1524,7 @@ export function useAsterism() {
     const importedSkip = !kind && current?.decision === "skip" && importedSkips.current.get(target) === from;
     await githubWrites.undoStarDecision(repo, from, to, kind,
       () => stillCurrent() && decisionBasis(repoDecision(stateRef.current, repo)) === from,
-      (authorized) => {
+      (authorized, suspended) => {
         publishedWriteIntents.current.set(`star:${target}`, kind ?? "unstar_repo");
         importedSkips.current.delete(target);
         const presentation = flushSync(() => {
@@ -1536,8 +1538,9 @@ export function useAsterism() {
           showToast(text, typeof presentation === "string" ? { undoRunId: presentation } : undefined);
         }
         if (sync?.lease.isCurrent() && authorized) {
-          if (kind === "star_repo") sync.controller.restoreKeep(repo, from, to, authorized);
-          else void sync.controller.undoKeep(repo, false, from, authorized);
+          if (kind === "star_repo") {
+            if (current?.decision !== "skip" || suspended) sync.controller.restoreKeep(repo, from, to, authorized, suspended);
+          } else void sync.controller.undoKeep(repo, false, from, authorized);
         }
       }, importedSkip,
     );
@@ -2084,6 +2087,7 @@ export function useAsterism() {
             }
             await attempt.settle(undefined);
             if (!attempt.isCurrent()) return;
+            getStarSync()?.controller.rememberKeepSuccess(job.target, attempt.basis);
             showToast(t(locale, "explore.starSync.synced"));
             setState((prev) => attempt.isCurrent() ? applyStarSyncStatus(prev, job.target, "synced") : prev);
             return { state: { items: [], updatedAt: "" }, succeeded: [job], deferred: [], deadLettered: [], stoppedByRateLimit: false };
@@ -2128,6 +2132,7 @@ export function useAsterism() {
           if (pass.succeeded.length && attempt.isCurrent()) {
             if (added) await getStarSync()?.controller.confirmAddedStar(job.target, attempt.basis, attempt.isCurrent);
             if (job.kind === "star_repo") {
+              getStarSync()?.controller.rememberKeepSuccess(job.target, attempt.basis);
               setState((prev) => attempt.isCurrent() ? applyStarSyncStatus(prev, job.target, "synced") : prev);
             }
             if (ticket && job.kind === "unstar_repo") {
