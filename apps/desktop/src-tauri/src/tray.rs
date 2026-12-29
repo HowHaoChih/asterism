@@ -1054,6 +1054,20 @@ mod tests {
     }
 
     #[test]
+    fn a_late_recheck_does_not_replace_a_newer_answer() {
+        use MacPermissionNotice::{Allowed, Denied};
+
+        let mut slot = NoticeSlot { shown: None, waiting: None };
+        assert!(slot.offer(Some(Denied)));
+        assert!(!slot.offer(Some(Allowed)));
+        assert_eq!(slot.close(), Some(Allowed));
+        // A newer click is answered and its dialog closed before the recheck gets here.
+        assert!(slot.offer(Some(Denied)));
+        assert_eq!(slot.close(), None);
+        assert!(!slot.offer(Some(Allowed)));
+    }
+
+    #[test]
     fn every_menu_entry_resolves_to_its_own_action() {
         let mut seen = Vec::new();
         for (id, _) in MENU_GROUPS.iter().copied().flatten() {

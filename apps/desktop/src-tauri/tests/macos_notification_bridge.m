@@ -92,6 +92,13 @@ static void click(int *result) {
     settle();
 }
 
+// The check after a dialog closes.
+static void recheck(int *result) {
+    *result = WAITING;
+    asterism_macos_schedule_notification(NULL, NULL, result, record);
+    settle();
+}
+
 static void deliver(NSUInteger index) {
     if (index >= reads.count) {
         failures++;
@@ -204,6 +211,95 @@ static void test_overlapping_clicks(NSError *refused) {
     holding = NO;
 }
 
+// The prompt failed or was refused, and the read that finds out which returns only after a newer
+// click has its answer.
+static void test_late_prompt_results(NSError *refused) {
+    static int first, second;
+
+    hold(UNAuthorizationStatusNotDetermined);
+    click(&first);
+    deliver(0);
+    reply(NO, refused, UNAuthorizationStatusNotDetermined);
+    click(&second);
+    deliver(1);
+    expect("retry after a failed prompt: prompts", prompts, 2);
+    reply(YES, nil, UNAuthorizationStatusAuthorized);
+    expect("retry after a failed prompt", second, 5);
+    deliver(0);
+    expect("old failure after a retry was approved", first, 7);
+
+    hold(UNAuthorizationStatusNotDetermined);
+    click(&first);
+    deliver(0);
+    reply(NO, refused, UNAuthorizationStatusNotDetermined);
+    current = UNAuthorizationStatusDenied;
+    click(&second);
+    deliver(1);
+    expect("newer click after a failed prompt", second, 2);
+    deliver(0);
+    expect("old failure after a newer answer", first, 7);
+
+    hold(UNAuthorizationStatusNotDetermined);
+    click(&first);
+    deliver(0);
+    reply(NO, refused, UNAuthorizationStatusDenied);
+    click(&second);
+    deliver(1);
+    expect("newer click after a refusal", second, 2);
+    deliver(0);
+    expect("old refusal after a newer answer", first, 7);
+
+    // A click that was only told to answer the prompt does not know that the prompt failed.
+    hold(UNAuthorizationStatusNotDetermined);
+    click(&first);
+    deliver(0);
+    click(&second);
+    deliver(0);
+    expect("click while the prompt is open", second, 6);
+    reply(NO, refused, UNAuthorizationStatusNotDetermined);
+    deliver(0);
+    expect("failure after a click during the prompt", first, 3);
+    holding = NO;
+}
+
+static void test_recheck_after_a_dialog(NSError *refused) {
+    static int first, checked;
+
+    hold(UNAuthorizationStatusAuthorized);
+    recheck(&checked);
+    current = UNAuthorizationStatusDenied;
+    click(&first);
+    deliver(1);
+    expect("click during a recheck", first, 2);
+    deliver(0);
+    expect("recheck that returns after a newer click", checked, 7);
+
+    hold(UNAuthorizationStatusDenied);
+    click(&first);
+    recheck(&checked);
+    while (reads.count) deliver(0);
+    expect("click that was waiting before a recheck", first, 2);
+    expect("recheck behind a waiting click", checked, 7);
+
+    // The prompt closes while the recheck is reading.
+    hold(UNAuthorizationStatusNotDetermined);
+    click(&first);
+    deliver(0);
+    recheck(&checked);
+    reply(NO, refused, UNAuthorizationStatusDenied);
+    while (reads.count) deliver(0);
+    expect("refusal during a recheck", first, 5);
+    expect("recheck during a refusal", checked, 2);
+    expect("recheck during a refusal: prompts", prompts, 1);
+
+    hold(UNAuthorizationStatusNotDetermined);
+    recheck(&checked);
+    while (reads.count) deliver(0);
+    expect("undecided recheck", checked, 3);
+    expect("undecided recheck: prompts", prompts, 0);
+    holding = NO;
+}
+
 static int check(void) {
     static int result;
     result = WAITING;
@@ -265,6 +361,8 @@ int main(void) {
         expect("prompt that could not open", first, 3);
         expect("prompts in total", prompts, 3);
         test_overlapping_clicks(refused);
+        test_late_prompt_results(refused);
+        test_recheck_after_a_dialog(refused);
         expect("notifications sent by permission checks", scheduled, 0);
     }
     return failures ? 1 : 0;
