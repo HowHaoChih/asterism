@@ -165,6 +165,9 @@ export class NativeGithub {
         if (state && !localStorage.getItem("asterism_v2_state_fallback")) {
           localStorage.setItem("asterism_v2_state_fallback", JSON.stringify(state));
         }
+        // The shell's state.json. Without it the app would take each start for one after a data loss.
+        const stateFile = "test:native-state";
+        if (state && !localStorage.getItem(stateFile)) localStorage.setItem(stateFile, JSON.stringify(state));
         const key = "test:github-token";
         if (sessionStorage.getItem(key) === null) sessionStorage.setItem(key, token);
         Object.assign(window, {
@@ -173,6 +176,11 @@ export class NativeGithub {
             transformCallback: () => 0,
             invoke: async (command: string, args: Record<string, unknown> = {}) => {
               if (command === "desktop_bootstrap") return { available: true, hasGithubToken: envToken };
+              if (command === "storage_load_state") return JSON.parse(localStorage.getItem(stateFile) ?? "null");
+              if (command === "storage_save_state") {
+                localStorage.setItem(stateFile, JSON.stringify(args.value));
+                return null;
+              }
               if (command === "secret_get") return args.key === "github_token" ? sessionStorage.getItem(key) : "";
               if (command === "secret_set" && args.key === "github_token") {
                 sessionStorage.setItem(key, String(args.value));
