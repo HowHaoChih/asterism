@@ -127,6 +127,60 @@ for (const viewport of [
       await a.edit();
       await expect(a.field).toHaveValue("Draft A");
     });
+
+    test("a note changed in the drawer meanwhile is asked about, not overwritten", async ({
+      page,
+    }) => {
+      await openLibrary(page);
+      const [a] = await firstTwo(page);
+      const inDrawer = async (text: string) => {
+        await a.row.locator(".library-row-name").click();
+        const drawer = page.getByTestId("triage-drawer");
+        await drawer.getByRole("textbox", { name: "筆記", exact: true }).fill(text);
+        await page.goBack();
+        await expect(drawer).toHaveCount(0);
+      };
+      await a.edit();
+      await a.field.fill("First");
+      await a.save.click();
+
+      // Only the tags were changed here, so the note from the drawer stays.
+      await a.edit();
+      await a.tag.fill("extra ");
+      await inDrawer("From the drawer");
+      await expect(a.field).toHaveValue("From the drawer");
+      await a.save.click();
+      await expect(a.saved).toHaveText("From the drawer");
+      // The row shows two tags; its tooltip has them all.
+      await expect(a.row.locator('[title*="#extra"]')).toHaveCount(1);
+
+      await a.edit();
+      await a.field.fill("Mine");
+      await inDrawer("Newer");
+      const alert = a.row.getByRole("alert");
+      await expect(alert).toHaveText(/已在別處修改.*Newer/);
+      const mine = a.row.getByRole("button", { name: "保留我的" });
+      await a.save.click();
+      await expect(mine).toBeFocused();
+      await expect(a.field).toHaveValue("Mine");
+      if (phone) {
+        for (const choice of [mine, a.row.getByRole("button", { name: "改用較新的" })]) {
+          expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        }
+      }
+      expect(
+        await page.evaluate(() => {
+          const { scrollWidth, clientWidth } = document.documentElement;
+          return scrollWidth - clientWidth;
+        }),
+      ).toBe(0);
+      await a.row.screenshot({ path: test.info().outputPath("conflict.png") });
+      await mine.press("Enter");
+      await expect(a.field).toBeFocused();
+      await expect(alert).toHaveCount(0);
+      await a.save.click();
+      await expect(a.saved).toHaveText("Mine");
+    });
   });
 }
 
@@ -185,6 +239,33 @@ test("importing a backup and undoing the import both drop the drafts", async ({ 
   await page.getByRole("button", { name: "確認還原", exact: true }).click();
   await expect(undo).toHaveCount(0);
   await goTo(page, "library");
+  await note.edit();
+  await expect(note.field).not.toHaveValue("Unsaved");
+});
+
+test("an import that ends after the form was opened again closes the form", async ({ page }) => {
+  await openLibrary(page);
+  const [note] = await firstTwo(page);
+  await goTo(page, "settings");
+  await page.getByTestId("settings-nav-data").click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "匯出本機備份" }).click();
+  const backup = await (await download).path();
+  // The file takes as long to read as the test says.
+  await page.evaluate(() => {
+    const read = File.prototype.text;
+    File.prototype.text = async function () {
+      await new Promise((resolve) => window.addEventListener("fixture-read", resolve, { once: true }));
+      return read.call(this);
+    };
+  });
+  await page.locator('input[type="file"]').first().setInputFiles(backup);
+  await goTo(page, "library");
+  await note.edit();
+  await note.field.fill("Unsaved");
+  await page.evaluate(() => window.dispatchEvent(new Event("fixture-read")));
+  await expect(note.field).toHaveCount(0);
+  await expect(note.menu).toBeFocused();
   await note.edit();
   await expect(note.field).not.toHaveValue("Unsaved");
 });

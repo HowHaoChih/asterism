@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentProps, type FormEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import {
   ArrowClockwise,
   ArrowUpRight,
@@ -22,10 +22,17 @@ import { useJustSynced } from "../../hooks/useJustSynced";
 import { compactAge, formatStars, languageColor } from "../../lib/format";
 import { cleanRepoDescription } from "../../lib/repoText";
 import type { StarSyncStatus } from "../../store/githubStarSync";
+import {
+  currentNoteDraftSession,
+  readNoteDraft,
+  useNoteDraftSession,
+  writeNoteDraft,
+  type NoteDraft,
+} from "../../store/noteDrafts";
+import { decisionNoteConflicts, type DecisionNoteEdit } from "../../store/stateTransitions";
 import { CollectionMenu } from "./CollectionMenu";
 import { LIBRARY_MOBILE_COPY, type LibraryMobileCopy } from "./mobileStrings";
 import { isStale, type LibraryEntry, type StarManagerActions, type Translate } from "./model";
-import { readNoteDraft, writeNoteDraft } from "./noteDrafts";
 import { MENU_ITEM_CLASS, Popover } from "./Popover";
 import { RowActionsSheet } from "./RowActionsSheet";
 import { StageRing } from "./StageRing";
@@ -63,10 +70,60 @@ function StarSyncFailure({
   );
 }
 
+/** A field that was changed here and elsewhere. Nothing is saved until one of both is chosen. */
+function NoteConflict({
+  copy,
+  message,
+  saved,
+  onKeepMine,
+  onUseNewer,
+}: {
+  copy: LibraryMobileCopy;
+  message: string;
+  saved: string;
+  onKeepMine: () => void;
+  onUseNewer: () => void;
+}) {
+  const id = useId();
+  return (
+    <div
+      data-note-conflict
+      className="space-y-2 rounded-[var(--radius-sm)] px-3 py-2 text-[12.5px]"
+      style={{ background: "var(--status-warn-soft)", color: "var(--ink)" }}
+    >
+      <p id={id} role="alert" className="m-0 whitespace-pre-wrap break-words">
+        {message} <span className="font-medium">{saved || copy.emptyValue}</span>
+      </p>
+      <div className="flex flex-wrap justify-end gap-3">
+        <button
+          type="button"
+          aria-describedby={id}
+          className="btn-secondary"
+          style={{ padding: "6px 10px", fontSize: 12.5 }}
+          onClick={onKeepMine}
+        >
+          {copy.keepMine}
+        </button>
+        <button
+          type="button"
+          aria-describedby={id}
+          className="btn-secondary"
+          style={{ padding: "6px 10px", fontSize: 12.5 }}
+          onClick={onUseNewer}
+        >
+          {copy.useNewer}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const sameTags = (a: readonly string[], b: readonly string[]) => a.join("\n") === b.join("\n");
+
 function NoteEditor({
   tr,
   copy,
-  owner,
+  session,
   fullName,
   note,
   tags,
@@ -75,50 +132,74 @@ function NoteEditor({
 }: {
   tr: Translate;
   copy: LibraryMobileCopy;
-  /** The account and mode the draft belongs to. */
-  owner: string;
+  /** The draft session this form was opened in; it is good for nothing in a later one. */
+  session: number;
   fullName: string;
+  /** The saved values. A field shows them until it is changed. */
   note: string;
   tags: readonly string[];
-  onSave: (note: string, tags: string[]) => void;
+  /** Returns false when a changed field was changed elsewhere meanwhile. */
+  onSave: (edit: DecisionNoteEdit) => boolean | void;
   onClose: () => void;
 }) {
-  const [saved] = useState(() => ({ note, tags: [...tags] }));
-  const [restored] = useState(() => readNoteDraft(owner, fullName));
-  const [form, setForm] = useState(() => ({
-    note: restored?.note ?? note,
-    tags: restored?.tags ?? saved.tags,
-    tagDraft: restored?.tagDraft ?? "",
-  }));
-  const { note: noteDraft, tags: tagList, tagDraft } = form;
+  const formRef = useRef<HTMLFormElement>(null);
+  const [draft, setDraft] = useState<NoteDraft>(() => readNoteDraft(session, fullName) ?? {});
+  const noteDraft = draft.note?.to ?? note;
+  const tagList = draft.tags?.to ?? tags;
+  const tagDraft = draft.tagDraft ?? "";
   const limit = Math.max(TAG_LIMIT, tags.length);
+  const conflicts = decisionNoteConflicts(draft, { note, tags });
+  /** A longer note that arrives swaps the field; the new one takes the focus only from the old. */
+  const inNote = useRef(true);
 
-  const edit = (patch: Partial<typeof form>) => {
-    const next = { ...form, ...patch };
-    setForm(next);
-    writeNoteDraft(owner, fullName, {
-      note: next.note === saved.note ? undefined : next.note,
-      tags: next.tags.join("\n") === saved.tags.join("\n") ? undefined : next.tags,
-      tagDraft: next.tagDraft,
-    });
+  const update = (next: NoteDraft) => {
+    setDraft(next);
+    writeNoteDraft(session, fullName, next);
   };
-  const discardDraft = () => writeNoteDraft(owner, fullName, {});
+  const noteChange = (to: string, from = draft.note?.from ?? note) =>
+    to === from && from === note ? undefined : { from, to };
+  const tagsChange = (to: readonly string[], from = draft.tags?.from ?? tags) =>
+    sameTags(to, from) && sameTags(from, tags) ? undefined : { from, to };
   // Back and Escape only leave the editor; the draft goes when it is saved or cancelled.
   useBackLayer(true, onClose);
 
+  const focusNote = () =>
+    formRef.current?.querySelector<HTMLElement>("[data-note-field]")?.focus();
+  const focusTags = () =>
+    formRef.current?.querySelector<HTMLElement>(".library-tokens > input")?.focus();
+  const focusConflict = () =>
+    formRef.current?.querySelector<HTMLElement>("[data-note-conflict] button")?.focus();
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (session !== currentNoteDraftSession()) return;
     // A word that was typed but not yet turned into a token counts too.
     const added = addTags(tagList, tagDraft, limit);
     // Too many: the form stays open and says so, instead of dropping some.
     if (added.rest.length > 0) return;
-    onSave(noteDraft.trim(), added.tags);
-    discardDraft();
+    if (conflicts.note || conflicts.tags) return focusConflict();
+    const edit: DecisionNoteEdit = { note: draft.note, tags: tagsChange(added.tags) };
+    if ((edit.note || edit.tags) && onSave(edit) === false) return focusConflict();
+    writeNoteDraft(session, fullName, {});
     onClose();
+  };
+
+  const noteField = {
+    value: noteDraft,
+    placeholder: tr("library.notePlaceholder"),
+    autoFocus: inNote.current,
+    "data-note-field": true,
+    onFocus: () => {
+      inNote.current = true;
+    },
+    onBlur: () => {
+      inNote.current = false;
+    },
   };
 
   return (
     <form
+      ref={formRef}
       onSubmit={submit}
       onKeyDown={(event) => {
         // An input method uses Escape itself, to drop the word it is composing.
@@ -129,23 +210,35 @@ function NoteEditor({
       className="mt-3 space-y-2.5"
     >
       {/* A one-line field would join the lines of a longer note, such as a template. */}
-      {/[\r\n]/.test(note + (restored?.note ?? "")) ? (
+      {/[\r\n]/.test((draft.note?.from ?? note) + noteDraft) ? (
         <textarea
-          value={noteDraft}
+          {...noteField}
           rows={8}
-          onChange={(event) => edit({ note: event.target.value })}
-          placeholder={tr("library.notePlaceholder")}
+          onChange={(event) => update({ ...draft, note: noteChange(event.target.value) })}
           className="field-input block resize-y text-[13px]"
-          autoFocus
         />
       ) : (
         <input
+          {...noteField}
           type="text"
-          value={noteDraft}
-          onChange={(event) => edit({ note: event.target.value })}
-          placeholder={tr("library.notePlaceholder")}
+          onChange={(event) => update({ ...draft, note: noteChange(event.target.value) })}
           className="field-input text-[13px]"
-          autoFocus
+        />
+      )}
+      {draft.note && conflicts.note && (
+        <NoteConflict
+          copy={copy}
+          message={copy.noteChanged}
+          saved={note}
+          onKeepMine={() => {
+            update({ ...draft, note: noteChange(noteDraft, note) });
+            focusNote();
+          }}
+          onUseNewer={() => {
+            inNote.current = true;
+            update({ ...draft, note: undefined });
+            focusNote();
+          }}
         />
       )}
       <TagTokenInput
@@ -154,13 +247,28 @@ function NoteEditor({
         draft={tagDraft}
         limit={limit}
         hint={tr("library.tagsPlaceholder")}
-        onChange={(nextTags, nextDraft) => edit({ tags: nextTags, tagDraft: nextDraft })}
+        onChange={(to, word) => update({ ...draft, tags: tagsChange(to), tagDraft: word })}
       />
+      {draft.tags && conflicts.tags && (
+        <NoteConflict
+          copy={copy}
+          message={copy.tagsChanged}
+          saved={tags.map((tag) => `#${tag}`).join(" ")}
+          onKeepMine={() => {
+            update({ ...draft, tags: tagsChange(tagList, tags) });
+            focusTags();
+          }}
+          onUseNewer={() => {
+            update({ ...draft, tags: undefined });
+            focusTags();
+          }}
+        />
+      )}
       <div className="flex items-center justify-end gap-2">
         <button
           type="button"
           onClick={() => {
-            discardDraft();
+            writeNoteDraft(session, fullName, {});
             onClose();
           }}
           className="btn-ghost"
@@ -182,8 +290,6 @@ export interface LibraryRepoCardProps {
   entry: LibraryEntry;
   health?: StarHealthRepoReport;
   repo: Repo | undefined;
-  /** The account and mode on screen; unsaved notes are kept for it alone. */
-  draftOwner?: string;
   collections: readonly StarCollection[];
   starManager?: StarManagerActions;
   syncStatus?: StarSyncStatus;
@@ -205,7 +311,8 @@ export interface LibraryRepoCardProps {
   onRetryStarSync?: () => void;
   /** Saves a repository that is only starred on GitHub. */
   onKeep?: () => void;
-  onUpdateNote: (note: string, tags: string[]) => void;
+  /** Saves the changed fields. Returns false when one was changed elsewhere meanwhile. */
+  onUpdateNote: (edit: DecisionNoteEdit) => boolean | void;
   /** Applies to repositories saved in Asterism. */
   onRemove: () => void;
   /** Takes the repository out of the list on screen. Omit outside a user-made list. */
@@ -222,7 +329,6 @@ export function LibraryRepoCard({
   entry,
   health,
   repo,
-  draftOwner = "",
   collections,
   starManager,
   syncStatus,
@@ -244,7 +350,10 @@ export function LibraryRepoCard({
   smart,
 }: LibraryRepoCardProps) {
   const rowRef = useRef<HTMLLIElement>(null);
-  const [editing, setEditing] = useState(false);
+  const session = useNoteDraftSession();
+  /** The draft session the editor was opened in. It closes with that session. */
+  const [editingIn, setEditingIn] = useState<number | null>(null);
+  const editing = editingIn === session;
   const [sheetOpen, setSheetOpen] = useState(false);
   const copy = LIBRARY_MOBILE_COPY[locale];
   // The unstar action is destructive, so it needs its own confirmation.
@@ -278,12 +387,17 @@ export function LibraryRepoCard({
   const focusMenu = () =>
     rowRef.current?.querySelector<HTMLButtonElement>(".library-row-menu button")?.focus();
   const closeEditor = () => {
-    setEditing(false);
+    setEditingIn(null);
     // Opened with a shortcut: back to the list, where the next key continues.
     const list = rowRef.current?.closest<HTMLElement>('ul[data-input="keyboard"]');
     if (list) list.focus({ preventScroll: true });
     else focusMenu();
   };
+  useLayoutEffect(() => {
+    if (editingIn === null || editingIn === session) return;
+    setEditingIn(null);
+    if (document.activeElement === document.body) focusMenu();
+  }, [editingIn, session]);
 
   return (
     <li
@@ -471,7 +585,7 @@ export function LibraryRepoCard({
             />
             <button
               type="button"
-              onClick={() => setEditing(true)}
+              onClick={() => setEditingIn(session)}
               aria-label={noteLabel}
               title={noteLabel}
               className="btn-ghost library-icon-button library-note-button"
@@ -505,7 +619,7 @@ export function LibraryRepoCard({
                       className={`${MENU_ITEM_CLASS} library-touch-item`}
                       onClick={() => {
                         close();
-                        setEditing(true);
+                        setEditingIn(session);
                       }}
                     >
                       <NotePencil size={14} weight="regular" />
@@ -607,7 +721,7 @@ export function LibraryRepoCard({
           starManager={starManager}
           smart={smart}
           onClose={() => setSheetOpen(false)}
-          onEdit={() => setEditing(true)}
+          onEdit={() => setEditingIn(session)}
           onKeep={onKeep}
           onRemove={onRemove}
           onRemoveFromList={onRemoveFromList}
@@ -661,7 +775,7 @@ export function LibraryRepoCard({
           <NoteEditor
             tr={tr}
             copy={copy}
-            owner={draftOwner}
+            session={session}
             fullName={fullName}
             note={note}
             tags={tags}

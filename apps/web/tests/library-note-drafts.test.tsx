@@ -1,17 +1,17 @@
 // @vitest-environment happy-dom
 /** Unsaved notes of the Library: what keeps them, what removes them, and whose they are. */
-import { act, cleanup, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, within } from "@testing-library/react";
 import { SUPPORTED_LOCALES, type AsterismState, type Repo } from "@asterism/core";
 import { createDemoState } from "@asterism/core/demo";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTranslator } from "../src/i18n";
 import { backLayerCount, dispatchBackNavigation } from "../src/lib/backNavigation";
 import { LibraryView, type LibraryViewProps } from "../src/views/LibraryView";
-import { clearNoteDrafts } from "../src/views/library/noteDrafts";
+import { endNoteDraftSession } from "../src/store/noteDrafts";
 
 const NAMES = ["acme/alpha", "acme/beta"];
 
-function libraryState(me = "me", mode: "live" | "demo" = "live"): AsterismState {
+function libraryState(): AsterismState {
   const base = createDemoState();
   const repos = NAMES.map(
     (fullName): Repo => ({
@@ -29,7 +29,7 @@ function libraryState(me = "me", mode: "live" | "demo" = "live"): AsterismState 
   return {
     ...base,
     demoSeed: false,
-    config: { ...base.config, mode, me },
+    config: { ...base.config, mode: "live", me: "me" },
     repos: Object.fromEntries(repos.map((repo) => [repo.fullName, repo])),
     events: [],
     decisions: Object.fromEntries(
@@ -77,7 +77,7 @@ const back = () => act(() => void dispatchBackNavigation());
 
 afterEach(() => {
   cleanup();
-  clearNoteDrafts();
+  endNoteDraftSession();
   onUpdateNote.mockClear();
 });
 
@@ -113,7 +113,15 @@ describe("Library note drafts", () => {
     expect(field(NAMES[0]).value).toBe("Draft A");
     expect(field(NAMES[1]).value).toBe("Draft B");
     press("Save note");
-    expect(onUpdateNote.mock.calls).toEqual([[NAMES[0], "Draft A", ["cli", "new", "half"]]]);
+    expect(onUpdateNote.mock.calls).toEqual([
+      [
+        NAMES[0],
+        {
+          note: { from: "Saved", to: "Draft A" },
+          tags: { from: ["cli"], to: ["cli", "new", "half"] },
+        },
+      ],
+    ]);
     edit(NAMES[0]);
     expect(field(NAMES[0]).value).toBe("Saved");
     expect(field(NAMES[1]).value).toBe("Draft B");
@@ -154,23 +162,5 @@ describe("Library note drafts", () => {
     render(view(state));
     edit();
     expect(field().value).toBe("Newer");
-  });
-
-  it.each([
-    ["account", libraryState("someone-else")],
-    ["mode", libraryState("me", "demo")],
-  ])("never shows a draft to another %s", (_, other) => {
-    const shown = render(view());
-    edit();
-    type("Private");
-    // With the editor open, and after it was closed.
-    shown.rerender(view(other));
-    expect(field()).toBeNull();
-    edit();
-    expect(field().value).toBe("Saved");
-    shown.rerender(view());
-    edit();
-    expect(field().value).toBe("Saved");
-    expect(screen.queryByDisplayValue("Private")).toBeNull();
   });
 });

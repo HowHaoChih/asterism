@@ -115,6 +115,7 @@ import {
   applyConfigUpdate,
   applyDecision,
   applyDecisionNote,
+  applyDecisionNoteEdit,
   applyFollowConfig,
   applyFollowingImportState,
   applyLegacyFollowImport,
@@ -143,6 +144,7 @@ import {
   takeUndoEntry,
   togglePreference,
   updateTastemakerWeightState,
+  type DecisionNoteEdit,
   type DecisionUndoEntry,
   type SyncDiffSummary,
 } from "./stateTransitions";
@@ -171,6 +173,7 @@ import { createGithubSearch, publishGithubSearch } from "./githubSearch";
 import { publishPublicStarsReader } from "./publicStars";
 import { createReleaseNotesReader, publishReleaseNotesReader } from "./githubReleaseNotesReader";
 import { publishStarListsReader } from "./githubStarListsReader";
+import { endNoteDraftSession } from "./noteDrafts";
 import { isBlankRepo } from "./quickCapture";
 import { reposToHydrate } from "./starManager";
 import { setSyncBudgetSource } from "./syncBudgetSource";
@@ -536,6 +539,9 @@ export function useAsterism() {
     committedConfigRef.current = state.config;
     if (preImportSnapshotRef.current) noteWithdrawnGistPermission(preImportSnapshotRef.current, before, state.config);
   }, [state.config]);
+  // Unsaved notes end with the account or mode, at once and wherever the reader is.
+  const noteOwner = `${state.config.mode}\n${state.config.me.trim().toLowerCase()}`;
+  useLayoutEffect(() => endNoteDraftSession, [noteOwner]);
   const summarizeRunIdRef = useRef(0);
   const generationRef = useRef(0);
   const syncInFlightRef = useRef(false);
@@ -975,6 +981,8 @@ export function useAsterism() {
       // The editable profile name is not proof of the old token's identity.
       const unverifiedReplacement = changed && !previousVerified && Boolean(liveGithubTokenRef.current);
       const unlink = login ? !sameLogin || unverifiedReplacement : changed;
+      // A profile name proves nothing: only GitHub's word for the same account keeps unsaved notes.
+      if (changed && !(login && previousVerified && sameLogin)) endNoteDraftSession();
       verifiedGithubLoginRef.current = login;
       if (changed || login) {
         rememberUncertainGistCreate(stateRef.current);
@@ -1311,6 +1319,20 @@ export function useAsterism() {
   const updateDecisionNote = useCallback((repo: string, note: string, tags: string[]) => {
     setStateNow((prev) => applyDecisionNote(prev, repo, note, tags));
   }, []);
+
+  /** Saves the changed fields. False when one was changed elsewhere meanwhile: nothing is saved. */
+  const editDecisionNote = useCallback((repo: string, edit: DecisionNoteEdit): boolean => {
+    let saved = true;
+    // At once: only the state it is applied to can tell.
+    flushSync(() =>
+      setStateNow((prev) => {
+        const next = applyDecisionNoteEdit(prev, repo, edit);
+        saved = next !== null;
+        return next ?? prev;
+      }),
+    );
+    return saved;
+  }, [setStateNow]);
 
   /** Set by a successful star sync, consumed once its result has been rendered. */
 
@@ -2310,6 +2332,7 @@ export function useAsterism() {
         }));
         // Only now, so that what the import itself stops does not count as withdrawn by the reader.
         keepSnapshot();
+        endNoteDraftSession();
         showToast(t(lang, "toast.backupImported"));
         return { ok: true, kind: "backup" };
       }
@@ -2333,6 +2356,7 @@ export function useAsterism() {
     flushSync(() => setStateNow(restorePreImportSnapshotState(restored)));
     preImportSnapshotRef.current = null;
     setCanRestorePreImport(false);
+    endNoteDraftSession();
     showToast(formatPreImportRestored(lang));
     return true;
   }, [bumpGeneration, clearUndoStack, resetFollowSync, showToast]);
@@ -2589,11 +2613,13 @@ export function useAsterism() {
     preImportSnapshotRef.current = null;
     setCanRestorePreImport(false);
     const localizedDemo = applyUiLanguage(demo, curUiLang);
-    setStateNow(
+    // At once, so that nothing written for the old data comes after it.
+    flushSync(() => setStateNow(
       autoLlm
         ? { ...localizedDemo, config: { ...localizedDemo.config, llm: autoLlm } }
         : localizedDemo,
-    );
+    ));
+    endNoteDraftSession();
     showToast(t(curUiLang, "toast.demoReset"));
   }, [bumpGeneration, clearUndoStack, llmApiKey, localBridge, resetFollowSync, showErrorToast, showToast]);
 
@@ -2702,6 +2728,7 @@ export function useAsterism() {
     retryDeadLetterSyncOps,
     drainingSyncQueue,
     updateDecisionNote,
+    editDecisionNote,
     syncStars,
     cancelSync,
     refreshTrending,

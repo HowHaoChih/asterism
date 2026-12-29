@@ -1,5 +1,6 @@
 import { memo } from "react";
 import type { SmartCollection, StarCollection } from "@asterism/core";
+import type { DecisionNoteEdit } from "../../store/stateTransitions";
 import { LibraryRepoCard, type LibraryRepoCardProps } from "./LibraryRepoCard";
 
 interface LibraryRowProps
@@ -9,7 +10,6 @@ interface LibraryRowProps
     | "entry"
     | "health"
     | "repo"
-    | "draftOwner"
     | "collections"
     | "starManager"
     | "syncStatus"
@@ -33,7 +33,7 @@ interface LibraryRowProps
   onOpen: (fullName: string) => void;
   onRetryStarSync?: (fullName: string) => void;
   onKeep?: (fullName: string) => void;
-  onUpdateNote: (fullName: string, note: string, tags: string[]) => void;
+  onUpdateNote: (fullName: string, edit: DecisionNoteEdit) => boolean | void;
   onRemove: (fullName: string) => void;
   onUnstarFromGithub?: (fullName: string) => void;
   onOpenSmart: (id: string) => void;
@@ -70,7 +70,7 @@ export const LibraryRow = memo(function LibraryRow({
       onOpen={() => onOpen(fullName)}
       onRetryStarSync={onRetryStarSync && (() => onRetryStarSync(fullName))}
       onKeep={onKeep && (() => onKeep(fullName))}
-      onUpdateNote={(note, tags) => onUpdateNote(fullName, note, tags)}
+      onUpdateNote={(edit) => onUpdateNote(fullName, edit)}
       onRemove={() => onRemove(fullName)}
       onRemoveFromList={
         collection &&

@@ -483,12 +483,17 @@ describe("LibraryView workspace", () => {
       target: { value: "a, b" },
     });
     fireEvent.click(row("kept").getByRole("button", { name: "Save note" }));
-    expect(onUpdateNote).toHaveBeenCalledWith("acme/kept", "new", ["a", "b"]);
+    expect(onUpdateNote).toHaveBeenCalledWith("acme/kept", {
+      note: { from: expect.any(String), to: "new" },
+      tags: { from: ["agents"], to: ["a", "b"] },
+    });
 
     fireEvent.click(row("starred").getByRole("button", { name: "Add note" }));
     fireEvent.change(row("starred").getByPlaceholderText(/short note/), { target: { value: "try" } });
     fireEvent.click(row("starred").getByRole("button", { name: "Save note" }));
-    expect(onUpdateNote).toHaveBeenLastCalledWith("acme/starred", "try", []);
+    expect(onUpdateNote).toHaveBeenLastCalledWith("acme/starred", {
+      note: { from: "", to: "try" },
+    });
   });
 
   it("stays usable without write actions or the new slice fields", async () => {

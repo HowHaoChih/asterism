@@ -149,7 +149,7 @@ function Harness({
       activeSummaries={EMPTY}
       activeBriefs={EMPTY}
       onUndoDecision={(name) => setState((prev) => applyUndoDecision(prev, name))}
-      onUpdateNote={updateNote}
+      onUpdateNote={(name) => noteCalls(name)}
       onOpenDrawer={noop}
       starManager={readOnly ? undefined : manager}
     />
