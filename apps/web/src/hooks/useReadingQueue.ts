@@ -9,6 +9,8 @@ import {
 export type UpdateReadingQueue = (
   change: (items: readonly ReadingQueueEntry[]) => ReadingQueueEntry[],
 ) => void;
+/** Changes nothing and returns false when the browser refuses to store the result. */
+export type SaveReadingQueue = (...args: Parameters<UpdateReadingQueue>) => boolean;
 
 /** Every mounted queue of this tab: `storage` events only reach the other tabs. */
 const mountedQueues = new Set<UpdateReadingQueue>();
@@ -22,14 +24,29 @@ export function useReadingQueue() {
     latest.current = change(latest.current);
     setItems(latest.current);
   }, []);
-  const update = useCallback<UpdateReadingQueue>(
-    (change) => {
-      apply(change);
-      writeReadingQueue(latest.current);
-      const saved = latest.current;
-      for (const other of mountedQueues) if (other !== apply) other(() => saved);
+  const share = useCallback(
+    (next: ReadingQueueEntry[]) => {
+      apply(() => next);
+      for (const other of mountedQueues) if (other !== apply) other(() => next);
     },
     [apply],
+  );
+  const update = useCallback<UpdateReadingQueue>(
+    (change) => {
+      const next = change(latest.current);
+      writeReadingQueue(next);
+      share(next);
+    },
+    [share],
+  );
+  const save = useCallback<SaveReadingQueue>(
+    (change) => {
+      const next = change(latest.current);
+      if (!writeReadingQueue(next)) return false;
+      share(next);
+      return true;
+    },
+    [share],
   );
 
   useEffect(() => {
@@ -49,5 +66,5 @@ export function useReadingQueue() {
   }, []);
 
   const pending = items.filter((item) => item.status !== "done").length;
-  return { items, update, pending };
+  return { items, update, save, pending };
 }

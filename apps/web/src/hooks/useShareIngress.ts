@@ -18,16 +18,18 @@ export function useShareIngress(onShare: (draft: string) => void): void {
     if (!isTauriRuntime() || platform === "ios") return;
     let active = true;
     let stop: (() => void) | undefined;
-    const deliver = (payload: SharePayload | null) => {
+    const deliver = (payload: SharePayload | null, receive = callback.current) => {
       const draft = normalizeSharePayload(payload ?? {});
-      if (active && draft) callback.current(draft);
+      if (active && draft) receive(draft);
     };
     let pendingRead = Promise.resolve();
     const takePending = () => {
       if (platform !== "android") return;
+      // Whoever was there when the share came in: the account may change before it is read.
+      const receive = callback.current;
       pendingRead = pendingRead.then(async () => {
         const invoke = await loadTauriInvoke();
-        if (active) deliver(await invoke<SharePayload | null>("take_pending_share_intent"));
+        if (active) deliver(await invoke<SharePayload | null>("take_pending_share_intent"), receive);
       }).catch((error: unknown) => console.warn("Pending share intent unavailable", error));
     };
     void import("@tauri-apps/api/event").then(({ listen }) => listen<SharePayload | null>(SHARE_INTENT_EVENT, ({ payload }) => {

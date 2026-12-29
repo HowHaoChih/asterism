@@ -3294,6 +3294,8 @@ export function useAsterism() {
     setSummaryLanguage: setUiLanguage,
     githubToken,
     setGithubToken,
+    /** Another object after every sign-in, sign-out or new token. For comparing only. */
+    credentialSession: gistCredential.controller,
     githubDeviceLogin: {
       native: runtime.mode !== "web",
       nativeFetch: nativeDeviceFetch,

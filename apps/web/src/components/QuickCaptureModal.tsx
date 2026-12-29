@@ -13,11 +13,13 @@ import {
   useDeferredValue,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ClipboardEvent as ReactClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { ClipboardText, NotePencil, X } from "@phosphor-icons/react";
@@ -50,8 +52,28 @@ export interface QuickCaptureItem {
   tags: string[];
 }
 
+/** What was entered but not added yet. */
+export interface QuickCaptureDraft {
+  text: string;
+  destination?: QuickCaptureDestination;
+  sharedTags?: string;
+  sharedNote?: string;
+  edits?: ReadonlyMap<string, QuickCaptureEdit>;
+}
+
+/**
+ * "partly": the rest found no room, so the dialog stays open with it. "notSaved": nothing was added,
+ * so the same can be tried again.
+ */
+export type QuickCaptureOutcome = "added" | "partly" | "notSaved";
+
 export interface QuickCaptureModalProps {
-  initialDraft?: string;
+  initialDraft?: QuickCaptureDraft;
+  /** Always holds the current input, for whatever interrupts it; null without text, undefined once closed. */
+  inputRef?: RefObject<QuickCaptureDraft | null | undefined>;
+  /** Further drafts that wait to be added or cancelled. */
+  otherDrafts?: ReadonlyArray<{ id: number; text: string }>;
+  onOpenDraft?: (id: number) => void;
   /** Unknown languages fall back to English. */
   locale: SupportedLocale | (string & {});
   /** Lower-case `owner/repo` of everything in the library. */
@@ -66,9 +88,10 @@ export interface QuickCaptureModalProps {
   queueRoom: number;
   /** The reading queue does not accept every valid name. */
   canQueue: (fullName: string) => boolean;
-  /** Saves the items and closes the dialog. A thrown error is shown and nothing is lost. */
-  onAdd: (destination: QuickCaptureDestination, items: QuickCaptureItem[]) => void;
-  onClose: () => void;
+  /** Saves the items and, when all were added, closes the dialog. After an error nothing is lost. */
+  onAdd: (destination: QuickCaptureDestination, items: QuickCaptureItem[]) => QuickCaptureOutcome | void;
+  /** Gets the draft when "back" closes the dialog on a phone, and null when nothing is to be kept. */
+  onClose: (draft: QuickCaptureDraft | null) => void;
 }
 
 const FOCUS =
@@ -90,7 +113,7 @@ export function readQuickCaptureTags(raw: string): string[] {
 }
 
 /** What the user changed about one repository. A missing field keeps what the text says. */
-interface Edit {
+export interface QuickCaptureEdit {
   picked?: boolean;
   note?: string;
   tags?: string;
@@ -114,7 +137,7 @@ type RowContext = Pick<
   "libraryKeys" | "exploreKeys" | "skippedKeys" | "queueKeys" | "canQueue"
 > & {
   destination: QuickCaptureDestination;
-  edits: ReadonlyMap<string, Edit>;
+  edits: ReadonlyMap<string, QuickCaptureEdit>;
 };
 
 function buildRows(parsed: QuickCaptureParseResult, context: RowContext): Row[] {
@@ -160,7 +183,7 @@ interface RepoRowProps {
   open: boolean;
   copy: QuickCaptureStrings;
   format: (value: number) => string;
-  onEdit: (edit: Edit) => void;
+  onEdit: (edit: QuickCaptureEdit) => void;
   onToggleOpen: () => void;
 }
 
@@ -311,7 +334,10 @@ function RepoRow({ row, destination, open, copy, format, onEdit, onToggleOpen }:
 }
 
 export function QuickCaptureModal({
-  initialDraft = "",
+  initialDraft,
+  inputRef: draftRef,
+  otherDrafts = [],
+  onOpenDraft,
   locale,
   libraryKeys,
   exploreKeys,
@@ -332,19 +358,27 @@ export function QuickCaptureModal({
   }, [lang]);
   const id = useId();
   // Declared before the effect that focuses the text field: the hook has to record the opener.
-  const panelRef = useDialogFocus<HTMLDivElement>(true, { onClose });
+  // Its onClose is Escape, which is also what "back" sends. The buttons of the dialog discard.
+  const panelRef = useDialogFocus<HTMLDivElement>(true, {
+    onClose: () =>
+      onClose(phone || touch ? draft : null),
+  });
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const pasteRef = useRef<HTMLButtonElement>(null);
   const sharedTagsRef = useRef<HTMLInputElement>(null);
   const pressedBackdrop = useRef(false);
 
-  const [text, setText] = useState(initialDraft);
-  const [destination, setDestination] = useState<QuickCaptureDestination>("library");
-  const [sharedTags, setSharedTags] = useState("");
-  const [sharedNote, setSharedNote] = useState("");
-  const [edits, setEdits] = useState<ReadonlyMap<string, Edit>>(() => new Map());
+  const [text, setText] = useState(initialDraft?.text ?? "");
+  const [destination, setDestination] = useState<QuickCaptureDestination>(
+    initialDraft?.destination ?? "library",
+  );
+  const [sharedTags, setSharedTags] = useState(initialDraft?.sharedTags ?? "");
+  const [sharedNote, setSharedNote] = useState(initialDraft?.sharedNote ?? "");
+  const [edits, setEdits] = useState<ReadonlyMap<string, QuickCaptureEdit>>(
+    () => initialDraft?.edits ?? new Map(),
+  );
   const [openKeys, setOpenKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const [problem, setProblem] = useState<"paste" | "clipboardEmpty" | "add" | null>(null);
+  const [problem, setProblem] = useState<"paste" | "clipboardEmpty" | "add" | "notSaved" | null>(null);
   const phone = useMediaQuery(PHONE_LAYOUT);
   const touch = useMediaQuery(TOUCH_INPUT);
 
@@ -374,6 +408,16 @@ export function QuickCaptureModal({
   const { stats, skipped } = parsed;
   const hasText = text.trim() !== "";
   const queued = destination === "queue";
+  const draft: QuickCaptureDraft | null = hasText
+    ? { text, destination, sharedTags, sharedNote, edits }
+    : null;
+  useLayoutEffect(() => {
+    if (!draftRef) return;
+    draftRef.current = draft;
+    return () => {
+      draftRef.current = undefined;
+    };
+  });
   const destinations = [
     { value: "library", label: copy.library, hint: copy.libraryHint },
     { value: "explore", label: copy.explore, hint: copy.exploreHint },
@@ -389,7 +433,7 @@ export function QuickCaptureModal({
     setProblem(null);
   };
 
-  const editRow = (key: string, edit: Edit) =>
+  const editRow = (key: string, edit: QuickCaptureEdit) =>
     setEdits((prev) => new Map(prev).set(key, { ...prev.get(key), ...edit }));
 
   const pickAll = (value: boolean) =>
@@ -432,7 +476,7 @@ export function QuickCaptureModal({
     // The list may still be one keystroke behind the field.
     const current = readText === text ? rows : buildRows(parseQuickCaptureText(text), context);
     const chosen = current.filter((row) => row.picked);
-    const items = (queued ? chosen.slice(0, queueRoom) : chosen).map((row) => {
+    const items = chosen.map((row) => {
       const own = row.note.trim();
       return queued
         ? { fullName: row.candidate.fullName, note: own, tags: [] }
@@ -442,9 +486,9 @@ export function QuickCaptureModal({
             tags: readQuickCaptureTags(`${sharedTags},${row.tags}`),
           };
     });
-    if (items.length === 0) return;
+    if (items.length === 0 || (queued && queueRoom === 0)) return;
     try {
-      onAdd(destination, items);
+      setProblem(onAdd(destination, items) === "notSaved" ? "notSaved" : null);
     } catch {
       setProblem("add");
     }
@@ -486,7 +530,7 @@ export function QuickCaptureModal({
       }}
       onClick={(event) => {
         // A stray click does not throw the text away.
-        if (event.target === event.currentTarget && pressedBackdrop.current && !hasText) onClose();
+        if (event.target === event.currentTarget && pressedBackdrop.current && !hasText) onClose(null);
       }}
     >
       <div
@@ -494,7 +538,7 @@ export function QuickCaptureModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${id}-title`}
-        aria-describedby={`${id}-subtitle`}
+        aria-describedby={`${id}-subtitle${otherDrafts.length > 0 ? ` ${id}-others` : ""}`}
         lang={lang}
         data-testid="quick-capture"
         tabIndex={-1}
@@ -513,7 +557,7 @@ export function QuickCaptureModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => onClose(null)}
             aria-label={copy.close}
             data-testid="quick-capture-close"
             className={`btn-ghost w-9 shrink-0 [@media(hover:none)]:w-11 ${TOUCH} ${FOCUS}`}
@@ -524,6 +568,30 @@ export function QuickCaptureModal({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-3 text-[13px]">
+          {otherDrafts.length > 0 && (
+            <div role="group" aria-labelledby={`${id}-others`} className="flex min-w-0 shrink-0 flex-col gap-1.5">
+              <p id={`${id}-others`} className={`m-0 ${LABEL}`}>
+                {copy.otherDrafts(format(otherDrafts.length))}
+              </p>
+              <div className="flex max-h-[152px] min-w-0 flex-col gap-1.5 overflow-y-auto overscroll-contain">
+                {otherDrafts.map((other) => {
+                  const title = other.text.trim().split("\n", 1)[0].trim().slice(0, 120);
+                  return (
+                    <button
+                      key={other.id}
+                      type="button"
+                      onClick={() => onOpenDraft?.(other.id)}
+                      aria-label={copy.continueDraft(title)}
+                      data-testid="quick-capture-other-draft"
+                      className={`btn-secondary w-full shrink-0 justify-start focus-visible:-outline-offset-2 ${TOUCH} ${FOCUS}`}
+                    >
+                      <span className="min-w-0 truncate">{title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <div className="flex min-w-0 flex-col gap-1.5">
             <div className="quick-capture-source flex min-w-0 items-center justify-between gap-2">
               <label htmlFor={`${id}-input`} className={LABEL}>
@@ -571,17 +639,13 @@ export function QuickCaptureModal({
             <p id={`${id}-input-hint`} className={HINT}>
               {copy.inputHint}
             </p>
-            {problem && (
+            {(problem === "paste" || problem === "clipboardEmpty") && (
               <p
                 role="alert"
                 data-testid="quick-capture-problem"
                 className="m-0 text-[12.5px] text-[var(--status-danger)]"
               >
-                {
-                  { paste: copy.pasteFailed, clipboardEmpty: copy.clipboardEmpty, add: copy.failed }[
-                    problem
-                  ]
-                }
+                {problem === "paste" ? copy.pasteFailed : copy.clipboardEmpty}
               </p>
             )}
           </div>
@@ -604,7 +668,10 @@ export function QuickCaptureModal({
                     name={`${id}-destination`}
                     value={value}
                     checked={destination === value}
-                    onChange={() => setDestination(value)}
+                    onChange={() => {
+                      setDestination(value);
+                      setProblem(null);
+                    }}
                     aria-label={label}
                     aria-describedby={`${id}-${value}`}
                     className={`${BOX} sm:mt-0.5`}
@@ -780,11 +847,21 @@ export function QuickCaptureModal({
         </div>
 
         <div className="quick-capture-footer flex shrink-0 flex-wrap items-center justify-between gap-2 border-0 border-t border-solid border-[var(--divider)] px-4 py-2.5">
+          {/* Next to the button that failed: the text field may be scrolled away. */}
+          {(problem === "add" || problem === "notSaved") && (
+            <p
+              role="alert"
+              data-testid="quick-capture-problem"
+              className="m-0 w-full text-[12.5px] text-[var(--status-danger)]"
+            >
+              {problem === "add" ? copy.failed : copy.queueNotSaved}
+            </p>
+          )}
           <span className="text-[12px] text-[var(--ink-muted)] max-sm:hidden [@media(hover:none)]:hidden">
             {copy.shortcut}
           </span>
           <div className="ml-auto flex min-w-0 items-center gap-2 max-sm:w-full">
-            <button type="button" onClick={onClose} className={`btn-secondary ${TOUCH} ${FOCUS}`}>
+            <button type="button" onClick={() => onClose(null)} className={`btn-secondary ${TOUCH} ${FOCUS}`}>
               {copy.cancel}
             </button>
             <button

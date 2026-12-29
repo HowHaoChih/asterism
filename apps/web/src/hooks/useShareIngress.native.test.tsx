@@ -63,3 +63,17 @@ it("picks up a cold Android share once after subscribing and takes later shares 
   await act(async () => { await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(4)); });
   expect(onShare).toHaveBeenCalledTimes(2);
 });
+
+it("gives a share to whoever was there when it came in, not to a later account", async () => {
+  document.documentElement.dataset.platform = "android";
+  listen.mockResolvedValue(vi.fn());
+  let answer!: (share: { text: string }) => void;
+  invoke.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  const [before, after] = [vi.fn(), vi.fn()];
+  const view = render(<Harness onShare={before} />);
+  await act(async () => { await vi.waitFor(() => expect(invoke).toHaveBeenCalled()); });
+  view.rerender(<Harness onShare={after} />);
+  await act(async () => answer({ text: "https://github.com/a/b" }));
+  expect(before).toHaveBeenCalledWith("https://github.com/a/b");
+  expect(after).not.toHaveBeenCalled();
+});

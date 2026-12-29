@@ -11,6 +11,8 @@ export interface QuickCaptureStrings {
   pasteFailed: string;
   clipboardEmpty: string;
   clear: string;
+  otherDrafts: (count: string) => string;
+  continueDraft: (title: string) => string;
   destination: string;
   library: string;
   libraryHint: string;
@@ -83,6 +85,8 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     pasteFailed: "瀏覽器不允許讀取剪貼簿，請在欄位中用鍵盤或選單貼上。",
     clipboardEmpty: "剪貼簿沒有文字，請先複製連結",
     clear: "清空",
+    otherDrafts: (count) => `另有 ${count} 份未送出的草稿`,
+    continueDraft: (title) => `續寫「${title}」`,
     destination: "加入到",
     library: "我的清單",
     libraryHint: "附上筆記與標籤，不會在 GitHub 上加星",
@@ -146,7 +150,7 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     failed: "無法加入，請再試一次。",
     queued: (count) => `已將 ${count} 個專案加入研讀清單`,
     queuedPartly: (count, left) => `已將 ${count} 個專案加入研讀清單，${left} 個沒有空位`,
-    queueNotSaved: "已加入研讀清單，但瀏覽器無法儲存，重新載入後會消失",
+    queueNotSaved: "瀏覽器無法儲存，所以沒有加入研讀清單。內容還在這裡，請清出儲存空間後再試。",
   },
   "zh-CN": {
     subtitle: "从文字找出 GitHub 项目",
@@ -158,6 +162,8 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     pasteFailed: "浏览器不允许读取剪贴板，请在输入框中用键盘或菜单粘贴。",
     clipboardEmpty: "剪贴板没有文字，请先复制链接",
     clear: "清空",
+    otherDrafts: (count) => `另有 ${count} 份未提交的草稿`,
+    continueDraft: (title) => `继续编辑“${title}”`,
     destination: "加入到",
     library: "我的清单",
     libraryHint: "附上笔记与标签，不会在 GitHub 上加星",
@@ -221,7 +227,7 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     failed: "无法加入，请再试一次。",
     queued: (count) => `已将 ${count} 个项目加入研读清单`,
     queuedPartly: (count, left) => `已将 ${count} 个项目加入研读清单，${left} 个没有空位`,
-    queueNotSaved: "已加入研读清单，但浏览器无法保存，重新加载后会消失",
+    queueNotSaved: "浏览器无法保存，所以没有加入研读清单。内容还在这里，请清出存储空间后再试。",
   },
   en: {
     subtitle: "Find GitHub repositories in any text",
@@ -233,6 +239,8 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     pasteFailed: "The browser does not allow reading the clipboard. Paste into the field with the keyboard or its menu.",
     clipboardEmpty: "The clipboard has no text. Copy a link first",
     clear: "Clear",
+    otherDrafts: (count) => `Other unsent drafts: ${count}`,
+    continueDraft: (title) => `Continue “${title}”`,
     destination: "Add to",
     library: "Library",
     libraryHint: "With notes and tags. Nothing is starred on GitHub",
@@ -296,7 +304,7 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     failed: "That did not work. Please try again.",
     queued: (count) => `Added to your reading queue: ${count}`,
     queuedPartly: (count, left) => `Added to your reading queue: ${count}. No room for ${left}`,
-    queueNotSaved: "Added to your reading queue, but the browser could not save it. It is gone after a reload",
+    queueNotSaved: "Not added: the browser could not save it. Your input is still here. Free some storage and try again.",
   },
   ja: {
     subtitle: "テキストから GitHub リポジトリを抽出",
@@ -308,6 +316,8 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     pasteFailed: "ブラウザがクリップボードの読み取りを許可していません。キーボードかメニューで欄に貼り付けてください。",
     clipboardEmpty: "クリップボードにテキストがありません。先にリンクをコピーしてください",
     clear: "クリア",
+    otherDrafts: (count) => `ほかに未送信の下書きが ${count} 件あります`,
+    continueDraft: (title) => `「${title}」の続きを書く`,
     destination: "追加先",
     library: "マイリスト",
     libraryHint: "メモとタグ付きで保存。GitHub ではスターしません",
@@ -371,7 +381,7 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     failed: "追加できませんでした。もう一度お試しください。",
     queued: (count) => `${count} 件を読書キューに追加しました`,
     queuedPartly: (count, left) => `${count} 件を読書キューに追加しました。${left} 件は空きがありません`,
-    queueNotSaved: "読書キューに追加しましたが、ブラウザに保存できませんでした。再読み込みすると消えます",
+    queueNotSaved: "ブラウザに保存できなかったため、読書キューに追加していません。入力内容は残っています。空き容量を増やしてから、もう一度お試しください。",
   },
   ko: {
     subtitle: "텍스트에서 GitHub 저장소 찾기",
@@ -383,6 +393,8 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     pasteFailed: "브라우저가 클립보드 읽기를 허용하지 않습니다. 키보드나 메뉴로 입력란에 붙여넣으세요.",
     clipboardEmpty: "클립보드에 텍스트가 없습니다. 먼저 링크를 복사하세요",
     clear: "지우기",
+    otherDrafts: (count) => `보내지 않은 다른 초안 ${count}개`,
+    continueDraft: (title) => `“${title}” 이어서 쓰기`,
     destination: "추가할 곳",
     library: "내 목록",
     libraryHint: "메모와 태그를 함께 저장하며 GitHub에서 스타하지 않습니다",
@@ -446,6 +458,6 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     failed: "추가하지 못했습니다. 다시 시도하세요.",
     queued: (count) => `저장소 ${count}개를 독서 큐에 추가했습니다`,
     queuedPartly: (count, left) => `저장소 ${count}개를 독서 큐에 추가했습니다. ${left}개는 자리가 없습니다`,
-    queueNotSaved: "독서 큐에 추가했지만 브라우저에 저장하지 못했습니다. 새로고침하면 사라집니다",
+    queueNotSaved: "브라우저에 저장하지 못해 독서 큐에 추가하지 않았습니다. 입력한 내용은 그대로 있습니다. 저장 공간을 확보한 뒤 다시 시도하세요.",
   },
 };

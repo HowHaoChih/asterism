@@ -46,6 +46,7 @@ import { useBackHistory, useBackLayer } from "./hooks/useBackNavigation";
 import { useDialogFocus } from "./hooks/useDialogFocus";
 import { usePhoneLayout, useTouchUi } from "./hooks/useTouchUi";
 import { useShareIngress } from "./hooks/useShareIngress";
+import { useCaptureDrafts } from "./hooks/useCaptureDrafts";
 import { useDesktopQuickCapture } from "./hooks/useDesktopQuickCapture";
 import { useCuratorPreview } from "./hooks/useCuratorPreview";
 import { useStableCallback } from "./hooks/useStableCallback";
@@ -1227,10 +1228,14 @@ function AppShell() {
     setTool("shortcut-studio");
   }, []);
   const handleClosePalette = useCallback(() => setShowPalette(false), []);
-  const [shareDraft, setShareDraft] = useState({ text: "", serial: 0 });
+  const { me: captureLogin, mode: captureMode } = app.state.config;
+  const capture = useCaptureDrafts(
+    app.credentialSession,
+    app.hydrated ? `${captureMode}\n${captureLogin.trim().toLowerCase()}` : null,
+  );
   const handleOpenCapture = useCallback(() => setTool("capture"), []);
   useShareIngress((text) => {
-    setShareDraft((previous) => ({ text, serial: previous.serial + 1 }));
+    if (!capture.share(text)) return;
     setShowPalette(false);
     setShowShortcuts(false);
     setTool("capture");
@@ -1242,7 +1247,7 @@ function AppShell() {
   const handleOpenWatchlist = useCallback(() => setTool("watchlist"), []);
   const handleOpenRecap = useCallback(() => setTool("recap"), []);
   const handleOpenStarterPacks = useCallback(() => setTool("starter-packs"), []);
-  const handleCloseTool = useCallback(() => { setTool(null); setShareDraft((previous) => ({ ...previous, text: "" })); }, []);
+  const handleCloseTool = useCallback(() => setTool(null), []);
   const captureRepos = (input: QuickCaptureInput) => {
     const { destination } = input;
     const { added } = app.quickCapture(input);
@@ -1867,15 +1872,22 @@ function AppShell() {
               <KeyboardShortcutsStudioHost locale={locale} onClose={handleCloseTool} />
             ) : tool === "capture" ? (
               <QuickCaptureHost
-                key={shareDraft.serial}
-                initialDraft={shareDraft.text}
+                key={capture.key}
+                initialDraft={capture.initialDraft}
+                inputRef={capture.input}
+                otherDrafts={capture.others}
+                onOpenDraft={capture.open}
+                openForm={capture.openForm}
                 locale={locale}
                 state={app.state}
                 queue={readingQueue.items}
-                onUpdateQueue={readingQueue.update}
+                onSaveQueue={readingQueue.save}
                 onCapture={captureRepos}
                 onNotify={app.showToast}
-                onClose={handleCloseTool}
+                onClose={(draft) => {
+                  capture.close(draft);
+                  handleCloseTool();
+                }}
               />
             ) : tool === "habit-studio" ? (
               <CurationHabitStudioHost

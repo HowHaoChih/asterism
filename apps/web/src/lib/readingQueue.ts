@@ -231,14 +231,15 @@ export function readReadingQueue(
 /**
  * Writes the queue to storage. A full quota or a blocked storage is swallowed:
  * the reader keeps working, the queue simply does not survive this session.
+ * Returns whether the queue is stored.
  */
 export function writeReadingQueue(
   items: readonly ReadingQueueEntry[],
   storage?: Pick<Storage, "setItem"> | null,
-): void {
-  if (storage === null) return;
+): boolean {
+  if (storage === null) return false;
   const store = storage ?? defaultStorage();
-  if (!store) return;
+  if (!store) return false;
   const payload = items.map((item) => ({
     fullName: item.fullName,
     status: isReadingQueueStatus(item.status) ? item.status : "queued",
@@ -250,14 +251,16 @@ export function writeReadingQueue(
   try {
     serialized = JSON.stringify(payload);
   } catch {
-    return;
+    return false;
   }
   try {
     store.setItem(READING_QUEUE_STORAGE_KEY, serialized);
-    notifyGistContentChange();
   } catch {
     // QuotaExceededError / SecurityError: the queue stays in memory only.
+    return false;
   }
+  notifyGistContentChange();
+  return true;
 }
 
 /**
