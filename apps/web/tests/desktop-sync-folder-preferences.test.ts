@@ -156,7 +156,7 @@ async function linkGist() {
   const gistId = "abc123def456";
   let gist = payload(prefs.read());
   const calls: string[] = [];
-  native.request.mockImplementation(async ({ url, method, body }: HttpRequest) => {
+  native.request.mockImplementation(async ({ url, method = "GET", body }: HttpRequest) => {
     const reply = (value: unknown) => ({ status: 200, headers: {}, text: JSON.stringify(value) });
     if (url.endsWith("/user")) return reply({ login: "me", id: 1 });
     if (!url.includes("/gists")) throw new Error("Unexpected HTTP request");
