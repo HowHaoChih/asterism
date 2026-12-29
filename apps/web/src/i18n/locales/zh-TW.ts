@@ -1011,7 +1011,7 @@ export const MESSAGES_ZH_TW = {
   "drawer.notes.addRemark": "加一句備註",
   "drawer.notes.remarkPlaceholder": "收錄備註（選填）",
   "drawer.tags.aria": "新增標籤",
-  "drawer.tags.placeholder": "新增標籤後按 Enter",
+  "drawer.tags.placeholder": "輸入標籤後送出",
   "drawer.tags.remove": "移除標籤 {tag}",
   "drawer.repoKind.software": "軟體工具",
   "drawer.repoKind.manifesto": "授權條款／立場",

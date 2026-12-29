@@ -1003,7 +1003,7 @@ export const MESSAGES_EN: MessageDict = {
   "drawer.notes.addRemark": "Add note",
   "drawer.notes.remarkPlaceholder": "Remark (optional)",
   "drawer.tags.aria": "Add tag",
-  "drawer.tags.placeholder": "Type a tag, press Enter",
+  "drawer.tags.placeholder": "Type a tag, then submit",
   "drawer.tags.remove": "Remove tag {tag}",
   "drawer.repoKind.software": "Software tool",
   "drawer.repoKind.manifesto": "License / position statement",

@@ -1003,7 +1003,7 @@ export const MESSAGES_KO: MessageDict = {
   "drawer.notes.addRemark": "메모 추가",
   "drawer.notes.remarkPlaceholder": "저장 메모 (선택)",
   "drawer.tags.aria": "태그 추가",
-  "drawer.tags.placeholder": "태그를 입력하고 Enter",
+  "drawer.tags.placeholder": "태그를 입력하고 완료",
   "drawer.tags.remove": "{tag} 태그 삭제",
   "drawer.repoKind.software": "소프트웨어 도구",
   "drawer.repoKind.manifesto": "라이선스 / 입장 선언",

@@ -195,3 +195,77 @@ for (const theme of ["light", "dark"] as const) {
     await expect(rowOf(page, picked)).toHaveCount(0);
   });
 }
+
+/** Keys, mouse actions and screen sides that a reader with only a finger cannot act on. */
+const DESKTOP_ONLY =
+  /(?<![A-Za-z])(?:Esc|Escape|Enter|Ctrl|Cmd|[Dd]ouble-click|[Cc]lick|[Pp]ress [A-Z])(?![A-Za-z])|⌘|雙擊|双击|クリック|클릭|右側|右侧|按 [A-Z](?![A-Za-z])|[A-Z] (?:キー|키)/;
+
+test.describe("what a phone shows can be done with a finger", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
+    test(`first steps, triage, notes and people in ${locale}`, async ({ page }) => {
+      await page.addInitScript((value) => localStorage.setItem("asterism_ui_language", value), locale);
+      /** Text and placeholders on screen; a key drawn for desktops only is not rendered here. */
+      const expectTouchCopy = async (surface: Locator, where: string) => {
+        await expect(surface, where).toBeVisible();
+        const text = await surface.evaluate((root) => [
+          (root as HTMLElement).innerText,
+          ...[...root.querySelectorAll<HTMLInputElement>("input, textarea")]
+            .filter((field) => field.checkVisibility())
+            .map((field) => field.placeholder),
+        ].join("\n"));
+        expect(text.trim(), where).not.toBe("");
+        expect.soft(text, where).not.toMatch(DESKTOP_ONLY);
+      };
+      await page.goto("/");
+      await expect(page.locator("html")).toHaveAttribute("lang", locale);
+      await expect(page.getByTestId("repo-row").first()).toBeVisible();
+
+      await page.getByTestId("explore-more-button").tap();
+      await page.getByTestId("onboarding-toggle-collapse").tap();
+      await expect(page.getByTestId("onboarding-step-try_zen_triage")).toBeVisible();
+      await expectTouchCopy(page.getByTestId("onboarding-checklist-card"), "first steps");
+
+      // A note goes along with the decision, without closing the field first.
+      await page.getByTestId("onboarding-action-try_zen_triage").tap();
+      const zen = page.getByTestId("zen-triage");
+      const card = page.getByTestId("zen-card");
+      await card.locator('button[aria-keyshortcuts="N"]').tap();
+      await expect(card.locator("#zen-note-hint")).toBeVisible();
+      await expectTouchCopy(zen, "triage note");
+      await card.locator("textarea").fill("Touch note");
+      await zen.locator('button[aria-keyshortcuts~="S"]').tap();
+      await expect(page.getByTestId("zen-handled")).toContainText("1");
+      await zen.locator('button[aria-keyshortcuts="Escape"]').tap();
+      await expect(zen).toHaveCount(0);
+
+      // The done key of the keyboard on screen arrives as Enter.
+      await page.getByTestId("nav-library-mobile").tap();
+      await page.locator("li[data-repo]", { hasText: "Touch note" }).locator(".library-row-name").tap();
+      const notes = page.getByTestId("drawer-notes");
+      await notes.scrollIntoViewIfNeeded();
+      await expect(notes.locator("textarea")).toHaveValue("Touch note");
+      await expectTouchCopy(notes, "notes and tags");
+      const tag = notes.locator('input[aria-keyshortcuts="T"]');
+      await expect(tag).toHaveAttribute("enterkeyhint", "done");
+      await tag.fill("by-touch");
+      await tag.press("Enter");
+      await expect(notes.getByRole("button", { name: /by-touch/ })).toBeVisible();
+      await page.goto("/");
+
+      await page.getByTestId("nav-people-mobile").tap();
+      await page.locator("#people-tab-discover").tap();
+      await expect(page.locator(".people-status")).toBeVisible();
+      await expectTouchCopy(page.locator(".people-panel:visible"), "discover people");
+      await page.locator("#people-tab-taste").tap();
+      await page.getByTestId("people-taste-index-trajectory").tap();
+      await expect(page.locator(".cg-node").first()).toBeVisible();
+      await expectTouchCopy(page.locator(".people-panel:visible"), "constellation");
+      await page.locator(".cg-node").first().tap({ force: true });
+      await page.getByTestId("constellation-focus").tap();
+      await expect(page.getByTestId("constellation-show-all")).toBeVisible();
+      await expectTouchCopy(page.getByTestId("constellation-card"), "a focused star");
+    });
+  }
+});

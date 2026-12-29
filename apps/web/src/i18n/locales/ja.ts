@@ -1003,7 +1003,7 @@ export const MESSAGES_JA: MessageDict = {
   "drawer.notes.addRemark": "メモ",
   "drawer.notes.remarkPlaceholder": "保存時のひとこと（任意）",
   "drawer.tags.aria": "タグを追加",
-  "drawer.tags.placeholder": "タグを入力して Enter",
+  "drawer.tags.placeholder": "タグを入力して確定",
   "drawer.tags.remove": "タグ {tag} を削除",
   "drawer.repoKind.software": "ソフトウェア",
   "drawer.repoKind.manifesto": "ライセンス／声明",

@@ -1002,7 +1002,7 @@ export const MESSAGES_ZH_CN: MessageDict = {
   "drawer.notes.addRemark": "加一句备注",
   "drawer.notes.remarkPlaceholder": "收录备注（选填）",
   "drawer.tags.aria": "添加标签",
-  "drawer.tags.placeholder": "输入标签后按 Enter",
+  "drawer.tags.placeholder": "输入标签后提交",
   "drawer.tags.remove": "移除标签 {tag}",
   "drawer.repoKind.software": "软件工具",
   "drawer.repoKind.manifesto": "许可条款／立场",
