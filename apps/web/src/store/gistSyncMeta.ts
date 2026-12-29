@@ -4,6 +4,7 @@
  */
 import {
   buildGistSyncPayload,
+  normalizePreferenceSnapshot,
   GIST_ID_RE,
   GIST_SYNC_MAX_TOMBSTONES,
   type AsterismState,
@@ -15,8 +16,11 @@ import {
   type GistSyncTagTombstone,
   type GistSyncTastemakerTombstone,
   type GistSyncTombstone,
+  type PreferenceKey,
+  type PreferenceSnapshot,
   type StarCollection,
 } from "@asterism/core";
+import { readPreferenceChoices } from "../lib/preferenceWrites";
 import { isDemoSeedState } from "./demoCleanup";
 
 export interface GistSyncMeta {
@@ -42,6 +46,10 @@ export interface GistSyncMeta {
    * after the last sync. Kept as rows, not as hashes: a merge has to know what is gone.
    */
   companions?: GistSyncCompanions;
+  /** Preferences of the gist this device showed but could not store. */
+  refusedPreferences?: PreferenceSnapshot;
+  /** The same for the sync folder, and what this device has stored from it since its last base. */
+  folderPreferences?: { seen?: PreferenceSnapshot; refused?: PreferenceSnapshot };
 }
 
 export type GistSyncMetaState = AsterismState & { gistSyncMeta?: GistSyncMeta };
@@ -62,6 +70,43 @@ export function getGistSyncMeta(state: AsterismState): GistSyncMeta {
 export function withGistSyncMeta(state: AsterismState, patch: GistSyncMeta): AsterismState {
   const next: GistSyncMetaState = { ...state, gistSyncMeta: { ...getGistSyncMeta(state), ...patch } };
   return next;
+}
+
+/**
+ * The state with the choices the reader has made since the last sync. Where a sync had brought a
+ * value that could not be stored, the choice was made against that value: it becomes the common
+ * base, so that also a return to the value from before counts as an edit.
+ */
+export function withPreferenceChoices(state: AsterismState, keys = readPreferenceChoices()): AsterismState {
+  const { companions, refusedPreferences, folderPreferences } = getGistSyncMeta(state);
+  const split = (refused: PreferenceSnapshot = {}) => {
+    const rows = Object.entries(refused);
+    const isChosen = ([key]: [string, unknown]) => keys.includes(key as PreferenceKey);
+    return {
+      answered: Object.fromEntries(rows.filter(isChosen)) as PreferenceSnapshot,
+      waiting: Object.fromEntries(rows.filter((row) => !isChosen(row))) as PreferenceSnapshot,
+    };
+  };
+  const gist = split(refusedPreferences);
+  const folder = split(folderPreferences?.refused);
+  if (Object.keys({ ...gist.answered, ...folder.answered }).length === 0) return state;
+  return withGistSyncMeta(state, {
+    ...(companions && {
+      companions: { ...companions, preferences: { ...companions.preferences, ...gist.answered } },
+    }),
+    refusedPreferences: gist.waiting,
+    ...(folderPreferences && {
+      folderPreferences: { seen: { ...folderPreferences.seen, ...folder.answered }, refused: folder.waiting },
+    }),
+  });
+}
+
+/** An import leaves the preferences of this browser alone, so what it could not store stays known. */
+export function keepDevicePreferences(imported: AsterismState, running: AsterismState): AsterismState {
+  const theirs = getGistSyncMeta(imported);
+  const { refusedPreferences, folderPreferences } = getGistSyncMeta(running);
+  if (!refusedPreferences && !folderPreferences && !theirs.refusedPreferences && !theirs.folderPreferences) return imported;
+  return withGistSyncMeta(imported, { refusedPreferences, folderPreferences });
 }
 
 const timeOf = (value: string | undefined): number => Date.parse(value ?? "") || 0;
@@ -388,8 +433,8 @@ export function isLastSeen(meta: GistSyncMeta, [key, version]: [string, string])
  * Unchanged when `gistId` is the gist in use.
  */
 export function forgetOtherGist(state: AsterismState, gistId: string | undefined): AsterismState {
-  const { seenRows, companions, ...meta } = getGistSyncMeta(state);
-  if (state.config.gistSync?.gistId === gistId || (!seenRows && !companions)) return state;
+  const { seenRows, companions, refusedPreferences, ...meta } = getGistSyncMeta(state);
+  if (state.config.gistSync?.gistId === gistId || (!seenRows && !companions && !refusedPreferences)) return state;
   const next: GistSyncMetaState = { ...state, gistSyncMeta: meta };
   return next;
 }
@@ -494,6 +539,12 @@ function readTombstones<K extends "id" | "login">(
   return out.length > 0 ? newestFirst(out) : undefined;
 }
 
+function readPreferences(value: unknown): PreferenceSnapshot | undefined {
+  if (!isRecord(value)) return undefined;
+  const clean = normalizePreferenceSnapshot(value);
+  return Object.keys(clean).length > 0 ? clean : undefined;
+}
+
 /** Reads the record from storage or a backup; damaged rows are dropped. */
 export function normalizeGistSyncMeta(value: unknown): GistSyncMeta | undefined {
   if (!isRecord(value)) return undefined;
@@ -532,6 +583,13 @@ export function normalizeGistSyncMeta(value: unknown): GistSyncMeta | undefined 
       ...(smartCollections && { smartCollections }),
       ...(preferences && { preferences }),
     };
+  }
+  const refusedPreferences = readPreferences(value.refusedPreferences);
+  if (refusedPreferences) out.refusedPreferences = refusedPreferences;
+  if (isRecord(value.folderPreferences)) {
+    const seen = readPreferences(value.folderPreferences.seen);
+    const refused = readPreferences(value.folderPreferences.refused);
+    if (seen || refused) out.folderPreferences = { ...(seen && { seen }), ...(refused && { refused }) };
   }
   if (isRecord(value.noteEditedAt)) {
     const valid = Object.entries(value.noteEditedAt).filter(

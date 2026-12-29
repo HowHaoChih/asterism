@@ -14,7 +14,7 @@ import type { PreferencesPackResult } from "../../components/PreferencesPackModa
 import { readAppearancePreferences, type AppearancePreferences } from "../../lib/appearancePreferences";
 import { readCurationHabitTargets, writeCurationHabitTargets } from "../../lib/curationHabitStorage";
 import { getOnboardingSnapshot, readOnboardingState, updateOnboarding } from "../../lib/onboarding";
-import { noteSyncedPreference, observedStorage, refusedPreference } from "../../lib/preferenceWrites";
+import { noteSyncedPreference, observedStorage, refusedPreference, writeAsSync } from "../../lib/preferenceWrites";
 import { readThemePreference } from "../../lib/themePreference";
 import type { GistPreferenceAccess } from "../../store/gistStudio";
 import { readStoredUiLanguage } from "../../store/uiLanguageStorage";
@@ -181,12 +181,15 @@ export function syncedPreferences(
     apply: (changes) => {
       const { local, unsaved } = look();
       const { appearance, ...handlers } = latest();
-      const result = applyPreferences(changes, appearance, handlers);
+      const result = writeAsSync(() => applyPreferences(changes, appearance, handlers));
+      const refused: PreferenceSnapshot = {};
       for (const key of result.saved) noteSyncedPreference(key, null);
       for (const key of result.failed) {
-        if (!unsaved.includes(key) || changes[key] !== local[key]) noteSyncedPreference(key, { value: changes[key] });
+        if (unsaved.includes(key) && changes[key] === local[key]) continue;
+        noteSyncedPreference(key, { value: changes[key] });
+        Object.assign(refused, { [key]: changes[key] });
       }
-      return result;
+      return { ...result, refused };
     },
   };
 }

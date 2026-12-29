@@ -1442,6 +1442,89 @@ test.describe("another tab chose after this one was refused", () => {
   }
 });
 
+/** One of two preferences was stored; then the reader goes back to the value from before the merge. */
+test.describe("the value from before a partial merge is chosen again", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  test.setTimeout(90_000);
+  const agreed = { "appearance.accent": "ink", "goals.newStars": 5 };
+  const pick = async (page: Page, option: string) => {
+    const choice = page.getByTestId("appearance-studio").locator(`[data-option="${option}"]`);
+    await choice.click();
+    await expect(choice).toHaveAttribute("aria-checked", "true");
+  };
+  const stored = (page: Page) => page.evaluate(([look, goals]) => ({
+    accent: JSON.parse(localStorage.getItem(look) ?? "{}").accent ?? "ink",
+    newStars: JSON.parse(localStorage.getItem(goals) ?? "{}").newStars ?? 5,
+  }), [APPEARANCE, GOALS]);
+
+  for (const [name, refused, kept] of [
+    ["the accent was stored", GOALS, { accent: "rose", newStars: 5 }],
+    ["the accent was refused", APPEARANCE, { accent: "ink", newStars: 17 }],
+  ] as const) {
+    for (const where of ["here", "in another tab"] as const) {
+      for (const way of ["manual", "automatic"] as const) {
+        test(`${name}, ${where}, ${way} sync`, async ({ page, context }) => {
+          const github = account(gist(ONE, {
+            content: syncContent({ preferences: { "appearance.accent": "rose", "goals.newStars": 17 } }),
+          }));
+          const inGist = () => JSON.parse(github.gists[0].content).preferences;
+          const state = { ...stateWith(LINKED), gistSyncMeta: { companions: { preferences: agreed } } };
+          await openSettings(page, github, { token: "gho_reader", state });
+          await openSync(page);
+          await expect(sync(page, "preview")).toBeVisible();
+          await failStorage(page, refused);
+          await sync(page, "confirm").click();
+          await expect(sync(page, "not-stored")).toContainText("只存下一部分");
+          expect(await stored(page)).toEqual(kept);
+          expect(uploadsOf(github)).toHaveLength(1);
+          await page.keyboard.press("Escape");
+          await healStorage(page);
+
+          if (where === "here") await pick(page, "ink");
+          else {
+            const offline = account(gist(ONE));
+            offline.refuse = () => "offline";
+            const other = await context.newPage();
+            await openSettings(other, offline, { token: "gho_reader", state });
+            if (refused === APPEARANCE) await pick(other, "cobalt");
+            await pick(other, "ink");
+            await other.close();
+            await page.bringToFront();
+          }
+          expect(await stored(page)).toEqual({ ...kept, accent: "ink" });
+
+          if (way === "manual") {
+            await openSync(page);
+            await expect(sync(page, "table")).toBeVisible();
+            // Comparing sends nothing: the old yes is used up, and this needs its own.
+            expect(uploadsOf(github)).toHaveLength(1);
+            await sync(page, "confirm").click();
+            await expect(sync(page, "done")).toBeVisible();
+            await expect(sync(page, "not-stored")).toHaveCount(0);
+          } else {
+            await page.getByTestId("gist-auto-sync-switch").check();
+            await expect(page.getByTestId("gist-auto-status")).toHaveAttribute("data-phase", "synced");
+          }
+          // Whatever the sync brought, it did not undo the choice.
+          const settled = { accent: "ink", newStars: 17 };
+          await expect.poll(() => stored(page)).toEqual(settled);
+          if (way === "manual") {
+            expect(inGist()).toMatchObject({ "appearance.accent": "ink", "goals.newStars": 17 });
+            expect(uploadsOf(github)).toHaveLength(2);
+          }
+          await page.reload();
+          await page.getByTestId("nav-settings").click();
+          if (way === "manual") {
+            await openSync(page);
+            await expect(sync(page, "identical")).toBeVisible();
+          } else await expect(page.getByTestId("gist-auto-status")).toHaveAttribute("data-phase", "synced");
+          expect(await stored(page)).toEqual(settled);
+        });
+      }
+    }
+  }
+});
+
 const UNREADABLE = {
   "zh-TW": "讀不到這台裝置的介面偏好",
   "zh-CN": "读不到这台设备的界面偏好",

@@ -49,10 +49,11 @@ import {
   fitMergedLists,
   readLocalLists,
   storeLocalLists,
-  writeLocalLists,
   type FittedLists,
   type LocalLists,
+  type StoredLists,
 } from "./gistCompanions";
+import { clearPreferenceChoices } from "../lib/preferenceWrites";
 import { applyConflictChoices } from "./gistConflicts";
 import { createPrivateGist } from "./gistCreateRecovery";
 import { captureGistWriteAuthorization, getGistAuthorizationRevision, getGistStudioAccess, mayHaveWrittenGist, verifyGistAccount, type GistDiscoveryResult, type GistStudioAccess } from "./gistStudioAccess";
@@ -68,6 +69,7 @@ import {
   wasSeen,
   withGistSyncMeta,
   withoutGist,
+  withPreferenceChoices,
   removeLegacyGistPushes,
 } from "./gistSyncMeta";
 import { applyGistPull, buildGistPushPayload, buildLocalGistPayload, recordGistSync } from "./starManager";
@@ -145,6 +147,8 @@ export interface GistPreferenceAccess {
    */
   apply: (changes: PreferenceSnapshot) => {
     saved: readonly PreferenceKey[]; failed: readonly PreferenceKey[]; unread?: readonly PreferenceKey[];
+    /** Those of `failed` that the sync brought, with their values; the others are edits of the reader. */
+    refused?: PreferenceSnapshot;
   };
   /** Where screen and storage are not the same. Without it, they always are. */
   unsettled?: () => {
@@ -543,6 +547,8 @@ export async function syncGistAutomatically(
       ({ ok: true, cache: nextCache, pushed, consumedEdit });
 
     const now = new Date().toISOString();
+    // The commit below asks for the very state that was planned from.
+    flushSync(() => access.setState((prev) => withPreferenceChoices(prev)));
     let side = sideOf(access, gistId, preferences);
     const planFor = () => planSync(side, remote, "merge", now, { base: previous });
     let plan = planFor();
@@ -560,6 +566,7 @@ export async function syncGistAutomatically(
       }
       checkedVersion = verified.version ?? checkedVersion;
       push = request.canPush();
+      flushSync(() => access.setState((prev) => withPreferenceChoices(prev)));
       side = sideOf(access, gistId, preferences);
       plan = planFor();
       if (pulled.notModified && !push) return done(false, false);
@@ -581,22 +588,31 @@ export async function syncGistAutomatically(
     const upload = push && needsUpload() ? plan.upload : null;
     if (!pulled.notModified || side.differ.length > 0 || !sameGistSyncContent(plan.local, plan.after)) {
       request.onSync();
-      let stored = false;
+      const unstored: Unstored = { refused: {} };
       const next = plan.next;
       // Commit against the snapshot we planned from. If another local operation was queued
       // first, let the scheduler recalculate against the committed state.
       flushSync(() => access.setState((prev) => prev === side.state ? next : prev));
       if (access.getState() !== next) return fail("gist_sync.busy");
       flushSync(() => {
-        stored = writeLocalLists(plan.lists);
-        if (Object.keys(applied).length > 0) stored = preferences.apply(applied).failed.length === 0 && stored;
+        unstored.lists = storeLocalLists(plan.lists);
+        if (Object.keys(applied).length === 0) return;
+        const { failed, refused = {} } = preferences.apply(applied);
+        Object.assign(unstored, { preferences: failed, refused });
       });
+      const stored = Object.values(unstored.lists ?? {}).every(Boolean) && !unstored.preferences?.length;
       // What was refused is no edit later on.
       request.onApply(stored ? plan.after : readGistAutoContent(access.getState(), preferences));
       changes.device = total(summarizeGistSyncEffect(plan.local, plan.after));
-      if (!stored) return { ok: false, code: "storage" };
-      access.setState((prev) => current() && prev.config.gistSync?.gistId === gistId
-        ? recordGistSync(settle(prev, remote, plan.lists), gistId, "pull", now, cache.etag, ownerId) : prev);
+      if (!stored) {
+        flushSync(() => access.setState((prev) => current() && prev.config.gistSync?.gistId === gistId
+          ? settle(prev, remote, plan.lists, unstored) : prev));
+        clearPreferenceChoices();
+        return { ok: false, code: "storage" };
+      }
+      flushSync(() => access.setState((prev) => current() && prev.config.gistSync?.gistId === gistId
+        ? recordGistSync(settle(prev, remote, plan.lists, unstored), gistId, "pull", now, cache.etag, ownerId) : prev));
+      clearPreferenceChoices();
     }
 
     if (!upload || !current()) return done(false, push && !upload);
@@ -673,7 +689,7 @@ export function describeLocalContent(state: AsterismState, preferences?: Prefere
 function sideOf(
   access: GistStudioAccess, gistId: string, preferences?: GistPreferenceAccess, remote?: GistSyncPayload,
 ): LocalSide & ReturnType<typeof readForSync> {
-  const state = forgetOtherGist(access.getState(), gistId);
+  const state = withPreferenceChoices(forgetOtherGist(access.getState(), gistId));
   return {
     state,
     lists: readLocalLists(),
@@ -759,19 +775,40 @@ export function previewGist(
   });
 }
 
-/** Records what the two sides have in common now. */
+/** What this device could not store of a sync. */
+interface Unstored {
+  lists?: StoredLists;
+  preferences?: readonly PreferenceKey[];
+  /** Those of `preferences` that the gist brought. */
+  refused?: PreferenceSnapshot;
+  /** Preferences the storage does not have yet, with what it has instead. */
+  behind?: PreferenceSnapshot;
+}
+
+/**
+ * Records what the two sides have in common now. Each list and each preference counts on its own:
+ * what was stored moves on, so that a later change of it is an edit, and what was not stored waits.
+ */
 function settle(
   state: AsterismState,
   shared: GistSyncPayload,
-  lists: FittedLists | null,
-  /** Preferences the storage does not have yet, with what it has instead. */
-  behind: PreferenceSnapshot = {},
+  lists: FittedLists,
+  { lists: stored = {}, preferences: failed = [], refused, behind }: Unstored = {},
 ): AsterismState {
-  const next = rememberGistContent(state, shared);
-  if (!lists) return next;
-  const companions = commonRows(shared, lists);
+  const next = rememberGistContent(withPreferenceChoices(state), shared);
+  const before = getGistSyncMeta(next).companions;
+  const { readingQueue, smartCollections, preferences } = commonRows(shared, lists);
+  const queue = stored.queue === false ? before?.readingQueue : readingQueue;
+  const smart = stored.smartCollections === false ? before?.smartCollections : smartCollections;
+  const waiting = Object.fromEntries(failed.map((key) => [key, before?.preferences?.[key]])) as PreferenceSnapshot;
   return withGistSyncMeta(next, {
-    companions: { ...companions, ...(companions.preferences && { preferences: { ...companions.preferences, ...behind } }) },
+    companions: {
+      ...(queue && { readingQueue: queue }),
+      ...(smart && { smartCollections: smart }),
+      ...(preferences && { preferences: { ...preferences, ...waiting, ...behind } }),
+    },
+    // An upload alone says nothing new about them.
+    ...(refused && { refusedPreferences: refused }),
   });
 }
 
@@ -802,7 +839,7 @@ export function createGist(
     const { gistId, url } = pushed;
     const lists = fitMergedLists(side.lists, upload, upload);
     access.setState((prev) => prev.config.gistSync?.gistId || isStale() ? prev :
-      recordGistSync(settle(forgetOtherGist(prev, gistId), upload, lists, side.behind), gistId, "push", now, undefined,
+      recordGistSync(settle(forgetOtherGist(prev, gistId), upload, lists, { behind: side.behind, refused: {} }), gistId, "push", now, undefined,
         pushed.ownerId, access.credentialRevision),
     );
     return {
@@ -930,25 +967,28 @@ export function syncGist(
     // Nothing was written so far. An overwrite links the gist after GitHub has taken it.
     if (choice && mode !== "push" && !choice.select(gistId)) return fail("gist_sync.superseded");
     const linkedNow = linkedId(access);
-    let complete = true;
+    const unstored: Unstored = {};
     let keeping: Promise<GistLocalResult | undefined> | undefined;
     if (linkedNow !== gistId) {
       rememberGistAutoPending();
       rememberGistAutoHistoryReview();
     }
     if (mode !== "push") {
-      const kept: Array<boolean | null> = storeLocalLists(plan.lists);
+      unstored.lists = storeLocalLists(plan.lists);
+      unstored.refused = {};
+      const kept: Array<boolean | null> = Object.values(unstored.lists);
       if (preferences && Object.keys(applied).length > 0) {
-        const { saved, failed, unread } = flushSync(() => preferences.apply(applied));
+        const { saved, failed, unread, refused = {} } = flushSync(() => preferences.apply(applied));
+        Object.assign(unstored, { preferences: failed, refused });
         kept.push(...saved.map(() => true), ...failed.map((key) => (unread?.includes(key) ? null : false)));
       }
-      complete = kept.every(Boolean);
       flushSync(() => access.setState((prev) => {
         if (isStale() || prev.config.gistSync?.gistId !== linkedNow) return prev;
         const target = original === gistId ? prev : withoutGist(prev);
         const next = plan.state(resolve.state(forgetOtherGist(target, gistId)));
-        return recordGistSync(settle(next, remote, complete ? plan.lists : null), gistId, "pull", now, undefined, ownerId);
+        return recordGistSync(settle(next, remote, plan.lists, unstored), gistId, "pull", now, undefined, ownerId);
       }));
+      clearPreferenceChoices();
       const changed = !sameGistSyncContent(mainContent(mine), mainContent(plan.after));
       keeping = saveMainState().then((saved) => {
         if (changed || !saved) kept.push(saved);
@@ -1005,8 +1045,8 @@ export function syncGist(
       const link = access.getState().config.gistSync;
       access.setState((prev) => !isStale() && prev.config.gistSync === link
         ? recordGistSync(
-          settle(forgetOtherGist(removeLegacyGistPushes(prev), gistId), upload, complete ? plan.lists : null,
-            mode === "push" ? current.behind : {}),
+          settle(forgetOtherGist(removeLegacyGistPushes(prev), gistId), upload, plan.lists,
+            mode === "push" ? { behind: current.behind, refused: {} } : { ...unstored, refused: undefined }),
           gistId, "push", now, undefined, ownerId, access.credentialRevision,
         ) : prev);
     }

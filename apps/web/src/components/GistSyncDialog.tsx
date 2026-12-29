@@ -340,7 +340,8 @@ export function GistSyncDialog({
     lastStep.current = step;
     // The control that led here is gone with its step, or with the state it belonged to.
     if (moved || !panelRef.current?.contains(document.activeElement)) headingRef.current?.focus();
-  }, [panelRef, step, view]);
+    // A failure can replace the button that was pressed while everything else stays.
+  }, [failure, panelRef, step, view]);
 
   const create = async () => {
     setAsked({ status: creation, attempt });
@@ -753,7 +754,7 @@ export function GistSyncDialog({
           )}
           {view === "failed" && neverSent && (
             <Notice tone="warn" testId="gist-sync-not-sent">
-              {t.notSent}
+              {t.notSentCompare}
             </Notice>
           )}
           {problem}
@@ -786,7 +787,9 @@ export function GistSyncDialog({
               (view === "failed"
                 ? uncertain
                   ? main("retry", t.compareAgain, () => compareUncertain(uncertain))
-                  : main("retry", s.retry, () => void begin(linkedId, initialGistId))
+                  : neverSent
+                    ? main("retry", t.compareAgain, () => void begin(linkedId, shown.value.gistId))
+                    : main("retry", s.retry, () => void begin(linkedId, initialGistId))
                 : view === "foreign"
                   ? main("relink", s.foreignAction, unlink)
                   : view === "unsure" || (view === "none" && unsure && !createAnyway)

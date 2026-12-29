@@ -1,10 +1,15 @@
-import { sameGistSyncContent, scanForSecrets, validateGistSyncPayload, type GistSyncPayload } from "@asterism/core";
+import {
+  sameGistSyncContent, scanForSecrets, validateGistSyncPayload, type GistSyncPayload, type PreferenceKey,
+  type PreferenceSnapshot,
+} from "@asterism/core";
 import { flushSync } from "react-dom";
 import { isTauriRuntime, loadTauriInvoke } from "../adapters/tauri";
 import type { SyncFolderCopy } from "../views/settings/SyncFolderSection";
 import { flushAutosave } from "../store/backupRestoreFlow";
 import { getGistStudioAccess } from "../store/gistStudioAccess";
 import type { GistPreferenceAccess } from "../store/gistStudio";
+import { getGistSyncMeta, withGistSyncMeta, withPreferenceChoices } from "../store/gistSyncMeta";
+import { clearPreferenceChoices } from "./preferenceWrites";
 
 export interface SyncFolderStatus {
   path: string | null;
@@ -82,6 +87,14 @@ function run(task: () => Promise<void>): Promise<void> {
   return active;
 }
 
+/** Until the folder has its next base, only this device knows what it has stored of a merge. */
+function rememberFolderPreferences(folderPreferences: { seen: PreferenceSnapshot; refused: PreferenceSnapshot } | undefined): void {
+  const store = getGistStudioAccess();
+  if (!store || (!folderPreferences && !getGistSyncMeta(store.getState()).folderPreferences)) return;
+  flushSync(() => store.setState((prev) => withGistSyncMeta(withPreferenceChoices(prev), { folderPreferences })));
+  clearPreferenceChoices();
+}
+
 export function refreshSyncFolder(): Promise<void> {
   return run(async () => {
     const invoke = await loadTauriInvoke();
@@ -93,6 +106,8 @@ export function configureSyncFolder(change: Change): Promise<void> {
   return run(async () => {
     const invoke = await loadTauriInvoke();
     publish({ status: await invoke<SyncFolderStatus>("configure_sync_folder", { change }) });
+    // What was stored from one folder says nothing about the next.
+    if (change.action !== "automatic") rememberFolderPreferences(undefined);
   });
 }
 
@@ -117,7 +132,9 @@ export function syncFolder(automatic = false): Promise<void> {
     if (!current()) return;
     const main = snapshot.main === null ? undefined : validate(JSON.parse(snapshot.main));
     const copies = snapshot.conflicts.map((content) => validate(JSON.parse(content)));
-    const base = snapshot.base == null ? undefined : validate(snapshot.base);
+    const common = snapshot.base == null ? undefined : validate(snapshot.base);
+    const { seen } = getGistSyncMeta(withPreferenceChoices(access.getState())).folderPreferences ?? {};
+    const base = common && seen ? { ...common, preferences: { ...common.preferences, ...seen } } : common;
     const files = main ? [main, ...copies] : copies;
     const state = access.getState();
     const { preferences: local, differ, unread } = readForSync(prefs, base?.preferences);
@@ -132,19 +149,41 @@ export function syncFolder(automatic = false): Promise<void> {
       if (access.getState() !== plan.next) throw new Error("sync_folder_changed");
     }
     let stored = true;
+    let failed: readonly PreferenceKey[] = [];
+    let refused: PreferenceSnapshot = {};
     flushSync(() => {
       stored = writeLocalLists(plan.lists);
       const changes = { ...pickPreferences(local, differ), ...plan.preferences };
-      if (Object.keys(changes).length > 0) stored = prefs.apply(changes).failed.length === 0 && stored;
+      if (Object.keys(changes).length === 0) return;
+      ({ failed, refused = {} } = prefs.apply(changes));
+      stored = failed.length === 0 && stored;
     });
-    if (!stored) throw new Error("sync_folder_io");
-    if (!await flushAutosave(true)) throw new Error("sync_folder_io");
+    // The file and its base stay as they are when something below fails, but these are stored already.
+    const agreed = Object.entries(plan.upload.preferences ?? {}).filter(([name, value]) => {
+      const key = name as PreferenceKey;
+      return !failed.includes(key) && (key in plan.preferences || main?.preferences?.[key] === value);
+    });
+    const remember = () => {
+      if (current()) rememberFolderPreferences({ seen: { ...seen, ...Object.fromEntries(agreed) }, refused });
+    };
+    if (!stored) {
+      remember();
+      throw new Error("sync_folder_io");
+    }
+    if (!await flushAutosave(true)) {
+      remember();
+      throw new Error("sync_folder_io");
+    }
     if (!current()) return;
     const keepMain = main !== undefined && sameGistSyncContent(main, plan.upload) &&
       JSON.stringify(main.smartLists) === JSON.stringify(plan.upload.smartLists);
     const status = await invoke<SyncFolderStatus>("write_sync_folder", {
       expected: snapshot.revision, content: JSON.stringify(plan.upload), keepMain, mergeConflicts: true,
+    }).catch((error: unknown) => {
+      remember();
+      throw error;
     });
+    rememberFolderPreferences(undefined);
     publish({ status, synced: copies.length });
   });
 }

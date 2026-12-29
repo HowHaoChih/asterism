@@ -142,7 +142,10 @@ it.each((["taken", 403, "lost"] as const).flatMap((upload) => CASES.map((row) =>
     expect(readCurationHabitTargets().newStars === 17).toBe(
       preferences["goals.newStars"] !== undefined && !refused.includes(GOALS),
     );
-    // Only a merge that was kept whole becomes the base of the next one.
-    expect(getGistSyncMeta(state).companions?.preferences).toMatchObject(local === "all" ? preferences : BASE);
+    // Each preference that was kept moves its base on; a refused one waits.
+    expect(getGistSyncMeta(state).companions?.preferences).toMatchObject({
+      "lists.density": refused.includes(DENSITY) ? BASE["lists.density"] : { ...BASE, ...preferences }["lists.density"],
+      "goals.newStars": refused.includes(GOALS) ? BASE["goals.newStars"] : { ...BASE, ...preferences }["goals.newStars"],
+    });
   },
 );

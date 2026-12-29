@@ -2,7 +2,7 @@
 /** The sync folder and preferences the browser refused, could not read, or got from another tab. */
 import { buildGistSyncPayload, type AsterismState, type PreferenceSnapshot } from "@asterism/core";
 import { createDemoState } from "@asterism/core/demo";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LIST_DENSITY_STORAGE_KEY as DENSITY, readListDensity, writeListDensity } from "../src/components/ListDensityToggle";
 import {
   APPEARANCE_STORAGE_KEY as APPEARANCE, DEFAULT_APPEARANCE_PREFERENCES, readAppearancePreferences,
@@ -43,6 +43,7 @@ let unreadable: Set<string>;
 let file: ReturnType<typeof payload>;
 let base: ReturnType<typeof payload>;
 let written: number;
+let failWrite: boolean;
 let cleanups: Array<() => void>;
 
 const pickDensity = (next: typeof density) => { density = next; writeListDensity(next); };
@@ -57,7 +58,7 @@ const onDisk = () => ({ density: readListDensity(), newStars: readCurationHabitT
 
 beforeEach(async () => {
   localStorage.clear();
-  [refused, unreadable, written] = [new Set(), new Set(), 0];
+  [refused, unreadable, written, failWrite] = [new Set(), new Set(), 0, false];
   appearance = LOOK;
   pickDensity("comfortable");
   pickAppearance(LOOK);
@@ -85,6 +86,7 @@ beforeEach(async () => {
   native.invoke.mockImplementation(async (command: string, args: { content: string }) => {
     if (command === "read_sync_folder") return { revision: "r", main: JSON.stringify(file), conflicts: [], base };
     if (command === "write_sync_folder") {
+      if (failWrite) throw new Error("sync_folder_io");
       file = JSON.parse(args.content);
       base = file;
       written += 1;
@@ -187,4 +189,32 @@ it.each<[string, () => void, () => void, PreferenceSnapshot]>([
     expect([file.preferences, base.preferences]).toMatchObject([wanted, wanted]);
     reload();
   }
+});
+
+describe.each([
+  ["the density was refused", DENSITY],
+  ["the file could not be written", null],
+] as const)("the value from before a merge is chosen again after %s", (_, key) => {
+  it.each([false, true])("reloaded in between: %s", async (again) => {
+    [file, base] = [payload(NEW), payload(OLD)];
+    if (key) refused.add(key);
+    else failWrite = true;
+    await syncFolder(true);
+    expect([error(), written, onDisk().newStars]).toEqual(["error", 0, 17]);
+    refused.clear();
+    failWrite = false;
+    writeCurationHabitTargets({ ...readCurationHabitTargets(), newStars: 5 });
+    // Seen on screen, and turned down.
+    pickDensity("comfortable");
+    if (again) reload();
+    await syncFolder(true);
+    if (error()) await syncFolder(false);
+    expect(error()).toBeUndefined();
+    expect(onDisk()).toEqual({ density: "comfortable", newStars: 5 });
+    expect([file.preferences, base.preferences]).toMatchObject([OLD, OLD]);
+    // The folder has the choice now, so a later value from another device is news again.
+    file = payload(NEW);
+    await syncFolder(true);
+    expect(onDisk()).toEqual({ density: "compact", newStars: 17 });
+  });
 });
