@@ -678,6 +678,9 @@ function LibraryViewInner({
             }`}
           >
             <StarsPanel
+              // Another account starts afresh: no open editor or selection carries over.
+              key={sessionKey}
+              draftOwner={sessionKey}
               density={density}
               onDensityChange={onDensityChange}
               tr={tr}

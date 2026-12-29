@@ -58,6 +58,7 @@ import {
   type FontScalePreset,
 } from "./lib/appearancePreferences";
 import { useReadingQueue } from "./hooks/useReadingQueue";
+import { clearNoteDrafts } from "./views/library/noteDrafts";
 import { useSignalWatchlist } from "./hooks/useSignalWatchlist";
 import { createTranslator, t, type MessageKey } from "./i18n";
 import { SHORTCUT_STUDIO_LABEL } from "./lib/curationLabels";
@@ -1341,6 +1342,27 @@ function AppShell() {
   );
   const stableDrainSyncQueue = useStableCallback(() => app.drainSyncQueueNow());
 
+  // Data that is replaced as a whole takes the unsaved Library notes with it. A change of account
+  // or mode does so by itself (see noteDrafts).
+  const handleImportJson = useStableCallback(async (text: string) => {
+    const outcome = await app.importJsonConfig(text);
+    if (outcome.ok && outcome.kind === "backup") clearNoteDrafts();
+    return outcome;
+  });
+  const handleRestorePreImport = useStableCallback(() => {
+    if (app.restorePreImportSnapshot()) clearNoteDrafts();
+  });
+  /** The decisions from before the last reset that was asked for; one that was declined keeps them. */
+  const [resetFrom, setResetFrom] = useState<{ decisions: typeof decisions } | null>(null);
+  const handleResetDemo = useStableCallback(async () => {
+    const before = { decisions: app.state.decisions };
+    await app.resetToDemo();
+    setResetFrom(before);
+  });
+  useEffect(() => {
+    if (resetFrom && resetFrom.decisions !== decisionsRef.current) clearNoteDrafts();
+  }, [resetFrom]);
+
   /** Runs the Star Lists sync and reports what it changed, in the active language. */
   const handleSyncGithubLists = useStableCallback(async () => {
     const result = await app.syncGithubStarLists();
@@ -1701,13 +1723,13 @@ function AppShell() {
                   recoveryBackups={app.recoveryBackups}
                   onExportRecoveryBackup={app.exportRecoveryBackup}
                   onDiscardRecoveryBackup={app.discardRecoveryBackup}
-                  onImportJson={app.importJsonConfig}
+                  onImportJson={handleImportJson}
                   canRestorePreImport={app.canRestorePreImport}
-                  onRestorePreImport={app.restorePreImportSnapshot}
+                  onRestorePreImport={handleRestorePreImport}
                   onApplyLocalFollowConfig={app.applyLocalFollowConfig}
                   onApplyLocalLlmProfile={app.applyLocalLlmProfile}
                   onRefreshLocalBridge={app.refreshLocalBridge}
-                  onResetDemo={app.resetToDemo}
+                  onResetDemo={handleResetDemo}
                   onNotify={(msg) => app.showToast(msg)}
                   onPushGistSync={app.pushGistSync}
                   onPullGistSync={app.pullGistSync}

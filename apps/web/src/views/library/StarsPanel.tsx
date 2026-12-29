@@ -116,6 +116,8 @@ interface StarsPanelProps {
   tr: Translate;
   locale: SupportedLocale;
   slice: LibrarySlice;
+  /** The account and mode on screen; unsaved notes are kept for it alone. */
+  draftOwner?: string;
   /** The whole library, newest first. */
   entries: readonly LibraryEntry[];
   /** The entries of the current list, search and tag, in display order. */
@@ -169,6 +171,7 @@ export function StarsPanel({
   tr,
   locale,
   slice,
+  draftOwner,
   entries,
   visible,
   listRef,
@@ -994,6 +997,7 @@ export function StarsPanel({
                           entry={entry}
                           health={healthByRepo.get(key)}
                           repo={slice.repos[fullName]}
+                          draftOwner={draftOwner}
                           collections={collections}
                           collection={collection}
                           starManager={starManager}

@@ -17,6 +17,7 @@ import {
   type StarHealthRepoReport,
   type SupportedLocale,
 } from "@asterism/core";
+import { useBackLayer } from "../../hooks/useBackNavigation";
 import { useJustSynced } from "../../hooks/useJustSynced";
 import { compactAge, formatStars, languageColor } from "../../lib/format";
 import { cleanRepoDescription } from "../../lib/repoText";
@@ -24,6 +25,7 @@ import type { StarSyncStatus } from "../../store/githubStarSync";
 import { CollectionMenu } from "./CollectionMenu";
 import { LIBRARY_MOBILE_COPY, type LibraryMobileCopy } from "./mobileStrings";
 import { isStale, type LibraryEntry, type StarManagerActions, type Translate } from "./model";
+import { readNoteDraft, writeNoteDraft } from "./noteDrafts";
 import { MENU_ITEM_CLASS, Popover } from "./Popover";
 import { RowActionsSheet } from "./RowActionsSheet";
 import { StageRing } from "./StageRing";
@@ -64,6 +66,8 @@ function StarSyncFailure({
 function NoteEditor({
   tr,
   copy,
+  owner,
+  fullName,
   note,
   tags,
   onSave,
@@ -71,15 +75,36 @@ function NoteEditor({
 }: {
   tr: Translate;
   copy: LibraryMobileCopy;
+  /** The account and mode the draft belongs to. */
+  owner: string;
+  fullName: string;
   note: string;
   tags: readonly string[];
   onSave: (note: string, tags: string[]) => void;
   onClose: () => void;
 }) {
-  const [noteDraft, setNoteDraft] = useState(note);
-  const [tagList, setTagList] = useState<string[]>(() => [...tags]);
-  const [tagDraft, setTagDraft] = useState("");
+  const [saved] = useState(() => ({ note, tags: [...tags] }));
+  const [restored] = useState(() => readNoteDraft(owner, fullName));
+  const [form, setForm] = useState(() => ({
+    note: restored?.note ?? note,
+    tags: restored?.tags ?? saved.tags,
+    tagDraft: restored?.tagDraft ?? "",
+  }));
+  const { note: noteDraft, tags: tagList, tagDraft } = form;
   const limit = Math.max(TAG_LIMIT, tags.length);
+
+  const edit = (patch: Partial<typeof form>) => {
+    const next = { ...form, ...patch };
+    setForm(next);
+    writeNoteDraft(owner, fullName, {
+      note: next.note === saved.note ? undefined : next.note,
+      tags: next.tags.join("\n") === saved.tags.join("\n") ? undefined : next.tags,
+      tagDraft: next.tagDraft,
+    });
+  };
+  const discardDraft = () => writeNoteDraft(owner, fullName, {});
+  // Back and Escape only leave the editor; the draft goes when it is saved or cancelled.
+  useBackLayer(true, onClose);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -88,6 +113,7 @@ function NoteEditor({
     // Too many: the form stays open and says so, instead of dropping some.
     if (added.rest.length > 0) return;
     onSave(noteDraft.trim(), added.tags);
+    discardDraft();
     onClose();
   };
 
@@ -95,18 +121,19 @@ function NoteEditor({
     <form
       onSubmit={submit}
       onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
+        // An input method uses Escape itself, to drop the word it is composing.
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
         event.stopPropagation();
         onClose();
       }}
       className="mt-3 space-y-2.5"
     >
       {/* A one-line field would join the lines of a longer note, such as a template. */}
-      {/[\r\n]/.test(note) ? (
+      {/[\r\n]/.test(note + (restored?.note ?? "")) ? (
         <textarea
           value={noteDraft}
           rows={8}
-          onChange={(event) => setNoteDraft(event.target.value)}
+          onChange={(event) => edit({ note: event.target.value })}
           placeholder={tr("library.notePlaceholder")}
           className="field-input block resize-y text-[13px]"
           autoFocus
@@ -115,7 +142,7 @@ function NoteEditor({
         <input
           type="text"
           value={noteDraft}
-          onChange={(event) => setNoteDraft(event.target.value)}
+          onChange={(event) => edit({ note: event.target.value })}
           placeholder={tr("library.notePlaceholder")}
           className="field-input text-[13px]"
           autoFocus
@@ -127,15 +154,15 @@ function NoteEditor({
         draft={tagDraft}
         limit={limit}
         hint={tr("library.tagsPlaceholder")}
-        onChange={(nextTags, nextDraft) => {
-          setTagList(nextTags);
-          setTagDraft(nextDraft);
-        }}
+        onChange={(nextTags, nextDraft) => edit({ tags: nextTags, tagDraft: nextDraft })}
       />
       <div className="flex items-center justify-end gap-2">
         <button
           type="button"
-          onClick={onClose}
+          onClick={() => {
+            discardDraft();
+            onClose();
+          }}
           className="btn-ghost"
           style={{ padding: "6px 10px", fontSize: 12.5 }}
         >
@@ -155,6 +182,8 @@ export interface LibraryRepoCardProps {
   entry: LibraryEntry;
   health?: StarHealthRepoReport;
   repo: Repo | undefined;
+  /** The account and mode on screen; unsaved notes are kept for it alone. */
+  draftOwner?: string;
   collections: readonly StarCollection[];
   starManager?: StarManagerActions;
   syncStatus?: StarSyncStatus;
@@ -193,6 +222,7 @@ export function LibraryRepoCard({
   entry,
   health,
   repo,
+  draftOwner = "",
   collections,
   starManager,
   syncStatus,
@@ -631,6 +661,8 @@ export function LibraryRepoCard({
           <NoteEditor
             tr={tr}
             copy={copy}
+            owner={draftOwner}
+            fullName={fullName}
             note={note}
             tags={tags}
             onSave={onUpdateNote}

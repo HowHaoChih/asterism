@@ -9,6 +9,7 @@ interface LibraryRowProps
     | "entry"
     | "health"
     | "repo"
+    | "draftOwner"
     | "collections"
     | "starManager"
     | "syncStatus"
