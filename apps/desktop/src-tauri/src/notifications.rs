@@ -85,7 +85,7 @@ pub(crate) enum MacPermissionNotice {
 }
 
 /// The click was overtaken by a newer one, which gives the answer.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 const MAC_CLICK_SUPERSEDED: std::ffi::c_int = 7;
 
 /// `None` when the user just answered the system prompt, which needs no second dialog.
