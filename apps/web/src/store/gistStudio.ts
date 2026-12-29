@@ -38,6 +38,7 @@ import {
   type GistSyncTombstone,
   type GistSyncTrigger,
   type IsUnchangedSinceSync,
+  type PreferenceKey,
   type PreferenceSnapshot,
 } from "@asterism/core";
 import { flushSync } from "react-dom";
@@ -136,8 +137,8 @@ export interface GistStudioDone {
 
 export interface GistPreferenceAccess {
   read: () => PreferenceSnapshot;
-  /** Applies the given preferences; false when the browser did not keep them all. */
-  apply: (changes: PreferenceSnapshot) => boolean;
+  /** Applies the given preferences, and says which of them the browser kept. */
+  apply: (changes: PreferenceSnapshot) => { saved: readonly PreferenceKey[]; failed: readonly PreferenceKey[] };
 }
 
 const NO_EFFECT: GistSyncEffect = { added: 0, updated: 0, removed: 0 };
@@ -546,7 +547,7 @@ export async function syncGistAutomatically(
       if (access.getState() !== next) return fail("gist_sync.busy");
       flushSync(() => {
         stored = writeLocalLists(plan.lists);
-        if (Object.keys(plan.preferences).length > 0) stored = preferences.apply(plan.preferences) && stored;
+        if (Object.keys(plan.preferences).length > 0) stored = preferences.apply(plan.preferences).failed.length === 0 && stored;
       });
       request.onApply(plan.after);
       changes.device = total(summarizeGistSyncEffect(plan.local, plan.after));
@@ -865,7 +866,10 @@ export function syncGist(
     }
     if (mode !== "push") {
       const kept = storeLocalLists(plan.lists);
-      if (preferences && Object.keys(applied).length > 0) kept.push(preferences.apply(applied));
+      if (preferences && Object.keys(applied).length > 0) {
+        const { saved, failed } = preferences.apply(applied);
+        kept.push(...saved.map(() => true), ...failed.map(() => false));
+      }
       complete = kept.every(Boolean);
       flushSync(() => access.setState((prev) => {
         if (isStale() || prev.config.gistSync?.gistId !== linkedNow) return prev;

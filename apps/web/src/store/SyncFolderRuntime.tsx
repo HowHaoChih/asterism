@@ -27,7 +27,7 @@ export default function SyncFolderRuntime(props: Props) {
   useEffect(() => {
     const disconnect = connectSyncFolder({
       read: () => readPreferences(readStoredUiLanguage() ?? latest.current.locale, latest.current.appearance, latest.current.display),
-      apply: (changes) => applyPreferences(changes, latest.current.appearance, latest.current).failed.length === 0,
+      apply: (changes) => applyPreferences(changes, latest.current.appearance, latest.current),
     });
     void refreshSyncFolder();
     return disconnect;
@@ -56,7 +56,7 @@ export default function SyncFolderRuntime(props: Props) {
           if (!live) return;
           const current = readGistAutoContent(getGistStudioAccess()?.getState() ?? latest.current.state, {
             read: () => readPreferences(readStoredUiLanguage() ?? latest.current.locale, latest.current.appearance, latest.current.display),
-            apply: () => false,
+            apply: () => ({ saved: [], failed: [] }),
           });
           if (seen && !sameGistSyncContent(seen, current)) schedule(900);
           seen = current;

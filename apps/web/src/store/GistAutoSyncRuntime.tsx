@@ -47,7 +47,7 @@ export function GistAutoSyncRuntime(props: Props) {
       read: () => readPreferences(
         readStoredUiLanguage() ?? latest.current.locale, latest.current.appearance, latest.current.display,
       ),
-      apply: (changes) => applyPreferences(changes, latest.current.appearance, latest.current).failed.length === 0,
+      apply: (changes) => applyPreferences(changes, latest.current.appearance, latest.current),
     };
     const read = () => readGistAutoContent(getGistStudioAccess()?.getState() ?? latest.current.state, preferences);
     let seen: GistSyncPayload = read();

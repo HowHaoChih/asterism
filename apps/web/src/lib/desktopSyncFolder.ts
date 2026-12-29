@@ -131,7 +131,7 @@ export function syncFolder(automatic = false): Promise<void> {
     let stored = true;
     flushSync(() => {
       stored = writeLocalLists(plan.lists);
-      if (Object.keys(plan.preferences).length > 0) stored = prefs.apply(plan.preferences) && stored;
+      if (Object.keys(plan.preferences).length > 0) stored = prefs.apply(plan.preferences).failed.length === 0 && stored;
     });
     if (!stored) throw new Error("sync_folder_io");
     if (!await flushAutosave(true)) throw new Error("sync_folder_io");

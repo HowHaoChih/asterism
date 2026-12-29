@@ -1616,7 +1616,7 @@ describe("GitHub device login and Gist transport", () => {
       gistId: GIST, trigger: "offline" as const, push: true, isCurrent: () => active, canPush: () => active,
       onCheck: () => {}, onSync: () => {}, onApply: () => {},
     };
-    const preferences = { read: () => ({}), apply: () => true };
+    const preferences = { read: () => ({}), apply: () => ({ saved: [], failed: [] }) };
     let pending!: ReturnType<typeof syncGistAutomatically>;
     act(() => { pending = syncGistAutomatically(request, preferences); });
     await waitFor(() => expect(gistCalls().map(({ req }) => req.method)).toEqual(["GET"]));

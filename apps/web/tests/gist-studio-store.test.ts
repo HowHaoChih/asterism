@@ -11,6 +11,7 @@ import {
   type GistSyncPayload,
   type HttpRequest,
   type HttpResponse,
+  type PreferenceKey,
   type PreferenceSnapshot,
   type SmartCollection,
 } from "@asterism/core";
@@ -153,6 +154,8 @@ const newDevice = (
   return { state, storage: { ...localStorage }, preferences };
 };
 
+const keysOf = (changes: PreferenceSnapshot) => Object.keys(changes) as PreferenceKey[];
+
 /** Opens a device, lets it work, and keeps what it has at the end. */
 async function on<T>(device: Device, work: (tools: Tools) => Promise<T>): Promise<T> {
   localStorage.clear();
@@ -167,7 +170,7 @@ async function on<T>(device: Device, work: (tools: Tools) => Promise<T>): Promis
     read: () => device.preferences,
     apply: (changes: PreferenceSnapshot) => {
       device.preferences = { ...device.preferences, ...changes };
-      return true;
+      return { saved: keysOf(changes), failed: [] };
     },
   };
   const during = async <R,>(task: () => Promise<R>): Promise<R> => {
@@ -794,7 +797,10 @@ describe("conflicts decided one by one", () => {
       const choices = Object.fromEntries(shown.conflicts.map((row) => [`${row.section}\n${row.key}`, choice]));
       const access = {
         read: () => device.preferences,
-        apply: (changes: PreferenceSnapshot) => ((device.preferences = { ...device.preferences, ...changes }), true),
+        apply: (changes: PreferenceSnapshot) => {
+          device.preferences = { ...device.preferences, ...changes };
+          return { saved: keysOf(changes), failed: [] };
+        },
       };
       let result;
       await act(async () => {
@@ -1030,9 +1036,9 @@ describe("what a merge kept on each side", () => {
         result = await syncGist({ preview: shown, mode: "merge", acknowledged: false }, {
           read: () => screen,
           apply: (changes) => {
-            if (fails.has("preferences")) return false;
+            if (fails.has("preferences")) return { saved: [], failed: keysOf(changes) };
             screen = { ...screen, ...changes };
-            return true;
+            return { saved: keysOf(changes), failed: [] };
           },
         });
       });

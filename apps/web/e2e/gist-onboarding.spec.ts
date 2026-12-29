@@ -80,14 +80,22 @@ const loseUpload = (github: NativeGithub, arrives = true) => {
   };
 };
 const uploadsOf = (github: NativeGithub) => github.calls.filter((call) => !call.startsWith("GET "));
-/** The browser refuses to store the reading queue, as with a full storage. */
-const failQueue = (page: Page) => page.evaluate(() => {
+/** The browser refuses to store these keys until the next reload, as with a full storage. */
+const failStorage = (page: Page, ...keys: string[]) => page.evaluate((refused) => {
   const setItem = Storage.prototype.setItem;
   Storage.prototype.setItem = function (key, value) {
-    if (key === "asterism:reading-queue") throw new DOMException("full", "QuotaExceededError");
+    if (refused.includes(key)) throw new DOMException("full", "QuotaExceededError");
     setItem.call(this, key, value);
   };
-});
+}, keys);
+const failQueue = (page: Page) => failStorage(page, "asterism:reading-queue");
+const DENSITY = "asterism:list-density";
+const GOALS = "asterism:curation-habit-goals";
+/** The two preferences as the browser has them stored. */
+const storedPreferences = (page: Page) => page.evaluate(([density, goals]) => ({
+  density: localStorage.getItem(density) ?? "comfortable",
+  newStars: JSON.parse(localStorage.getItem(goals) ?? "{}").newStars ?? 5,
+}), [DENSITY, GOALS]);
 const storedQueue = (page: Page) => page.evaluate(() => localStorage.getItem("asterism:reading-queue") ?? "");
 const withQueue = () => gist(ONE, {
   content: syncContent({
@@ -1158,6 +1166,58 @@ for (const { name, viewport, touch } of DEVICES) {
         await expect(sync(page, "not-stored")).toHaveCount(0);
         expect(await storedQueue(page)).toContain("acme/queued");
         for (const text of ["Local note", "Remote note", "Remote goal"]) expect(github.gists[0].content).toContain(text);
+      });
+    }
+
+    for (const [name, refused, upload, local] of [
+      ["density refused, goal stored", [DENSITY], "refused", "只存下一部分"],
+      ["density stored, goal refused", [GOALS], "refused", "只存下一部分"],
+      ["both refused", [DENSITY, GOALS], "refused", "沒有存進這台裝置"],
+      ["both stored", [], "refused", "合併結果已存在這台裝置"],
+      ["density refused, goal stored", [DENSITY], "lost", "只存下一部分"],
+      ["density refused, goal stored", [DENSITY], "taken", "只存下一部分"],
+    ] as const) {
+      test(`two preferences are reported one by one, ${name}, upload ${upload}`, async ({ page }) => {
+        const before = { "lists.density": "comfortable", "goals.newStars": 5 };
+        const github = account(gist(ONE, {
+          content: syncContent({ preferences: { ...before, "lists.density": "compact", "goals.newStars": 17 } }),
+        }));
+        // Both sides agreed on `before`; since then another device changed the two preferences.
+        const state = { ...stateWith(LINKED), gistSyncMeta: { companions: { preferences: before } } };
+        await openSettings(page, github, { token: "gho_reader", state });
+        await openSync(page);
+        await expect(sync(page, "table").locator('[data-section="preferences"]')).toBeVisible();
+        await failStorage(page, ...refused);
+        if (upload === "lost") loseUpload(github);
+        if (upload === "refused") {
+          github.refuse = ({ method }) => (method === "PATCH" ? { status: 403, headers: {}, text: "{}" } : null);
+        }
+        await sync(page, "confirm").click();
+        await expect(sync(page, { taken: "not-stored", refused: "problem", lost: "local" }[upload])).toContainText(local);
+        await expectLayout(page, `${name}, ${upload}`);
+        expect(uploadsOf(github)).toHaveLength(1);
+        // The answer of GitHub is a separate matter.
+        expect(github.gists[0].content.includes("Local note")).toBe(upload !== "refused");
+
+        const kept = {
+          density: (refused as readonly string[]).includes(DENSITY) ? "comfortable" : "compact",
+          newStars: (refused as readonly string[]).includes(GOALS) ? 5 : 17,
+        };
+        github.refuse = null;
+        await page.reload();
+        expect(await storedPreferences(page)).toEqual(kept);
+        await page.locator('[data-testid="nav-settings"]:visible, [data-testid="nav-settings-mobile"]:visible').first().click();
+        if (touch) await page.getByTestId("settings-mobile-gist").click();
+        await openSync(page);
+        await expect(sync(page, "confirm")).toBeVisible();
+        // Comparing again writes nothing; the yes after it brings what was left.
+        expect(uploadsOf(github)).toHaveLength(1);
+        await sync(page, "confirm").click();
+        await expect(sync(page, "done")).toBeVisible();
+        await expect(sync(page, "not-stored")).toHaveCount(0);
+        expect(await storedPreferences(page)).toEqual({ density: "compact", newStars: 17 });
+        expect(JSON.parse(github.gists[0].content).preferences).toMatchObject({ "lists.density": "compact", "goals.newStars": 17 });
+        expect(github.gists[0].content).toContain("Local note");
       });
     }
   });

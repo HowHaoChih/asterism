@@ -43,7 +43,7 @@ beforeEach(() => {
     decisions: { [repo]: note("My edit", editTime) }, decisionAnnotations: {}, repos: {} };
   cleanups = [
     registerAutosave({ flush, stop: () => {} }),
-    connectSyncFolder({ read: () => ({}), apply: () => true }),
+    connectSyncFolder({ read: () => ({}), apply: () => ({ saved: [], failed: [] }) }),
     registerGistStudio({
       hasAuth: false, token: "", http: { request: http },
       getState: () => state, setState: (next) => { state = typeof next === "function" ? next(state) : next; },

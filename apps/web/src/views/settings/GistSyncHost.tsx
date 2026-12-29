@@ -49,8 +49,7 @@ export function GistSyncHost(props: GistSyncHostProps) {
   const preferences = useMemo<GistPreferenceAccess>(
     () => ({
       read: () => readPreferences(latest.current.locale, latest.current.appearance, latest.current.display),
-      apply: (changes) =>
-        applyPreferences(changes, latest.current.appearance, latest.current).failed.length === 0,
+      apply: (changes) => applyPreferences(changes, latest.current.appearance, latest.current),
     }),
     [],
   );
