@@ -19,6 +19,7 @@ export interface CuratorPreviewTriggerProps {
   getPreview?: CuratorPreviewLookup;
   onFilterByCurator?: (login: string) => void;
   tabIndex?: 0 | -1;
+  requirePointerMovement?: boolean;
   children: ReactNode;
 }
 
@@ -33,6 +34,7 @@ export function CuratorPreviewTrigger({
   getPreview,
   onFilterByCurator,
   tabIndex,
+  requirePointerMovement,
   children,
 }: CuratorPreviewTriggerProps) {
   const [picked, setPicked] = useState(0);
@@ -67,6 +69,7 @@ export function CuratorPreviewTrigger({
     <CuratorHoverCard
       locale={locale}
       tabIndex={tabIndex}
+      requirePointerMovement={requirePointerMovement}
       onFilterByCurator={onFilterByCurator}
       curator={() => {
         const preview = getPreview(person.login);
