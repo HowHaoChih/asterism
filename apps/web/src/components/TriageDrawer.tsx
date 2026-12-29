@@ -2,6 +2,7 @@ import {
   Component,
   Suspense,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -24,11 +25,16 @@ import {
   GithubLogo,
   ImageSquare,
   NotePencil,
+  Plus,
   Star,
   TrendUp,
   X,
 } from "@phosphor-icons/react";
-import { assessLicense, describeTriageFallback } from "@asterism/core";
+import {
+  assessLicense,
+  describeTriageFallback,
+  QUICK_CAPTURE_MAX_TAG_LENGTH,
+} from "@asterism/core";
 import type {
   AgentTraceStep,
   Decision,
@@ -465,6 +471,15 @@ function focusableListContainer(start: HTMLElement | null): HTMLElement | null {
 /** The note grows with its text up to here and scrolls from then on. */
 const NOTE_MAX_ROWS = 14;
 
+/** Why a typed tag was not added. It stays in the field to be corrected. */
+const TAG_PROBLEM: Record<SupportedLocale, { repeated: string; tooLong: (max: number) => string }> = {
+  "zh-TW": { repeated: "已經有這個標籤。", tooLong: (max) => `標籤最多 ${max} 個字元。` },
+  "zh-CN": { repeated: "已经有这个标签。", tooLong: (max) => `标签最多 ${max} 个字符。` },
+  en: { repeated: "This tag is already there.", tooLong: (max) => `A tag can have up to ${max} characters.` },
+  ja: { repeated: "このタグはすでにあります。", tooLong: (max) => `タグは ${max} 文字までです。` },
+  ko: { repeated: "이미 있는 태그입니다.", tooLong: (max) => `태그는 ${max}자까지 쓸 수 있습니다.` },
+};
+
 /**
  * Note and tags of a decided repo. The note is saved on blur and on unmount
  * (J / K, Esc), so leaving the drawer never drops typed text.
@@ -484,6 +499,9 @@ function NoteEditor({
 }) {
   const [note, setNote] = useState(decision.note ?? "");
   const [tagDraft, setTagDraft] = useState("");
+  const [tagProblem, setTagProblem] = useState("");
+  const composingTag = useRef(false);
+  const tagProblemId = useId();
   const tags = decision.tags ?? [];
   /** Where to continue typing once a template is in the field. */
   const [caret, setCaret] = useState<number | null>(null);
@@ -509,8 +527,13 @@ function NoteEditor({
   const addTag = () => {
     const tag = tagDraft.trim();
     if (!tag) return;
+    const problem = TAG_PROBLEM[locale];
+    if (tags.includes(tag)) return setTagProblem(problem.repeated);
+    if (tag.length > QUICK_CAPTURE_MAX_TAG_LENGTH) {
+      return setTagProblem(problem.tooLong(QUICK_CAPTURE_MAX_TAG_LENGTH));
+    }
     setTagDraft("");
-    if (!tags.includes(tag)) onSave(decision.repo, note, [...tags, tag]);
+    onSave(decision.repo, note, [...tags, tag]);
   };
 
   return (
@@ -556,22 +579,55 @@ function NoteEditor({
           ))}
         </div>
       )}
-      <input
-        ref={tagRef}
-        value={tagDraft}
-        onChange={(ev) => setTagDraft(ev.target.value)}
-        onKeyDown={(ev) => {
-          // Enter that only confirms an IME candidate must not add a tag.
-          if (ev.key !== "Enter" || ev.nativeEvent.isComposing) return;
-          ev.preventDefault();
-          addTag();
-        }}
-        aria-label={t(locale, "drawer.tags.aria")}
-        aria-keyshortcuts="T"
-        placeholder={t(locale, "drawer.tags.placeholder")}
-        enterKeyHint="done"
-        className="field-input block text-[13px]"
-      />
+      <div className="flex items-center gap-2">
+        <input
+          ref={tagRef}
+          value={tagDraft}
+          onChange={(ev) => {
+            setTagDraft(ev.target.value);
+            setTagProblem("");
+          }}
+          onCompositionStart={() => {
+            composingTag.current = true;
+          }}
+          onCompositionEnd={() => {
+            composingTag.current = false;
+          }}
+          onKeyDown={(ev) => {
+            // Enter that only confirms an IME candidate must not add a tag.
+            if (ev.key !== "Enter" || ev.nativeEvent.isComposing) return;
+            ev.preventDefault();
+            addTag();
+          }}
+          aria-label={t(locale, "drawer.tags.aria")}
+          aria-keyshortcuts="T"
+          aria-invalid={tagProblem ? true : undefined}
+          aria-describedby={tagProblem ? tagProblemId : undefined}
+          placeholder={t(locale, "drawer.tags.placeholder")}
+          enterKeyHint="done"
+          className="field-input block min-w-0 flex-1 text-[13px]"
+        />
+        <button
+          type="button"
+          onClick={() => {
+            // Some keyboards go on composing while a button is tapped.
+            if (composingTag.current) return;
+            addTag();
+            tagRef.current?.focus();
+          }}
+          className="btn-secondary touch-only shrink-0"
+        >
+          <Plus size={14} aria-hidden="true" />
+          {t(locale, "drawer.tags.aria")}
+        </button>
+      </div>
+      <p
+        id={tagProblemId}
+        role="status"
+        className="m-0 text-[12px] text-[var(--status-danger)] empty:hidden"
+      >
+        {tagProblem}
+      </p>
     </div>
   );
 }
