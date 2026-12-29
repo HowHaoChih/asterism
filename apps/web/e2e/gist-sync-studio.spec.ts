@@ -697,6 +697,61 @@ test("works from the keyboard alone", async ({ page }) => {
 });
 
 for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
+  test(`the column names of the comparison stay apart beside a notch in ${locale}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const gists = new FakeGists();
+    gists.put({
+      decisions: [{ repo: "acme/engine", status: "skip", decidedAt: T1, note: "Remote", tags: ["x"] }],
+      collections: [{ id: "c1", name: "Tools", repos: ["acme/engine"], updatedAt: T1 }],
+      preferences: { "appearance.accent": "rose" },
+    });
+    await openSettings(page, gists, { gistId: GIST_ID, decisions: kept("acme/engine", "Local"), locale });
+    await openDialog(page);
+    await expect(sync(page, "table")).toBeVisible();
+    for (const width of [390, 412, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const [left, right] of [[0, 0], [47, 47], [47, 0], [0, 47]]) {
+        await page.evaluate((sides) => {
+          for (const [side, size] of Object.entries(sides)) {
+            document.documentElement.style.setProperty(`--safe-${side}`, `${size}px`);
+          }
+        }, { left, right, top: left || right ? 47 : 0, bottom: left || right ? 34 : 0 });
+        const where = `${locale} ${width} ${left}/${right}`;
+        await expectFits(page, where);
+        const problems = await sync(page, "table").evaluate((table) => {
+          const found: string[] = [];
+          for (const row of table.querySelectorAll("tr")) {
+            const words = [...row.children].flatMap((cell, column) => {
+              const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+              const out: Array<{ word: string; column: number; box: DOMRect }> = [];
+              while (walker.nextNode()) {
+                const node = walker.currentNode as Text;
+                for (const { 0: word, index } of node.data.matchAll(/\S+/g)) {
+                  const range = document.createRange();
+                  range.setStart(node, index);
+                  range.setEnd(node, index + word.length);
+                  const boxes = [...range.getClientRects()];
+                  // Chinese, Japanese and Korean may wrap anywhere; a Latin word stays whole.
+                  if (/^[\w-]+$/.test(word) && new Set(boxes.map(({ top }) => Math.round(top))).size > 1) found.push(`${word} is split`);
+                  out.push(...boxes.map((box) => ({ word, column, box })));
+                  const own = cell.getBoundingClientRect();
+                  if (boxes.some((box) => box.left < own.left - 0.5 || box.right > own.right + 0.5)) found.push(`${word} leaves its column`);
+                }
+              }
+              return out;
+            });
+            for (const a of words) for (const b of words) {
+              if (a.column < b.column && a.box.right > b.box.left && b.box.right > a.box.left &&
+                  a.box.bottom > b.box.top && b.box.bottom > a.box.top) found.push(`${a.word} overlaps ${b.word}`);
+            }
+          }
+          return found;
+        });
+        expect(problems, where).toEqual([]);
+      }
+    }
+  });
+
   for (const theme of ["light", "dark"] as const) {
     test.describe(`390px ${locale} ${theme}`, () => {
       test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale });

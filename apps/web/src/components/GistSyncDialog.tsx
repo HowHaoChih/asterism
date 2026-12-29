@@ -805,54 +805,57 @@ function Comparison({
       : label || t.sections[section];
   return (
     <>
-      <table
-        data-testid="gist-sync-table"
-        className="mt-3 w-full table-fixed border-collapse text-[12.5px] leading-[1.4]"
-      >
-        <thead>
-          <tr className="align-bottom text-[11.5px] text-[var(--ink-muted)]">
-            <th scope="col" className="w-[34%] py-1.5 pr-2 text-left font-medium">
-              {t.section}
-            </th>
-            {CHANGES.map((change) => (
-              <th key={change} scope="col" className="py-1.5 pl-1.5 text-right font-medium">
-                {t.changes[change]}
+      {/* Beside a notch, equal columns are too narrow for the longest names; there the content decides. */}
+      <div className="@container mt-3">
+        <table
+          data-testid="gist-sync-table"
+          className="w-full table-auto border-collapse text-[12.5px] leading-[1.4] @min-[340px]:table-fixed"
+        >
+          <thead>
+            <tr className="align-bottom text-[11.5px] text-[var(--ink-muted)]">
+              <th scope="col" className="w-[34%] py-1.5 pr-2 text-left font-medium">
+                {t.section}
               </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {sections
-            .filter((row) => CHANGES.some((change) => row[COUNTS[change]] > 0))
-            .map((row) => (
-              <tr
-                key={row.section}
-                data-section={row.section}
-                className="border-0 border-t border-solid border-[var(--divider)]"
-              >
-                <th scope="row" className="py-1.5 pr-2 text-left font-normal text-[var(--ink)]">
-                  {t.sections[row.section]}
+              {CHANGES.map((change) => (
+                <th key={change} scope="col" className="py-1.5 pl-1.5 text-right font-medium">
+                  {t.changes[change]}
                 </th>
-                {CHANGES.map((change) => {
-                  const count = row[COUNTS[change]];
-                  const alert = change === "conflict" && count > 0;
-                  return (
-                    <td
-                      key={change}
-                      data-change={change}
-                      className={`tabular py-1.5 pl-1.5 text-right ${alert ? "font-semibold" : ""}`}
-                      style={{
-                        color: alert ? "var(--status-warn)" : count > 0 ? "var(--ink)" : "var(--ink-muted)",
-                      }}
-                    >
-                      {count.toLocaleString(locale)}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-        </tbody>
-      </table>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {sections
+              .filter((row) => CHANGES.some((change) => row[COUNTS[change]] > 0))
+              .map((row) => (
+                <tr
+                  key={row.section}
+                  data-section={row.section}
+                  className="border-0 border-t border-solid border-[var(--divider)]"
+                >
+                  <th scope="row" className="py-1.5 pr-2 text-left font-normal text-[var(--ink)]">
+                    {t.sections[row.section]}
+                  </th>
+                  {CHANGES.map((change) => {
+                    const count = row[COUNTS[change]];
+                    const alert = change === "conflict" && count > 0;
+                    return (
+                      <td
+                        key={change}
+                        data-change={change}
+                        className={`tabular py-1.5 pl-1.5 text-right ${alert ? "font-semibold" : ""}`}
+                        style={{
+                          color: alert ? "var(--status-warn)" : count > 0 ? "var(--ink)" : "var(--ink-muted)",
+                        }}
+                      >
+                        {count.toLocaleString(locale)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      </div>
       {totals.conflicts > 0 && (
         <p data-testid="gist-sync-conflict-hint" className={`${HINT} mt-2`}>
           {t.conflictHint}
