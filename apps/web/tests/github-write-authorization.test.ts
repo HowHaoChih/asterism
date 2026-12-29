@@ -17,6 +17,8 @@ const LIST = "Fixture collection";
 const JOURNAL = "asterism:github-write-account:1";
 const REVISION = "asterism:github-write-credential-revision";
 const PAT_KEY = "asterism_secret_github_token";
+const STAR = `/user/starred/${REPO}`;
+const FOLLOW = `/user/following/${LOGIN}`;
 let disk: AsterismState;
 let pauseStaleSaves: boolean;
 let recovery: AsterismState | undefined;
@@ -226,12 +228,15 @@ function holdRequest(match: (call: RecordCall) => boolean) {
   return finish;
 }
 
-function blockStorageWrite(keyToBlock: string, blockRemoval = false) {
+function blockStorageWrite(keyToBlock: string, blockRemoval = false, blockRead = false) {
   const storage = localStorage;
   let blocked = true;
   vi.stubGlobal("localStorage", {
     get length() { return storage.length; },
-    getItem: storage.getItem.bind(storage),
+    getItem(key: string) {
+      if (blocked && blockRead && key === keyToBlock) throw new Error("mock storage read failure");
+      return storage.getItem(key);
+    },
     removeItem(key: string) {
       if (blocked && blockRemoval && key === keyToBlock) throw new Error("mock storage failure");
       storage.removeItem(key);
@@ -247,6 +252,245 @@ function blockStorageWrite(keyToBlock: string, blockRemoval = false) {
 }
 
 describe("GitHub write authorization", () => {
+  it("pauses on an unreadable intent without deleting or automatically reviving the work", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    failWrites = true;
+    await act(async () => { app.result.current.addTastemaker(LOGIN); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    const journal = localStorage.getItem(JOURNAL);
+    const unblock = blockStorageWrite(`asterism:github-write-intent:follow:${LOGIN}`, false, true);
+    calls.length = 0;
+    await drain(app);
+    expect(signature()).toEqual([]);
+    expect(localStorage.getItem(JOURNAL)).toBe(journal);
+    expect(app.result.current.toast?.text).toMatch(/暫停|paused/);
+    unblock();
+    await signIn(app, A2);
+    enable(app);
+    await drain(app);
+    await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+    expect(signature()).toEqual([]);
+    expect(localStorage.getItem(JOURNAL)).toBe(journal);
+    await act(async () => { await app.result.current.syncAllFollowingToGithub(); });
+    expect(signature()).toEqual([["a", "PUT", FOLLOW]]);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);
+  });
+
+  it("explains missing shared browser locks while preserving local changes", async () => {
+    const app = await open();
+    await signIn(app, A);
+    const original = Object.getOwnPropertyDescriptor(navigator, "locks");
+    Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
+    try {
+      enable(app);
+      expect(app.result.current.toast?.text).toContain("Web Locks");
+      await act(async () => { app.result.current.decide(REPO, "keep"); });
+      expect(app.result.current.syncKeepToGithub).toBe(false);
+      expect(app.result.current.state.decisions[REPO]?.decision).toBe("keep");
+      expect(signature()).toEqual([]);
+    } finally {
+      if (original) Object.defineProperty(navigator, "locks", original);
+    }
+  });
+
+  it.each(["snapshot", "storage fault", "import undo"] as const)("does not replay an unstar after recovering Keep via %s", async (route) => {
+    let app = await open();
+    await signIn(app, A);
+    enable(app);
+    const withoutKeep = JSON.stringify(app.result.current.state);
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(starred.has(`a:${STAR}`)).toBe(true));
+    const kept = structuredClone(app.result.current.state);
+    if (route === "import undo") {
+      await act(async () => { expect((await app.result.current.importJsonConfig(withoutKeep)).ok).toBe(true); });
+    }
+    failWrites = true;
+    if (route === "import undo") {
+      await act(async () => { await app.result.current.unstarFromGithub(REPO); });
+    } else {
+      await act(async () => { app.result.current.undoDecision(REPO); });
+    }
+    await waitFor(() => expect(pending(app)).toBe(1));
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toMatchObject([{ kind: "unstar_repo" }]);
+    if (route === "snapshot") {
+      const invoke = async () => {
+        pauseStaleSaves = true;
+        disk = kept;
+        sessionStorage.setItem("asterism:backup-restored", "1");
+        return { revision: 2 };
+      };
+      expect(await restoreDesktopStateBackup("state-backup-1767225600000.json", invoke as TauriInvoke)).toMatchObject({ ok: true });
+      app.unmount();
+      app = await open();
+    } else if (route === "storage fault") {
+      const unblock = blockStorageWrite(`asterism:github-write-intent:star:${REPO}`);
+      act(() => { app.result.current.decide(REPO, "keep"); });
+      unblock();
+      await signIn(app, A2);
+      enable(app);
+    } else {
+      act(() => { expect(app.result.current.restorePreImportSnapshot()).toBe(true); });
+    }
+    expect(app.result.current.state.decisions[REPO]?.decision).toBe("keep");
+    calls.length = 0;
+    await drain(app);
+    expect(signature()).toEqual([]);
+    expect(starred.has(`a:${STAR}`)).toBe(true);
+    if (route === "snapshot" || route === "import undo") expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);
+  });
+
+  it("can retry an explicit unstar while the same Keep decision still applies", async () => {
+    let app = await open();
+    await signIn(app, A);
+    enable(app);
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(starred.has(`a:${STAR}`)).toBe(true));
+    failWrites = true;
+    await act(async () => { await app.result.current.unstarFromGithub(REPO); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    disk = structuredClone(app.result.current.state);
+    const decision = disk.decisions[REPO];
+    app.unmount();
+    app = await open();
+    calls.length = 0;
+    await drain(app);
+    expect(signature()).toEqual([["a", "DELETE", STAR]]);
+    expect(app.result.current.state.decisions[REPO]).toEqual(decision);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);
+  });
+
+  it.each(["follow", "lists"] as const)("lets the current tab finish %s work after a stale tab's regular sync", async (kind) => {
+    disk.config.tastemakers = [{ login: LOGIN, weight: 1, note: "" }];
+    following.add(`a:${FOLLOW}`);
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    disk = structuredClone(app.result.current.state);
+    const stale = await open();
+    await waitFor(() => expect(stale.result.current.syncKeepToGithub).toBe(true));
+    failWrites = true;
+    if (kind === "follow") {
+      await act(async () => { app.result.current.removeTastemaker(LOGIN); });
+    } else {
+      act(() => { app.result.current.createStarCollection(LIST); });
+      await act(async () => { expect((await app.result.current.syncGithubStarLists()).ok).toBe(false); });
+    }
+    await waitFor(() => expect(pending(app)).toBe(1));
+    const queued = localStorage.getItem(JOURNAL);
+    failWrites = false;
+    calls.length = 0;
+    await act(async () => { await stale.result.current.syncStars(); });
+    await act(async () => {});
+    expect(signature()).toEqual([]);
+    expect(localStorage.getItem(JOURNAL)).toBe(queued);
+    await drain(app);
+    expect(signature()).toEqual(kind === "follow" ? [["a", "DELETE", FOLLOW]] : [["a", "POST", "/graphql createUserList"]]);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);
+  });
+
+  it("does not recreate a collection another tab deleted while an older page awaited Lists", async () => {
+    const owner = await open();
+    await signIn(owner, A);
+    enable(owner);
+    let id: string | null = null;
+    act(() => { id = owner.result.current.createStarCollection(LIST); });
+    disk = structuredClone(owner.result.current.state);
+    const old = await open();
+    const release = holdRequest(({ operation }) => operation === "readLists");
+    let sync: ReturnType<App["result"]["current"]["syncGithubStarLists"]> | undefined;
+    act(() => { sync = old.result.current.syncGithubStarLists(); });
+    await waitFor(() => expect(calls.some(({ operation }) => operation === "readLists")).toBe(true));
+    act(() => { owner.result.current.deleteStarCollection(id!); });
+    await act(async () => { release(reply(200, { data: { viewer: { lists: page } } })); await sync; });
+    expect(signature()).toEqual([]);
+    expect(owner.result.current.state.starCollections).toEqual([]);
+  });
+
+  it("keeps an interrupted DELETE isolated after a failed manual probe", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    starred.add(`a:${STAR}`);
+    failWrites = true;
+    await act(async () => { await app.result.current.unstarFromGithub(REPO); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    failWrites = false;
+    calls.length = 0;
+    const release = holdRequest(({ path, method }) => path === STAR && method === "DELETE");
+    let draining: ReturnType<App["result"]["current"]["drainSyncQueueNow"]> | undefined;
+    act(() => { draining = app.result.current.drainSyncQueueNow(); });
+    await waitFor(() => expect(signature()).toEqual([["a", "DELETE", STAR]]));
+    await act(async () => { await app.result.current.githubDeviceLogin.disconnect(); });
+    await act(async () => { release(reply(204)); await draining; });
+    await signIn(app, A2);
+    calls.length = 0;
+    intercept = ({ path, method }) => path === STAR && method === "GET" ? Promise.resolve(reply(503)) : undefined;
+    await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+    expect(signature()).toEqual([]);
+    intercept = () => undefined;
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+    await act(async () => { await app.result.current.syncStars(); });
+    expect(signature()).toEqual([]);
+    const journal = JSON.parse(localStorage.getItem(JOURNAL)!);
+    expect(journal.submitted).toEqual([journal.jobs[0].id]);
+  });
+
+  it("does not undo a star later created elsewhere if the Keep PUT never reached transport", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    const release = holdRequest(({ method, path }) => method === "GET" && path === STAR);
+    act(() => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(calls.some(({ path }) => path === STAR)).toBe(true));
+    online.mockReturnValue(false);
+    await act(async () => { release(reply(404)); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    expect(signature()).toEqual([]);
+    starred.add(`a:${STAR}`);
+    online.mockReturnValue(true);
+    await act(async () => { app.result.current.undoDecision(REPO); });
+    expect(signature()).toEqual([]);
+    expect(starred.has(`a:${STAR}`)).toBe(true);
+  });
+
+  it("does not enqueue a successful reversal of a failed follow", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    failWrites = true;
+    await act(async () => { app.result.current.addTastemaker(LOGIN); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    failWrites = false;
+    calls.length = 0;
+    await act(async () => { app.result.current.removeTastemaker(LOGIN); });
+    expect(signature()).toEqual([["a", "DELETE", FOLLOW]]);
+    following.add(`a:${FOLLOW}`);
+    await drain(app);
+    expect(signature()).toEqual([["a", "DELETE", FOLLOW]]);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);
+  });
+
+  it("restores only the original unsent Keep work on Skip and undo", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    failWrites = true;
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    const { jobs: [original] } = JSON.parse(localStorage.getItem(JOURNAL)!);
+    act(() => { app.result.current.decide(REPO, "skip"); });
+    expect(app.result.current.state.decisions[REPO]?.decision).toBe("skip");
+    act(() => { app.result.current.undoLastDecision(); });
+    expect(app.result.current.state.decisions[REPO]?.decision).toBe("keep");
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toMatchObject([{ id: original.id }]);
+    online.mockReturnValue(true);
+    await drain(app);
+    expect(signature()).toEqual([["a", "PUT", STAR]]);
+  });
   it.each([B, ""])("rejects a manual browser PAT change the store did not persist (%s)", async (value) => {
     browserSecrets = true;
     localStorage.setItem(PAT_KEY, A);
@@ -314,6 +558,75 @@ describe("GitHub write authorization", () => {
     expect(app.result.current.githubToken).toBe(stored);
     expect(app.result.current.syncKeepToGithub).toBe(false);
     expect(calls.filter(({ path }) => path === "/user").map(({ owner }) => owner)).toEqual(stored ? ["a"] : []);
+    expect(signature()).toEqual([]);
+  });
+
+  it("waits for an active credential owner before reading its durable token in another page", async () => {
+    const first = await open();
+    await signIn(first, A);
+    enable(first);
+    let finish!: () => void;
+    saveSecret = (value) => value === B ? new Promise<void>((resolve) => { finish = resolve; }) : Promise.resolve();
+    let change: Promise<void> | undefined;
+    act(() => { change = first.result.current.setGithubToken(B); });
+    await waitFor(() => expect(finish).toBeDefined());
+    expect(localStorage.getItem(REVISION)).toMatch(/^pending:/);
+    const other = renderHook(useAsterism);
+    try {
+      await act(async () => {});
+      expect(other.result.current.hydrated).toBe(false);
+    } finally {
+      await act(async () => { finish(); await change; });
+    }
+    await waitFor(() => expect(other.result.current.githubToken).toBe(B));
+    expect(other.result.current.syncKeepToGithub).toBe(false);
+    expect(signature()).toEqual([]);
+  });
+
+  it("keeps writes closed when the revision store fails after the secret was saved", async () => {
+    const first = await open();
+    await signIn(first, A);
+    enable(first);
+    let unblock = () => {};
+    saveSecret = async (value) => { if (value === B) unblock = blockStorageWrite(REVISION); };
+    await act(async () => { await first.result.current.setGithubToken(B); });
+    expect(secret).toBe(B);
+    expect(first.result.current.githubToken).toBe(A);
+    expect(first.result.current.syncKeepToGithub).toBe(false);
+    expect(localStorage.getItem(REVISION)).toMatch(/^pending:/);
+    const blocked = await open();
+    expect(blocked.result.current.githubToken).toBe("");
+    expect(blocked.result.current.toast?.text).toMatch(/暫停|paused/);
+    expect(signature()).toEqual([]);
+    unblock();
+    const recovered = await open();
+    expect(recovered.result.current.githubToken).toBe(B);
+    expect(recovered.result.current.syncKeepToGithub).toBe(false);
+    expect(localStorage.getItem(REVISION)).not.toMatch(/^pending:/);
+  });
+
+  it.each(["switches", "account", "another backup"] as const)("does not reactivate a suspended Keep after %s change", async (change) => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    failWrites = true;
+    act(() => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    const kept = JSON.stringify(app.result.current.state);
+    act(() => { app.result.current.decide(REPO, "skip"); });
+    if (change === "switches") {
+      act(() => app.result.current.updateConfig((config) => ({ ...config, syncKeepToGithub: false })));
+      enable(app);
+    } else if (change === "account") {
+      await signIn(app, B);
+      await signIn(app, A2);
+    }
+    calls.length = 0;
+    if (change === "another backup") {
+      await act(async () => { expect((await app.result.current.importJsonConfig(kept)).ok).toBe(true); });
+    } else act(() => { app.result.current.undoLastDecision(); });
+    expect(app.result.current.state.decisions[REPO]?.decision).toBe("keep");
+    await drain(app);
     expect(signature()).toEqual([]);
   });
   it.each(["offline restart", "account switch", "backup", "Following import"] as const)(

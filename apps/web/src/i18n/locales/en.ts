@@ -1028,6 +1028,7 @@ export const MESSAGES_EN: MessageDict = {
   "settings.github.syncGroup.desc": "Verify your GitHub account, then choose what to write. Backups do not turn writes on.",
   "settings.github.writeAuthorization": "Sign in or save a token for a verifiable GitHub account to enable writes.",
   "settings.github.writeStorage": "GitHub writes are paused. Restore site storage, reload and sign in again before retrying.",
+  "settings.github.writeLocks": "GitHub writes are paused because this browser cannot coordinate writes across tabs. Open Asterism in a browser that supports Web Locks.",
   "settings.github.writePermission": "Save a token with the required GitHub permission, verify it in Settings, then turn this sync option on again.",
   "settings.github.followSyncLabel": "Tracked people sync both ways with GitHub Following",
   "settings.github.followSyncDesc": "Syncs right away; a failed change waits in the offline queue.",

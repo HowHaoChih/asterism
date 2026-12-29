@@ -301,6 +301,7 @@ export interface FollowSyncContext extends StarCredentials {
 export interface FollowSyncControllerOptions {
   http: GithubWriteHttp;
   intentGuard?: (login: string, action: FollowSyncAction) => () => boolean;
+  onIntent?: (login: string, action: FollowSyncAction) => void;
   /** Read again before every write, so a switch to demo mode stops queued work. */
   getContext: () => FollowSyncContext;
   /** `null` clears the record. The key is `followSyncKey(login)`. */
@@ -309,8 +310,6 @@ export interface FollowSyncControllerOptions {
    * Called when a write failed, so a temporary error can be scheduled again instead of
    * being lost. Never called for work a newer wish or a cancel has replaced.
    *
-   * Also called with "network_error" once a wish settled whose opposite was reported before:
-   * scheduling it replaces that opposite, which would otherwise undo the newer wish later.
    */
   onFailure?: (login: string, action: FollowSyncAction, code: Exclude<FollowSyncCode, "ok">) => void;
   batchDelayMs?: number;
@@ -328,8 +327,6 @@ export function createFollowSyncController(options: FollowSyncControllerOptions)
   const { http, getContext, onEntry, onFailure, batchDelayMs } = options;
   /** Latest wish per login; queued work that no longer owns it is dropped. */
   const wanted = new Map<string, symbol>();
-  /** Direction last reported as temporarily failed, so probably waiting to be sent again. */
-  const deferred = new Map<string, FollowSyncAction>();
   let abort = new AbortController();
   // One queue, so a fast follow -> unfollow -> follow stays in order.
   let queue: Promise<unknown> = Promise.resolve();
@@ -358,13 +355,7 @@ export function createFollowSyncController(options: FollowSyncControllerOptions)
   /** Reports a finished write that is still wanted; see `onFailure`. */
   const settle = (login: string, action: FollowSyncAction, code: FollowSyncCode) => {
     if (code === "aborted" || code === "not_authenticated" || code === "invalid_login") return;
-    const key = followSyncKey(login);
-    const transient = code === "network_error" || code === "rate_limit";
-    const reported = deferred.get(key);
-    const outdated = reported !== undefined && reported !== action;
-    if (transient || outdated) deferred.set(key, action);
-    if (outdated && !transient) onFailure?.(login, action, "network_error");
-    else if (code !== "ok") onFailure?.(login, action, code);
+    if (code !== "ok") onFailure?.(login, action, code);
   };
 
   const request: FollowSyncController["request"] = async (rawLogin, action, reconcile = false) => {
@@ -379,6 +370,7 @@ export function createFollowSyncController(options: FollowSyncControllerOptions)
       onEntry(key, null);
       return notSent("not_authenticated");
     }
+    options.onIntent?.(login, action);
     record(login, action, "syncing");
     return enqueue(async () => {
       if (wanted.get(key) !== wish || !current()) return notSent("aborted");
@@ -419,6 +411,7 @@ export function createFollowSyncController(options: FollowSyncControllerOptions)
       return wanted.get(key) === wish && (guards.get(key)?.() ?? true);
     };
     for (const login of logins) {
+      options.onIntent?.(login, "follow");
       wanted.set(followSyncKey(login), wish);
       record(login, "follow", "syncing");
     }

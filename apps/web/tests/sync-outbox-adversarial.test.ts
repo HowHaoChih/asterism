@@ -93,6 +93,10 @@ function outbox(http: HttpPort) {
     add: (kind: "star" | "follow", action: "star" | "unstar" | "follow" | "unfollow", target: string, code: string) => {
       if (isTransientSyncFailure(kind, code)) state = enqueueSyncOpInState(state, syncOpKindFor(action), target);
     },
+    replaceIntent: (target: string) => {
+      const queue = currentSyncQueue(state);
+      state = { ...state, syncQueue: { ...queue, items: queue.items.filter((item) => item.target !== target.toLowerCase()) } };
+    },
     items: () => currentSyncQueue(state).items.map((i) => `${i.kind} ${i.target}`),
     drain: async () => {
       const result = await runSyncQueueDrain(currentSyncQueue(state), { http, token: "t" });
@@ -124,6 +128,7 @@ function followSetup(over: Partial<FollowSyncContext> = {}) {
     getContext: () => ({ ...ctx }),
     onEntry,
     onFailure,
+    onIntent: queue.replaceIntent,
     batchDelayMs: 0,
   });
   return { gh, queue, ctx, entries, onEntry, onFailure, sync };
@@ -144,6 +149,7 @@ function starSetup(over: Partial<StarSyncContext> = {}) {
       status[repo] = next;
     },
     onFailure,
+    onIntent: queue.replaceIntent,
   });
   return { gh, queue, ctx, status, onFailure, sync };
 }
@@ -239,13 +245,14 @@ describe("rapid follow toggles", () => {
     expect(gh.following.has("antfu")).toBe(true);
   });
 
-  it("replaces the outdated outbox entry even when the newer write is refused for good", async () => {
+  it("discards the outdated outbox entry even when the newer write is refused for good", async () => {
     const { sync, gh, queue } = followSetup();
     gh.answer = () => response(503);
     await sync.request("antfu", "follow");
     gh.answer = () => response(403);
     await sync.request("antfu", "unfollow");
-    expect(queue.items()).toEqual(["unfollow_user antfu"]);
+    expect(queue.items()).toEqual([]);
+    expect(gh.writes()).toEqual(["PUT antfu", "DELETE antfu"]);
   });
 
   it("does not report a success when nothing opposite was queued", async () => {
@@ -319,7 +326,7 @@ describe("rapid star toggles", () => {
     expect(gh.stars.size).toBe(0);
   });
 
-  it("replaces an offline keep once an undo finds the star absent", async () => {
+  it("cancels an offline keep when it is undone", async () => {
     const { sync, gh, queue } = starSetup();
     gh.answer = () => OFFLINE;
     await sync.keep("o/r");
@@ -655,7 +662,7 @@ function renderLists(config: Partial<AppConfig> = {}) {
       githubToken: "token",
       hasInjectedGithubAuth: false,
       llmClient: { enabled: false } as unknown as LlmClient,
-      captureListsWrite: () => ({ accountId: 1, token: "token", signal, isCurrent: () => true, http }),
+      captureListsWrite: () => ({ accountId: 1, token: "token", signal, grant: "test", session: "test", isCurrent: () => true, http }),
       onListsSyncDeferred: onTransientFailure,
     });
     return { state, setState, manager };

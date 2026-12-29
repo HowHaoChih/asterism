@@ -461,12 +461,15 @@ describe("undoing an import", () => {
     await pass(60_000);
     expect(app.pendingSyncCount.pending).toBe(1);
     const { starSyncStatus: _beforeReceipt, ...before } = app.state as AsterismState & { starSyncStatus?: unknown };
-    await importOther({ decisions: { ...before.decisions,
-      "acme/now": { ...before.decisions["acme/now"], note: "imported" },
-    } });
+    await importOther();
+    expect(app.state.decisions["acme/star"]).toBeUndefined();
     answer = () => undefined;
+    requests = [];
+    await act(async () => { await app.drainSyncQueueNow(); });
+    expect(outside()).not.toContain(`PUT ${API}/user/starred/acme/star`);
     undo();
     expect(app.state).toEqual(before);
+    expect(app.state.decisions["acme/star"]?.decision).toBe("keep");
     expect(app.pendingSyncCount.pending).toBe(1);
     requests = [];
     await provoke();

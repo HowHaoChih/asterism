@@ -71,12 +71,20 @@ interface AccountJournal {
   /** A mutation was handed to the transport. It is never retried automatically after a reload. */
   submitted: string[];
   intents: Record<string, string>;
+  context: Record<string, JobContext>;
   collections: StarCollection[] | undefined;
+}
+
+interface JobContext {
+  basis?: string;
+  fault?: string;
+  grant?: string;
+  session?: string;
 }
 
 function read(id: number): AccountJournal {
   const raw = localStorage.getItem(STORAGE_PREFIX + id);
-  if (raw === null) return { jobs: [], submitted: [], intents: {}, collections: undefined };
+  if (raw === null) return { jobs: [], submitted: [], intents: {}, context: {}, collections: undefined };
   const value = JSON.parse(raw);
   if (!value || !Array.isArray(value.jobs)) throw new Error("GitHub write journal unavailable");
   const jobs = repairOutboxState({ items: value.jobs }).items.filter(isWriteJob);
@@ -86,6 +94,15 @@ function read(id: number): AccountJournal {
     submitted: jobs.map((job) => job.id).filter((key) => submitted.has(key)),
     intents: Object.fromEntries(jobs.flatMap(({ id }) =>
       typeof value.intents?.[id] === "string" ? [[id, value.intents[id]]] : [])),
+    context: Object.fromEntries(jobs.flatMap(({ id }) => {
+      const entry = value.context?.[id];
+      if (!entry || typeof entry !== "object") return [];
+      const context: JobContext = {};
+      for (const key of ["basis", "fault", "grant", "session"] as const) {
+        if (typeof entry[key] === "string") context[key] = entry[key];
+      }
+      return [[id, context]];
+    })),
     collections: normalizeStarCollections(value.collections),
   };
 }
@@ -156,6 +173,7 @@ export function linkWriteSignal(signal: AbortSignal, other?: AbortSignal) {
 }
 
 type WriteRefusal = "unauthorized" | "missing_scope";
+type WriteStorageIssue = "storage" | "locks";
 
 function refusal(response: HttpResponse): WriteRefusal | undefined {
   if (response.status === 401) return "unauthorized";
@@ -171,13 +189,16 @@ function refusal(response: HttpResponse): WriteRefusal | undefined {
 }
 
 export interface GithubWriteHttp extends HttpPort {
-  request(req: HttpRequest, stillWanted?: () => boolean): Promise<HttpResponse>;
+  notifiesDispatch?: true;
+  request(req: HttpRequest, stillWanted?: () => boolean, dispatched?: () => void): Promise<HttpResponse>;
 }
 
 export interface GithubWriteLease {
   accountId: number;
   signal: AbortSignal;
   token: string;
+  grant: string;
+  session: string;
   isCurrent: () => boolean;
   http: GithubWriteHttp;
 }
@@ -187,7 +208,7 @@ export function createGithubWriteAuthorization(
   http: HttpPort,
   isLive: () => boolean,
   changed: () => void,
-  reportStorageFault: (blocked: boolean) => void,
+  reportStorageFault: (issue: WriteStorageIssue | null) => void,
   reportRefusal: (kind: GithubWriteKind, reason: WriteRefusal, url: string) => void,
 ) {
   let token = "";
@@ -197,7 +218,8 @@ export function createGithubWriteAuthorization(
   let verification: Promise<void> | undefined;
   let blocked: Permissions = { ...off };
   let revokedToken = false;
-  let storageFault = false;
+  let storageFault: WriteStorageIssue | null = null;
+  let intentWrites = 0;
   const pendingEdits = new Map<number, Promise<unknown>>();
   let credentialRevision = readCredentialRevision();
   const ownsCredentialSession = () => credentialRevision !== undefined &&
@@ -207,20 +229,21 @@ export function createGithubWriteAuthorization(
     access.abort();
     access = new AbortController();
   };
-  function failStorage(fence = true) {
+  function failStorage(fence = true, issue: WriteStorageIssue = "storage") {
     if (storageFault) return;
-    storageFault = true;
+    storageFault = issue;
     invalidate();
-    if (fence && ownsCredentialSession()) {
+    const shared = fence ? readCredentialRevision() : undefined;
+    if (shared !== undefined && !shared.startsWith("storage:")) {
       try {
-        localStorage.setItem(CREDENTIAL_REVISION, `storage:${credentialRevision}`);
+        localStorage.setItem(CREDENTIAL_REVISION, `storage:${shared}`);
       } catch {
         // A full store may still allow deletion. Never delete the work itself on an I/O error.
         try { if (accountId) localStorage.removeItem(PERMISSIONS_PREFIX + accountId); } catch { /* Storage is blocked. */ }
       }
     }
     // A journal can be read from render. Publish the failure after that render.
-    queueMicrotask(() => { if (storageFault) { changed(); reportStorageFault(true); } });
+    queueMicrotask(() => { if (storageFault) { changed(); reportStorageFault(storageFault); } });
   }
 
   function readJournal(id: number): AccountJournal | undefined {
@@ -270,7 +293,9 @@ export function createGithubWriteAuthorization(
   };
 
   function finishInterruptedCredential(pending: string) {
-    if (readCredentialRevision() !== pending) return;
+    const current = readCredentialRevision();
+    if (current === undefined) throw new Error("GitHub credential revision unavailable");
+    if (current !== pending) return;
     localStorage.setItem(CREDENTIAL_REVISION, nextCredentialRevision(pending, true));
   }
 
@@ -280,7 +305,10 @@ export function createGithubWriteAuthorization(
     try {
       if (revision === undefined) throw new Error("GitHub credential revision unavailable");
       if (!revision.startsWith("pending:")) return await read();
-      if (!navigator.locks) throw new Error("GitHub credential recovery requires shared locks");
+      if (!navigator.locks) {
+        failStorage(false, "locks");
+        return { credential: null, revision: undefined };
+      }
       return await navigator.locks.request(CREDENTIAL_REVISION, async () => {
         revision = readCredentialRevision();
         if (revision === undefined) throw new Error("GitHub credential revision unavailable");
@@ -314,8 +342,8 @@ export function createGithubWriteAuthorization(
     const revision = pending.slice("pending:".length);
     if (readCredentialRevision() !== pending) throw new Error("GitHub credential changed");
     try { localStorage.setItem(CREDENTIAL_REVISION, revision); } catch (error) { failStorage(false); throw error; }
-    storageFault = false;
-    reportStorageFault(false);
+    storageFault = null;
+    reportStorageFault(null);
     replace(credential, verifiedId, revision);
   };
 
@@ -358,6 +386,7 @@ export function createGithubWriteAuthorization(
     const edited = switches.filter((kind) => before[kind] !== after[kind]);
     if (!edited.length) return true;
     if (storageFault || !accountId || !ownsCredentialSession()) return false;
+    if (!navigator.locks) { failStorage(false, "locks"); return false; }
     invalidate();
     const settings = readPermissions(accountId);
     const { recovery } = revisionContext(credentialRevision ?? "");
@@ -380,7 +409,7 @@ export function createGithubWriteAuthorization(
     const signal = access.signal;
     if (storageFault || !id || !ownsCredentialSession() || !isLive()) return;
     if (!navigator.locks) {
-      failStorage(false);
+      failStorage(false, "locks");
       return;
     }
     const settings = readPermissions(id);
@@ -392,8 +421,10 @@ export function createGithubWriteAuthorization(
     };
     return {
       accountId: id, signal, token: credential, isCurrent,
+      grant: settings.stamp ?? String(settings.revision), session: credentialRevision ?? "",
       http: {
-        async request(req, stillWanted) {
+        notifiesDispatch: true,
+        async request(req, stillWanted, dispatched) {
           let edit = pendingEdits.get(id);
           while (edit) {
             await edit;
@@ -410,6 +441,7 @@ export function createGithubWriteAuthorization(
           let response;
           try {
             linked.signal.throwIfAborted();
+            dispatched?.();
             response = await http.request({
               ...req,
               headers: { ...headers, Authorization: `Bearer ${credential}` },
@@ -447,14 +479,85 @@ export function createGithubWriteAuthorization(
     `${INTENT_PREFIX}${githubWriteKind(kind)}:${target.trim().toLowerCase()}`;
   const readIntent = (kind: GithubWriteOp, target: string) => localStorage.getItem(intentKey(kind, target)) ?? "";
 
-  function recordIntent(kind: "star_repo" | "unstar_repo" | "follow_user" | "unfollow_user", target: string) {
+  interface IntentDetails {
+    stamp?: string;
+    basis?: string;
+    suspended?: string;
+    resumed?: string;
+  }
+
+  function details(raw: string): IntentDetails {
+    const body = raw.slice(raw.indexOf(":") + 1);
+    if (!body.startsWith("{")) return { stamp: body };
+    const value = JSON.parse(body) as IntentDetails;
+    if (typeof value?.stamp !== "string") throw new Error("GitHub write intent unavailable");
+    return value;
+  }
+
+  function pruneUnusedIntents(keep: string) {
+    if (++intentWrites % 64 !== 0) return;
+    try {
+      const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index) ?? "");
+      const expires = Date.now() - 30 * 24 * 60 * 60 * 1000;
+      const candidates = new Map<string, string>();
+      for (const key of keys) {
+        if (!key.startsWith(INTENT_PREFIX) || key === keep || key === intentKey("sync_lists", "global")) continue;
+        const raw = localStorage.getItem(key) ?? "";
+        const { stamp } = details(raw);
+        const time = Number(stamp?.split("-")[0]);
+        if (time > 0 && time < expires) candidates.set(key, raw);
+        if (candidates.size === 16) break;
+      }
+      if (!candidates.size) return;
+      for (const key of keys) {
+        if (!key.startsWith(STORAGE_PREFIX)) continue;
+        const id = githubAccountId(Number(key.slice(STORAGE_PREFIX.length)));
+        if (id) for (const job of read(id).jobs) candidates.delete(intentKey(job.kind, job.target));
+      }
+      for (const [key, raw] of candidates) if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
+    } catch {
+      // Optional maintenance must not remove records when a journal cannot be verified.
+    }
+  }
+
+  function recordIntent(kind: GithubWriteOp, target: string, basis?: string, transition?: "suspend" | "resume") {
     if (!isValidOutboxTarget(kind, target)) return;
     try {
       const key = intentKey(kind, target);
-      if (localStorage.getItem(key)?.startsWith(kind + ":")) return;
-      localStorage.setItem(key, `${kind}:${Date.now()}-${Math.random().toString(36).slice(2)}`);
+      const prior = localStorage.getItem(key) ?? "";
+      const previous = details(prior);
+      if (prior.startsWith(kind + ":") && previous.basis === basis && !previous.suspended) return;
+      const next: IntentDetails = { stamp: newStamp(), basis };
+      if (transition === "suspend" && prior.startsWith("star_repo:") && previous.basis) {
+        next.suspended = previous.resumed ?? previous.stamp;
+        next.basis = previous.basis;
+      } else if (transition === "resume" && kind === "star_repo" && basis && previous.suspended && previous.basis === basis) {
+        next.resumed = previous.suspended;
+      }
+      localStorage.setItem(key, `${kind}:${JSON.stringify(next)}`);
+      pruneUnusedIntents(key);
     } catch {
       failStorage();
+    }
+  }
+
+  function reconcileRestoredKeep(target: string, basis: string) {
+    try {
+      const current = readIntent("star_repo", target);
+      if (current && details(current).basis !== basis) recordIntent("star_repo", target, basis);
+    } catch { failStorage(); }
+  }
+
+  function listsPlanGuard(plan: string) {
+    try {
+      const raw = readIntent("sync_lists", "global");
+      if (raw && details(raw).basis !== plan) return () => false;
+      return () => {
+        try { return readIntent("sync_lists", "global") === raw; } catch { failStorage(); return false; }
+      };
+    } catch {
+      failStorage();
+      return () => false;
     }
   }
 
@@ -490,6 +593,8 @@ export function createGithubWriteAuthorization(
       journal.jobs = jobs;
       journal.intents = Object.fromEntries(jobs.flatMap(({ id }) =>
         journal.intents[id] ? [[id, journal.intents[id]]] : []));
+      journal.context = Object.fromEntries(jobs.flatMap(({ id }) =>
+        journal.context[id] ? [[id, journal.context[id]]] : []));
       journal.submitted = journal.submitted.filter((id) => jobs.some((job) => job.id === id));
       if (!jobs.some(({ kind }) => kind === "sync_lists")) journal.collections = undefined;
       write(id, journal);
@@ -508,6 +613,11 @@ export function createGithubWriteAuthorization(
       const intent = readIntent(kind, target);
       journal.intents = Object.fromEntries(journal.jobs.map(({ id }) =>
         [id, jobs.some((job) => job.id === id) ? journal.intents[id] ?? "" : intent]));
+      journal.context = Object.fromEntries(journal.jobs.map(({ id }) => [id, jobs.some((job) => job.id === id)
+        ? journal.context[id] ?? {} : {
+          basis: details(intent).basis, grant: lease.grant, session: lease.session,
+          fault: revisionContext(lease.session).fault,
+        }]));
       journal.submitted = journal.submitted.filter((id) => journal.jobs.some((job) => job.id === id));
       if (kind === "sync_lists") journal.collections = collections ?? [];
       write(lease.accountId, journal);
@@ -517,8 +627,20 @@ export function createGithubWriteAuthorization(
   const jobs = (): GithubWriteJob[] => {
     if (!accountId || !ownsCredentialSession()) return [];
     const journal = readJournal(accountId);
-    return journal?.jobs.map((job) => journal.submitted.includes(job.id)
-      ? { ...job, status: "dead_letter", lastError: "write_unconfirmed" } : job) ?? [];
+    return journal?.jobs.filter((job) => {
+      if (job.kind !== "star_repo") return true;
+      try {
+        const before = details(journal.intents[job.id] ?? "");
+        const latest = details(readIntent(job.kind, job.target));
+        return !latest.suspended || latest.suspended !== (before.resumed ?? before.stamp);
+      } catch { failStorage(); return false; }
+    }).map((job) => {
+      if (journal.submitted.includes(job.id)) return { ...job, status: "dead_letter", lastError: "write_unconfirmed" };
+      if ((journal.context[job.id]?.fault ?? "") !== revisionContext(credentialRevision ?? "").fault) {
+        return { ...job, status: "dead_letter" };
+      }
+      return job;
+    }) ?? [];
   };
 
   async function runJob<T>(lease: GithubWriteLease, selected: GithubWriteJob, retryFailed: boolean, run: (job: GithubWriteJob) => Promise<T>) {
@@ -535,7 +657,10 @@ export function createGithubWriteAuthorization(
     }
   }
 
-  function openJob(lease: GithubWriteLease, job: GithubWriteJob, getCollections: () => StarCollection[] | undefined, matchesLocal: () => boolean) {
+  function openJob(
+    lease: GithubWriteLease, job: GithubWriteJob, getCollections: () => StarCollection[] | undefined,
+    matchesLocal: (basis?: string) => boolean,
+  ) {
     const id = lease.accountId;
     let submitted = false;
     let settled = false;
@@ -547,19 +672,41 @@ export function createGithubWriteAuthorization(
       const current = listWritePlan(getCollections());
       return current === plan || (!!effectivePlan && current === listWritePlan(effectivePlan));
     };
-    const matchesIntent = (journal: AccountJournal) => {
+    const initialJournal = readJournal(id);
+    const basis = initialJournal?.context[job.id]?.basis;
+    const wasUnconfirmed = initialJournal?.submitted.includes(job.id) === true;
+    let startingIntent: string | undefined;
+    const intentStatus = (journal: AccountJournal): "current" | "withdrawn" | "unknown" => {
       try {
         const intent = readIntent(job.kind, job.target);
-        return (journal.intents[job.id] ?? "") === intent && (!intent || intent.startsWith(job.kind + ":"));
+        const context = journal.context[job.id];
+        const faultMatches = (context?.fault ?? "") === revisionContext(lease.session).fault;
+        const original = journal.intents[job.id] ?? "";
+        const latest = details(intent);
+        const source = details(original);
+        const stamp = source.resumed ?? source.stamp;
+        if (effectivePlan && latest.basis === listWritePlan(effectivePlan)) return faultMatches ? "current" : "unknown";
+        if (startingIntent !== undefined && intent !== startingIntent) {
+          return latest.suspended || latest.resumed === stamp ? "unknown" : "withdrawn";
+        }
+        if (original === intent && (!intent || intent.startsWith(job.kind + ":"))) return faultMatches ? "current" : "unknown";
+        if (!intent || latest.suspended === stamp) return "unknown";
+        if (job.kind === "star_repo" && latest.resumed === stamp) {
+          return faultMatches && context?.grant === lease.grant && context?.session === lease.session && !wasUnconfirmed ? "current" : "unknown";
+        }
+        return "withdrawn";
       } catch {
-        return false;
+        failStorage();
+        return "unknown";
       }
     };
     function isCurrent() {
-      if (!lease.isCurrent() || !samePlan() || !matchesLocal()) return false;
+      if (!lease.isCurrent() || !samePlan() || !matchesLocal(basis)) return false;
       if (settled) return true;
       const journal = readJournal(id);
-      return !!journal?.jobs.some((row) => row.id === job.id) && matchesIntent(journal);
+      if (!journal?.jobs.some((row) => row.id === job.id) || intentStatus(journal) !== "current") return false;
+      try { startingIntent ??= readIntent(job.kind, job.target); } catch { failStorage(); return false; }
+      return true;
     }
     return {
       collections,
@@ -591,16 +738,24 @@ export function createGithubWriteAuthorization(
       async settle(result: SyncQueueItem | undefined) {
         await editJournal(id, (journal) => {
           if (!journal.jobs.some((row) => row.id === job.id) || !lease.isCurrent()) return;
-          const current = samePlan() && matchesLocal() && matchesIntent(journal);
+          const intent = intentStatus(journal);
+          const current = samePlan() && matchesLocal(basis) && intent === "current";
+          if (!current && intent !== "withdrawn") return;
           settled = current;
           journal.jobs = capOutboxState({
             items: journal.jobs.flatMap((row) => row.id === job.id ? (result && current ? [result] : []) : [row]),
             updatedAt: "",
           }).items.filter(isWriteJob);
-          journal.submitted = journal.submitted.filter((key) => key !== job.id);
-          if (!journal.jobs.some((row) => row.id === job.id)) delete journal.intents[job.id];
+          if (!current || !result || !wasUnconfirmed) journal.submitted = journal.submitted.filter((key) => key !== job.id);
+          if (!journal.jobs.some((row) => row.id === job.id)) {
+            delete journal.intents[job.id];
+            delete journal.context[job.id];
+          }
           if (!journal.jobs.some(({ kind }) => kind === "sync_lists")) journal.collections = undefined;
-          else if (job.kind === "sync_lists" && current && result && effectivePlan) journal.collections = effectivePlan;
+          else if (job.kind === "sync_lists" && current && result && effectivePlan) {
+            journal.collections = effectivePlan;
+            journal.intents[job.id] = readIntent(job.kind, job.target);
+          }
           write(id, journal);
         });
       },
@@ -609,7 +764,7 @@ export function createGithubWriteAuthorization(
 
   return {
     replace, restoreCredential, loadCredential, withCredentialChange, commitCredential, verify, invalidate,
-    setPermissions, capture, recordIntent, intentGuard, discard, enqueue, jobs, runJob, openJob,
+    setPermissions, capture, recordIntent, reconcileRestoredKeep, intentGuard, listsPlanGuard, discard, enqueue, jobs, runJob, openJob,
     observeStorage(key: string | null) {
       const changedCredential = (key === CREDENTIAL_REVISION || key === null) && !ownsCredentialSession();
       const changedPermissions = accountId && key === PERMISSIONS_PREFIX + accountId;
@@ -624,7 +779,7 @@ export function createGithubWriteAuthorization(
       verification = undefined;
     },
     get signal() { return access.signal; },
-    get hasStorageFault() { return storageFault; },
+    get storageIssue() { return storageFault; },
     project(config: AppConfig): StarSyncConfig {
       const value = permissions();
       return {

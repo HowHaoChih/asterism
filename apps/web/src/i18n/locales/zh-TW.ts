@@ -1036,6 +1036,7 @@ export const MESSAGES_ZH_TW = {
   "settings.github.syncGroup.desc": "驗證 GitHub 帳號後，選擇要同步的變更。備份不會開啟寫入。",
   "settings.github.writeAuthorization": "請登入或儲存可驗證 GitHub 帳號的權杖，以開啟寫入。",
   "settings.github.writeStorage": "GitHub 寫入已暫停。請恢復網站儲存權限、重新載入並再次登入，再試一次。",
+  "settings.github.writeLocks": "目前的瀏覽器無法協調分頁間的 GitHub 寫入，已暫停寫入。請用支援 Web Locks 的瀏覽器開啟 Asterism。",
   "settings.github.writePermission": "請儲存具有所需 GitHub 權限的權杖，在設定中驗證後重新開啟此同步選項。",
   "settings.github.followSyncLabel": "追蹤人物自動雙向同步至 GitHub Following",
   "settings.github.followSyncDesc": "變更即時同步；失敗的會排入離線佇列稍後補送。",

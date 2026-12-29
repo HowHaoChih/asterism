@@ -96,7 +96,7 @@ function renderStore(config: Partial<AppConfig>) {
       githubToken: "token",
       hasInjectedGithubAuth: false,
       llmClient: { enabled: false } as unknown as LlmClient,
-      captureListsWrite: () => ({ accountId: 1, token: "token", signal, isCurrent: () => true, http: github.http }),
+      captureListsWrite: () => ({ accountId: 1, token: "token", signal, grant: "test", session: "test", isCurrent: () => true, http: github.http }),
       onListsSyncDeferred: onTransientFailure,
     });
     return { state, setState, manager };

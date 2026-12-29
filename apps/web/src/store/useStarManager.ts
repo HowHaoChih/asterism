@@ -249,11 +249,13 @@ export interface StarManagerDeps {
   captureListsWrite?: () => GithubWriteLease | undefined;
   onListsSyncStarted?: () => void;
   onListsSyncDeferred?: (lease: GithubWriteLease, collections: StarCollection[]) => void;
+  publishListsPlan?: (plan: string) => void;
+  captureListsPlan?: (plan: string) => () => boolean;
 }
 
 export function useStarManager(deps: StarManagerDeps) {
   const { http, storage, stateRef, setState, generationRef } = deps;
-  const { captureListsWrite, onListsSyncStarted, onListsSyncDeferred } = deps;
+  const { captureListsWrite, onListsSyncStarted, onListsSyncDeferred, publishListsPlan, captureListsPlan } = deps;
   const { githubToken, hasInjectedGithubAuth, llmClient } = deps;
   const hasGithubAuth = Boolean(githubToken.trim()) || hasInjectedGithubAuth;
   const { gistCredentialSignal, gistAllowsInjectedAuth = true } = deps;
@@ -664,16 +666,17 @@ export function useStarManager(deps: StarManagerDeps) {
       if (listsInFlightRef.current && !listsInFlightRef.current.aborted) {
         return refusedListsSync(stateRef.current, "Another Star Lists sync is still running.");
       }
+      const snapshot = opts.queued?.collections ?? stateRef.current.starCollections ?? [];
+      const plan = listWritePlan(snapshot);
+      const sharedPlanCurrent = lease ? captureListsPlan?.(plan) : undefined;
       const epoch = generationRef.current;
       const controller = new AbortController();
       const linked = linkWriteSignal(controller.signal, lease?.signal);
       const { signal } = linked;
       listsInFlightRef.current = signal;
       setSyncingStarLists(true);
-      const snapshot = opts.queued?.collections ?? stateRef.current.starCollections ?? [];
-      let plan: string | undefined;
       let staleMutation = false;
-      const stillPlanned = () => plan === listWritePlan(stateRef.current.starCollections);
+      const stillPlanned = () => plan === listWritePlan(stateRef.current.starCollections) && sharedPlanCurrent?.() !== false;
       const mayContinue = () => {
         const { config } = stateRef.current;
         return (
@@ -694,7 +697,7 @@ export function useStarManager(deps: StarManagerDeps) {
         },
       };
       try {
-        if (lease) plan = listWritePlan(snapshot);
+        if (lease && !stillPlanned()) return refusedListsSync(stateRef.current, "The Star Lists plan changed. Reload before syncing.");
         if (lease && !opts.queued) onListsSyncStarted?.();
         const token = lease?.token ?? githubToken.trim();
         const result = await syncStarListsBidirectional(
@@ -707,7 +710,9 @@ export function useStarManager(deps: StarManagerDeps) {
             authenticated: !lease && hasInjectedGithubAuth,
           },
         );
-        if (!mayContinue()) {
+        const planStillLocal = !lease || sharedPlanCurrent?.() !== false
+          || captureListsPlan?.(listWritePlan(stateRef.current.starCollections))?.() !== false;
+        if (!mayContinue() || !planStillLocal) {
           // Reset or replaced meanwhile: the result belongs to data that is gone.
           return {
             ...result,
@@ -720,7 +725,10 @@ export function useStarManager(deps: StarManagerDeps) {
         const merged = applyListsSync(stateRef.current, snapshot, result.mergedCollections).starCollections ?? [];
         const failure = result.error?.code;
         const deferred = lease && shouldRetry && (failure === "network_error" || failure === "rate_limit");
-        if (deferred) opts.queued?.setRetryPlan(merged);
+        if (deferred) {
+          opts.queued?.setRetryPlan(merged);
+          if (plan !== listWritePlan(merged)) publishListsPlan?.(listWritePlan(merged));
+        }
         setState((prev) => mayContinue() ? applyListsSync(prev, snapshot, result.mergedCollections) : prev);
         if (lease && deferred && !opts.queued) {
           onListsSyncDeferred?.(lease, merged);
@@ -735,7 +743,7 @@ export function useStarManager(deps: StarManagerDeps) {
       }
     },
     [captureListsWrite, generationRef, githubToken, hasInjectedGithubAuth, http,
-      onListsSyncDeferred, onListsSyncStarted, setState, stateRef],
+      captureListsPlan, onListsSyncDeferred, onListsSyncStarted, publishListsPlan, setState, stateRef],
   );
 
   // Private gist sync ------------------------------------------------------

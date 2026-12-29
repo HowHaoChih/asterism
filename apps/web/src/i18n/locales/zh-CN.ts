@@ -1027,6 +1027,7 @@ export const MESSAGES_ZH_CN: MessageDict = {
   "settings.github.syncGroup.desc": "验证 GitHub 账号后，选择要同步的变更。备份不会开启写入。",
   "settings.github.writeAuthorization": "请登录或保存可验证 GitHub 账号的令牌，以开启写入。",
   "settings.github.writeStorage": "GitHub 写入已暂停。请恢复网站存储权限、重新加载并重新登录，然后重试。",
+  "settings.github.writeLocks": "当前浏览器无法协调标签页间的 GitHub 写入，已暂停写入。请用支持 Web Locks 的浏览器打开 Asterism。",
   "settings.github.writePermission": "请保存具有所需 GitHub 权限的令牌，在设置中验证后重新开启此同步选项。",
   "settings.github.followSyncLabel": "追踪人物自动双向同步至 GitHub Following",
   "settings.github.followSyncDesc": "变更即时同步；失败的会排入离线队列稍后补送。",
