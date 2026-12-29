@@ -123,6 +123,7 @@ const LOCAL_CATEGORY: ReadonlyMap<string, FootprintCategoryId> = new Map([
   [SPACED_REVIEW_STORAGE_KEY, "queue"],
   ["asterism:reading-sessions", "queue"],
   ["asterism:github-write-account", "queue"],
+  ["asterism:github-write-intent", "queue"],
   [WEEKLY_REVIEW_STORAGE_KEY, "reviews"],
   [CONTRIBUTION_BLUEPRINT_STORAGE_KEY, "reviews"],
   ["asterism:daily-brief", "reviews"],

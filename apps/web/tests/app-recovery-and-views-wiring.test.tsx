@@ -113,6 +113,9 @@ describe("store actions reach the views through the real App", () => {
     store.state = {
       ...demo, demoSeed: false,
       config: { ...demo.config, mode: "live", me: "fixture" },
+      decisions: {
+        "acme/tool": { repo: "acme/tool", decision: "keep", decidedAt: "2026-12-01T00:00:00.000Z" },
+      },
     };
     localStorage.setItem("asterism:github-write-permissions:1", JSON.stringify({ star: true, revision: 1 }));
     localStorage.setItem("asterism:github-write-account:1", JSON.stringify({ jobs: [

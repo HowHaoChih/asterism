@@ -24,6 +24,7 @@ let failWrites: boolean;
 let failListQuery: boolean;
 let identityStatus: number;
 let sharedLogin: boolean;
+let bootstrapWait: Promise<void> | undefined;
 const starred = new Set<string>();
 const following = new Set<string>();
 let intercept: (record: RecordCall) => Promise<HttpResponse> | undefined;
@@ -100,10 +101,13 @@ vi.mock("../src/adapters", () => ({
       setCache: async () => undefined,
       readRecoveryBackup: async () => recovery,
     },
-    bootstrap: async () => ({
+    bootstrap: async () => {
+      await bootstrapWait;
+      return {
       checked: true, available: Boolean(injected), hasGithubToken: Boolean(injected),
       detectedEnvVars: [], ollamaModels: [], followConfig: null,
-    }),
+      };
+    },
   }),
 }));
 vi.mock("../src/lib/download", () => ({
@@ -169,6 +173,7 @@ beforeEach(() => {
   failListQuery = false;
   identityStatus = 200;
   sharedLogin = false;
+  bootstrapWait = undefined;
   starred.clear();
   following.clear();
   intercept = () => undefined;
@@ -191,6 +196,82 @@ function holdRequest(match: (call: RecordCall) => boolean) {
 }
 
 describe("GitHub write authorization", () => {
+  it.each(["offline restart", "account switch", "backup", "Following import"] as const)(
+    "keeps an earlier account's follow after a local reversal through %s", async (route) => {
+      disk.config.tastemakers = [{ login: LOGIN, weight: 1, note: "" }];
+      const path = `/user/following/${LOGIN}`;
+      following.add(`a:${path}`);
+      let app = await open();
+      await signIn(app, A);
+      enable(app);
+      const backup = JSON.stringify(app.result.current.state);
+      const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(route !== "offline restart");
+      failWrites = true;
+      await act(async () => { app.result.current.removeTastemaker(LOGIN); });
+      await waitFor(() => expect(pending(app)).toBe(1));
+      if (route === "offline restart") {
+        disk = structuredClone(app.result.current.state);
+        app.unmount();
+        app = await open();
+      }
+      if (route === "account switch") await signIn(app, B);
+      if (route === "backup") {
+        await act(async () => { expect((await app.result.current.importJsonConfig(backup)).ok).toBe(true); });
+      } else if (route === "Following import") {
+        const bridge = getColdStartBridge()!;
+        await bridge.previewFollowing("fixture-source");
+        await act(async () => { expect((await bridge.commitFollowing()).added).toBe(1); });
+      } else {
+        act(() => { expect(app.result.current.addTastemaker(LOGIN)).toBe(true); });
+      }
+      if (route === "account switch") await signIn(app, A2);
+      online.mockReturnValue(true);
+      calls.length = 0;
+      failWrites = false;
+      if (route === "offline restart") {
+        await act(async () => { window.dispatchEvent(new Event("online")); });
+        await act(async () => { await app.result.current.syncStars(); });
+      } else await drain(app);
+      expect(signature()).toEqual([]);
+      expect(following.has(`a:${path}`)).toBe(true);
+      expect(pending(app)).toBe(0);
+    },
+  );
+
+  it("cancels a queued Keep when undone during logout", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    failWrites = true;
+    act(() => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    await act(async () => { await app.result.current.githubDeviceLogin.disconnect(); });
+    act(() => { app.result.current.undoDecision(REPO); });
+    await signIn(app, A2);
+    calls.length = 0;
+    await drain(app);
+    expect(signature()).toEqual([]);
+    expect(pending(app)).toBe(0);
+  });
+
+  it("does not adopt an earlier credential when bootstrap finishes after another tab signed out", async () => {
+    const first = await open();
+    await signIn(first, A);
+    enable(first);
+    await queueFromNormalActions(first);
+    let release!: () => void;
+    bootstrapWait = new Promise<void>((resolve) => { release = resolve; });
+    const stale = renderHook(useAsterism);
+    await act(async () => {});
+    await act(async () => { await first.result.current.githubDeviceLogin.disconnect(); });
+    calls.length = 0;
+    await act(async () => { release(); });
+    await waitFor(() => expect(stale.result.current.hydrated).toBe(true));
+    await drain(stale);
+    expect(signature()).toEqual([]);
+    expect(stale.result.current.syncKeepToGithub).toBe(false);
+  });
+
   it.each(["device", "disconnect", "manual"] as const)(
     "keeps A's work for A across a %s replacement even when the login name is reused",
     async (route) => {
