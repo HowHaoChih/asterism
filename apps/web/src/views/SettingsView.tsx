@@ -264,8 +264,10 @@ export function SettingsView({
             <SettingsAnchor id="gist" hidden={phone ? pages.active !== "gist" : !hasGist}>
               {hasGist && appearance && onAppearanceChange && display ? (
                 <>
-                  <h2 className="settings-title">{tr("settings.nav.gist")}</h2>
+                  {/* On a phone the header already says it, so the group below takes its level. */}
+                  {!phone && <h2 className="settings-title">{tr("settings.nav.gist")}</h2>}
                   <GistStudioSection
+                    level={phone ? 2 : 3}
                     tr={tr}
                     state={state}
                     locale={locale}

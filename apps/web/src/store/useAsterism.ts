@@ -115,6 +115,7 @@ import {
   applyConfigUpdate,
   applyDecision,
   applyDecisionNote,
+  applyDecisionNoteEdit,
   applyFollowConfig,
   applyFollowingImportState,
   applyLegacyFollowImport,
@@ -143,6 +144,7 @@ import {
   takeUndoEntry,
   togglePreference,
   updateTastemakerWeightState,
+  type DecisionNoteEdit,
   type DecisionUndoEntry,
   type SyncDiffSummary,
 } from "./stateTransitions";
@@ -171,6 +173,7 @@ import { createGithubSearch, publishGithubSearch } from "./githubSearch";
 import { publishPublicStarsReader } from "./publicStars";
 import { createReleaseNotesReader, publishReleaseNotesReader } from "./githubReleaseNotesReader";
 import { publishStarListsReader } from "./githubStarListsReader";
+import { endNoteDraftSession } from "./noteDrafts";
 import { isBlankRepo } from "./quickCapture";
 import { reposToHydrate } from "./starManager";
 import { setSyncBudgetSource } from "./syncBudgetSource";
@@ -494,6 +497,10 @@ export function useAsterism() {
   const credentialAttemptRef = useRef(0);
   const liveGithubTokenRef = useRef("");
   const verifiedGithubLoginRef = useRef<string | undefined>(undefined);
+  /** The numeric id GitHub gave during a device sign-in, for that attempt only. */
+  const signInAccountRef = useRef<{ attempt: number; id: number } | null>(null);
+  /** The same id once its token is the current one. Every other change of the token clears it. */
+  const verifiedGithubIdRef = useRef<number | undefined>(undefined);
   const [gistCredential, setGistCredential] = useState(() => ({
     controller: new AbortController(),
     allowInjected: false,
@@ -536,6 +543,9 @@ export function useAsterism() {
     committedConfigRef.current = state.config;
     if (preImportSnapshotRef.current) noteWithdrawnGistPermission(preImportSnapshotRef.current, before, state.config);
   }, [state.config]);
+  // Unsaved notes end with the account or mode, at once and wherever the reader is.
+  const noteOwner = `${state.config.mode}\n${state.config.me.trim().toLowerCase()}`;
+  useLayoutEffect(() => endNoteDraftSession, [noteOwner]);
   const summarizeRunIdRef = useRef(0);
   const generationRef = useRef(0);
   const syncInFlightRef = useRef(false);
@@ -975,6 +985,15 @@ export function useAsterism() {
       // The editable profile name is not proof of the old token's identity.
       const unverifiedReplacement = changed && !previousVerified && Boolean(liveGithubTokenRef.current);
       const unlink = login ? !sameLogin || unverifiedReplacement : changed;
+      // Names prove nothing, they can change hands. Unsaved notes stay only when GitHub gave the
+      // same account id for the token before and for this one.
+      const signedIn = signInAccountRef.current;
+      signInAccountRef.current = null;
+      const confirmedId =
+        login && signedIn?.attempt === credentialAttemptRef.current ? signedIn.id : undefined;
+      const sameAccount = confirmedId !== undefined && confirmedId === verifiedGithubIdRef.current;
+      if ((changed || login) && !sameAccount) endNoteDraftSession();
+      verifiedGithubIdRef.current = confirmedId;
       verifiedGithubLoginRef.current = login;
       if (changed || login) {
         rememberUncertainGistCreate(stateRef.current);
@@ -1062,12 +1081,16 @@ export function useAsterism() {
     check();
     if (!token) throw new Error("GitHub account verification failed.");
     const client = new GitHubClient({ http, token });
-    const { data } = await client.getJson<{ login?: string }>("https://api.github.com/user", undefined, {
+    const { data } = await client.getJson<{ login?: string; id?: number }>("https://api.github.com/user", undefined, {
       signal,
       retryNetwork: false,
     });
     check();
     const login = data?.login;
+    // Without a valid id the sign-in goes on; it only cannot vouch for unsaved notes.
+    const id = data?.id;
+    signInAccountRef.current =
+      typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? { attempt, id } : null;
     if (typeof login !== "string" || !/^[a-z0-9-]{1,39}$/i.test(login)) {
       throw new Error("GitHub account verification failed.");
     }
@@ -1311,6 +1334,20 @@ export function useAsterism() {
   const updateDecisionNote = useCallback((repo: string, note: string, tags: string[]) => {
     setStateNow((prev) => applyDecisionNote(prev, repo, note, tags));
   }, []);
+
+  /** Saves the changed fields. False when one was changed elsewhere meanwhile: nothing is saved. */
+  const editDecisionNote = useCallback((repo: string, edit: DecisionNoteEdit): boolean => {
+    let saved = true;
+    // At once: only the state it is applied to can tell.
+    flushSync(() =>
+      setStateNow((prev) => {
+        const next = applyDecisionNoteEdit(prev, repo, edit);
+        saved = next !== null;
+        return next ?? prev;
+      }),
+    );
+    return saved;
+  }, [setStateNow]);
 
   /** Set by a successful star sync, consumed once its result has been rendered. */
 
@@ -2310,6 +2347,7 @@ export function useAsterism() {
         }));
         // Only now, so that what the import itself stops does not count as withdrawn by the reader.
         keepSnapshot();
+        endNoteDraftSession();
         showToast(t(lang, "toast.backupImported"));
         return { ok: true, kind: "backup" };
       }
@@ -2333,6 +2371,7 @@ export function useAsterism() {
     flushSync(() => setStateNow(restorePreImportSnapshotState(restored)));
     preImportSnapshotRef.current = null;
     setCanRestorePreImport(false);
+    endNoteDraftSession();
     showToast(formatPreImportRestored(lang));
     return true;
   }, [bumpGeneration, clearUndoStack, resetFollowSync, showToast]);
@@ -2589,11 +2628,13 @@ export function useAsterism() {
     preImportSnapshotRef.current = null;
     setCanRestorePreImport(false);
     const localizedDemo = applyUiLanguage(demo, curUiLang);
-    setStateNow(
+    // At once, so that nothing written for the old data comes after it.
+    flushSync(() => setStateNow(
       autoLlm
         ? { ...localizedDemo, config: { ...localizedDemo.config, llm: autoLlm } }
         : localizedDemo,
-    );
+    ));
+    endNoteDraftSession();
     showToast(t(curUiLang, "toast.demoReset"));
   }, [bumpGeneration, clearUndoStack, llmApiKey, localBridge, resetFollowSync, showErrorToast, showToast]);
 
@@ -2702,6 +2743,7 @@ export function useAsterism() {
     retryDeadLetterSyncOps,
     drainingSyncQueue,
     updateDecisionNote,
+    editDecisionNote,
     syncStars,
     cancelSync,
     refreshTrending,

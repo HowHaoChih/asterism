@@ -2,11 +2,13 @@ import {
   Component,
   Suspense,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -24,6 +26,7 @@ import {
   GithubLogo,
   ImageSquare,
   NotePencil,
+  Plus,
   Star,
   TrendUp,
   X,
@@ -465,6 +468,18 @@ function focusableListContainer(start: HTMLElement | null): HTMLElement | null {
 /** The note grows with its text up to here and scrolls from then on. */
 const NOTE_MAX_ROWS = 14;
 
+/** Why a typed tag was not added. It stays in the field. */
+const TAG_NOTICE: Record<SupportedLocale, { repeated: string; composing: string }> = {
+  "zh-TW": { repeated: "已經有這個標籤。", composing: "請確認文字，再按一次「新增標籤」。" },
+  "zh-CN": { repeated: "已经有这个标签。", composing: "请确认文字，再点一次“添加标签”。" },
+  en: { repeated: "This tag is already there.", composing: "Check the word, then tap Add tag again." },
+  ja: { repeated: "このタグはすでにあります。", composing: "入力を確認して、もう一度「タグを追加」を押してください。" },
+  ko: { repeated: "이미 있는 태그입니다.", composing: "입력한 내용을 확인하고 ‘태그 추가’를 다시 누르세요." },
+};
+
+/** Two taps closer than this are one action. */
+const DOUBLE_TAP_MS = 500;
+
 /**
  * Note and tags of a decided repo. The note is saved on blur and on unmount
  * (J / K, Esc), so leaving the drawer never drops typed text.
@@ -484,6 +499,12 @@ function NoteEditor({
 }) {
   const [note, setNote] = useState(decision.note ?? "");
   const [tagDraft, setTagDraft] = useState("");
+  const [tagNotice, setTagNotice] = useState<"repeated" | "composing" | null>(null);
+  const composingTag = useRef(false);
+  /** The press on the button began in the middle of a word. */
+  const pressCutWord = useRef(false);
+  const cutWordAt = useRef(-Infinity);
+  const tagNoticeId = useId();
   const tags = decision.tags ?? [];
   /** Where to continue typing once a template is in the field. */
   const [caret, setCaret] = useState<number | null>(null);
@@ -509,8 +530,28 @@ function NoteEditor({
   const addTag = () => {
     const tag = tagDraft.trim();
     if (!tag) return;
+    if (tags.includes(tag)) return setTagNotice("repeated");
     setTagDraft("");
-    if (!tags.includes(tag)) onSave(decision.repo, note, [...tags, tag]);
+    setTagNotice(null);
+    onSave(decision.repo, note, [...tags, tag]);
+  };
+
+  /**
+   * A press takes the focus, which ends the composition before the click: the field then holds
+   * text that nobody chose, such as bare phonetic signs. That tap only ends the word.
+   *
+   * A press may also end without a click. The next tap starts with a press of its own, but a key
+   * or an assistive tool does not (`detail` is 0): what an earlier press left is not about them.
+   */
+  const activateAddTag = (ev: ReactMouseEvent) => {
+    const now = performance.now();
+    const tapped = ev.detail > 0;
+    if (composingTag.current || (tapped && pressCutWord.current)) {
+      cutWordAt.current = now;
+      setTagNotice("composing");
+    } else if (!tapped || now - cutWordAt.current >= DOUBLE_TAP_MS) addTag();
+    pressCutWord.current = false;
+    tagRef.current?.focus();
   };
 
   return (
@@ -548,30 +589,71 @@ function NoteEditor({
                 )
               }
               aria-label={t(locale, "drawer.tags.remove", { tag })}
-              className="btn-secondary px-2 py-0.5 text-[11.5px]"
+              className="btn-secondary max-w-full px-2 py-0.5 text-[11.5px]"
             >
-              #{tag}
-              <X size={10} />
+              {/* A long tag wraps. The margin keeps the height of a single line as it was. */}
+              <span className="-my-[0.15em] min-w-0 whitespace-normal text-left leading-[1.3] [overflow-wrap:anywhere]">
+                #{tag}
+              </span>
+              <X size={10} className="shrink-0" />
             </button>
           ))}
         </div>
       )}
-      <input
-        ref={tagRef}
-        value={tagDraft}
-        onChange={(ev) => setTagDraft(ev.target.value)}
-        onKeyDown={(ev) => {
-          // Enter that only confirms an IME candidate must not add a tag.
-          if (ev.key !== "Enter" || ev.nativeEvent.isComposing) return;
-          ev.preventDefault();
-          addTag();
-        }}
-        aria-label={t(locale, "drawer.tags.aria")}
-        aria-keyshortcuts="T"
-        placeholder={t(locale, "drawer.tags.placeholder")}
-        enterKeyHint="done"
-        className="field-input block text-[13px]"
-      />
+      <div className="flex items-center gap-2">
+        <input
+          ref={tagRef}
+          value={tagDraft}
+          onChange={(ev) => {
+            setTagDraft(ev.target.value);
+            setTagNotice(null);
+            cutWordAt.current = -Infinity;
+          }}
+          onCompositionStart={() => {
+            composingTag.current = true;
+          }}
+          onCompositionEnd={() => {
+            composingTag.current = false;
+          }}
+          onKeyDown={(ev) => {
+            // Enter that only confirms an IME candidate must not add a tag. Safari ends the
+            // composition before that key, which then only has the key code of an input method.
+            if (ev.key !== "Enter" || ev.nativeEvent.isComposing || ev.keyCode === 229) return;
+            ev.preventDefault();
+            addTag();
+          }}
+          aria-label={t(locale, "drawer.tags.aria")}
+          aria-keyshortcuts="T"
+          aria-invalid={tagNotice === "repeated" ? true : undefined}
+          aria-describedby={tagNotice ? tagNoticeId : undefined}
+          placeholder={t(locale, "drawer.tags.placeholder")}
+          enterKeyHint="done"
+          className="field-input block min-w-0 flex-1 text-[13px]"
+        />
+        <button
+          type="button"
+          onPointerDown={() => {
+            pressCutWord.current = composingTag.current;
+          }}
+          onPointerCancel={() => {
+            pressCutWord.current = false;
+          }}
+          onClick={activateAddTag}
+          className="btn-secondary touch-only shrink-0"
+        >
+          <Plus size={14} aria-hidden="true" />
+          {t(locale, "drawer.tags.aria")}
+        </button>
+      </div>
+      <p
+        id={tagNoticeId}
+        role="status"
+        className={`m-0 text-[12px] empty:hidden ${
+          tagNotice === "repeated" ? "text-[var(--status-danger)]" : "text-[var(--ink-muted)]"
+        }`}
+      >
+        {tagNotice && TAG_NOTICE[locale][tagNotice]}
+      </p>
     </div>
   );
 }
