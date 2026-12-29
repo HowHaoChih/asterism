@@ -644,6 +644,7 @@ export function createGithubWriteAuthorization(
     resumed?: string;
     retained?: string;
     restoredKeep?: boolean;
+    undo?: boolean;
   }
 
   function details(raw: string): IntentDetails {
@@ -702,8 +703,9 @@ export function createGithubWriteAuthorization(
     if ((transition === "suspend" || transition === "skip") && prior.startsWith("star_repo:") && previous.basis) {
       next.suspended = previous.resumed ?? previous.stamp;
       next.basis = previous.basis;
-    } else if (transition === "resume" && kind === "star_repo" && basis && previous.suspended && previous.basis === basis) {
-      next.resumed = previous.suspended;
+    } else if (transition === "resume" && kind === "star_repo" && basis) {
+      next.undo = true;
+      if (previous.suspended && previous.basis === basis) next.resumed = previous.suspended;
     }
     return `${kind}:${JSON.stringify(next)}`;
   }
@@ -769,6 +771,13 @@ export function createGithubWriteAuthorization(
   function jobStamp(journal: AccountJournal, job: GithubWriteJob) {
     const source = details(journal.intents[job.id] ?? "");
     return source.resumed ?? source.stamp;
+  }
+
+  function keepContinuation(journal: AccountJournal, job: GithubWriteJob, intent: IntentDetails) {
+    if (job.kind !== "star_repo") return;
+    const stamp = jobStamp(journal, job);
+    if (stamp && intent.resumed === stamp) return "restored";
+    if (stamp && intent.retained === stamp) return "replacement";
   }
 
   function restorableKeep(journal: AccountJournal, lease: GithubWriteLease, target: string, intent: IntentDetails) {
@@ -1064,11 +1073,17 @@ export function createGithubWriteAuthorization(
       if (journal.submitted.includes(job.id)) return { ...job, status: "dead_letter", lastError: "write_unconfirmed" };
       if (job.kind === "star_repo") {
         try {
-          const intent = details(readIntent(job.kind, job.target));
-          if (intent.resumed && intent.resumed === jobStamp(journal, job)) {
+          const raw = readIntent(job.kind, job.target);
+          const intent = details(raw);
+          const continuation = keepContinuation(journal, job, intent);
+          if (continuation || ((intent.undo || intent.retained) && raw === journal.intents[job.id])) {
             if (journal.restAttempts[restKey("star", job.target)]) return { ...job, status: "dead_letter", lastError: "write_unconfirmed" };
-            const lease = intent.restoredKeep ? capture("star") : undefined;
-            if (intent.restoredKeep && (!lease || !sameGrant(journal.context[job.id], lease))) return { ...job, status: "dead_letter" };
+            if (intent.restoredKeep || continuation === "replacement") {
+              const lease = capture("star");
+              if (!lease || !sameGrant(journal.context[job.id], lease)) {
+                return { ...job, status: "dead_letter", ...(!lease ? { lastError: "missing_scope" } : {}) };
+              }
+            }
           }
         } catch { failStorage(); }
       }
@@ -1244,13 +1259,18 @@ export function createGithubWriteAuthorization(
     const wasUnconfirmed = initialJournal?.submitted.includes(job.id) === true;
     const unresolvedStar = job.kind === "star_repo" && !!initialJournal?.restAttempts[restKey("star", job.target)];
     let reviewKeep = false;
-    if (job.kind === "star_repo" && !wasUnconfirmed) {
+    if (job.kind === "star_repo") {
       try {
-        const original = details(initialJournal?.intents[job.id] ?? "");
-        const latest = details(readIntent(job.kind, job.target));
-        if (latest.resumed && latest.resumed === (original.resumed ?? original.stamp)) {
+        const raw = readIntent(job.kind, job.target);
+        const latest = details(raw);
+        // runJob holds the account/target transport lock before opening this
+        // job. Any replaced foreground send has finished or lost its page.
+        if (initialJournal && keepContinuation(initialJournal, job, latest)) {
           basis = latest.basis;
-          reviewKeep = unresolvedStar;
+          reviewKeep = wasUnconfirmed || unresolvedStar;
+        }
+        if ((latest.undo || latest.retained) && raw === initialJournal?.intents[job.id]) {
+          reviewKeep = wasUnconfirmed || unresolvedStar;
         }
       } catch { failStorage(); }
     }
@@ -1264,16 +1284,17 @@ export function createGithubWriteAuthorization(
         const latest = details(intent);
         const source = details(original);
         const stamp = source.resumed ?? source.stamp;
+        const continuation = keepContinuation(journal, job, latest);
         if (effectiveIntent && intent === effectiveIntent) return faultMatches ? "current" : "unknown";
         if (startingIntent !== undefined && intent !== startingIntent) {
-          return latest.suspended || latest.resumed === stamp || (stamp && latest.retained === stamp)
+          return !intent || latest.suspended || continuation
             ? "unknown" : "withdrawn";
         }
         if (original === intent && (!intent || intent.startsWith(job.kind + ":"))) return faultMatches ? "current" : "unknown";
-        if (!intent || latest.suspended === stamp || (stamp && latest.retained === stamp)) return "unknown";
-        if (job.kind === "star_repo" && latest.resumed === stamp) {
-          const renewed = reauthorizeKeep && latest.restoredKeep && faultMatches;
-          return (sameGrant(context, lease) || renewed) && !wasUnconfirmed ? "current" : "unknown";
+        if (!intent || latest.suspended === stamp) return "unknown";
+        if (continuation) {
+          const renewed = reauthorizeKeep && (latest.restoredKeep || continuation === "replacement") && faultMatches;
+          return (sameGrant(context, lease) || renewed) && (!wasUnconfirmed || reviewKeep) ? "current" : "unknown";
         }
         return "withdrawn";
       } catch {

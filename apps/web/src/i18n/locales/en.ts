@@ -1046,6 +1046,7 @@ export const MESSAGES_EN: MessageDict = {
   "settings.github.listsSyncMissingScope": "The token lacks the user scope, so Star Lists cannot be read or written.",
   "settings.github.queuePending": "Pending sync queue ({pending} to retry / {failed} failed)",
   "settings.github.queueRetry": "Retry now",
+  "settings.github.starReview": "The star is awaiting confirmation. Retry failed items to check its current state on GitHub.",
   "settings.gist.autoSyncLabel": "Auto-sync",
   "settings.gist.autoSyncDesc": "Off by default. Checks the private Gist when you open or return to the app and syncs your edits in the background.",
   "settings.gist.autoSyncNeedsGist": "Link a private Gist first.",

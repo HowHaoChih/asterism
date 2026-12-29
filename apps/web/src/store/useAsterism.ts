@@ -2040,7 +2040,12 @@ export function useAsterism() {
         if (item.status === "dead_letter" && !retryFailed) continue;
         const readOnly = item.kind === "sync_lists" && item.lastError === "write_unconfirmed";
         const lease = ticket?.lease ?? githubWrites.capture(githubWriteKind(item.kind), readOnly);
-        if (!lease || lease.signal !== signal) continue;
+        if (!lease || lease.signal !== signal) {
+          if (!lease && retryFailed && item.kind === "star_repo" && item.lastError === "missing_scope") {
+            showErrorToast(t(normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW"), "settings.github.writePermission"));
+          }
+          continue;
+        }
         const outcome = await githubWrites.runJob(lease, item, retryFailed, async (job) => {
           const attempt = githubWrites.openJob(lease, job, () => stateRef.current.starCollections, (basis) => {
             const state = stateRef.current;
@@ -2071,8 +2076,15 @@ export function useAsterism() {
             };
           }
           if (attempt.reviewKeep) {
-            if (!retryFailed || !await attempt.verifyKeep()) return;
+            if (!retryFailed) return;
+            const locale = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
+            if (!await attempt.verifyKeep()) {
+              if (attempt.isCurrent()) showToast(t(locale, "settings.github.starReview"));
+              return;
+            }
             await attempt.settle(undefined);
+            if (!attempt.isCurrent()) return;
+            showToast(t(locale, "explore.starSync.synced"));
             setState((prev) => attempt.isCurrent() ? applyStarSyncStatus(prev, job.target, "synced") : prev);
             return { state: { items: [], updatedAt: "" }, succeeded: [job], deferred: [], deadLettered: [], stoppedByRateLimit: false };
           }

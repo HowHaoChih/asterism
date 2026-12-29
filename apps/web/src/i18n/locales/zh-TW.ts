@@ -1054,6 +1054,7 @@ export const MESSAGES_ZH_TW = {
   "settings.github.listsSyncMissingScope": "Token 缺少 user 權限，無法讀寫 Star Lists。",
   "settings.github.queuePending": "待補送同步佇列（{pending} 筆待重試 / {failed} 筆失敗）",
   "settings.github.queueRetry": "立即重試",
+  "settings.github.starReview": "這筆星標仍待確認。請重試失敗項目，查詢 GitHub 上的目前狀態。",
   "settings.gist.autoSyncLabel": "自動同步",
   "settings.gist.autoSyncDesc": "預設關閉。開啟或切回應用程式時檢查私有 Gist，並在背景同步編輯。",
   "settings.gist.autoSyncNeedsGist": "請先綁定私有 Gist。",

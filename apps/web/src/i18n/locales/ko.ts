@@ -1046,6 +1046,7 @@ export const MESSAGES_KO: MessageDict = {
   "settings.github.listsSyncMissingScope": "토큰에 user 권한이 없어 Star Lists를 읽거나 쓸 수 없습니다.",
   "settings.github.queuePending": "대기 중인 동기화 큐(재시도 {pending}건 / 실패 {failed}건)",
   "settings.github.queueRetry": "지금 재시도",
+  "settings.github.starReview": "별 표시를 아직 확인 중입니다. 실패한 항목을 다시 시도해 GitHub의 현재 상태를 확인하세요.",
   "settings.gist.autoSyncLabel": "자동 동기화",
   "settings.gist.autoSyncDesc": "기본값은 꺼짐입니다. 앱을 열거나 돌아오면 비공개 Gist를 확인하고 백그라운드에서 편집 내용을 동기화합니다.",
   "settings.gist.autoSyncNeedsGist": "먼저 비공개 Gist를 연결하세요.",

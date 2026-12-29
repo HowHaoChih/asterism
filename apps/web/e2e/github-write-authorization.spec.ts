@@ -303,3 +303,153 @@ for (const [scenario, title] of Object.entries(claimScenarios)) {
     }
   });
 }
+const focusRepo = "fixture-owner/fixture-repo";
+const focusStar = "/user/starred/" + focusRepo;
+const focusJournal = "asterism:github-write-account:41";
+
+for (const scenario of ["skip-undo", "keep-undo", "reload-get", "reload-put", "refused-put"] as const) {
+  test(`Focus triage preserves the current Keep across ${scenario}`, async ({ context, page, baseURL }) => {
+    await context.route("**/*", (route) => new URL(route.request().url()).origin === baseURL
+      ? route.continue() : route.abort());
+    const calls: string[] = [];
+    const undo = scenario === "skip-undo" || scenario === "keep-undo";
+    let phase = "original";
+    let starred = false;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const response = (status: number, text = "") => ({ status, headers: {}, text });
+    await context.exposeBinding("focusGithub", async (_source, req: {
+      url: string; method: string; headers?: Record<string, string>;
+    }) => {
+      const url = new URL(req.url);
+      expect(url.origin).toBe("https://api.github.com");
+      expect(req.headers?.Authorization).toBe("Bearer fixture-focus-token");
+      if (url.pathname === "/user") return response(200, '{"id":41,"login":"fixture-account"}');
+      if (url.pathname !== focusStar) {
+        expect(req.method).toBe("GET");
+        return response(200, "[]");
+      }
+      calls.push(phase + ":" + req.method);
+      if (undo && phase === "original" && req.method === "GET") await held;
+      if (!undo && phase === "original" && req.method === "PUT") return response(503);
+      if (phase === "replacement") {
+        if (scenario === "reload-get" && req.method === "GET") { await held; return response(404); }
+        if (scenario === "reload-put" && req.method === "PUT") { await held; return response(502); }
+        if (scenario === "refused-put" && req.method === "PUT") return response(404);
+      }
+      if (req.method === "PUT") starred = true;
+      return response(starred ? 204 : 404);
+    });
+    await context.addInitScript((target) => {
+      const storeKey = "test:focus-state";
+      if (!localStorage.getItem(storeKey)) {
+        const time = Date.now();
+        const now = new Date(time).toISOString();
+        const repos = [target, "fixture-owner/second", "fixture-owner/third"];
+        const people = ["fixture-one", "fixture-two", "fixture-three"];
+        localStorage.setItem("asterism:github-write-permissions:41", JSON.stringify({ revision: 1, star: true }));
+        localStorage.setItem(storeKey, JSON.stringify({
+          __asterismEnvelope: 1, revision: 1, savedAt: time,
+          state: {
+            version: 2, demoSeed: false,
+            config: {
+              mode: "live", me: "fixture-account", uiLanguage: "en",
+              tastemakers: people.map((login) => ({ login, note: "", weight: 1 })),
+            },
+            repos: Object.fromEntries(repos.map((fullName) => [fullName, {
+              fullName, description: "Synthetic Focus repo", language: "TypeScript", stars: 5,
+              topics: [], createdAt: now, pushedAt: now, htmlUrl: "https://github.com/" + fullName,
+            }])),
+            decisions: {},
+            events: repos.flatMap((repo, index) => people.map((login) => ({
+              login, repo, starredAt: new Date(time - index * 60_000).toISOString(), starsWhenSeen: 5,
+            }))),
+          },
+        }));
+      }
+      const bridge = window as unknown as { focusGithub: (request: unknown) => Promise<unknown> };
+      Object.assign(window, {
+        __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+        __TAURI_INTERNALS__: {
+          transformCallback: () => 0,
+          invoke: (cmd: string, args: Record<string, unknown> = {}) => {
+            if (cmd === "desktop_bootstrap") return { available: true, hasGithubToken: false };
+            if (cmd === "secret_get") return args.key === "github_token" ? "fixture-focus-token" : "";
+            if (cmd === "storage_load_state") return JSON.parse(localStorage.getItem(storeKey)!);
+            if (cmd === "storage_save_state") localStorage.setItem(storeKey, JSON.stringify(args.value));
+            if (cmd === "desktop_http_request") return bridge.focusGithub(args.req);
+            return null;
+          },
+        },
+      });
+    }, focusRepo);
+
+    const state = () => page.evaluate(({ target, journal }) => {
+      const data = JSON.parse(localStorage.getItem("test:focus-state")!);
+      const saved = JSON.parse(localStorage.getItem(journal) ?? "{}");
+      const decision = (data.state ?? data).decisions[target];
+      return {
+        decision: decision?.decision, actionId: decision?.actionId,
+        jobs: (saved.jobs ?? []).map((job: { id: string }) => job.id),
+        uncertain: !!saved.restAttempts?.["star:" + target],
+      };
+    }, { target: focusRepo, journal: focusJournal });
+    await page.goto("/");
+    const focus = page.getByRole("dialog", { name: "Focus triage" });
+    const originalCard = focus.locator(`[data-testid="zen-card"][data-repo="${focusRepo}"]`);
+    try {
+      await expect(page.getByRole("button", { name: `Save: ${focusRepo}` })).toBeVisible();
+      await page.keyboard.press("f");
+      await expect(originalCard).toBeVisible();
+      await page.keyboard.press("s");
+      await expect.poll(async () => (await state()).decision).toBe("keep");
+      const first = (await state()).actionId;
+      if (undo) {
+        await expect.poll(() => calls).toEqual(["original:GET"]);
+      } else {
+        await expect.poll(async () => (await state()).jobs.length).toBe(1);
+        phase = "replacement";
+      }
+      await page.keyboard.press("k");
+      await expect(originalCard).toBeVisible();
+      await page.keyboard.press(scenario === "skip-undo" ? "x" : "s");
+      await expect.poll(async () => (await state()).actionId).not.toBe(first);
+      expect((await state()).decision).toBe(scenario === "skip-undo" ? "skip" : "keep");
+      if (undo) {
+        await page.keyboard.press("z");
+        await expect.poll(async () => (await state()).actionId).toBe(first);
+        release();
+        await expect.poll(() => calls).toEqual(["original:GET", "original:PUT"]);
+      } else {
+        const replacement = scenario === "reload-get" ? ["replacement:GET"] : ["replacement:GET", "replacement:PUT"];
+        await expect.poll(() => calls).toEqual(["original:GET", "original:PUT", ...replacement]);
+        if (scenario === "refused-put") await expect.poll(async () => (await state()).uncertain).toBe(false);
+        const saved = await state();
+        expect(saved.jobs).toHaveLength(1);
+        if (scenario === "reload-put") expect(saved.uncertain).toBe(true);
+        phase = "retry";
+        await page.goto("/?restarted=1#settings-section-github");
+        release();
+        if (scenario === "reload-put") {
+          const retry = page.getByTestId("github-sync-queue-retry-failed");
+          await retry.click();
+          await expect.poll(() => calls).toEqual(["original:GET", "original:PUT", ...replacement, "retry:GET"]);
+          await expect(page.getByText("The star is awaiting confirmation.", { exact: false })).toBeVisible();
+          expect(starred).toBe(false);
+          expect(await state()).toMatchObject({ jobs: saved.jobs, actionId: saved.actionId, uncertain: true });
+          // Fake the delayed effect of the original request. Verification may settle it.
+          starred = true;
+          await retry.click();
+          await expect.poll(() => calls).toEqual(["original:GET", "original:PUT", ...replacement, "retry:GET", "retry:GET"]);
+        } else {
+          await page.getByTestId("github-sync-queue-retry").click();
+          await expect.poll(() => calls).toEqual(["original:GET", "original:PUT", ...replacement, "retry:GET", "retry:PUT"]);
+        }
+        expect((await state()).actionId).toBe(saved.actionId);
+      }
+      await expect.poll(async () => (await state()).jobs).toEqual([]);
+      expect(await state()).toMatchObject({ decision: "keep", uncertain: false });
+      expect(starred).toBe(true);
+    } finally { release(); }
+  });
+}

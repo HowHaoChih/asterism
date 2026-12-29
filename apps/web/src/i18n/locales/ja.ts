@@ -1046,6 +1046,7 @@ export const MESSAGES_JA: MessageDict = {
   "settings.github.listsSyncMissingScope": "トークンに user 権限がないため、Star Lists を読み書きできません。",
   "settings.github.queuePending": "未送信の同期キュー（再試行 {pending} 件 / 失敗 {failed} 件）",
   "settings.github.queueRetry": "今すぐ再試行",
+  "settings.github.starReview": "スターの反映を確認中です。失敗した項目を再試行して、GitHub での現在の状態を確認してください。",
   "settings.gist.autoSyncLabel": "自動同期",
   "settings.gist.autoSyncDesc": "初期設定ではオフです。アプリの起動時や復帰時に非公開 Gist を確認し、編集内容をバックグラウンドで同期します。",
   "settings.gist.autoSyncNeedsGist": "先に非公開 Gist をリンクしてください。",

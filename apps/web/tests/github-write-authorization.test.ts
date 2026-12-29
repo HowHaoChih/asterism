@@ -935,7 +935,9 @@ describe("GitHub write authorization", () => {
       const olderId = JSON.parse(localStorage.getItem(JOURNAL)!).jobs[0]?.id;
       await act(async () => { app.result.current.decide(REPO, "keep"); });
       await waitFor(() => expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs[0]?.id).not.toBe(olderId));
-      await waitFor(() => expect(pending(app)).toBe(1));
+      await waitFor(() => expect(app.result.current.pendingSyncCount).toMatchObject(
+        route === "uncertain" ? { pending: 0, deadLetter: 1 } : { pending: 1, deadLetter: 0 },
+      ));
       const currentId = JSON.parse(localStorage.getItem(JOURNAL)!).jobs[0].id;
       if (route === "new account") { await signIn(app, B); enable(app); }
       await act(async () => { expect(await app.result.current.undoLastDecision()).toBe(REPO); });
@@ -1028,6 +1030,51 @@ describe("GitHub write authorization", () => {
     expect(starred.has(`a:${STAR}`)).toBe(true);
   });
 
+  it.each([
+    ["GET", "skip", 404], ["GET", "keep", 404], ["PUT", "skip", 503],
+    ["PUT", "keep", 204], ["PUT", "keep", 502],
+  ] as const)("restores the first Keep while its %s is held across %s and undo (%s)", async (method, replacement, status) => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const finish = holdRequest((call) => call.path === STAR && call.method === method);
+    const methods = () => calls.filter(({ path }) => path === STAR).map(({ owner, method }) => [owner, method]);
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    const firstAction = app.result.current.state.decisions[REPO]!.actionId;
+    await waitFor(() => expect(methods()).toContainEqual(["a", method]));
+    try {
+      await act(async () => { app.result.current.decide(REPO, replacement); });
+      await act(async () => { expect(await app.result.current.undoLastDecision()).toBe(REPO); });
+      expect(app.result.current.state.decisions[REPO]?.actionId).toBe(firstAction);
+    } finally {
+      intercept = () => undefined;
+      if (status === 204) starred.add(`a:${STAR}`);
+      await act(async () => { finish(reply(status)); });
+    }
+    const firstRequests = [["a", "GET"], ["a", "PUT"]];
+    if (status === 503 || status === 502) {
+      expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toMatchObject([{ kind: "star_repo", target: REPO }]);
+      if (status === 502) {
+        await drain(app);
+        expect(methods()).toEqual(firstRequests);
+        await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+        expect(methods()).toEqual([...firstRequests, ["a", "GET"]]);
+        expect(starred.has(`a:${STAR}`)).toBe(false);
+        starred.add(`a:${STAR}`);
+        await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+        expect(methods()).toEqual([...firstRequests, ["a", "GET"], ["a", "GET"]]);
+      } else {
+        await drain(app);
+        expect(methods()).toEqual([...firstRequests, ["a", "GET"], ["a", "PUT"]]);
+      }
+    } else {
+      await waitFor(() => expect(app.result.current.starSyncStatus[REPO]).toBe("synced"));
+      expect(methods()).toEqual(firstRequests);
+    }
+    expect(starred.has(`a:${STAR}`)).toBe(true);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);
+  });
+
   it("keeps the original job when a replacement parks an in-flight queue probe", async () => {
     const app = await open();
     await signIn(app, A);
@@ -1065,6 +1112,116 @@ describe("GitHub write authorization", () => {
     expect(requests()).toEqual([["a", "GET"], ["a", "GET"], ["a", "GET"], ["a", "PUT"]]);
     expect(app.result.current.starSyncStatus[REPO]).toBe("synced");
     expect(starred.has(`a:${STAR}`)).toBe(true);
+  });
+
+  it("suspends a retained Keep after a 403 until the same account explicitly enables and retries it", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    failWrites = true;
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    const original = JSON.parse(localStorage.getItem(JOURNAL)!).jobs[0].id;
+    calls.length = 0;
+    intercept = ({ path, method }) => path === STAR && method === "PUT" ? Promise.resolve(reply(403)) : undefined;
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(app.result.current.starSyncStatus[REPO]).toBe("missing_scope"));
+    expect(app.result.current.toast?.text).toMatch(/重新開啟|turn this sync option on again/i);
+    expect(app.result.current.syncKeepToGithub).toBe(false);
+    expect(app.result.current.pendingSyncCount).toMatchObject({ pending: 0, deadLetter: 1 });
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!)).toMatchObject({
+      jobs: [{ id: original }], restAttempts: {},
+    });
+    const replacement = app.result.current.state.decisions[REPO]?.actionId;
+    const methods = () => calls.filter(({ path }) => path === STAR).map(({ owner, method }) => [owner, method]);
+    expect(methods()).toEqual([["a", "GET"], ["a", "PUT"]]);
+
+    intercept = () => undefined;
+    await drain(app);
+    await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+    await signIn(app, B);
+    enable(app);
+    await drain(app);
+    await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+    expect(methods()).toEqual([["a", "GET"], ["a", "PUT"]]);
+
+    await signIn(app, A2);
+    enable(app);
+    await drain(app);
+    expect(methods()).toEqual([["a", "GET"], ["a", "PUT"]]);
+    await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+    expect(methods()).toEqual([["a", "GET"], ["a", "PUT"], ["a", "GET"], ["a", "PUT"]]);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);
+    expect(app.result.current.state.decisions[REPO]?.actionId).toBe(replacement);
+    expect(app.result.current.starSyncStatus[REPO]).toBe("synced");
+    expect(starred.has(`a:${STAR}`)).toBe(true);
+  });
+
+  it.each([204, 503] as const)("waits for another page's replacement PUT and rechecks the job ID after %s", async (status) => {
+    const first = await open();
+    await signIn(first, A);
+    enable(first);
+    failWrites = true;
+    await act(async () => { first.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(pending(first)).toBe(1));
+    const original = JSON.parse(localStorage.getItem(JOURNAL)!).jobs[0].id;
+    const finish = holdRequest(({ path, method }) => path === STAR && method === "PUT");
+    const methods = () => calls.filter(({ path }) => path === STAR).map(({ owner, method }) => [owner, method]);
+    calls.length = 0;
+    await act(async () => { first.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(methods()).toEqual([["a", "GET"], ["a", "PUT"]]));
+    disk = structuredClone(first.result.current.state);
+    const other = await open();
+    let retry: ReturnType<App["result"]["current"]["retryDeadLetterSyncOps"]> | undefined;
+    try {
+      await act(async () => { retry = other.result.current.retryDeadLetterSyncOps(); });
+      expect(methods()).toEqual([["a", "GET"], ["a", "PUT"]]);
+      expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs[0].id).toBe(original);
+    } finally {
+      failWrites = false;
+      intercept = () => undefined;
+      if (status === 204) starred.add(`a:${STAR}`);
+      await act(async () => { finish(reply(status)); await retry; });
+    }
+    expect(methods()).toEqual([["a", "GET"], ["a", "PUT"]]);
+    if (status === 503) {
+      expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs[0].id).not.toBe(original);
+      await drain(other);
+      expect(methods()).toEqual([["a", "GET"], ["a", "PUT"], ["a", "GET"], ["a", "PUT"]]);
+    }
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);
+    expect(starred.has(`a:${STAR}`)).toBe(true);
+  });
+
+  it("keeps a failed replacement's uncertain delivery read-only even after it replaces the original job", async () => {
+    let app = await open();
+    await signIn(app, A);
+    enable(app);
+    failWrites = true;
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    const original = JSON.parse(localStorage.getItem(JOURNAL)!).jobs[0].id;
+    const methods = () => calls.filter(({ path }) => path === STAR).map(({ owner, method }) => [owner, method]);
+    calls.length = 0;
+    intercept = ({ path, method }) => path === STAR && method === "PUT" ? Promise.resolve(reply(502)) : undefined;
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(app.result.current.pendingSyncCount.deadLetter).toBe(1));
+    const replacement = JSON.parse(localStorage.getItem(JOURNAL)!).jobs[0].id;
+    expect(replacement).not.toBe(original);
+    expect(methods()).toEqual([["a", "GET"], ["a", "PUT"]]);
+    intercept = () => undefined;
+    app.unmount();
+    app = await open();
+    await drain(app);
+    expect(methods()).toEqual([["a", "GET"], ["a", "PUT"]]);
+    await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+    expect(methods()).toEqual([["a", "GET"], ["a", "PUT"], ["a", "GET"]]);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toMatchObject([{ id: replacement }]);
+    starred.add(`a:${STAR}`);
+    await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+    expect(methods()).toEqual([["a", "GET"], ["a", "PUT"], ["a", "GET"], ["a", "GET"]]);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);
+    expect(app.result.current.starSyncStatus[REPO]).toBe("synced");
   });
 
   it("does not reuse a Keep claim after observing its star gone and a failed re-Keep", async () => {

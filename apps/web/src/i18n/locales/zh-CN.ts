@@ -1045,6 +1045,7 @@ export const MESSAGES_ZH_CN: MessageDict = {
   "settings.github.listsSyncMissingScope": "Token 缺少 user 权限，无法读写 Star Lists。",
   "settings.github.queuePending": "待补送同步队列（{pending} 笔待重试 / {failed} 笔失败）",
   "settings.github.queueRetry": "立即重试",
+  "settings.github.starReview": "这笔星标仍待确认。请重试失败项目，查询 GitHub 上的当前状态。",
   "settings.gist.autoSyncLabel": "自动同步",
   "settings.gist.autoSyncDesc": "默认关闭。打开或切回应用时检查私有 Gist，并在后台同步编辑。",
   "settings.gist.autoSyncNeedsGist": "请先绑定私有 Gist。",
