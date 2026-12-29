@@ -112,23 +112,110 @@ describe("tags in the drawer", () => {
     Enter: (field: HTMLElement) => fireEvent.keyDown(field, { key: "Enter" }),
   };
 
-  it.each(["button", "Enter"] as const)("keeps a repeated or too long tag to correct (%s)", (way) => {
+  it.each(["button", "Enter"] as const)("keeps a repeated tag to correct (%s)", (way) => {
     const { notes, field, add } = openTags();
     const status = notes.getByRole("status");
-    const long = "x".repeat(49);
-    for (const draft of ["cli", long]) {
-      fireEvent.change(field, { target: { value: draft } });
-      expect(status.textContent).toBe("");
-      submits[way](field, add);
-      expect(field.value).toBe(draft);
-      expect(status.textContent).not.toBe("");
-      expect(field.getAttribute("aria-invalid")).toBe("true");
-    }
-    expect(onSave).not.toHaveBeenCalled();
-    fireEvent.change(field, { target: { value: long.slice(1) } });
-    expect(field.getAttribute("aria-invalid")).toBeNull();
+    fireEvent.change(field, { target: { value: " cli " } });
+    expect(status.textContent).toBe("");
     submits[way](field, add);
-    expect(onSave).toHaveBeenCalledExactlyOnceWith("a/one", "", ["cli", long.slice(1)]);
+    expect(field.value).toBe(" cli ");
+    expect(status.textContent).toBe("This tag is already there.");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: "cli2" } });
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    expect(status.textContent).toBe("");
+    submits[way](field, add);
+    submits[way](field, add);
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("a/one", "", ["cli", "cli2"]);
+  });
+
+  it.each(["button", "Enter"] as const)("takes a tag of any length, like the Library (%s)", (way) => {
+    const { field, add } = openTags();
+    const long = ["x".repeat(49), "😀".repeat(25), "工具".repeat(30)];
+    for (const draft of long) {
+      fireEvent.change(field, { target: { value: draft } });
+      submits[way](field, add);
+      expect(field.value).toBe("");
+    }
+    expect(onSave).toHaveBeenLastCalledWith("a/one", "", ["cli", ...long]);
+    // A repeated one is still refused.
+    fireEvent.change(field, { target: { value: long[1] } });
+    submits[way](field, add);
+    expect(field.value).toBe(long[1]);
+    expect(onSave).toHaveBeenCalledTimes(3);
+  });
+
+  /** A finger on the button: the browser ends the composition between the press and the click. */
+  function press(field: HTMLElement, add: HTMLElement) {
+    fireEvent.pointerDown(add);
+    fireEvent.compositionEnd(field);
+    fireEvent.pointerUp(add);
+    fireEvent.click(add);
+  }
+
+  it.each(LOCALES)("does not send what a press cut off, and says what to do (%s)", (locale) => {
+    const { notes, field, add } = openTags(locale);
+    fireEvent.compositionStart(field);
+    fireEvent.change(field, { target: { value: "ㄍㄨㄥ" } });
+    press(field, add);
+    // The second half of a double tap belongs to the same action.
+    fireEvent.pointerDown(add);
+    fireEvent.click(add);
+    expect(onSave).not.toHaveBeenCalled();
+    expect(field.value).toBe("ㄍㄨㄥ");
+    expect(document.activeElement).toBe(field);
+    expect(notes.getByRole("status").textContent).toContain(t(locale, "drawer.tags.aria"));
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+
+    fireEvent.compositionStart(field);
+    fireEvent.change(field, { target: { value: "工具" } });
+    fireEvent.compositionEnd(field);
+    fireEvent.pointerDown(add);
+    fireEvent.click(add);
+    fireEvent.click(add);
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("a/one", "", ["cli", "工具"]);
+  });
+
+  it("adds an unchanged word with a later tap", () => {
+    vi.useFakeTimers({ toFake: ["performance", "Date"] });
+    try {
+      const { field, add } = openTags();
+      fireEvent.compositionStart(field);
+      fireEvent.change(field, { target: { value: "hello" } });
+      press(field, add);
+      expect(onSave).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(600);
+      fireEvent.pointerDown(add);
+      fireEvent.click(add);
+      expect(onSave).toHaveBeenCalledExactlyOnceWith("a/one", "", ["cli", "hello"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("forgets a press that was cancelled", () => {
+    const { field, add } = openTags();
+    fireEvent.compositionStart(field);
+    fireEvent.change(field, { target: { value: "ㄍㄨㄥ" } });
+    fireEvent.pointerDown(add);
+    fireEvent.pointerCancel(add);
+    fireEvent.change(field, { target: { value: "工具" } });
+    fireEvent.compositionEnd(field);
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.click(add);
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("a/one", "", ["cli", "工具"]);
+  });
+
+  it("leaves an Enter of the input method alone, also when only its key code tells", () => {
+    const { field } = openTags();
+    fireEvent.change(field, { target: { value: "工具" } });
+    fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+    expect(onSave).not.toHaveBeenCalled();
+    expect(field.value).toBe("工具");
+    fireEvent.keyDown(field, { key: "Enter", keyCode: 13 });
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("a/one", "", ["cli", "工具"]);
   });
 
   it("does not send a word that is still being composed", () => {

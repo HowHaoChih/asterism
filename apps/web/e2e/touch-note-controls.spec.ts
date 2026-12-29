@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type CDPSession, type Locator, type Page } from "@playwright/test";
 import { settle } from "./support/settle";
 
 // Route-based network controls must see requests before an offline cache can serve them.
@@ -13,6 +13,16 @@ const WORDS = {
   ko: { add: "태그 추가", fold: "접기", page: "기기 간 동기화", gist: "Gist 동기화" },
 } as const;
 const NOTE = "Folded by touch";
+/** Longer than the limits that quick capture and the imports have for themselves. */
+const LONG_TAGS = ["x".repeat(49), "😀".repeat(25), "工具".repeat(30)];
+
+/** Text that an input method shows but has not committed. */
+const compose = (session: CDPSession, text: string) =>
+  session.send("Input.imeSetComposition", {
+    text,
+    selectionStart: text.length,
+    selectionEnd: text.length,
+  });
 
 async function openApp(page: Page, locale: string) {
   await page.route("**/*", (route) => {
@@ -109,14 +119,19 @@ for (const width of [390, 412]) {
         await expect(tag).toHaveCount(1);
         await expect(field).toHaveValue("");
         await expect(field).toBeFocused();
-        for (const refused of ["by-touch", "x".repeat(49)]) {
-          await field.fill(refused);
-          await add.tap();
-          await expect(notes.getByRole("status")).toBeVisible();
-          await expect(field).toHaveValue(refused);
-          await expectTarget(page, add);
-        }
+        await field.fill("by-touch");
+        await add.tap();
+        await expect(notes.getByRole("status")).toBeVisible();
+        await expect(field).toHaveValue("by-touch");
+        await expectTarget(page, add);
         await expect(tag).toHaveCount(1);
+        for (const long of LONG_TAGS) {
+          await field.fill(long);
+          await add.tap();
+          await expect(notes.getByRole("button", { name: long })).toHaveCount(1);
+          await expect(field).toHaveValue("");
+        }
+        await expectTarget(page, add);
 
         await page.goto("/");
         await page.getByTestId("nav-settings-mobile").tap();
@@ -144,15 +159,9 @@ test.describe("an input method", () => {
     const tags = notes.getByRole("button", { name: /^移除標籤/ });
     const before = await tags.count();
     const session = await context.newCDPSession(page);
-    const compose = (text: string) =>
-      session.send("Input.imeSetComposition", {
-        text,
-        selectionStart: text.length,
-        selectionEnd: text.length,
-      });
 
     await field.tap();
-    await compose("ㄍㄨㄥ");
+    await compose(session, "ㄍㄨㄥ");
     // The Enter that takes a candidate.
     await field.evaluate((el) =>
       el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true })),
@@ -170,9 +179,74 @@ test.describe("an input method", () => {
     await expect(notes.getByRole("button", { name: "移除標籤 工具" })).toBeVisible();
     await expect(tags).toHaveCount(before + 1);
   });
+
+  test("a real tap that ends the composition sends nothing, the next one sends once", async ({ page, context }) => {
+    await openApp(page, "zh-TW");
+    const notes = await keepWithNote(page, WORDS["zh-TW"].fold);
+    const field = notes.locator('input[aria-keyshortcuts="T"]');
+    const add = notes.getByRole("button", { name: "新增標籤", exact: true });
+    const tags = notes.getByRole("button", { name: /^移除標籤/ });
+    const before = await tags.count();
+    const session = await context.newCDPSession(page);
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      Object.assign(window, { seen });
+      for (const type of ["pointerdown", "pointercancel", "compositionend", "click"]) {
+        document.addEventListener(type, () => seen.push(type), true);
+      }
+    });
+    const events = () =>
+      page.evaluate(() => (window as unknown as { seen: string[] }).seen.splice(0));
+    const center = async () => {
+      await add.scrollIntoViewIfNeeded();
+      await settle(page);
+      const box = (await add.boundingBox())!;
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    const expectKept = async (text: string) => {
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue(text);
+      await expect(tags).toHaveCount(before);
+    };
+
+    await field.tap();
+    const { x, y } = await center();
+    await events();
+    await compose(session, "ㄍㄨㄥ");
+    await page.touchscreen.tap(x, y);
+    await expect(notes.getByRole("status")).toBeVisible();
+    // The order that used to save the raw text.
+    expect(await events()).toEqual(["pointerdown", "compositionend", "click"]);
+    await expectKept("ㄍㄨㄥ");
+
+    // A double tap is one action.
+    await field.fill("");
+    await compose(session, "ㄐㄩˋ");
+    await Promise.all([page.touchscreen.tap(x, y), page.touchscreen.tap(x, y)]);
+    await expect.poll(async () => (await events()).filter((type) => type === "click").length).toBe(2);
+    await expectKept("ㄐㄩˋ");
+
+    // A finger that starts on the button and is taken over by a scroll.
+    await field.fill("");
+    await compose(session, "ㄍㄨㄥ");
+    await events();
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 1 }] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+    await expect.poll(events).toContain("pointercancel");
+    await expectKept("ㄍㄨㄥ");
+
+    // The candidate is taken: one tap, one tag, and nothing left for another.
+    await session.send("Input.insertText", { text: "工具" });
+    await expect(field).toHaveValue("工具");
+    await add.tap();
+    await expect(notes.getByRole("button", { name: "移除標籤 工具" })).toHaveCount(1);
+    await expect(field).toHaveValue("");
+    await add.tap();
+    await expect(tags).toHaveCount(before + 1);
+  });
 });
 
-test("1440px keeps the keys, the focus and the headings", async ({ page }) => {
+test("1440px keeps the keys, the focus and the headings", async ({ page, context }) => {
   await openApp(page, "en");
   const trigger = page.getByTestId("open-zen-triage");
   await trigger.focus();
@@ -210,6 +284,27 @@ test("1440px keeps the keys, the focus and the headings", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(field).toHaveValue("keys");
   await expect(notes.getByRole("status")).toBeVisible();
+  for (const long of LONG_TAGS) {
+    await field.fill(long);
+    await field.press("Enter");
+    await expect(notes.getByRole("button", { name: long })).toHaveCount(1);
+    await expect(field).toHaveValue("");
+  }
+
+  // Some input methods mark their own Enter with nothing but the key code.
+  const session = await context.newCDPSession(page);
+  await compose(session, "ㄍㄨㄥ");
+  await session.send("Input.insertText", { text: "工具" });
+  await session.send("Input.dispatchKeyEvent", {
+    type: "rawKeyDown",
+    key: "Enter",
+    code: "Enter",
+    windowsVirtualKeyCode: 229,
+  });
+  await expect(field).toHaveValue("工具");
+  await expect(notes.getByRole("button", { name: "Remove tag 工具", exact: true })).toHaveCount(0);
+  await field.press("Enter");
+  await expect(notes.getByRole("button", { name: "Remove tag 工具", exact: true })).toHaveCount(1);
 
   await page.goto("/");
   await page.getByTestId("nav-settings").click();
