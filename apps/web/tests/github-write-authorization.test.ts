@@ -1257,6 +1257,190 @@ describe("GitHub write authorization", () => {
     expect(disk.decisions[REPO]?.decision).toBe("keep");
   });
 
+  async function failSettingsRecovery(status: 503 | 429, locale: (typeof SUPPORTED_LOCALES)[number] = "en", other?: string) {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    failWrites = true;
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await act(async () => { app.result.current.decide(REPO, "skip"); });
+    await act(async () => { expect(await app.result.current.undoLastDecision()).toBe(REPO); });
+    await signIn(app, A2);
+    enable(app);
+    act(() => app.result.current.updateConfig((config) => ({ ...config, uiLanguage: locale })));
+    await ensureLocaleLoaded(locale);
+    if (other) {
+      // A second repository waits in the queue under the current credential.
+      intercept = ({ path }) => path === `/user/starred/${other}` ? Promise.resolve(reply(503)) : undefined;
+      await act(async () => { app.result.current.decide(other, "keep"); });
+      await waitFor(() => expect(starJournal().jobs).toHaveLength(2));
+    }
+    const rendered = await renderRecoverySettings(app, "github-sync-queue-retry");
+    failWrites = false;
+    const { view, button, region } = rendered;
+    await act(async () => { fireEvent.click(button); });
+    intercept = ({ path, method }) => path === STAR && method === "GET" ? Promise.resolve(reply(status)) : undefined;
+    calls.length = 0;
+    await act(async () => { fireEvent.click(region.getByRole("button", { name: t(locale, "settings.github.keepAgainAction") })); });
+    const error = t(locale, status === 429 ? "settings.github.queueRateLimited" : "settings.github.keepAgainUnconfirmed");
+    await region.findByText(error);
+    expect(starRequests()).toEqual([["a", "GET"]]);
+    intercept = () => undefined;
+    calls.length = 0;
+    const retry = () => act(async () => { fireEvent.click(view.getByTestId("github-sync-queue-retry")); });
+    const synced = t(locale, "explore.starSync.synced");
+    return { ...rendered, error, synced, retry };
+  }
+
+  it.each(SUPPORTED_LOCALES.flatMap((locale) => [[locale, 503], [locale, 429]] as const))(
+    "replaces the stale recovery error after an immediate retry succeeds (%s, %s)", async (locale, code) => {
+      const { view, status, region, error, synced, retry } = await failSettingsRecovery(code, locale);
+      const close = region.getByRole("button", { name: t(locale, "app.dismissNotification") });
+      act(() => close.focus());
+      await retry();
+      await waitFor(() => expect(view.queryByTestId("github-sync-queue-status")).toBeNull());
+      await region.findByText(synced);
+      expect(region.queryByText(error)).toBeNull();
+      expect(document.activeElement).toBe(close);
+      expect(status.getAttribute("role")).toBe("status");
+      expect(status.getAttribute("aria-live")).toBe("polite");
+      expect(region.queryByRole("button", { name: t(locale, "app.undo") })).toBeNull();
+      expect(starRequests()).toEqual([["a", "GET"], ["a", "PUT"]]);
+      await act(async () => { fireEvent.click(close); });
+      expect(document.activeElement).toBe(view.getByTestId("github-stars-sync-now"));
+    });
+
+  it.each(["503", "429", "lost PUT", "queue cleared elsewhere"] as const)(
+    "keeps the recovery error when the retry does not succeed (%s)", async (outcome) => {
+      const { region, error, synced, retry } = await failSettingsRecovery(503);
+      if (outcome === "queue cleared elsewhere") {
+        localStorage.setItem(JOURNAL, JSON.stringify({ ...starJournal(), jobs: [] }));
+      } else {
+        intercept = ({ path, method }) => path !== STAR ? undefined
+          : outcome === "lost PUT"
+            ? method === "PUT" ? Promise.reject(new Error("Synthetic lost PUT response")) : undefined
+            : Promise.resolve(reply(Number(outcome)));
+      }
+      await retry();
+      expect(region.getByText(error)).toBeTruthy();
+      expect(region.queryByText(synced)).toBeNull();
+      expect(starRequests()).toEqual(outcome === "queue cleared elsewhere" ? []
+        : outcome === "lost PUT" ? [["a", "GET"], ["a", "PUT"]] : [["a", "GET"]]);
+    });
+
+  it.each(["other", "target"] as const)("follows only its own repository when the %s star succeeds", async (succeeds) => {
+    const other = "fixture-owner/other-fixture";
+    const { region, error, synced, retry } = await failSettingsRecovery(503, "en", other);
+    const failing = succeeds === "other" ? STAR : `/user/starred/${other}`;
+    intercept = ({ path }) => path === failing ? Promise.resolve(reply(503)) : undefined;
+    // The other repository's backoff has elapsed by the time of this retry.
+    const journal = starJournal();
+    localStorage.setItem(JOURNAL, JSON.stringify({ ...journal,
+      jobs: journal.jobs.map(({ nextRetryAt: _wait, ...job }: { nextRetryAt?: string }) => job) }));
+    await retry();
+    await waitFor(() => expect(starJournal().jobs).toHaveLength(1));
+    expect(starJournal().jobs[0].target).toBe(succeeds === "other" ? REPO : other);
+    await region.findByText(succeeds === "other" ? error : synced);
+    expect(region.queryByText(succeeds === "other" ? synced : error)).toBeNull();
+    const requests = (path: string) => calls.filter((call) => call.path === path).map(({ method }) => method);
+    expect(requests(failing)).toEqual(["GET"]);
+    expect(requests(succeeds === "other" ? `/user/starred/${other}` : STAR)).toEqual(["GET", "PUT"]);
+  });
+
+  it.each(["dismissed notice", "newer notice"] as const)(
+    "does not let a late successful retry replace a %s", async (event) => {
+      const { view, status, region, error, synced, retry } = await failSettingsRecovery(503);
+      const finish = holdRequest(({ path, method }) => path === STAR && method === "GET");
+      let shown = "";
+      try {
+        await retry();
+        await waitFor(() => expect(starRequests()).toEqual([["a", "GET"]]));
+        if (event === "dismissed notice") {
+          await act(async () => { fireEvent.click(region.getByRole("button", { name: t("en", "app.dismissNotification") })); });
+        } else {
+          await act(async () => { fireEvent.click(view.getByTestId("github-stars-sync-now")); });
+          await waitFor(() => expect(status.textContent).not.toContain(error));
+          await waitFor(() => expect(view.getByTestId("github-stars-sync-now").hasAttribute("disabled")).toBe(false));
+          shown = status.textContent ?? "";
+          expect(shown).not.toBe("");
+        }
+      } finally {
+        intercept = () => undefined;
+        await act(async () => { finish(reply(204)); });
+      }
+      await waitFor(() => expect(view.queryByTestId("github-sync-queue-status")).toBeNull());
+      expect(status.textContent).toBe(shown);
+      expect(status.textContent).not.toContain(synced);
+      expect(starRequests()).toEqual([["a", "GET"]]);
+    });
+
+  /** Parks the retry between its confirmed PUT and the journal lock that records the star claim. */
+  function gateStarClaim() {
+    const request = navigator.locks.request.bind(navigator.locks) as (...args: unknown[]) => Promise<unknown>;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let reached = false;
+    let finished = false;
+    vi.spyOn(navigator.locks, "request").mockImplementation(((...args: unknown[]) => {
+      if (reached || !new Error().stack?.includes("rememberStarClaim")) return request(...args);
+      reached = true;
+      return gate.then(() => request(...args)).finally(() => { finished = true; });
+    }) as typeof navigator.locks.request);
+    return { release: () => release(), reached: () => reached, finished: () => finished };
+  }
+
+  it.each(["unchanged", "account B", "same login different ID", "A to B to A", "rotated credential",
+    "dismissed notice", "newer notice"] as const)(
+    "rechecks the session after waiting to record a confirmed star (%s)", async (event) => {
+      const { view, status, region, error, synced, retry } = await failSettingsRecovery(503);
+      const claim = gateStarClaim();
+      const switchTo = async (token: string) => {
+        const fold = view.getByTestId("settings-github-form-toggle");
+        if (fold.getAttribute("aria-expanded") === "false") await act(async () => { fireEvent.click(fold); });
+        const pat = document.querySelector<HTMLInputElement>("#settings-github-pat input, input#settings-github-pat")!;
+        const revision = localStorage.getItem(REVISION);
+        const seen = calls.length;
+        await act(async () => { fireEvent.change(pat, { target: { value: token } }); fireEvent.blur(pat); });
+        await waitFor(() => expect(calls.slice(seen)).toContainEqual(
+          expect.objectContaining({ owner: token === B ? "b" : "a", path: "/user" })));
+        await waitFor(() => expect(localStorage.getItem(REVISION)).not.toBe(revision));
+        await act(async () => {});
+      };
+      let shown = "";
+      try {
+        await retry();
+        await waitFor(() => expect(claim.reached()).toBe(true));
+        expect(starRequests()).toEqual([["a", "GET"], ["a", "PUT"]]);
+        expect(region.getByText(error)).toBeTruthy();
+        if (event === "same login different ID") sharedLogin = true;
+        if (event === "account B" || event === "same login different ID") await switchTo(B);
+        if (event === "A to B to A") { await switchTo(B); await switchTo(A2); }
+        if (event === "rotated credential") await switchTo(A);
+        if (event === "dismissed notice") {
+          await act(async () => { fireEvent.click(region.getByRole("button", { name: t("en", "app.dismissNotification") })); });
+        }
+        if (event === "newer notice") {
+          await act(async () => { fireEvent.click(view.getByTestId("github-stars-sync-now")); });
+          await waitFor(() => expect(status.textContent).not.toContain(error));
+          await waitFor(() => expect(view.getByTestId("github-stars-sync-now").hasAttribute("disabled")).toBe(false));
+        }
+        shown = status.textContent ?? "";
+      } finally {
+        await act(async () => { claim.release(); });
+      }
+      await waitFor(() => expect(claim.finished()).toBe(true));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      if (event === "unchanged") {
+        await region.findByText(synced);
+        expect(region.queryByText(error)).toBeNull();
+      } else {
+        expect(status.textContent).toBe(shown);
+        expect(status.textContent).not.toContain(synced);
+      }
+      expect(starRequests()).toEqual([["a", "GET"], ["a", "PUT"]]);
+      expect(calls.filter(({ owner, method }) => owner === "b" && method !== "GET" && method !== "POST")).toEqual([]);
+    });
+
   it("returns focus on dismiss and ignores recovery after Settings switches to another account", async () => {
     const app = await open();
     await signIn(app, A);
