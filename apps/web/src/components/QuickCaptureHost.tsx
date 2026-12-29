@@ -14,12 +14,13 @@ import { buildUnifiedStarLibrary, repoKey } from "../store/starCollections";
 import {
   QuickCaptureModal,
   type QuickCaptureDestination,
+  type QuickCaptureDraft,
   type QuickCaptureItem,
 } from "./QuickCaptureModal";
 import { QUICK_CAPTURE_STRINGS } from "./quickCaptureStrings";
 
 export interface QuickCaptureHostProps {
-  initialDraft?: string;
+  initialDraft?: QuickCaptureDraft;
   locale: SupportedLocale;
   state: AsterismState;
   queue: readonly ReadingQueueEntry[];
@@ -27,7 +28,8 @@ export interface QuickCaptureHostProps {
   /** Saves to the library or to Explore and reports the result. */
   onCapture: (input: QuickCaptureInput) => void;
   onNotify: (message: string) => void;
-  onClose: () => void;
+  /** See `QuickCaptureModalProps`; null after everything was added. */
+  onClose: (draft: QuickCaptureDraft | null) => void;
 }
 
 const keysOf = (items: readonly ReadingQueueEntry[]) =>
@@ -126,7 +128,7 @@ export function QuickCaptureHost({
         details: new Map(items.map(({ fullName, note, tags }) => [repoKey(fullName), { note, tags }])),
       });
     }
-    onClose();
+    onClose(null);
   };
 
   return (

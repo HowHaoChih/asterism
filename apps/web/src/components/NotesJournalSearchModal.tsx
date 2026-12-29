@@ -18,6 +18,10 @@ import { createPortal } from "react-dom";
 import { CheckSquare, MagnifyingGlass, Note, X } from "@phosphor-icons/react";
 import { useDialogFocus } from "../hooks/useDialogFocus";
 
+/** iOS zooms the page into a field below 16px, so under a finger not even the smallest text size goes lower. */
+const FILTER_SELECT =
+  "field-input h-9 w-auto min-w-0 max-w-full py-0 text-[12.5px] [@media(hover:none)]:h-11 [@media(pointer:coarse)]:text-[length:max(16px,calc(16px*var(--font-scale,1)))]";
+
 /* -------------------------------------------------------------------------- */
 /* View shapes                                                                */
 /* -------------------------------------------------------------------------- */
@@ -578,7 +582,7 @@ function NotesJournalSearchPanel({
                       change({ language: event.target.value === "" ? null : event.target.value })
                     }
                     aria-labelledby={`${id}-language-label`}
-                    className="field-input h-9 w-auto min-w-0 max-w-full py-0 text-[12.5px]"
+                    className={FILTER_SELECT}
                   >
                     <option value="">{t.allLanguages}</option>
                     {languages.map((entry) => (
@@ -605,7 +609,7 @@ function NotesJournalSearchPanel({
                     value={tag ?? ""}
                     onChange={(event) => change({ tag: event.target.value === "" ? null : event.target.value })}
                     aria-labelledby={`${id}-tag-label`}
-                    className="field-input h-9 w-auto min-w-0 max-w-full py-0 text-[12.5px]"
+                    className={FILTER_SELECT}
                   >
                     <option value="">{t.allTags}</option>
                     {tags.map((entry) => (

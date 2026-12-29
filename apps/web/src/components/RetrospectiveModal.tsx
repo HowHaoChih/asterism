@@ -618,7 +618,7 @@ function RetrospectiveDialog({
               role="tabpanel"
               aria-labelledby={tabId(slide)}
               data-slide={slide + 1}
-              className="min-h-0 flex-[0_1_460px] overflow-y-auto overscroll-contain px-4 pb-5 pt-5 sm:px-6"
+              className="min-h-0 flex-[0_1_460px] max-md:flex-1 overflow-y-auto overscroll-contain px-4 pb-5 pt-5 sm:px-6"
             >
               <h3 className="heading-page m-0 mb-5">{t.slides[slide]}</h3>
               <Slide summary={summary} t={t} locale={locale} />
@@ -643,7 +643,10 @@ function RetrospectiveDialog({
                 </div>
               )}
             </div>
-            <div className="flex shrink-0 items-center justify-between gap-3 border-0 border-t border-solid border-[var(--divider)] px-4 py-3 sm:px-6">
+            <div
+              data-testid="retrospective-pager"
+              className="thumb-dock flex shrink-0 items-center justify-between gap-3 border-0 border-t border-solid border-[var(--divider)] px-4 py-3 sm:px-6"
+            >
               {/* aria-disabled keeps the focus where it is on the first and last card */}
               <button
                 type="button"

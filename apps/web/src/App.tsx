@@ -73,6 +73,7 @@ import {
 } from "./lib/themePreference";
 import { resolveTopicFilter, type TopicFilter } from "./lib/topicFilter";
 import type { QuickCaptureInput } from "./store/quickCapture";
+import type { QuickCaptureDraft } from "./components/QuickCaptureModal";
 import { buildUnifiedStarLibrary, repoKey } from "./store/starCollections";
 import { useAsterism, type ToastMessage } from "./store/useAsterism";
 import { GIST_AUTO_CHECK, hasVerifiedGistWrite } from "./store/gistAutoStatus";
@@ -1232,6 +1233,16 @@ function AppShell() {
   const handleOpenRecap = useCallback(() => setTool("recap"), []);
   const handleOpenStarterPacks = useCallback(() => setTool("starter-packs"), []);
   const handleCloseTool = useCallback(() => { setTool(null); setShareDraft((previous) => ({ ...previous, text: "" })); }, []);
+  /** What "back" left behind in Quick Capture: in memory only, and never for another account. */
+  const captureDraft = useRef<QuickCaptureDraft | null>(null);
+  useEffect(() => {
+    captureDraft.current = null;
+  }, [app.state.config.me, app.state.config.mode, app.githubToken]);
+  const handleCloseCapture = (draft: QuickCaptureDraft | null) => {
+    // A shared text that was added or cancelled is not the end of a draft from before it.
+    if (draft || !shareDraft.text) captureDraft.current = draft;
+    handleCloseTool();
+  };
   const captureRepos = (input: QuickCaptureInput) => {
     const { destination } = input;
     const { added } = app.quickCapture(input);
@@ -1852,14 +1863,14 @@ function AppShell() {
             ) : tool === "capture" ? (
               <QuickCaptureHost
                 key={shareDraft.serial}
-                initialDraft={shareDraft.text}
+                initialDraft={shareDraft.text ? { text: shareDraft.text } : captureDraft.current ?? undefined}
                 locale={locale}
                 state={app.state}
                 queue={readingQueue.items}
                 onUpdateQueue={readingQueue.update}
                 onCapture={captureRepos}
                 onNotify={app.showToast}
-                onClose={handleCloseTool}
+                onClose={handleCloseCapture}
               />
             ) : tool === "habit-studio" ? (
               <CurationHabitStudioHost

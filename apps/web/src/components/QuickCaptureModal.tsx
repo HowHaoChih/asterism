@@ -50,8 +50,17 @@ export interface QuickCaptureItem {
   tags: string[];
 }
 
+/** What was entered but not added yet. */
+export interface QuickCaptureDraft {
+  text: string;
+  destination?: QuickCaptureDestination;
+  sharedTags?: string;
+  sharedNote?: string;
+  edits?: ReadonlyMap<string, QuickCaptureEdit>;
+}
+
 export interface QuickCaptureModalProps {
-  initialDraft?: string;
+  initialDraft?: QuickCaptureDraft;
   /** Unknown languages fall back to English. */
   locale: SupportedLocale | (string & {});
   /** Lower-case `owner/repo` of everything in the library. */
@@ -68,7 +77,8 @@ export interface QuickCaptureModalProps {
   canQueue: (fullName: string) => boolean;
   /** Saves the items and closes the dialog. A thrown error is shown and nothing is lost. */
   onAdd: (destination: QuickCaptureDestination, items: QuickCaptureItem[]) => void;
-  onClose: () => void;
+  /** Gets the draft when "back" closes the dialog on a phone, and null when nothing is to be kept. */
+  onClose: (draft: QuickCaptureDraft | null) => void;
 }
 
 const FOCUS =
@@ -90,7 +100,7 @@ export function readQuickCaptureTags(raw: string): string[] {
 }
 
 /** What the user changed about one repository. A missing field keeps what the text says. */
-interface Edit {
+export interface QuickCaptureEdit {
   picked?: boolean;
   note?: string;
   tags?: string;
@@ -114,7 +124,7 @@ type RowContext = Pick<
   "libraryKeys" | "exploreKeys" | "skippedKeys" | "queueKeys" | "canQueue"
 > & {
   destination: QuickCaptureDestination;
-  edits: ReadonlyMap<string, Edit>;
+  edits: ReadonlyMap<string, QuickCaptureEdit>;
 };
 
 function buildRows(parsed: QuickCaptureParseResult, context: RowContext): Row[] {
@@ -160,7 +170,7 @@ interface RepoRowProps {
   open: boolean;
   copy: QuickCaptureStrings;
   format: (value: number) => string;
-  onEdit: (edit: Edit) => void;
+  onEdit: (edit: QuickCaptureEdit) => void;
   onToggleOpen: () => void;
 }
 
@@ -311,7 +321,7 @@ function RepoRow({ row, destination, open, copy, format, onEdit, onToggleOpen }:
 }
 
 export function QuickCaptureModal({
-  initialDraft = "",
+  initialDraft,
   locale,
   libraryKeys,
   exploreKeys,
@@ -332,17 +342,25 @@ export function QuickCaptureModal({
   }, [lang]);
   const id = useId();
   // Declared before the effect that focuses the text field: the hook has to record the opener.
-  const panelRef = useDialogFocus<HTMLDivElement>(true, { onClose });
+  // Its onClose is Escape, which is also what "back" sends. The buttons of the dialog discard.
+  const panelRef = useDialogFocus<HTMLDivElement>(true, {
+    onClose: () =>
+      onClose((phone || touch) && hasText ? { text, destination, sharedTags, sharedNote, edits } : null),
+  });
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const pasteRef = useRef<HTMLButtonElement>(null);
   const sharedTagsRef = useRef<HTMLInputElement>(null);
   const pressedBackdrop = useRef(false);
 
-  const [text, setText] = useState(initialDraft);
-  const [destination, setDestination] = useState<QuickCaptureDestination>("library");
-  const [sharedTags, setSharedTags] = useState("");
-  const [sharedNote, setSharedNote] = useState("");
-  const [edits, setEdits] = useState<ReadonlyMap<string, Edit>>(() => new Map());
+  const [text, setText] = useState(initialDraft?.text ?? "");
+  const [destination, setDestination] = useState<QuickCaptureDestination>(
+    initialDraft?.destination ?? "library",
+  );
+  const [sharedTags, setSharedTags] = useState(initialDraft?.sharedTags ?? "");
+  const [sharedNote, setSharedNote] = useState(initialDraft?.sharedNote ?? "");
+  const [edits, setEdits] = useState<ReadonlyMap<string, QuickCaptureEdit>>(
+    () => initialDraft?.edits ?? new Map(),
+  );
   const [openKeys, setOpenKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [problem, setProblem] = useState<"paste" | "clipboardEmpty" | "add" | null>(null);
   const phone = useMediaQuery(PHONE_LAYOUT);
@@ -389,7 +407,7 @@ export function QuickCaptureModal({
     setProblem(null);
   };
 
-  const editRow = (key: string, edit: Edit) =>
+  const editRow = (key: string, edit: QuickCaptureEdit) =>
     setEdits((prev) => new Map(prev).set(key, { ...prev.get(key), ...edit }));
 
   const pickAll = (value: boolean) =>
@@ -486,7 +504,7 @@ export function QuickCaptureModal({
       }}
       onClick={(event) => {
         // A stray click does not throw the text away.
-        if (event.target === event.currentTarget && pressedBackdrop.current && !hasText) onClose();
+        if (event.target === event.currentTarget && pressedBackdrop.current && !hasText) onClose(null);
       }}
     >
       <div
@@ -513,7 +531,7 @@ export function QuickCaptureModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => onClose(null)}
             aria-label={copy.close}
             data-testid="quick-capture-close"
             className={`btn-ghost w-9 shrink-0 [@media(hover:none)]:w-11 ${TOUCH} ${FOCUS}`}
@@ -784,7 +802,7 @@ export function QuickCaptureModal({
             {copy.shortcut}
           </span>
           <div className="ml-auto flex min-w-0 items-center gap-2 max-sm:w-full">
-            <button type="button" onClick={onClose} className={`btn-secondary ${TOUCH} ${FOCUS}`}>
+            <button type="button" onClick={() => onClose(null)} className={`btn-secondary ${TOUCH} ${FOCUS}`}>
               {copy.cancel}
             </button>
             <button
