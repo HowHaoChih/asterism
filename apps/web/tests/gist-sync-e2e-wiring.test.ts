@@ -16,6 +16,7 @@ import {
 import { createLocalBridgeMiddleware } from "../server/local-bridge";
 
 const persisted: { current: unknown } = { current: null };
+const storedSecrets = new Map<string, string>();
 const requests: HttpRequest[] = [];
 let respond: (req: HttpRequest) => HttpResponse | Promise<HttpResponse>;
 
@@ -27,7 +28,11 @@ vi.mock("../src/adapters", () => ({
       getCache: async () => null,
       setCache: async () => {},
     },
-    secrets: { getSecret: async () => "", setSecret: async () => {} },
+    secrets: {
+      getSecret: async (key: string) => storedSecrets.get(key) ?? "",
+      setSecret: async (key: string, value: string) => { storedSecrets.set(key, value); },
+      clearSecret: async (key: string) => { storedSecrets.delete(key); },
+    },
     http: {
       setBridgeState: () => {},
       request: async (req: HttpRequest) => {
@@ -157,6 +162,7 @@ const gistCalls = () =>
 
 beforeEach(() => {
   gist.content = null;
+  storedSecrets.clear();
   requests.length = 0;
   respond = fakeGithub;
 });
@@ -536,6 +542,8 @@ describe("cancelling a star sync", () => {
   it("aborts when the token changes", async () => {
     const { a, signal, settled } = await hanging();
     await act(async () => void (await a.app().setGithubToken("new-token")));
+    expect(storedSecrets.get("github_token")).toBe("new-token");
+    expect(a.app().githubToken).toBe("new-token");
     expect(signal.aborted).toBe(true);
     await settled(true);
   });

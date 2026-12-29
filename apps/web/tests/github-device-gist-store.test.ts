@@ -160,7 +160,8 @@ describe("GitHub device login and Gist transport", () => {
     const token = await pending;
     vi.useRealTimers();
     expect(token.scope.split(",")).toContain("gist");
-    expect(new URLSearchParams(requests[0].req.body).get("scope")?.split(" ")).toEqual(githubDeviceScopes());
+    const deviceCode = requests.find(({ req }) => req.url === "https://github.com/login/device/code");
+    expect(new URLSearchParams(deviceCode?.req.body).get("scope")?.split(" ")).toEqual(githubDeviceScopes());
     for (const { req, token: sent } of requests.filter(({ req }) => req.url.startsWith("https://github.com/login/"))) {
       expect(sent).toBe("");
       expect(req.auth).toBeUndefined();
@@ -365,6 +366,45 @@ describe("GitHub device login and Gist transport", () => {
     expect(gistCalls().map(({ req, token }) => [req.method, token])).toEqual([["GET", OAUTH_B]]);
   });
 
+  it("fences both write authorities before persisting a manual credential for a different numeric owner", async () => {
+    storedState.config.gistSync = { gistId: GIST, ownerId: 11, writeVerified: true };
+    const app = await open();
+    const target = API + "/user/starred/owner/repo";
+    const writeRevision = "asterism:github-write-credential-revision";
+    const gistRevision = "asterism:gist-credential-changed";
+    override = (req, token) => {
+      if (req.url === API + "/user" && token === OAUTH_B) {
+        expect(localStorage.getItem(writeRevision)).toMatch(/^pending:/);
+        return reply(200, { login: "account-a", id: 22 });
+      }
+      if (req.url === target) return reply(req.method === "PUT" ? 503 : 404);
+    };
+    act(() => app.result.current.setSyncKeepToGithub(true));
+    await waitFor(() => expect(app.result.current.syncKeepToGithub).toBe(true));
+    await act(async () => { app.result.current.decide("owner/repo", "keep"); });
+    await waitFor(() => expect(app.result.current.pendingSyncCount.pending).toBe(1));
+    const original = JSON.parse(localStorage.getItem("asterism:github-write-account:11")!).jobs[0].id;
+    holdNativeWrite = async (token) => {
+      if (token !== OAUTH_B) return;
+      expect(localStorage.getItem(writeRevision)).toMatch(/^pending:/);
+      expect(localStorage.getItem(gistRevision)).toMatch(/^pending:/);
+    };
+    await act(async () => { await app.result.current.setGithubToken(OAUTH_B); });
+    expect(app.result.current.githubToken).toBe(OAUTH_B);
+    expect(app.result.current.state.config.gistSync?.gistId).toBeUndefined();
+    expect(app.result.current.state.config.me).toBe("account-a");
+    expect(app.result.current.syncKeepToGithub).toBe(false);
+    expect(localStorage.getItem(writeRevision)).not.toMatch(/^pending:/);
+    expect(localStorage.getItem(gistRevision)).not.toMatch(/^pending:/);
+    act(() => app.result.current.setSyncKeepToGithub(true));
+    await waitFor(() => expect(app.result.current.syncKeepToGithub).toBe(true));
+    await act(async () => { await app.result.current.drainSyncQueueNow(); });
+    expect(requests.filter(({ req }) => req.url === target).map(({ req, token }) => [req.method, token]))
+      .toEqual([["GET", PAT], ["PUT", PAT]]);
+    expect(JSON.parse(localStorage.getItem("asterism:github-write-account:11")!).jobs).toMatchObject([{ id: original }]);
+    expect(gistCalls()).toEqual([]);
+  });
+
   it("keeps the previous credential if Android cannot read back the replacement", async () => {
     const app = await open();
     holdNativeWrite = async (value) => { deniedRead = value === OAUTH_A; };
@@ -399,7 +439,7 @@ describe("GitHub device login and Gist transport", () => {
     await expect(app.result.current.pushGistSync()).resolves.toMatchObject({ code: "gist_sync.review_required" });
   });
 
-  it("retires restored legacy Gist jobs and preserves unrelated queued operations", async () => {
+  it("retires restored legacy Gist jobs and preserves unrelated queue history without replay", async () => {
     storedState.config.gistSync = { gistId: GIST, ownerId: 11, writeVerified: true };
     storedState.config.autoGistSync = true;
     const enqueuedAt = new Date().toISOString();
@@ -413,9 +453,7 @@ describe("GitHub device login and Gist transport", () => {
     expect(app.result.current.state.config.autoGistSync).toBe(false);
     await act(async () => { await app.result.current.drainSyncQueueNow(); });
     expect(gistCalls()).toEqual([]);
-    expect(requests).toContainEqual(expect.objectContaining({
-      req: expect.objectContaining({ method: "PUT", url: API + "/user/starred/owner/repo" }),
-    }));
+    expect(requests.filter(({ req }) => req.method === "PUT")).toEqual([]);
   });
 
   it("retires write authorization and cached candidates when the current token is revoked", async () => {

@@ -235,7 +235,7 @@ describe("Explore keyboard: deciding", () => {
   });
 
   it("undoes the last decision with Z", () => {
-    const onUndoLast = vi.fn(() => true);
+    const onUndoLast = vi.fn(async () => NAMES[0]);
     render(<ExploreView {...exploreProps({ onUndoLast })} />);
     press("z");
     expect(onUndoLast).toHaveBeenCalled();

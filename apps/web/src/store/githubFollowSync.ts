@@ -1,5 +1,6 @@
 import type { AppConfig, HttpPort, HttpRequest, HttpResponse } from "@asterism/core";
-import { hasCredentials, isRateLimited, type StarCredentials } from "./githubStarSync";
+import { guardWriteIntent, hasCredentials, isRateLimited, type StarCredentials } from "./githubStarSync";
+import type { GithubWriteHttp } from "./githubWriteAuthorization";
 
 /**
  * GitHub follow sync: mirrors the tracked people to the user's GitHub following.
@@ -78,6 +79,7 @@ export interface FollowBatchSyncOptions extends FollowSyncOptions {
   /** Read before every request; false drops this login silently. */
   shouldSync?: (login: string) => boolean;
   onResult?: (result: FollowSyncResult) => void;
+  reconcile?: boolean;
 }
 
 const FOLLOWING_API = "https://api.github.com/user/following";
@@ -131,6 +133,7 @@ async function callFollowEndpoint(
   action: FollowSyncAction,
   rawLogin: string,
   opts: FollowSyncOptions,
+  reconcile?: () => boolean,
 ): Promise<FollowSyncResult> {
   const login = rawLogin.trim();
   const result = (code: FollowSyncCode, status = 0): FollowSyncResult => ({
@@ -144,12 +147,18 @@ async function callFollowEndpoint(
   if (!hasCredentials(opts)) return result("not_authenticated");
   if (opts.signal?.aborted) return result("aborted");
   try {
+    if (reconcile) {
+      const observed = await http.request(buildRequest(url, "GET", opts));
+      if (!reconcile()) return result("aborted");
+      if (observed.status !== 204 && observed.status !== 404) return result(classifyFailure(observed), observed.status);
+      if ((observed.status === 204) === (action === "follow")) return result("ok", observed.status);
+    }
     const res = await http.request(buildRequest(url, action === "follow" ? "PUT" : "DELETE", opts));
     const done =
       res.status === 204 || (action === "follow" ? res.status === 200 : res.status === 404);
     return result(done ? "ok" : classifyFailure(res), res.status);
-  } catch {
-    return result("network_error");
+  } catch (error) {
+    return result(error instanceof Error && error.name === "AbortError" ? "aborted" : "network_error");
   }
 }
 
@@ -225,7 +234,7 @@ function uniqueLogins(logins: readonly string[]): string[] {
  * for every other login (rate limit, bad token, no connection) and reports what is left.
  */
 export async function syncFollowBatchToGithub(
-  http: HttpPort,
+  http: GithubWriteHttp,
   logins: readonly string[],
   opts: FollowBatchSyncOptions,
 ): Promise<FollowBatchSyncResult> {
@@ -235,6 +244,7 @@ export async function syncFollowBatchToGithub(
   const delayMs = opts.delayMs ?? FOLLOW_BATCH_DELAY_MS;
   const total = queue.length;
   const synced: string[] = [];
+  const alreadyFollowing: string[] = [];
   const failed: FollowSyncResult[] = [];
   let stopped: FollowBatchSyncResult["stopped"] = hasCredentials(opts) ? null : "not_authenticated";
   let dropped = 0;
@@ -251,9 +261,17 @@ export async function syncFollowBatchToGithub(
       if (shouldSync?.(login) === false) dropped++;
       else wave.push(login);
     }
-    const results = await Promise.all(wave.map((login) => followUserOnGithub(http, login, opts)));
-    for (const res of results) {
-      if (res.ok) synced.push(res.login);
+    const results = await Promise.all(wave.map(async (login) => {
+      const current = () => !signal?.aborted && canContinue?.() !== false && shouldSync?.(login) !== false;
+      let already = false;
+      const run = (mustReconcile: boolean) => callFollowEndpoint(guardWriteIntent(http, current, (req, response) => {
+        if (req.method === "GET") already = response.status === 204;
+      }), "follow", login, opts, opts.reconcile || mustReconcile ? current : undefined);
+      const result = http.sequence ? await http.sequence(login, "PUT", run) : await run(false);
+      return { res: result ?? { ok: false, login, code: "aborted" as const, status: 0 }, already };
+    }));
+    for (const { res, already } of results) {
+      if (res.ok) (already ? alreadyFollowing : synced).push(res.login);
       else failed.push(res);
       onResult?.(res);
     }
@@ -273,7 +291,7 @@ export async function syncFollowBatchToGithub(
     ok: !stopped && failed.length === 0 && dropped === 0,
     total,
     synced,
-    alreadyFollowing: [],
+    alreadyFollowing,
     failed,
     remaining: queue,
     stopped,
@@ -288,7 +306,9 @@ export interface FollowSyncContext extends StarCredentials {
 }
 
 export interface FollowSyncControllerOptions {
-  http: HttpPort;
+  http: GithubWriteHttp;
+  intentGuard?: (login: string, action: FollowSyncAction) => () => boolean;
+  onIntent?: (login: string, action: FollowSyncAction) => void;
   /** Read again before every write, so a switch to demo mode stops queued work. */
   getContext: () => FollowSyncContext;
   /** `null` clears the record. The key is `followSyncKey(login)`. */
@@ -297,15 +317,13 @@ export interface FollowSyncControllerOptions {
    * Called when a write failed, so a temporary error can be scheduled again instead of
    * being lost. Never called for work a newer wish or a cancel has replaced.
    *
-   * Also called with "network_error" once a wish settled whose opposite was reported before:
-   * scheduling it replaces that opposite, which would otherwise undo the newer wish later.
    */
   onFailure?: (login: string, action: FollowSyncAction, code: Exclude<FollowSyncCode, "ok">) => void;
   batchDelayMs?: number;
 }
 
 export interface FollowSyncController {
-  request: (login: string, action: FollowSyncAction) => Promise<FollowSyncResult>;
+  request: (login: string, action: FollowSyncAction, reconcile?: boolean) => Promise<FollowSyncResult>;
   /** Follows a list. `onlyMissing` first reads who is already followed on GitHub. */
   followAll: (logins: readonly string[], opts?: { onlyMissing?: boolean }) => Promise<FollowBatchSyncResult>;
   /** Drops queued work; for when the local data is replaced. */
@@ -316,8 +334,6 @@ export function createFollowSyncController(options: FollowSyncControllerOptions)
   const { http, getContext, onEntry, onFailure, batchDelayMs } = options;
   /** Latest wish per login; queued work that no longer owns it is dropped. */
   const wanted = new Map<string, symbol>();
-  /** Direction last reported as temporarily failed, so probably waiting to be sent again. */
-  const deferred = new Map<string, FollowSyncAction>();
   let abort = new AbortController();
   // One queue, so a fast follow -> unfollow -> follow stays in order.
   let queue: Promise<unknown> = Promise.resolve();
@@ -346,42 +362,41 @@ export function createFollowSyncController(options: FollowSyncControllerOptions)
   /** Reports a finished write that is still wanted; see `onFailure`. */
   const settle = (login: string, action: FollowSyncAction, code: FollowSyncCode) => {
     if (code === "aborted" || code === "not_authenticated" || code === "invalid_login") return;
-    const key = followSyncKey(login);
-    const transient = code === "network_error" || code === "rate_limit";
-    const reported = deferred.get(key);
-    const outdated = reported !== undefined && reported !== action;
-    if (transient || outdated) deferred.set(key, action);
-    if (outdated && !transient) onFailure?.(login, action, "network_error");
-    else if (code !== "ok") onFailure?.(login, action, code);
+    if (code !== "ok") onFailure?.(login, action, code);
   };
 
-  const request: FollowSyncController["request"] = async (rawLogin, action) => {
+  const request: FollowSyncController["request"] = async (rawLogin, action, reconcile = false) => {
     const login = rawLogin.trim();
     const key = followSyncKey(login);
     const notSent = (code: FollowSyncCode) => ({ ok: false, login, code, status: 0 });
     if (!followEndpoint(login)) return notSent("invalid_login");
+    const current = options.intentGuard?.(login, action) ?? (() => true);
     const wish = Symbol(action);
     wanted.set(key, wish);
     if (!canWrite(getContext())) {
       onEntry(key, null);
       return notSent("not_authenticated");
     }
+    options.onIntent?.(login, action);
     record(login, action, "syncing");
-    return enqueue(async () => {
-      if (wanted.get(key) !== wish) return notSent("aborted");
+    const run = async (mustReconcile: boolean) => {
+      if (wanted.get(key) !== wish || !current()) return notSent("aborted");
       const ctx = getContext();
       if (!canWrite(ctx)) {
         onEntry(key, null);
         return notSent("not_authenticated");
       }
-      const res = await callFollowEndpoint(http, action, login, ctx);
+      const stillWanted = () => current() && wanted.get(key) === wish && canWrite(getContext());
+      const res = await callFollowEndpoint(guardWriteIntent(http, stillWanted), action, login, ctx,
+        reconcile || mustReconcile ? stillWanted : undefined);
       // Undone, repeated or reset while in flight: that newer work reports from here.
-      if (wanted.get(key) === wish) {
+      if (wanted.get(key) === wish && current()) {
         record(login, action, res.ok ? "synced" : "failed", res.code);
         settle(login, action, res.code);
       }
-      return res;
-    });
+      return current() ? res : notSent("aborted");
+    };
+    return http.sequence ? (await http.sequence(login, action === "follow" ? "PUT" : "DELETE", run)) ?? notSent("aborted") : enqueue(() => run(false));
   };
 
   const followAll: FollowSyncController["followAll"] = async (rawLogins, { onlyMissing } = {}) => {
@@ -398,8 +413,13 @@ export function createFollowSyncController(options: FollowSyncControllerOptions)
     if (!canWrite(getContext())) return stop("not_authenticated");
     const { signal } = abort;
     const wish = Symbol("batch");
-    const isWanted = (login: string) => wanted.get(followSyncKey(login)) === wish;
+    const guards = new Map(logins.map((login) => [followSyncKey(login), options.intentGuard?.(login, "follow")]));
+    const isWanted = (login: string) => {
+      const key = followSyncKey(login);
+      return wanted.get(key) === wish && (guards.get(key)?.() ?? true);
+    };
     for (const login of logins) {
+      options.onIntent?.(login, "follow");
       wanted.set(followSyncKey(login), wish);
       record(login, "follow", "syncing");
     }
@@ -411,7 +431,7 @@ export function createFollowSyncController(options: FollowSyncControllerOptions)
       const run = async (): Promise<FollowBatchSyncResult> => {
         if (signal.aborted || !canContinue()) return stop("aborted");
         let missing = logins;
-        if (onlyMissing) {
+        if (onlyMissing && !http.sequence) {
           const following = await fetchOwnFollowing(http, { ...ctx, signal });
           if (!following.ok) return stop(following.code);
           // Another account or a switched off sync: the list says nothing about now.
@@ -431,13 +451,14 @@ export function createFollowSyncController(options: FollowSyncControllerOptions)
           ...(batchDelayMs !== undefined ? { delayMs: batchDelayMs } : {}),
           canContinue,
           shouldSync: isWanted,
+          reconcile: !!http.sequence && onlyMissing,
           onResult: (item) => {
             if (!isWanted(item.login)) return;
             record(item.login, "follow", item.ok ? "synced" : "failed", item.code);
             settle(item.login, "follow", item.code);
           },
         });
-        return { ...res, total: logins.length, alreadyFollowing };
+        return { ...res, total: logins.length, alreadyFollowing: [...alreadyFollowing, ...res.alreadyFollowing] };
       };
       const res = await run();
       for (const login of res.remaining) {

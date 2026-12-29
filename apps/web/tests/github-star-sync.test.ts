@@ -32,6 +32,7 @@ const response = (
 
 const fakeHttp: HttpPort = {
   request: async (req: HttpRequest) => {
+    if (req.url === "https://api.github.com/user") return response(200, '{"id":1,"login":"my-handle"}');
     const method = String(req.method);
     calls.push({ method, url: req.url, headers: req.headers ?? {} });
     const override = github.override[method];
@@ -88,6 +89,7 @@ function liveState(config: Record<string, unknown> = {}): AsterismState {
 async function hydratedHook() {
   const hook = renderHook(() => useAsterism());
   await waitFor(() => expect(hook.result.current.hydrated).toBe(true));
+  if (session.token) await act(async () => { hook.result.current.setSyncKeepToGithub(true); });
   return hook;
 }
 
@@ -248,13 +250,13 @@ describe("Keep in the store", () => {
     expect(hook.result.current.toast?.undoRepo).toBe("owner/repo");
   });
 
-  it("works with an environment token and sends no Authorization header itself", async () => {
+  it("keeps locally when only an injected environment token is available", async () => {
     session.token = "";
     session.envToken = true;
     const hook = await hydratedHook();
     await run(() => hook.result.current.decide("owner/repo", "keep"));
-    expect(writes()).toEqual([`PUT ${STAR}/owner/repo`]);
-    expect(calls.every((c) => !("Authorization" in c.headers))).toBe(true);
+    expect(writes()).toEqual([]);
+    expect(hook.result.current.state.decisions["owner/repo"]?.decision).toBe("keep");
   });
 
   it("does not cover a newer toast with the success message", async () => {
@@ -291,22 +293,22 @@ describe("Keep in the store", () => {
     expect(hook.result.current.starSyncStatus).toEqual({});
   });
 
-  it("keeps the local decision on missing_scope and hints only once per session", async () => {
+  it("keeps the local decision, explains the missing permission, and pauses star writes on a 403", async () => {
     github.override.PUT = () => response(403, "Resource not accessible by personal access token");
     const hook = await hydratedHook();
     await run(() => hook.result.current.decide("owner/one", "keep"));
+    expect(hook.result.current.syncKeepToGithub).toBe(false);
+    expect(hook.result.current.starSyncStatus["owner/one"]).toBe("missing_scope");
     expect(hook.result.current.toast?.text).toContain("Starring (Read & write)");
+    expect(hook.result.current.toast?.text).toContain("重新開啟");
     await run(() => hook.result.current.decide("owner/two", "keep"));
-    expect(hook.result.current.toast?.text).not.toContain("Starring");
     expect(Object.keys(hook.result.current.state.decisions)).toEqual(["owner/one", "owner/two"]);
-    expect(hook.result.current.starSyncStatus).toEqual({
-      "owner/one": "missing_scope",
-      "owner/two": "missing_scope",
-    });
+    expect(writes()).toEqual([`PUT ${STAR}/owner/one`]);
+    expect(hook.result.current.toast?.text).not.toContain("Starring");
   });
 
-  it("records a network failure and lets it be retried", async () => {
-    github.override.PUT = () => Promise.reject(new Error("offline"));
+  it("records a known 503 failure and lets it be retried", async () => {
+    github.override.PUT = () => ({ status: 503, headers: {}, text: "" });
     const hook = await hydratedHook();
     await run(() => hook.result.current.decide("owner/repo", "keep"));
     expect(hook.result.current.state.decisions["owner/repo"].decision).toBe("keep");
@@ -408,8 +410,12 @@ describe("explicit unstar", () => {
     await unstar(hook, "Owner/repo");
     expect(hook.result.current.state.events).toHaveLength(3);
     expect(hook.result.current.starSyncStatus["Owner/repo"]).toBe("unstar_failed");
+    // GitHub addresses repositories case-insensitively; the durable queue stores the normalized path.
+    github.starred.delete("Owner/repo");
+    github.starred.add("owner/repo");
     github.override = {};
-    await run(() => hook.result.current.retryStarSync("Owner/repo"));
+    await act(async () => { await hook.result.current.retryStarSync("Owner/repo"); });
+    expect(writes()).toEqual([`DELETE ${STAR}/Owner/repo`, `DELETE ${STAR}/owner/repo`]);
     expect(github.starred.size).toBe(0);
     expect(hook.result.current.state.events).toHaveLength(2);
     expect(hook.result.current.state.decisions["Owner/repo"].decision).toBe("keep");

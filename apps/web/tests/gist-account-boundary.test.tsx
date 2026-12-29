@@ -530,6 +530,14 @@ it("preserves the recoverable link across an unavailable account check on startu
   expect(app.state.config.gistSync).toMatchObject({ gistId: GIST, ownerId: 11, reviewRequired: true, writeVerified: false });
   expect(app.state.config.autoGistSync).toBe(false);
   expect(persisted.current?.config.gistSync?.gistId).toBe(GIST);
+  requests = [];
+  act(() => {
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+  });
+  await pass(1_000);
+  expect(searchRequests()).toEqual([["GET", USER]]);
+  expect(app.state.config.gistSync).toMatchObject({ reviewRequired: true, writeVerified: false });
   view.unmount();
   requests = [];
   await start();

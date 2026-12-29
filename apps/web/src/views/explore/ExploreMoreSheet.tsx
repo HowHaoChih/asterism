@@ -19,8 +19,7 @@ import { EXPLORE_MOBILE_COPY } from "./mobileCopy";
 interface ExploreMoreSheetProps {
   locale: SupportedLocale;
   onClose: () => void;
-  /** False when there was nothing left to undo. */
-  onUndo: () => boolean;
+  onUndo: () => false | Promise<string | undefined>;
   /** Missing while the list is empty. */
   onSelect?: () => void;
   summary?: { label: string; disabled: boolean; onStart: () => void };
@@ -92,9 +91,9 @@ export function ExploreMoreSheet({
         note={nothingToUndo ? copy.nothingToUndo : undefined}
         testId="explore-undo-last"
         onClick={() => {
-          // Closing shows the card that came back.
-          if (onUndo()) onClose();
-          else setNothingToUndo(true);
+          const request = onUndo();
+          if (!request) setNothingToUndo(true);
+          else void request.then((repo) => { if (repo) onClose(); });
         }}
       />
       {onSelect && <ActionRow icon={ListChecks} label={copy.select} onClick={onSelect} />}

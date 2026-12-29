@@ -21,7 +21,7 @@
     "test": "vitest run",
     "e2e": "playwright test",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.typecheck.json",
-    "e2e:smoke": "playwright test e2e/m1-back-links.spec.ts e2e/gist-account-rotation.spec.ts --workers=1 && playwright test e2e/smoke.spec.ts e2e/explore-polish.spec.ts e2e/library-polish.spec.ts e2e/quick-capture.spec.ts e2e/settings-backup.spec.ts e2e/mobile-gesture-reader.spec.ts e2e/github-device-login.spec.ts"
+    "e2e:smoke": "playwright test e2e/m1-back-links.spec.ts e2e/gist-account-rotation.spec.ts e2e/github-write-authorization.spec.ts --workers=1 && playwright test e2e/smoke.spec.ts e2e/explore-polish.spec.ts e2e/library-polish.spec.ts e2e/quick-capture.spec.ts e2e/settings-backup.spec.ts e2e/mobile-gesture-reader.spec.ts e2e/github-device-login.spec.ts"
   },
   "dependencies": {
     "@asterism/core": "workspace:*",

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dampSwipe, swipeDecision } from "../src/hooks/useSwipeTriage";
 import { ExploreFilterSheet, type SheetFilters } from "../src/views/explore/ExploreFilterSheet";
@@ -96,12 +96,16 @@ describe("filter sheet", () => {
 });
 
 describe("more sheet", () => {
-  it("closes after an undo and says when there is nothing left", () => {
-    const onUndo = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+  it("closes after an undo commits and says when there is nothing left", async () => {
+    let commit!: (repo: string) => void;
+    const pending = new Promise<string>((resolve) => { commit = resolve; });
+    const onUndo = vi.fn().mockReturnValueOnce(pending).mockReturnValue(false);
     const onClose = vi.fn();
     render(<ExploreMoreSheet locale="zh-TW" onClose={onClose} onUndo={onUndo} />);
     const undo = screen.getByTestId("explore-undo-last");
     fireEvent.click(undo);
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => { commit("example/repo"); });
     expect(onClose).toHaveBeenCalledTimes(1);
     fireEvent.click(undo);
     expect(onClose).toHaveBeenCalledTimes(1);

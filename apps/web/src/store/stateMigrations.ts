@@ -283,7 +283,7 @@ function normalizeGistSync(value: unknown): GistSyncConfig | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function normalizeStarCollections(value: unknown): StarCollection[] | undefined {
+export function normalizeStarCollections(value: unknown): StarCollection[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const out: StarCollection[] = [];
   const ids = new Set<string>();

@@ -54,6 +54,8 @@ interface GitHubSectionProps {
   drainingSyncQueue?: boolean;
   /** Puts the writes that gave up back in the queue and delivers them. */
   onRetryDeadLetterSyncOps?: () => Promise<unknown>;
+  onReviewUncertainLists?: () => Promise<unknown>;
+  onAbandonUncertainLists?: () => Promise<unknown>;
   onHealthChange?: (health: SettingsHealth) => void;
 }
 
@@ -79,6 +81,8 @@ export function GitHubSection({
   onDrainSyncQueue,
   drainingSyncQueue,
   onRetryDeadLetterSyncOps,
+  onReviewUncertainLists,
+  onAbandonUncertainLists,
   onHealthChange,
 }: GitHubSectionProps) {
   const [ghStatus, setGhStatus] = useState<{
@@ -233,6 +237,7 @@ export function GitHubSection({
     if (!onSyncStarLists || !listsSyncEnabled) return;
     setListsStatus(null);
     const result = await onSyncStarLists();
+    if (result.cancelled) return;
     if (!result.ok && result.error?.code === "missing_scope") {
       setListsStatus({ ok: false, text: tr("settings.github.listsSyncMissingScope") });
       return;
@@ -280,7 +285,8 @@ export function GitHubSection({
   const listsSyncEnabled = config.syncListsToGithub === true;
   const listsSyncDisabled = !listsSyncEnabled || Boolean(syncingStarLists);
   const deadLetterCount = pendingSyncCount?.deadLetter ?? 0;
-  const canRetryFailed = deadLetterCount > 0 && Boolean(onRetryDeadLetterSyncOps);
+  const ordinaryFailedCount = deadLetterCount - (onReviewUncertainLists ? 1 : 0);
+  const canRetryFailed = ordinaryFailedCount > 0 && Boolean(onRetryDeadLetterSyncOps);
 
   const importPanel = (
     <FollowingImportPanel
@@ -643,7 +649,7 @@ export function GitHubSection({
           </span>
           <div className="flex flex-wrap items-center gap-2">
             {/* Delivering the queue skips failed writes, so with only those left it does nothing. */}
-            {onDrainSyncQueue && !(canRetryFailed && pendingSyncCount?.pending === 0) && (
+            {onDrainSyncQueue && (pendingSyncCount?.pending ?? 0) > 0 && (
               <button
                 type="button"
                 data-testid="github-sync-queue-retry"
@@ -662,10 +668,25 @@ export function GitHubSection({
                 onClick={() => void onRetryDeadLetterSyncOps?.()}
                 className="btn-secondary"
               >
-                {tr("settings.syncQueue.retryFailed", { count: deadLetterCount })}
+                {tr("settings.syncQueue.retryFailed", { count: ordinaryFailedCount })}
               </button>
             )}
           </div>
+          {onReviewUncertainLists && onAbandonUncertainLists && (
+            <div className="flex w-full flex-wrap items-center gap-2">
+              <p id="github-lists-pending-review" className="w-full" role="status">{tr("settings.github.listsReview")}</p>
+              <button type="button" className="btn-secondary" data-testid="github-lists-review"
+                aria-describedby="github-lists-pending-review" disabled={drainingSyncQueue}
+                onClick={() => void onReviewUncertainLists()}>
+                {tr("settings.github.listsVerify")}
+              </button>
+              <button type="button" className="btn-secondary" data-testid="github-lists-abandon"
+                aria-describedby="github-lists-pending-review" disabled={drainingSyncQueue}
+                onClick={() => void onAbandonUncertainLists()}>
+                {tr("settings.github.listsAbandon")}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </SettingsGroup>

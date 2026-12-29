@@ -1212,10 +1212,13 @@ export class BrowserStoragePort implements StoragePort {
 }
 
 export class BrowserSecretPort implements SecretPort {
+  async getDurableSecret(key: string): Promise<string> {
+    return localStorage.getItem(`${SECRET_PREFIX}${key}`) ?? "";
+  }
+
   async getSecret(key: string): Promise<string> {
     try {
-      if (typeof localStorage === "undefined") return "";
-      return localStorage.getItem(`${SECRET_PREFIX}${key}`) ?? "";
+      return await this.getDurableSecret(key);
     } catch {
       return "";
     }

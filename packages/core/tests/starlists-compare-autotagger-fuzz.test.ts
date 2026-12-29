@@ -132,7 +132,10 @@ function writable(lists: unknown[], onWrite?: (kind: Kind, vars: Vars, nth: numb
     if (custom) return custom;
     if (kind === "lists") return listsReply(lists);
     if (kind === "create") return { body: { data: { createUserList: { list: { id: `NEW_${nth}` } } } } };
-    if (kind === "update") return { body: { data: { updateUserListsForItem: { lists: [] } } } };
+    if (kind === "update") {
+      const listIds: string[] = vars.input.listIds;
+      return { body: { data: { updateUserListsForItem: { lists: listIds.map((id) => ({ id })) } } } };
+    }
     const data: Vars = {};
     for (let i = 0; vars[`o${i}`]; i++) data[`r${i}`] = { id: `R_${vars[`o${i}`]}/${vars[`n${i}`]}`.toLowerCase() };
     return { body: { data } };
@@ -390,7 +393,7 @@ describe("githubListsSync: cancellation and partial writes", () => {
   it("reports each refused write and completes the others", async () => {
     const gh = writable([list("L", "l")], (kind, _vars, n) => {
       if (kind !== "update" || n % 3) return undefined;
-      return n % 2 ? { body: { data: { updateUserListsForItem: null }, errors: [{ message: "nope" }] } } : { body: "{" };
+      return { body: { data: { updateUserListsForItem: null }, errors: [{ type: "UNPROCESSABLE", message: "The item was rejected." }] } };
     });
     const repos = Array.from({ length: 12 }, (_, i) => `o/r${i}`);
     const res = await syncStarListsBidirectional(gh.http, [col("c", "l", repos)], TOKEN);
@@ -399,6 +402,15 @@ describe("githubListsSync: cancellation and partial writes", () => {
     expect(res.warnings.filter((w) => w.code === "update_failed")).toHaveLength(4);
     expect(res).toMatchObject({ partial: true, cancelled: false });
     expect(res.error).toBeUndefined();
+  });
+
+  it("ends the membership batch when a mutation reply cannot be parsed", async () => {
+    const gh = writable([list("L", "l")], (kind, _vars, n) => kind === "update" && n === 3 ? { body: "{" } : undefined);
+    const repos = Array.from({ length: 12 }, (_, i) => `o/r${i}`);
+    const res = await syncStarListsBidirectional(gh.http, [col("c", "l", repos)], TOKEN);
+    expect(res).toMatchObject({ ok: false, partial: true, error: { code: "network_error" } });
+    expect(gh.of("update").length).toBeGreaterThanOrEqual(3);
+    expect(gh.of("update").length).toBeLessThanOrEqual(4);
   });
 
   it.each<[string, Reply, string]>([
