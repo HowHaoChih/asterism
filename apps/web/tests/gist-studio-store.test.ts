@@ -11,11 +11,14 @@ import {
   type GistSyncPayload,
   type HttpRequest,
   type HttpResponse,
+  type PreferenceKey,
   type PreferenceSnapshot,
   type SmartCollection,
 } from "@asterism/core";
 
 const persisted: { current: unknown } = { current: null };
+/** What the storage did with the main state. */
+let saveState: (state: AsterismState) => Promise<void> = async () => {};
 let bridgeHasToken = true;
 let requests: HttpRequest[] = [];
 let respond: (req: HttpRequest) => HttpResponse | Promise<HttpResponse>;
@@ -24,7 +27,7 @@ vi.mock("../src/adapters", () => ({
   createRuntimeAdapters: () => ({
     storage: {
       loadState: async () => persisted.current,
-      saveState: async () => {},
+      saveState: (state: AsterismState) => saveState(state),
       getCache: async () => null,
       setCache: async () => {},
     },
@@ -152,6 +155,8 @@ const newDevice = (
   return { state, storage: { ...localStorage }, preferences };
 };
 
+const keysOf = (changes: PreferenceSnapshot) => Object.keys(changes) as PreferenceKey[];
+
 /** Opens a device, lets it work, and keeps what it has at the end. */
 async function on<T>(device: Device, work: (tools: Tools) => Promise<T>): Promise<T> {
   localStorage.clear();
@@ -166,7 +171,7 @@ async function on<T>(device: Device, work: (tools: Tools) => Promise<T>): Promis
     read: () => device.preferences,
     apply: (changes: PreferenceSnapshot) => {
       device.preferences = { ...device.preferences, ...changes };
-      return true;
+      return { saved: keysOf(changes), failed: [] };
     },
   };
   const during = async <R,>(task: () => Promise<R>): Promise<R> => {
@@ -242,8 +247,10 @@ beforeEach(() => {
   bridgeHasToken = true;
   requests = [];
   respond = fakeGithub;
+  saveState = async () => {};
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   cleanup();
   localStorage.clear();
 });
@@ -428,7 +435,7 @@ describe("merge", () => {
       expect(await t.sync("merge")).toEqual({
         ok: false,
         code: "gist_sync.not_writable",
-        localApplied: true,
+        local: "all",
       });
     });
     expect(noteOf(b, "s/s")).toBe("from A");
@@ -792,7 +799,10 @@ describe("conflicts decided one by one", () => {
       const choices = Object.fromEntries(shown.conflicts.map((row) => [`${row.section}\n${row.key}`, choice]));
       const access = {
         read: () => device.preferences,
-        apply: (changes: PreferenceSnapshot) => ((device.preferences = { ...device.preferences, ...changes }), true),
+        apply: (changes: PreferenceSnapshot) => {
+          device.preferences = { ...device.preferences, ...changes };
+          return { saved: keysOf(changes), failed: [] };
+        },
       };
       let result;
       await act(async () => {
@@ -881,5 +891,260 @@ describe("sync journal", () => {
       });
     });
     expect(a.storage["asterism:gist-sync-history"]).not.toContain(TOKEN);
+  });
+});
+
+/** GitHub gets the upload; `arrives` says whether it changes the gist before the answer is lost. */
+const loseAnswer = (answer: number | null, arrives = true) => (req: HttpRequest): HttpResponse => {
+  if (req.method !== "PATCH") return fakeGithub(req);
+  if (arrives) fakeGithub(req);
+  if (answer === null) throw new Error("connection reset");
+  return reply(answer, {});
+};
+const patches = () => gistCalls().filter((method) => method === "PATCH").length;
+
+describe("an upload without a clear answer", () => {
+  const verified = (state: AsterismState): AsterismState => ({
+    ...state,
+    config: { ...state.config, autoGistSync: true, gistSync: { ...state.config.gistSync!, writeVerified: true } },
+  });
+
+  it.each([
+    ["push", null], ["push", 502], ["push", 408], ["merge", null], ["merge", 504],
+  ] as const)("ends the yes for a %s (%s), and nothing is written before a new one", async (mode, answer) => {
+    const { a } = await pair(live());
+    a.state = verified(a.state);
+    await on(a, async (t) => {
+      act(() => t.app().updateDecisionNote("a/a", "from A", []));
+      const shown = await t.preview();
+      respond = loseAnswer(answer);
+      const lost = await t.confirm(shown, mode, true);
+      expect(lost).toEqual({ ok: false, code: "gist_sync.upload_unknown" });
+      expect(patches()).toBe(1);
+      expect(JSON.stringify(remote())).toContain("from A");
+      expect(readGistSyncJournal().history[0]).toMatchObject({ outcome: "failed", reason: "gist_sync.upload_unknown" });
+
+      // Neither the old yes nor the automatic sync sends it again.
+      respond = fakeGithub;
+      requests = [];
+      expect(await t.confirm(shown, mode, true)).toMatchObject({ ok: false });
+      expect(t.app().state.config.gistSync).toMatchObject({ gistId: GIST_ID, writeVerified: false, reviewRequired: true });
+      expect(await t.auto({ push: true })).toMatchObject({ ok: false });
+      expect(gistCalls()).toEqual([]);
+
+      const again = await t.preview();
+      expect(again.comparison.identical).toBe(true);
+      expect(gistCalls()).toEqual(["GET"]);
+      expect(await t.confirm(again, "merge")).toMatchObject({ ok: true });
+      expect(patches()).toBe(1);
+      expect(t.app().state.config.gistSync).toMatchObject({ writeVerified: true });
+      expect(t.app().state.config.gistSync?.reviewRequired).toBeUndefined();
+    });
+  });
+
+  it("does not link a gist that was only overwritten without an answer", async () => {
+    const { b } = await pair(live());
+    const other = newDevice({ ...b.state, config: { ...b.state.config, gistSync: undefined } });
+    await on(other, async (t) => {
+      const shown = await t.preview(GIST_ID);
+      respond = loseAnswer(null);
+      expect(await t.confirm(shown, "push", true)).toEqual({ ok: false, code: "gist_sync.upload_unknown" });
+      expect(t.app().state.config.gistSync).toBeUndefined();
+    });
+  });
+
+  it.each([
+    [403, "gist_sync.missing_scope"], [404, "gist_sync.not_writable"], [422, "gist_sync.invalid_payload"],
+    [429, "gist_sync.rate_limit"], [401, "gist_sync.unauthorized"],
+  ] as const)("is not suspected after a refusal (%s)", async (status, code) => {
+    const { a } = await pair(live());
+    await on(a, async (t) => {
+      act(() => t.app().updateDecisionNote("a/a", "from A", []));
+      respond = loseAnswer(status, false);
+      expect(await t.sync("push", true)).toEqual({ ok: false, code });
+      expect(JSON.stringify(remote())).not.toContain("from A");
+    });
+  });
+
+  it("is not suspected when the check before the upload fails, and the same yes still counts", async () => {
+    const { a } = await pair(live());
+    await on(a, async (t) => {
+      act(() => t.app().updateDecisionNote("a/a", "from A", []));
+      const shown = await t.preview();
+      respond = (req) => {
+        if (req.url.includes("/gists/")) throw new Error("offline");
+        return fakeGithub(req);
+      };
+      expect(await t.confirm(shown, "push", true)).toEqual({ ok: false, code: "gist_sync.network_error" });
+      expect(patches()).toBe(0);
+      expect(t.app().state.config.gistSync?.reviewRequired).toBeUndefined();
+      respond = fakeGithub;
+      expect(await t.confirm(shown, "push", true)).toMatchObject({ ok: true });
+      expect(patches()).toBe(1);
+    });
+  });
+
+  it("is not suspected when the account cannot be checked, but needs a new comparison", async () => {
+    const { a } = await pair(live());
+    await on(a, async (t) => {
+      act(() => t.app().updateDecisionNote("a/a", "from A", []));
+      const shown = await t.preview();
+      respond = () => { throw new Error("offline"); };
+      expect(await t.confirm(shown, "push", true)).toEqual({ ok: false, code: "gist_sync.network_error" });
+      respond = fakeGithub;
+      expect(await t.confirm(shown, "push", true)).toEqual({ ok: false, code: "gist_sync.superseded" });
+      expect(patches()).toBe(0);
+      expect(t.app().state.config.gistSync?.reviewRequired).toBeUndefined();
+      expect(await t.confirm(await t.preview(), "push", true)).toMatchObject({ ok: true });
+      expect(patches()).toBe(1);
+    });
+  });
+});
+
+describe("what a merge kept on each side", () => {
+  const READING = "asterism:reading-queue";
+  const SMART = "asterism:smart-collections";
+  type Part = "main" | "queue" | "smart" | "preferences";
+  const PARTS: readonly Part[] = ["main", "queue", "smart", "preferences"];
+  const ANSWERS = { taken: null, refused: "gist_sync.not_writable", lost: "gist_sync.upload_unknown" } as const;
+
+  /** A gist with one new row for each place this device stores data in. */
+  async function start() {
+    await on(newDevice(live({ decisions: kept("a/a", "from A") }), {
+      queue: [goal("a/a", "goal A")],
+      collections: [smart("sc-a", "Smart A")],
+      preferences: { "appearance.accent": "rose" },
+    }), (t) => t.create());
+    requests = [];
+    return newDevice(live({ decisions: kept("b/b", "from B") }), { preferences: {} });
+  }
+
+  const CASES = (Object.keys(ANSWERS) as Array<keyof typeof ANSWERS>).flatMap((answer) => [
+    [answer, "nothing", []] as const,
+    ...PARTS.map((part) => [answer, part, [part]] as const),
+    [answer, "every part", PARTS] as const,
+  ]);
+  it.each(CASES)("upload %s, storage fails for %s", async (answer, _, failing: readonly Part[]) => {
+    const device = await start();
+    const fails = new Set<Part>(failing);
+    let saved: AsterismState = device.state;
+    const local = failing.length === 0 ? "all" : failing.length === PARTS.length ? "none" : "some";
+    const code = ANSWERS[answer];
+
+    let screen = { ...device.preferences };
+    await on(device, async (t) => {
+      // Previews first: only the merge meets the broken storage.
+      const shown = await t.preview(GIST_ID);
+      saveState = async (state) => {
+        if (fails.has("main")) throw new Error("disk full");
+        saved = state;
+      };
+      const real = localStorage;
+      vi.stubGlobal("localStorage", {
+        getItem: (key: string) => real.getItem(key),
+        removeItem: (key: string) => real.removeItem(key),
+        setItem: (key: string, value: string) => {
+          if ((key === READING && fails.has("queue")) || (key === SMART && fails.has("smart"))) {
+            throw new DOMException("full", "QuotaExceededError");
+          }
+          real.setItem(key, value);
+        },
+      });
+      if (answer === "refused") respond = loseAnswer(404, false);
+      if (answer === "lost") respond = loseAnswer(null);
+      let result!: Awaited<ReturnType<typeof syncGist>>;
+      await act(async () => {
+        result = await syncGist({ preview: shown, mode: "merge", acknowledged: false }, {
+          read: () => screen,
+          apply: (changes) => {
+            if (fails.has("preferences")) return { saved: [], failed: keysOf(changes) };
+            screen = { ...screen, ...changes };
+            return { saved: keysOf(changes), failed: [] };
+          },
+        });
+      });
+      vi.unstubAllGlobals();
+      if (code) expect(result).toEqual({ ok: false, code, local });
+      else expect(result).toMatchObject({ ok: true, stored: local === "all", ...(local !== "all" && { local }) });
+      // The log claims no change here that a restart would undo.
+      if (local !== "all") expect(readGistSyncJournal().history[0]?.device).toBe(0);
+    });
+    saveState = async () => {};
+    respond = fakeGithub;
+
+    // After a restart the device has what was reported, and no more.
+    device.state = saved;
+    device.preferences = screen;
+    await on(device, async (t) => {
+      const has: Record<Part, boolean> = {
+        main: JSON.stringify(t.app().state.decisions).includes("from A"),
+        queue: readReadingQueue().some((row) => row.fullName === "a/a"),
+        smart: readSmartCollections().some((row) => row.id === "sc-a"),
+        preferences: screen["appearance.accent"] === "rose",
+      };
+      for (const part of PARTS) expect(has[part], part).toBe(!fails.has(part));
+      expect(JSON.stringify(remote()).includes("from B")).toBe(answer !== "refused");
+      // Merging again brings the rest, and the gist loses nothing.
+      expect(await t.confirm(await t.preview(GIST_ID), "merge")).toMatchObject({ ok: true, stored: true });
+      expect(readReadingQueue().map((row) => row.fullName)).toContain("a/a");
+      expect(readSmartCollections().map((row) => row.id)).toContain("sc-a");
+      expect(JSON.stringify(t.app().state.decisions)).toContain("from A");
+      expect(device.preferences["appearance.accent"]).toBe("rose");
+      const text = JSON.stringify(remote());
+      for (const row of ["from A", "from B", "goal A", "sc-a"]) expect(text).toContain(row);
+      expect(remote().preferences?.["appearance.accent"]).toBe("rose");
+    });
+  });
+
+  it("waits for the storage before it says that the merge was kept", async () => {
+    const device = await start();
+    await on(device, async (t) => {
+      const shown = await t.preview(GIST_ID);
+      const waiting: Array<() => void> = [];
+      saveState = () => new Promise((resolve) => { waiting.push(resolve); });
+      let result: unknown;
+      let running!: Promise<unknown>;
+      act(() => {
+        running = syncGist({ preview: shown, mode: "merge", acknowledged: false }).then((value) => { result = value; });
+      });
+      await waitFor(() => expect(patches()).toBe(1));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect(result).toBeUndefined();
+      saveState = async () => {};
+      await act(async () => {
+        waiting.forEach((finish) => finish());
+        await running;
+      });
+      expect(result).toMatchObject({ ok: true, stored: true });
+    });
+  });
+
+  it("does not wait forever, and then says that it does not know", async () => {
+    const device = await start();
+    await on(device, async (t) => {
+      const shown = await t.preview(GIST_ID);
+      saveState = () => new Promise(() => {});
+      respond = loseAnswer(404, false);
+      vi.useFakeTimers();
+      try {
+        let result: unknown;
+        await act(async () => {
+          void syncGist({ preview: shown, mode: "merge", acknowledged: false }).then((value) => { result = value; });
+          await vi.advanceTimersByTimeAsync(30_000);
+        });
+        expect(result).toEqual({ ok: false, code: "gist_sync.not_writable", local: "unknown" });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  it("claims nothing about this device when the merge had nothing to bring here", async () => {
+    const { a } = await pair(live());
+    await on(a, async (t) => {
+      act(() => t.app().updateDecisionNote("a/a", "from A", []));
+      respond = loseAnswer(404, false);
+      expect(await t.sync("merge")).toEqual({ ok: false, code: "gist_sync.not_writable" });
+    });
   });
 });

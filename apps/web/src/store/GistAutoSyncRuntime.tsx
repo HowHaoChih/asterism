@@ -10,16 +10,16 @@ import { subscribeOnboarding } from "../lib/onboarding";
 import { READING_QUEUE_STORAGE_KEY } from "../lib/readingQueue";
 import { SMART_COLLECTIONS_STORAGE_KEY } from "../lib/smartCollectionStorage";
 import { THEME_STORAGE_KEY } from "../lib/themePreference";
-import { applyPreferences, readPreferences, type PreferenceHandlers } from "../views/settings/preferencesPackAccess";
+import { syncedPreferences, type PreferenceHandlers } from "../views/settings/preferencesPackAccess";
 import {
   GIST_AUTO_CHECK, GIST_AUTO_QUEUE, GIST_AUTO_RETRY, GIST_CONTENT_CHANGE, gistAutoNeedsHistoryReview, gistAutoPending,
   publishGistAutoStatus, rememberGistAutoHistoryReview, rememberGistAutoPending,
 } from "./gistAutoStatus";
 import { createGistAutoScheduler } from "./gistAutoScheduler";
-import { readGistAutoContent, syncGistAutomatically, type GistPreferenceAccess } from "./gistStudio";
+import { readGistAutoContent, syncGistAutomatically } from "./gistStudio";
 import { getGistStudioAccess } from "./gistStudioAccess";
 import { noteGistPending, noteGistRetry, readGistSyncJournal } from "./gistSyncJournal";
-import { readStoredUiLanguage, UI_LANGUAGE_STORAGE_KEY } from "./uiLanguageStorage";
+import { UI_LANGUAGE_STORAGE_KEY } from "./uiLanguageStorage";
 
 const COMPANION_KEYS: ReadonlySet<string> = new Set([
   READING_QUEUE_STORAGE_KEY, SMART_COLLECTIONS_STORAGE_KEY, CURATION_HABIT_GOALS_STORAGE_KEY,
@@ -43,12 +43,7 @@ export function GistAutoSyncRuntime(props: Props) {
   });
 
   useEffect(() => {
-    const preferences: GistPreferenceAccess = {
-      read: () => readPreferences(
-        readStoredUiLanguage() ?? latest.current.locale, latest.current.appearance, latest.current.display,
-      ),
-      apply: (changes) => applyPreferences(changes, latest.current.appearance, latest.current).failed.length === 0,
-    };
+    const preferences = syncedPreferences(() => latest.current);
     const read = () => readGistAutoContent(getGistStudioAccess()?.getState() ?? latest.current.state, preferences);
     let seen: GistSyncPayload = read();
     let observeTimer: ReturnType<typeof setTimeout> | undefined;

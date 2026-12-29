@@ -1,3 +1,5 @@
+import { notePreferenceWrite } from "./preferenceWrites";
+
 /**
  * The stored theme choice. The app shell reads it at start, as does the script in index.html before
  * the first paint; a change has to go through the shell to show at once.
@@ -26,6 +28,8 @@ export function readThemePreference(
   }
 }
 
+const readForSync = (storage?: Pick<Storage, "getItem">) => ({ "appearance.theme": readThemePreference(storage) });
+
 /** Best effort, like the other preferences: a blocked storage keeps the old choice. */
 export function writeThemePreference(
   theme: ThemePreference,
@@ -34,7 +38,8 @@ export function writeThemePreference(
   try {
     if (theme === "system") storage?.removeItem(THEME_STORAGE_KEY);
     else if (theme === "light" || theme === "dark") storage?.setItem(THEME_STORAGE_KEY, theme);
+    notePreferenceWrite(true, { "appearance.theme": theme }, readForSync);
   } catch {
-    // Intentionally ignored.
+    notePreferenceWrite(false, { "appearance.theme": theme }, readForSync);
   }
 }

@@ -1,4 +1,5 @@
 import { SUPPORTED_LOCALES, type SupportedLocale } from "@asterism/core";
+import { notePreferenceWrite } from "../lib/preferenceWrites";
 
 /**
  * the UI language is also written synchronously to
@@ -38,6 +39,8 @@ export function readStoredUiLanguage(storage: StorageLike | null = defaultStorag
   }
 }
 
+const readForSync = (storage?: StorageLike) => ({ "general.language": readStoredUiLanguage(storage) ?? undefined });
+
 /** Persists the UI language immediately (best effort, never throws). */
 export function writeStoredUiLanguage(
   locale: SupportedLocale,
@@ -46,7 +49,9 @@ export function writeStoredUiLanguage(
   if (!storage) return;
   try {
     storage.setItem(UI_LANGUAGE_STORAGE_KEY, locale);
+    notePreferenceWrite(true, { "general.language": locale }, readForSync);
   } catch {
+    notePreferenceWrite(false, { "general.language": locale }, readForSync);
     // storage may be unavailable or full; the state save still persists it later
   }
 }

@@ -2,6 +2,7 @@
  * Progress of the five-step checklist, saved in this browser. Kept apart from the card, so the app
  * can record a step without loading the card and its copy.
  */
+import { notePreferenceWrite } from "./preferenceWrites";
 
 export type OnboardingStepId =
   | "connect_github"
@@ -116,6 +117,11 @@ export function readOnboardingState(
   };
 }
 
+const forSync = ({ collapsed, dismissed }: OnboardingProgressState) => ({
+  "checklist.collapsed": collapsed, "checklist.dismissed": dismissed,
+});
+const readForSync = (storage?: Pick<Storage, "getItem">) => forSync(readOnboardingState(storage));
+
 /**
  * Persists the checklist. Storage failures (quota, private mode, a throwing
  * stub) are swallowed so the interface never breaks.
@@ -123,12 +129,17 @@ export function readOnboardingState(
 export function writeOnboardingState(
   state: OnboardingProgressState,
   storage?: Pick<Storage, "setItem"> | null,
+  /** What the page had before this change. */
+  previous?: OnboardingProgressState,
 ): void {
   const target = storage === undefined ? defaultStorage() : storage;
   if (!target) return;
+  const note = (kept: boolean) => notePreferenceWrite(kept, forSync(state), readForSync, previous && forSync(previous));
   try {
     target.setItem(ONBOARDING_STORAGE_KEY, JSON.stringify(sanitizeState(state)));
+    note(true);
   } catch {
+    note(false);
     // Persistence is best-effort; the UI keeps working without it.
   }
 }
@@ -164,10 +175,9 @@ export function getOnboardingSnapshot(): OnboardingProgressState | null {
 export function updateOnboarding(
   change: (state: OnboardingProgressState) => OnboardingProgressState,
 ): void {
-  const next = change(
-    getOnboardingSnapshot() ?? { ...createDefaultOnboardingState(), collapsed: true },
-  );
-  writeOnboardingState(next);
+  const previous = getOnboardingSnapshot() ?? { ...createDefaultOnboardingState(), collapsed: true };
+  const next = change(previous);
+  writeOnboardingState(next, undefined, previous);
   // Read back, so that a blocked or full storage still keeps the change for this session.
   currentRaw = readRaw();
   current = next;

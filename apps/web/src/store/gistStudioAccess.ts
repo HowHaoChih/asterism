@@ -13,10 +13,11 @@ import {
   type GistSyncError,
   type GistSyncHttpPort,
 } from "@asterism/core";
-import { gistAutoPending, hasVerifiedGistWrite, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
+import { GIST_AUTO_QUEUE, gistAutoPending, hasVerifiedGistWrite, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
 import { beginGistRecoverySearch, invalidateGistCreateRetry, rememberUncertainGistCreate, rememberUnverifiedGistAccount } from "./gistCreateRecovery";
 import { clearGistSyncJournal, readGistSyncJournal } from "./gistSyncJournal";
-import { removeLegacyGistPushes, requireGistReview, withoutGist } from "./gistSyncMeta";
+import { listenForPreferenceChoices } from "../lib/preferenceWrites";
+import { keepDevicePreferences, removeLegacyGistPushes, requireGistReview, withoutGist, withPreferenceChoices } from "./gistSyncMeta";
 import { isSyncKeepToGithubEnabled, type StarSyncConfig } from "./githubStarSync";
 import type { GistSyncActionResult } from "./useStarManager";
 
@@ -62,6 +63,12 @@ export function subscribeGistStudio(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
+
+listenForPreferenceChoices(() => {
+  const state = access?.getState();
+  // The content may be what it was before the merge, which does not look like an edit.
+  if (state && withPreferenceChoices(state) !== state) window.dispatchEvent(new Event(GIST_AUTO_QUEUE));
+});
 
 /** Called by the store. Returns a function that unregisters it. */
 export function registerGistStudio(next: GistStudioAccess): () => void {
@@ -188,7 +195,8 @@ export function retireRestoredGistWork(state: AsterismState): {
  * at this moment: the same account and Gist, signed in, and nothing withdrawn. Otherwise it stays
  * only to be compared.
  */
-export function limitToRunningGistPermission(imported: AsterismState, running: AsterismState, hasAuth: boolean): AsterismState {
+export function limitToRunningGistPermission(backup: AsterismState, running: AsterismState, hasAuth: boolean): AsterismState {
+  const imported = keepDevicePreferences(backup, running);
   const { gistSync: link, autoGistSync } = imported.config;
   if (!link?.gistId) return imported;
   const here = running.config;

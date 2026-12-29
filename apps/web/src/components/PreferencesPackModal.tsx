@@ -267,6 +267,8 @@ export interface PreferencesPackResult {
   saved: PreferenceKey[];
   /** Preferences the storage refused; some of them hold until the app is closed. */
   failed: PreferenceKey[];
+  /** Those of `failed` whose storage could not be read back: they may have been kept. */
+  unread?: PreferenceKey[];
 }
 
 export interface PreferencesPackModalProps {

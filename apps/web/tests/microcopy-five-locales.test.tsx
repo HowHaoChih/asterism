@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { SUPPORTED_LOCALES, LLM_PROTOCOL_META } from "@asterism/core";
 import { createDemoState } from "@asterism/core/demo";
 import { afterEach, describe, expect, it } from "vitest";
+import { ONBOARDING_MESSAGES } from "../src/components/OnboardingChecklistCard";
+import { GIST_SYNC_STRINGS } from "../src/components/gistSyncStrings";
 import { createTranslator } from "../src/i18n";
 import { searchSettings } from "../src/lib/settingsSearch";
 import { DataSection } from "../src/views/settings/DataSection";
@@ -19,8 +21,47 @@ const COPY_TERMS = {
   ko: { local: /추적/u, github: /팔로우/u, reset: "데모" },
 };
 
+/** Claims that a failed sync left everything as it was. */
+const NOTHING_CHANGED = {
+  en: /nothing was|only the upload/i,
+  "zh-TW": /沒有(?:變更|同步|上傳|套用)|沒有任何資料|只差上傳/u,
+  "zh-CN": /没有(?:更改|同步|上传|应用)|没有任何数据|只差上传/u,
+  ja: /何も|データも変更されていません|だけが残って/u,
+  ko: /아무것도|업로드만 남/u,
+};
+
 describe.each([...SUPPORTED_LOCALES])("microcopy in %s", (locale) => {
   const tr = createTranslator(locale);
+
+  it("does not say that a failed sync changed nothing: a merge may be saved here, or an upload have arrived", () => {
+    const keys = [
+      "missingScope", "notFound", "rateLimit", "networkError", "unauthorized",
+      "invalidPayload", "secretDetected", "publicGist", "unknown",
+    ] as const;
+    for (const key of keys) {
+      expect(tr(`settings.gist.error.${key}`), key).not.toMatch(NOTHING_CHANGED[locale]);
+    }
+    const { local, compareAgain, uploadUnknownHint } = GIST_SYNC_STRINGS[locale];
+    // Each says how to go on, and does so by the name of the button.
+    for (const text of [...Object.values(local), uploadUnknownHint]) {
+      expect(text).not.toMatch(NOTHING_CHANGED[locale]);
+      expect(text.toLowerCase()).toContain(compareAgain.toLowerCase());
+    }
+    expect(new Set(Object.values(local)).size).toBe(4);
+  });
+
+  it("names no key or side of the screen where a phone shows the text", () => {
+    const { subtitle, steps } = ONBOARDING_MESSAGES[locale];
+    const shown = [
+      subtitle,
+      ...Object.values(steps).flatMap(({ title, description }) => [title, description]),
+      tr("settings.github.starSyncDesc"),
+      tr("people.discover.demoBanner"),
+    ];
+    for (const text of shown) {
+      expect(text).not.toMatch(/Cmd|Ctrl|⌘|(?<![A-Za-z])[FZ](?![A-Za-z])|右側|右侧/u);
+    }
+  });
 
   it("keeps selected labels and hints concise", () => {
     const keys = [
@@ -55,10 +96,13 @@ describe.each([...SUPPORTED_LOCALES])("microcopy in %s", (locale) => {
       ["people.taste.empty", "people.taste.refresh"],
       ["explore.empty.onlyNewBody", "explore.onlyNew"],
       ["library.list.emptyBody", "library.collection.menu"],
+      ["people.discover.demoBanner", "people.discover.refresh"],
+      ["toast.recoveryBackupsFound", "settings.nav.data"],
     ] as const;
     for (const [hint, label] of references) {
       expect(tr(hint), hint).toContain(tr(label));
     }
+    expect(ONBOARDING_MESSAGES[locale].steps.follow_curators.description).toContain(tr("nav.explore"));
     if (locale === "zh-TW" || locale === "zh-CN") {
       expect(tr("library.skipped.emptyBody")).toContain(tr("drawer.skip"));
     }

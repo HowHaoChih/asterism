@@ -84,8 +84,8 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
     signInAgain: "重新登入 GitHub",
     authorize: "重新授權 GitHub",
     problems: {
-      signIn: "GitHub 登入已失效（401）。重新登入後會接著完成同步。",
-      permission: "目前的登入沒有 Gist 權限（403）。重新授權後會接著完成同步。",
+      signIn: "GitHub 登入已失效（401）。重新登入後可以繼續同步。",
+      permission: "目前的登入沒有 Gist 權限（403）。重新授權後可以繼續同步。",
       rateLimit: "已達 GitHub 的請求上限，請等幾分鐘再試。",
       offline: "無法連線到 GitHub，請檢查網路後再試。",
       notFound: "找不到這個 Gist（404）。它可能已刪除，或屬於其他帳號。",
@@ -135,8 +135,8 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
     signInAgain: "重新登录 GitHub",
     authorize: "重新授权 GitHub",
     problems: {
-      signIn: "GitHub 登录已失效（401）。重新登录后会接着完成同步。",
-      permission: "当前的登录没有 Gist 权限（403）。重新授权后会接着完成同步。",
+      signIn: "GitHub 登录已失效（401）。重新登录后可以继续同步。",
+      permission: "当前的登录没有 Gist 权限（403）。重新授权后可以继续同步。",
       rateLimit: "已达 GitHub 的请求上限，请等几分钟再试。",
       offline: "无法连接到 GitHub，请检查网络后再试。",
       notFound: "找不到这个 Gist（404）。它可能已删除，或属于其他账号。",
@@ -296,8 +296,8 @@ export const GIST_ONBOARDING_STRINGS: Record<SupportedLocale, GistOnboardingStri
     signInAgain: "GitHub에 다시 로그인",
     authorize: "GitHub 다시 승인",
     problems: {
-      signIn: "GitHub 로그인이 만료되었습니다(401). 다시 로그인하면 동기화를 이어서 합니다.",
-      permission: "현재 로그인에는 Gist 권한이 없습니다(403). 다시 승인하면 동기화를 이어서 합니다.",
+      signIn: "GitHub 로그인이 만료되었습니다(401). 다시 로그인하면 동기화를 이어서 할 수 있습니다.",
+      permission: "현재 로그인에는 Gist 권한이 없습니다(403). 다시 승인하면 동기화를 이어서 할 수 있습니다.",
       rateLimit: "GitHub 요청 한도에 도달했습니다. 몇 분 뒤에 다시 시도하세요.",
       offline: "GitHub에 연결할 수 없습니다. 네트워크를 확인한 뒤 다시 시도하세요.",
       notFound: "이 Gist를 찾을 수 없습니다(404). 삭제되었거나 다른 계정의 것일 수 있습니다.",

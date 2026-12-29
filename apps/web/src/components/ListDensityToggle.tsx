@@ -1,4 +1,5 @@
 import { useMemo, useRef, type ReactNode } from "react";
+import { notePreferenceWrite } from "../lib/preferenceWrites";
 
 /* ============================================================================
  * ListDensityToggle — 列表閱讀密度切換器
@@ -53,6 +54,8 @@ export function readListDensity(
   }
 }
 
+const readForSync = (storage?: Pick<Storage, "getItem">) => ({ "lists.density": readListDensity(storage) });
+
 /**
  * Persists the density. Storage failures (quota, private mode) are swallowed so
  * the interface never breaks.
@@ -65,8 +68,10 @@ export function writeListDensity(
   if (!target) return;
   try {
     target.setItem(LIST_DENSITY_STORAGE_KEY, density);
+    notePreferenceWrite(true, { "lists.density": density }, readForSync);
   } catch {
-    // Intentionally ignored: persistence is best-effort.
+    // Persistence is best-effort; only a sync has to know.
+    notePreferenceWrite(false, { "lists.density": density }, readForSync);
   }
 }
 

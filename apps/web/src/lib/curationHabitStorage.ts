@@ -1,4 +1,5 @@
 import { notifyGistContentChange } from "../store/gistAutoStatus";
+import { notePreferenceWrite } from "./preferenceWrites";
 import {
   normalizeCurationHabitTargets,
   type CurationHabitGoalTargets,
@@ -113,6 +114,11 @@ export function readCurationHabitTargets(
   });
 }
 
+const readForSync = (storage?: Pick<Storage, "getItem">) => {
+  const { newStars, notesWritten, queueReviews } = readCurationHabitTargets(storage);
+  return { "goals.newStars": newStars, "goals.notesWritten": notesWritten, "goals.queueReviews": queueReviews };
+};
+
 /**
  * Saves the weekly targets as a tiny payload that holds nothing else: no names, notes, tokens
  * or secrets. Storage errors (quota, blocked storage) are swallowed and reported as false.
@@ -131,8 +137,10 @@ export function writeCurationHabitTargets(
     notesWritten: safe.notesWritten,
     queueReviews: safe.queueReviews,
   });
+  const previous = storage === undefined ? readForSync() : undefined;
   try {
     store.setItem(CURATION_HABIT_GOALS_STORAGE_KEY, payload);
+    if (previous) notePreferenceWrite(true, readForSync(), readForSync, previous);
     notifyGistContentChange();
     notifyCurationHabitTargets(safe);
     return true;

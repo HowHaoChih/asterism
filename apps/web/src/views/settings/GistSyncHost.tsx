@@ -10,14 +10,13 @@ import {
   previewGist,
   syncGist,
   unlinkGist,
-  type GistPreferenceAccess,
 } from "../../store/gistStudio";
 import { getGistCreateAttempt, getGistCreateStatus } from "../../store/gistCreateRecovery";
 import { getGistAuthorizationRevision, getGistDiscoveryRevision, getGistStudioAccess, subscribeGistStudio } from "../../store/gistStudioAccess";
 import { hasVerifiedGistWrite } from "../../store/gistAutoStatus";
 import { readGistSyncJournal, subscribeGistSyncJournal } from "../../store/gistSyncJournal";
 import { isGitHubOAuthToken } from "../../adapters/githubDeviceLogin";
-import { applyPreferences, readPreferences, type PreferenceHandlers } from "./preferencesPackAccess";
+import { readPreferences, syncedPreferences, type PreferenceHandlers } from "./preferencesPackAccess";
 import { GistAutoSyncControl, type GistAutoSyncControlProps } from "./GistAutoSyncControl";
 
 export interface GistSyncHostProps extends PreferenceHandlers {
@@ -46,14 +45,7 @@ export function GistSyncHost(props: GistSyncHostProps) {
   });
 
   // Stable, and always about the preferences in use at the moment of the call.
-  const preferences = useMemo<GistPreferenceAccess>(
-    () => ({
-      read: () => readPreferences(latest.current.locale, latest.current.appearance, latest.current.display),
-      apply: (changes) =>
-        applyPreferences(changes, latest.current.appearance, latest.current).failed.length === 0,
-    }),
-    [],
-  );
+  const preferences = useMemo(() => syncedPreferences(() => latest.current), []);
   // Another account, or a refused one, takes the candidates off the screen.
   useSyncExternalStore(subscribeGistStudio, getGistDiscoveryRevision);
   const onPreview = useCallback((gistId?: string) => previewGist(gistId, preferences), [preferences]);

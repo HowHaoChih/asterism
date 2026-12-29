@@ -5,10 +5,9 @@ import type { AppearancePreferences } from "../lib/appearancePreferences";
 import {
   connectSyncFolder, readSyncFolderView, refreshSyncFolder, subscribeSyncFolder, syncFolder,
 } from "../lib/desktopSyncFolder";
-import { applyPreferences, readPreferences, type PreferenceHandlers } from "../views/settings/preferencesPackAccess";
+import { syncedPreferences, type PreferenceHandlers } from "../views/settings/preferencesPackAccess";
 import { GIST_CONTENT_CHANGE } from "./gistAutoStatus";
 import { getGistStudioAccess } from "./gistStudioAccess";
-import { readStoredUiLanguage } from "./uiLanguageStorage";
 
 interface Props extends PreferenceHandlers {
   state: AsterismState;
@@ -25,10 +24,7 @@ export default function SyncFolderRuntime(props: Props) {
   const path = status?.path;
 
   useEffect(() => {
-    const disconnect = connectSyncFolder({
-      read: () => readPreferences(readStoredUiLanguage() ?? latest.current.locale, latest.current.appearance, latest.current.display),
-      apply: (changes) => applyPreferences(changes, latest.current.appearance, latest.current).failed.length === 0,
-    });
+    const disconnect = connectSyncFolder(syncedPreferences(() => latest.current));
     void refreshSyncFolder();
     return disconnect;
   }, []);
@@ -54,10 +50,8 @@ export default function SyncFolderRuntime(props: Props) {
       inspection = setTimeout(() => {
         void planner.then(({ readGistAutoContent }) => {
           if (!live) return;
-          const current = readGistAutoContent(getGistStudioAccess()?.getState() ?? latest.current.state, {
-            read: () => readPreferences(readStoredUiLanguage() ?? latest.current.locale, latest.current.appearance, latest.current.display),
-            apply: () => false,
-          });
+          const current = readGistAutoContent(getGistStudioAccess()?.getState() ?? latest.current.state,
+            syncedPreferences(() => latest.current));
           if (seen && !sameGistSyncContent(seen, current)) schedule(900);
           seen = current;
         }).catch(() => {});
