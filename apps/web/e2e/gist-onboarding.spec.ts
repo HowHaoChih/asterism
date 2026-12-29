@@ -515,6 +515,37 @@ test.describe("phone", () => {
     await view(page, "one");
   });
 
+  for (const failure of ["the token may not write", "the answer of the upload is lost"]) {
+    test(`a merge says what is known after ${failure}`, async ({ page }) => {
+      const github = account(gist(ONE));
+      github.accounts = { ghp_reader: "reader" };
+      await openSettings(page, github, {
+        token: "ghp_reader",
+        state: stateWith({ gistId: ONE, writeVerified: true, lastSyncedAt: T1, lastDirection: "push" }),
+      });
+      await openSync(page);
+      await expect(sync(page, "preview")).toBeVisible();
+      const lost = failure !== "the token may not write";
+      github.refuse = ({ method, body }) => {
+        if (method !== "PATCH") return null;
+        if (!lost) return { status: 403, headers: {}, text: "{}" };
+        github.gists[0].content = JSON.parse(body!).files["asterism-sync-v1.json"].content;
+        return "offline";
+      };
+      await sync(page, "confirm").click();
+      const problem = sync(page, "problem");
+      await expect(problem).toContainText("合併結果已存在這台裝置");
+      await expect(problem).not.toContainText(/沒有上傳或變更|只差上傳/);
+      await expect(problem).toContainText("重新比對");
+      await expectLayout(page, failure);
+      expect(github.gists[0].content.includes("Local note")).toBe(lost);
+      github.refuse = null;
+      await sync(page, "compare-again").click();
+      await expect(sync(page, "identical")).toHaveCount(lost ? 1 : 0);
+      await expect(problem).toHaveCount(0);
+    });
+  }
+
   test("a lost answer does not lead to a second gist", async ({ page }) => {
     const github = account();
     await openSettings(page, github, { token: "gho_reader" });

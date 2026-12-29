@@ -79,7 +79,7 @@ export interface OnboardingMessages {
 export const ONBOARDING_MESSAGES: Record<OnboardingLocale, OnboardingMessages> = {
   "zh-TW": {
     title: "五步上手",
-    subtitle: "照著順序走，五個超能力就位。",
+    subtitle: "隨時可以收合，稍後再繼續。",
     progress: "{done}/{total} 步完成",
     progressLabel: "上手進度",
     expand: "展開",
@@ -97,16 +97,16 @@ export const ONBOARDING_MESSAGES: Record<OnboardingLocale, OnboardingMessages> =
       },
       follow_curators: {
         title: "追蹤 3 位伯樂",
-        description: "先追蹤三位策展人，Explore 才會有可看的共鳴。",
+        description: "先追蹤三位策展人，「探索」才會有可看的共鳴。",
         action: "挑伯樂",
       },
       try_zen_triage: {
         title: "試一次 Zen 專注分診",
-        description: "按 F 進入分診，一次一個，專注比清單快。",
+        description: "一次看一個專案，決定收錄或略過。",
         action: "開始分診",
       },
       try_command_search: {
-        title: "試 Cmd+K 語意搜尋",
+        title: "試試語意搜尋",
         description: "一句話或一個縮寫就能找專案，不必逐頁滑。",
         action: "打開搜尋",
       },
@@ -119,7 +119,7 @@ export const ONBOARDING_MESSAGES: Record<OnboardingLocale, OnboardingMessages> =
   },
   "zh-CN": {
     title: "五步上手",
-    subtitle: "按顺序走完，五个超能力就位。",
+    subtitle: "随时可以收起，稍后再继续。",
     progress: "{done}/{total} 步完成",
     progressLabel: "上手进度",
     expand: "展开",
@@ -137,16 +137,16 @@ export const ONBOARDING_MESSAGES: Record<OnboardingLocale, OnboardingMessages> =
       },
       follow_curators: {
         title: "关注 3 位伯乐",
-        description: "先关注三位策展人，Explore 才有可看的共鸣。",
+        description: "先关注三位策展人，「探索」才有可看的共鸣。",
         action: "挑伯乐",
       },
       try_zen_triage: {
         title: "试一次 Zen 专注分诊",
-        description: "按 F 进入分诊，一次一个，专注比清单快。",
+        description: "一次看一个项目，决定收录或略过。",
         action: "开始分诊",
       },
       try_command_search: {
-        title: "试 Cmd+K 语义搜索",
+        title: "试试语义搜索",
         description: "一句话或一个缩写就能找到项目，不必逐页滑。",
         action: "打开搜索",
       },
@@ -159,7 +159,7 @@ export const ONBOARDING_MESSAGES: Record<OnboardingLocale, OnboardingMessages> =
   },
   en: {
     title: "Start in five steps",
-    subtitle: "Follow the order and five superpowers switch on.",
+    subtitle: "Collapse this anytime and pick it up later.",
     progress: "{done}/{total} steps done",
     progressLabel: "Onboarding progress",
     expand: "Expand",
@@ -182,11 +182,11 @@ export const ONBOARDING_MESSAGES: Record<OnboardingLocale, OnboardingMessages> =
       },
       try_zen_triage: {
         title: "Try Zen focus triage",
-        description: "Press F to triage one repo at a time — focus beats a list.",
+        description: "Look at one repo at a time, then save or skip it.",
         action: "Start triage",
       },
       try_command_search: {
-        title: "Try Cmd+K semantic search",
+        title: "Try semantic search",
         description: "Ask in a sentence or type a shorthand instead of scrolling pages.",
         action: "Open search",
       },
@@ -199,7 +199,7 @@ export const ONBOARDING_MESSAGES: Record<OnboardingLocale, OnboardingMessages> =
   },
   ja: {
     title: "5ステップで開始",
-    subtitle: "順番に試すと、5つのスーパーパワーが立ち上がります。",
+    subtitle: "いつでも折りたたんで、あとで続けられます。",
     progress: "{done}/{total} ステップ完了",
     progressLabel: "オンボーディングの進捗",
     expand: "展開",
@@ -217,16 +217,16 @@ export const ONBOARDING_MESSAGES: Record<OnboardingLocale, OnboardingMessages> =
       },
       follow_curators: {
         title: "キュレーターを3人フォロー",
-        description: "3人フォローすると Explore に共鳴が生まれます。",
+        description: "3人フォローすると「探索」に共鳴が生まれます。",
         action: "キュレーターを選ぶ",
       },
       try_zen_triage: {
         title: "Zen 集中トリアージを試す",
-        description: "F キーで1件ずつ。リストより集中のほうが速いです。",
+        description: "1 件ずつ見て、保存かスキップを決めます。",
         action: "トリアージを始める",
       },
       try_command_search: {
-        title: "Cmd+K 意味検索を試す",
+        title: "意味検索を試す",
         description: "一文か略語で探せます。ページをスクロールする必要なし。",
         action: "検索を開く",
       },
@@ -239,7 +239,7 @@ export const ONBOARDING_MESSAGES: Record<OnboardingLocale, OnboardingMessages> =
   },
   ko: {
     title: "5단계로 시작하기",
-    subtitle: "순서대로 따라가면 다섯 가지 슈퍼파워가 깨어납니다.",
+    subtitle: "언제든 접어 두고 나중에 이어서 하세요.",
     progress: "{done}/{total} 단계 완료",
     progressLabel: "온보딩 진행률",
     expand: "펼치기",
@@ -257,16 +257,16 @@ export const ONBOARDING_MESSAGES: Record<OnboardingLocale, OnboardingMessages> =
       },
       follow_curators: {
         title: "큐레이터 3명 팔로우",
-        description: "세 명을 팔로우하면 Explore에 공명이 생깁니다.",
+        description: "세 명을 팔로우하면 ‘탐색’에 공명이 생깁니다.",
         action: "큐레이터 고르기",
       },
       try_zen_triage: {
         title: "Zen 집중 트리아지 체험",
-        description: "F 키로 하나씩. 목록보다 집중이 빠릅니다.",
+        description: "한 번에 하나씩 보고 보관하거나 건너뜁니다.",
         action: "트리아지 시작",
       },
       try_command_search: {
-        title: "Cmd+K 의미 검색 체험",
+        title: "의미 검색 써 보기",
         description: "한 문장이나 약어로 찾으세요. 페이지를 넘길 필요가 없습니다.",
         action: "검색 열기",
       },
