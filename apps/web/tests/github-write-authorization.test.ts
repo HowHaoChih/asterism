@@ -7,6 +7,7 @@ import { BrowserSecretPort } from "../src/adapters/browser";
 import { restoreDesktopStateBackup, TauriHttpPort, TauriSecretPort, type TauriInvoke } from "../src/adapters/tauri";
 import { getColdStartBridge } from "../src/store/coldStartBridge";
 import { getPendingSafetyConfirm, resolveSafetyConfirm } from "../src/store/safetyDialog";
+import { enqueueOutboxOp } from "../src/store/offlineSyncQueue";
 import { migrateAndNormalizeState } from "../src/store/stateMigrations";
 
 const A = "test-credential-A";
@@ -375,7 +376,7 @@ describe("GitHub write authorization", () => {
     }
     act(() => { app.result.current.decide(REPO, "skip"); });
     calls.length = 0;
-    act(() => { if (route === "detail") app.result.current.undoDecision(REPO); else app.result.current.undoLastDecision(); });
+    await act(async () => { if (route === "detail") app.result.current.undoDecision(REPO); else app.result.current.undoLastDecision(); });
     expect(app.result.current.state.decisions[REPO]).toBeUndefined();
     failWrites = false;
     if (route === "row") await act(async () => { await app.result.current.retryStarSync(REPO); });
@@ -418,6 +419,216 @@ describe("GitHub write authorization", () => {
       expect(starred.has(`a:${STAR}`)).toBe(true);
     },
   );
+
+  it.each(["already starred", "queued"] as const)("rejects an older page's undo after a newer Keep (%s)", async (variant) => {
+    const old = await open();
+    await signIn(old, A);
+    enable(old);
+    const newer = await open();
+    if (variant === "queued") starred.add(`a:${STAR}`);
+    await act(async () => { old.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(old.result.current.starSyncStatus[REPO]).toBe("synced"));
+    const oldDecision = old.result.current.state.decisions[REPO];
+    if (variant === "queued") {
+      starred.delete(`a:${STAR}`);
+      failWrites = true;
+    }
+    await act(async () => { newer.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(newer.result.current.starSyncStatus[REPO]).toBe(variant === "queued" ? "network_error" : "synced"));
+    if (variant === "queued") await waitFor(() => expect(pending(newer)).toBe(1));
+    const jobsBefore = JSON.parse(localStorage.getItem(JOURNAL) ?? "{}").jobs;
+    calls.length = 0;
+    await act(async () => {
+      if (variant === "queued") old.result.current.undoDecision(REPO);
+      else old.result.current.undoLastDecision();
+    });
+    expect(calls.filter(({ path }) => path === STAR)).toEqual([]);
+    expect(old.result.current.state.decisions[REPO]?.actionId).toBe(oldDecision.actionId);
+    expect(JSON.parse(localStorage.getItem(JOURNAL) ?? "{}").jobs).toEqual(jobsBefore);
+    if (variant === "queued") {
+      await drain(newer);
+      expect(signature()).toEqual([["a", "PUT", STAR]]);
+    } else expect(starred.has(`a:${STAR}`)).toBe(true);
+  });
+
+  it("checks the shared action again after waiting for the decision lock", async () => {
+    const old = await open();
+    await signIn(old, A);
+    enable(old);
+    const newer = await open();
+    await act(async () => { old.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(old.result.current.starSyncStatus[REPO]).toBe("synced"));
+    const oldDecision = old.result.current.state.decisions[REPO];
+    let release!: () => void;
+    let acquired!: () => void;
+    const locked = new Promise<void>((resolve) => { acquired = resolve; });
+    const hold = navigator.locks.request(`asterism:github-write-intent:star:${REPO}`, () =>
+      new Promise<void>((resolve) => { release = resolve; acquired(); }));
+    await locked;
+    calls.length = 0;
+    try {
+      await act(async () => { newer.result.current.decide(REPO, "keep"); });
+      await act(async () => { old.result.current.undoLastDecision(); });
+      expect(old.result.current.state.decisions[REPO]?.actionId).toBe(oldDecision.actionId);
+      expect(calls.filter(({ path }) => path === STAR)).toEqual([]);
+    } finally {
+      await act(async () => { release(); await hold; });
+    }
+    await waitFor(() => expect(newer.result.current.starSyncStatus[REPO]).toBe("synced"));
+    expect(calls.filter(({ path }) => path === STAR).map(({ owner, method }) => [owner, method])).toEqual([["a", "GET"]]);
+    expect(old.result.current.state.decisions[REPO]?.actionId).toBe(oldDecision.actionId);
+    expect(starred.has(`a:${STAR}`)).toBe(true);
+  });
+
+  it("retains an uncertain Lists submission when the outbox fills, including after restart", async () => {
+    let app = await open();
+    await signIn(app, A);
+    enable(app);
+    await act(async () => { app.result.current.createStarCollection(LIST); });
+    intercept = ({ operation }) => operation === "createUserList" ? Promise.resolve(reply(502)) : undefined;
+    await act(async () => { expect((await app.result.current.syncGithubStarLists()).ok).toBe(false); });
+    expect(signature()).toEqual([["a", "POST", "/graphql createUserList"]]);
+    const journal = JSON.parse(localStorage.getItem(JOURNAL)!);
+    const [submitted] = journal.submitted;
+    expect(submitted).toBeTruthy();
+    let queue = { items: journal.jobs, updatedAt: "" };
+    for (let i = 0; i < 499; i++) queue = enqueueOutboxOp(queue, { kind: "star_repo", target: `fixture-owner/repo-${i}` });
+    localStorage.setItem(JOURNAL, JSON.stringify({ ...journal, jobs: queue.items }));
+    failWrites = true;
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs.some(({ target }: { target: string }) => target === REPO)).toBe(true));
+    app.unmount();
+    app = await open();
+    const after = JSON.parse(localStorage.getItem(JOURNAL)!);
+    expect(after.jobs).toHaveLength(500);
+    expect(after.submitted).toEqual([submitted]);
+    expect(after.jobs.some(({ id }: { id: string }) => id === submitted)).toBe(true);
+    calls.length = 0;
+    failWrites = false;
+    intercept = () => undefined;
+    await act(async () => { expect((await app.result.current.syncGithubStarLists()).ok).toBe(false); });
+    expect(signature()).toEqual([]);
+    let abandoned: Promise<boolean> | undefined;
+    act(() => { abandoned = app.result.current.abandonUncertainLists!(); });
+    await waitFor(() => expect(getPendingSafetyConfirm()).toBeTruthy());
+    await act(async () => { resolveSafetyConfirm(true); expect(await abandoned).toBe(true); });
+    expect(calls).toEqual([]);
+    await act(async () => { expect((await app.result.current.syncGithubStarLists()).ok).toBe(true); });
+    expect(signature()).toEqual([["a", "POST", "/graphql createUserList"]]);
+  });
+
+  it("stops a new Lists write when every pending slot protects a submission", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    await act(async () => { app.result.current.createStarCollection(LIST); });
+    let queue: Parameters<typeof enqueueOutboxOp>[0] = { items: [], updatedAt: "" };
+    for (let i = 0; i < 500; i++) queue = enqueueOutboxOp(queue, { kind: "star_repo", target: `fixture-owner/repo-${i}` });
+    const journal = { jobs: queue.items, submitted: queue.items.map(({ id }) => id) };
+    localStorage.setItem(JOURNAL, JSON.stringify(journal));
+    calls.length = 0;
+    await act(async () => { expect((await app.result.current.syncGithubStarLists()).ok).toBe(false); });
+    expect(calls.filter(({ path }) => path === "/graphql")).toEqual([]);
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    expect(calls.filter(({ path }) => path === STAR).map(({ method }) => method)).toEqual(["GET"]);
+    expect(signature()).toEqual([]);
+    expect(app.result.current.state.decisions[REPO]?.decision).toBe("keep");
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!)).toEqual(journal);
+  });
+
+  it.each(["retry", "foreground"] as const)("replaces a Lists plan known to be unsent after reauthorization (%s)", async (route) => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    await act(async () => { app.result.current.createStarCollection(LIST); });
+    failListQuery = true;
+    await act(async () => { expect((await app.result.current.syncGithubStarLists()).ok).toBe(false); });
+    const before = JSON.parse(localStorage.getItem(JOURNAL)!);
+    expect(before.jobs).toHaveLength(1);
+    expect(before.submitted).toEqual([]);
+    expect(signature()).toEqual([]);
+    const unblock = blockStorageWrite(`asterism:github-write-intent:star:${REPO}`);
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    unblock();
+    await signIn(app, A2);
+    enable(app);
+    failListQuery = false;
+    calls.length = 0;
+    let replacement: string | undefined;
+    intercept = ({ operation }) => {
+      if (operation === "createUserList") replacement = JSON.parse(localStorage.getItem(JOURNAL)!).submitted[0];
+      return undefined;
+    };
+    await act(async () => {
+      if (route === "retry") await app.result.current.retryDeadLetterSyncOps();
+      else await app.result.current.syncGithubStarLists();
+    });
+    expect(calls.filter(({ operation }) => operation === "readLists")).toHaveLength(1);
+    expect(signature()).toEqual([["a", "POST", "/graphql createUserList"]]);
+    expect(replacement).toBeTruthy();
+    expect(replacement).not.toBe(before.jobs[0].id);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);
+  });
+
+  it.each(["in flight", "failed undo", "two Keeps", "after Skip"] as const)("can undo a later Keep in the same page (%s)", async (variant) => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const keep = () => act(async () => { app.result.current.decide(REPO, "keep"); });
+    const undo = () => act(async () => { app.result.current.undoLastDecision(); });
+    if (variant === "in flight") {
+      const release = holdRequest(({ path, method }) => path === STAR && method === "PUT");
+      await keep();
+      await waitFor(() => expect(signature()).toEqual([["a", "PUT", STAR]]));
+      await undo();
+      await keep();
+      await act(async () => { starred.add(`a:${STAR}`); release(reply(204)); });
+      intercept = () => undefined;
+    } else {
+      await keep();
+      await waitFor(() => expect(app.result.current.starSyncStatus[REPO]).toBe("synced"));
+      if (variant === "failed undo") {
+        failWrites = true;
+        await undo();
+        await waitFor(() => expect(pending(app)).toBe(1));
+        expect(signature()).toEqual([["a", "PUT", STAR], ["a", "DELETE", STAR]]);
+        failWrites = false;
+      }
+      if (variant === "after Skip") await act(async () => { app.result.current.decide(REPO, "skip"); });
+      await keep();
+    }
+    await waitFor(() => expect(app.result.current.starSyncStatus[REPO]).toBe("synced"));
+    expect(signature()).toEqual(variant === "failed undo"
+      ? [["a", "PUT", STAR], ["a", "DELETE", STAR]]
+      : [["a", "PUT", STAR]]);
+    calls.length = 0;
+    if (variant === "two Keeps") await act(async () => { app.result.current.undoDecision(REPO); });
+    else await undo();
+    expect(signature()).toEqual([["a", "DELETE", STAR]]);
+    expect(starred.has(`a:${STAR}`)).toBe(false);
+    expect(app.result.current.state.decisions[REPO]?.decision).toBe(variant === "after Skip" ? "skip" : undefined);
+  });
+
+  it("can undo both Keeps in order without sending a write when the first Keep is restored", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    const first = app.result.current.state.decisions[REPO];
+    await waitFor(() => expect(app.result.current.starSyncStatus[REPO]).toBe("synced"));
+    calls.length = 0;
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(app.result.current.starSyncStatus[REPO]).toBe("synced"));
+    expect(calls.filter(({ path }) => path === STAR).map(({ method }) => method)).toEqual(["GET"]);
+    calls.length = 0;
+    await act(async () => { app.result.current.undoLastDecision(); });
+    expect(app.result.current.state.decisions[REPO]?.actionId).toBe(first.actionId);
+    expect(calls.filter(({ path }) => path === STAR)).toEqual([]);
+    await act(async () => { app.result.current.undoLastDecision(); });
+    expect(app.result.current.state.decisions[REPO]).toBeUndefined();
+    expect(signature()).toEqual([["a", "DELETE", STAR]]);
+    expect(starred.has(`a:${STAR}`)).toBe(false);
+  });
 
   it("keeps the new Keep claim when an earlier cross-page unstar settles late", async () => {
     const old = await open();
@@ -909,7 +1120,7 @@ describe("GitHub write authorization", () => {
     const { jobs: [original] } = JSON.parse(localStorage.getItem(JOURNAL)!);
     act(() => { app.result.current.decide(REPO, "skip"); });
     expect(app.result.current.state.decisions[REPO]?.decision).toBe("skip");
-    act(() => { app.result.current.undoLastDecision(); });
+    await act(async () => { app.result.current.undoLastDecision(); });
     expect(app.result.current.state.decisions[REPO]?.decision).toBe("keep");
     expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toMatchObject([{ id: original.id }]);
     online.mockReturnValue(true);
@@ -1049,7 +1260,7 @@ describe("GitHub write authorization", () => {
     calls.length = 0;
     if (change === "another backup") {
       await act(async () => { expect((await app.result.current.importJsonConfig(kept)).ok).toBe(true); });
-    } else act(() => { app.result.current.undoLastDecision(); });
+    } else await act(async () => { app.result.current.undoLastDecision(); });
     expect(app.result.current.state.decisions[REPO]?.decision).toBe("keep");
     await drain(app);
     expect(signature()).toEqual([]);

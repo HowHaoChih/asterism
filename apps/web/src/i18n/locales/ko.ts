@@ -1034,6 +1034,7 @@ export const MESSAGES_KO: MessageDict = {
   "settings.github.listsAbandonBody": "GitHub에서 변경 사항을 이미 적용했을 수 있습니다. 로컬과 GitHub의 목록은 그대로 유지됩니다. 변경 사항을 보내려면 새 동기화를 직접 시작하세요.",
   "settings.github.listsAbandoned": "시도를 포기했습니다. 준비되면 새 목록 동기화를 시작하세요.",
   "settings.github.writeLocks": "이 브라우저에서 탭 간 쓰기를 조정할 수 없어 GitHub 쓰기가 중지되었습니다. Web Locks를 지원하는 브라우저에서 Asterism을 여세요.",
+  "settings.github.writeQueueFull": "GitHub 쓰기 대기열이 가득 찼습니다. 결과가 확인되지 않은 작업이나 실패한 작업을 처리한 후 다시 시도하세요.",
   "settings.github.writePermission": "필요한 GitHub 권한이 있는 토큰을 저장하고 설정에서 확인한 다음 이 동기화 옵션을 다시 켜세요.",
   "settings.github.followSyncLabel": "추적한 사람을 GitHub Following과 양방향으로 동기화",
   "settings.github.followSyncDesc": "변경은 즉시 동기화되며, 실패하면 오프라인 대기열에 남습니다.",

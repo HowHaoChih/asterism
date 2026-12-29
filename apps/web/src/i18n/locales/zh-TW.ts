@@ -1042,6 +1042,7 @@ export const MESSAGES_ZH_TW = {
   "settings.github.listsAbandonBody": "GitHub 可能已套用這次變更。本機與 GitHub 的清單會保留現況。若仍要送出變更，請手動發起新的同步。",
   "settings.github.listsAbandoned": "已放棄這次嘗試。需要時請發起新的清單同步。",
   "settings.github.writeLocks": "目前的瀏覽器無法協調分頁間的 GitHub 寫入，已暫停寫入。請用支援 Web Locks 的瀏覽器開啟 Asterism。",
+  "settings.github.writeQueueFull": "GitHub 寫入佇列已滿。請核對結果不明的嘗試或處理失敗的工作，再試一次。",
   "settings.github.writePermission": "請儲存具有所需 GitHub 權限的權杖，在設定中驗證後重新開啟此同步選項。",
   "settings.github.followSyncLabel": "追蹤人物自動雙向同步至 GitHub Following",
   "settings.github.followSyncDesc": "變更即時同步；失敗的會排入離線佇列稍後補送。",

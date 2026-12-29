@@ -137,7 +137,7 @@ for (const [scenario, title] of Object.entries(claimScenarios)) {
       }
       return { status: req.method === "GET" ? 200 : 204, headers: {}, text: "[]" };
     });
-    await context.addInitScript(({ target, lists }) => {
+    await context.addInitScript(({ target, lists, stale }) => {
       const now = new Date().toISOString();
       const collections = [{ id: "fixture-local-list", name: "Fixture List", createdAt: now, repoFullNames: [] }];
       if (!localStorage.getItem("test:seeded-write-journal")) {
@@ -149,11 +149,12 @@ for (const [scenario, title] of Object.entries(claimScenarios)) {
             enqueuedAt: now, attempts: 0, status: "pending" }],
         }));
       }
+      const isStalePage = location.search.includes("stale");
       const state = {
-        __asterismEnvelope: 1, revision: 1, savedAt: Date.now(),
+        __asterismEnvelope: 1, revision: stale && !isStalePage ? 1000 : 1, savedAt: Date.now(),
         state: { version: 2, demoSeed: false, config: { mode: "live", me: "fixture-account", uiLanguage: "en" },
           starCollections: lists ? collections : [],
-          decisions: location.search.includes("stale") ? {} : { [target]: { repo: target, decision: "keep", decidedAt: now } } },
+          decisions: isStalePage ? {} : { [target]: { repo: target, decision: "keep", decidedAt: now } } },
       };
       Object.assign(window, {
         __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
@@ -170,10 +171,9 @@ for (const [scenario, title] of Object.entries(claimScenarios)) {
           },
         },
       });
-    }, { target, lists });
+    }, { target, lists, stale });
     const second = await context.newPage();
     try {
-      await first.goto("/#settings-section-github");
       await second.goto(stale ? "/?stale=1#settings-section-github" : "/#settings-section-github");
       const writes = () => calls.filter((call) => call.path === path);
       if (stale) {
@@ -185,6 +185,9 @@ for (const [scenario, title] of Object.entries(claimScenarios)) {
         const retained = await second.evaluate(() => JSON.parse(localStorage.getItem("asterism:github-write-account:41")!).jobs);
         expect(retained).toMatchObject([{ id: "shared-fixture" }]);
       }
+      // Finish the stale page's local hydration and sync before the newer snapshot can
+      // refresh their shared IndexedDB storage.
+      await first.goto("/#settings-section-github");
       await first.getByTestId("github-sync-queue-retry").click();
       if (lists) {
         const expected = [{ method: "POST", path, operation: "query" }, { method: "POST", path, operation: "create" }];

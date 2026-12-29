@@ -1033,6 +1033,7 @@ export const MESSAGES_ZH_CN: MessageDict = {
   "settings.github.listsAbandonBody": "GitHub 可能已应用这次更改。本机和 GitHub 的列表会保留现状。若仍要发送更改，请手动发起新的同步。",
   "settings.github.listsAbandoned": "已放弃这次尝试。需要时请发起新的列表同步。",
   "settings.github.writeLocks": "当前浏览器无法协调标签页间的 GitHub 写入，已暂停写入。请用支持 Web Locks 的浏览器打开 Asterism。",
+  "settings.github.writeQueueFull": "GitHub 写入队列已满。请核对结果不明的尝试或处理失败的任务，然后重试。",
   "settings.github.writePermission": "请保存具有所需 GitHub 权限的令牌，在设置中验证后重新开启此同步选项。",
   "settings.github.followSyncLabel": "追踪人物自动双向同步至 GitHub Following",
   "settings.github.followSyncDesc": "变更即时同步；失败的会排入离线队列稍后补送。",

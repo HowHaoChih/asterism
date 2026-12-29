@@ -1034,6 +1034,7 @@ export const MESSAGES_EN: MessageDict = {
   "settings.github.listsAbandonBody": "GitHub may already have applied the change. Your local and remote lists stay as they are. Start a new sync manually if you still want to send changes.",
   "settings.github.listsAbandoned": "Attempt abandoned. Start a new Lists sync when ready.",
   "settings.github.writeLocks": "GitHub writes are paused because this browser cannot coordinate writes across tabs. Open Asterism in a browser that supports Web Locks.",
+  "settings.github.writeQueueFull": "The GitHub write queue is full. Review unconfirmed attempts or resolve failed writes, then try again.",
   "settings.github.writePermission": "Save a token with the required GitHub permission, verify it in Settings, then turn this sync option on again.",
   "settings.github.followSyncLabel": "Tracked people sync both ways with GitHub Following",
   "settings.github.followSyncDesc": "Syncs right away; a failed change waits in the offline queue.",

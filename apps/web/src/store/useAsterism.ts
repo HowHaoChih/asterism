@@ -620,8 +620,8 @@ export function useAsterism() {
     if (!previous) return;
     const published = publishedWriteIntents.current;
     publishedWriteIntents.current = new Map();
-    const record = (kind: Exclude<GithubWriteOp, "sync_lists">, target: string, basis?: string, transition?: "suspend" | "resume" | "skip") => {
-      if (published.get(`${githubWriteKind(kind)}:${target}`) !== kind) githubWrites.recordIntent(kind, target, basis, transition);
+    const record = (kind: "follow_user" | "unfollow_user", target: string) => {
+      if (published.get(`follow:${target}`) !== kind) githubWrites.recordIntent(kind, target);
     };
     if (previous.config.tastemakers !== state.config.tastemakers) {
       const before = new Set(previous.config.tastemakers.map(({ login }) => followSyncKey(login)));
@@ -640,7 +640,9 @@ export function useAsterism() {
         const keep = next?.decision === "keep";
         if (!keep && prior?.decision !== "keep") continue;
         const transition = importIntentTransition.current ?? (next?.decision === "skip" ? "skip" : undefined);
-        record(keep ? "star_repo" : "unstar_repo", repo, basis,
+        const kind = keep ? "star_repo" : "unstar_repo";
+        if (published.get(`star:${repo}`) === kind) continue;
+        void githubWrites.recordStarDecision(repo, kind, basis,
           (keep && transition === "resume") || (!keep && prior?.decision === "keep" && transition !== "resume") ? transition : undefined);
       }
     }
@@ -1009,7 +1011,7 @@ export function useAsterism() {
       if (restoredDesktopBackup) {
         void githubWrites.publishListsPlan(listWritePlan(nextState.starCollections));
         for (const decision of Object.values(nextState.decisions)) {
-          if (decision.decision === "keep") githubWrites.reconcileRestoredKeep(decision.repo, decisionBasis(decision));
+          if (decision.decision === "keep") await githubWrites.reconcileRestoredKeep(decision.repo, decisionBasis(decision));
         }
       }
 
@@ -1283,16 +1285,21 @@ export function useAsterism() {
       noticeWriteQueue();
     });
   }, [githubWrites, noticeWriteQueue]);
-  const discardSync = useCallback((kind: GithubWriteOp, target: string, only?: GithubWriteOp) => {
+  const discardSync = useCallback((kind: GithubWriteOp, target: string, only?: GithubWriteOp, current?: () => boolean) => {
     const key = `${githubWriteKind(kind)}:${target.trim().toLowerCase()}`;
     if (!only || singleRetries.current.get(key)?.job.kind === only) singleRetries.current.delete(key);
-    void githubWrites.discard(kind, target, only).then((discarded) => { if (discarded) noticeWriteQueue(); });
+    void githubWrites.discard(kind, target, only, current).then((discarded) => { if (discarded) noticeWriteQueue(); });
   }, [githubWrites, noticeWriteQueue]);
-  const recordWriteIntent = useCallback((kind: Exclude<GithubWriteOp, "sync_lists">, target: string, changesLocalState = false, basis?: string, transition?: "suspend" | "resume" | "skip" | "undo") => {
-    githubWrites.recordIntent(kind, target, basis, transition);
+  const recordWriteIntent = useCallback((kind: "follow_user" | "unfollow_user", target: string, changesLocalState = false) => {
+    githubWrites.recordIntent(kind, target);
     // The same transition observed at render must not supersede an intervening edit in another tab.
     if (changesLocalState) publishedWriteIntents.current.set(`${githubWriteKind(kind)}:${target.trim().toLowerCase()}`, kind);
   }, [githubWrites]);
+
+  const reportWriteQueueFull = useCallback(() => {
+    const locale = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
+    showErrorToast(t(locale, "settings.github.writeQueueFull"));
+  }, [showErrorToast]);
 
   const starSyncRef = useRef<{ lease: GithubWriteLease; controller: StarSyncController } | null>(null);
   const getStarSync = useCallback(() => {
@@ -1300,9 +1307,9 @@ export function useAsterism() {
     if (!lease) return;
     if (starSyncRef.current?.lease.signal === lease.signal) return starSyncRef.current;
     const controller = createStarSyncController({
-      http: lease.http,
+      http: githubWrites.foregroundHttp(lease, reportWriteQueueFull),
       intentGuard: (repo, action) => githubWrites.intentGuard(action === "star" ? "star_repo" : "unstar_repo", repo),
-      onIntent: (repo, action, onlyObsoleteStar) => discardSync(action === "star" ? "star_repo" : "unstar_repo", repo, onlyObsoleteStar ? "star_repo" : undefined),
+      onIntent: (repo, action, onlyObsoleteStar, current) => discardSync(action === "star" ? "star_repo" : "unstar_repo", repo, onlyObsoleteStar ? "star_repo" : undefined, current),
       rememberStarClaim: (repo, stillCurrent) => githubWrites.rememberStarClaim(lease, repo, stillCurrent),
       readStarClaim: (repo) => githubWrites.starClaim(lease, repo),
       captureStarRemoval: (repo) => githubWrites.captureStarRemoval(lease, repo),
@@ -1315,23 +1322,23 @@ export function useAsterism() {
       },
     });
     return starSyncRef.current = { lease, controller };
-  }, [discardSync, enqueueSync, githubWrites, onKeepSettled]);
+  }, [discardSync, enqueueSync, githubWrites, onKeepSettled, reportWriteQueueFull]);
 
   /**
    * Removes a star on GitHub because the user asked for it, then drops it from the local
    * library. A Keep decision and its notes stay.
    */
   const unstarFromGithub = useCallback(async (fullName: string): Promise<StarSyncResult> => {
-    recordWriteIntent("unstar_repo", fullName, false, decisionBasis(repoDecision(stateRef.current, fullName)));
     const sync = getStarSync();
+    const current = await githubWrites.recordExplicitUnstar(fullName, decisionBasis(repoDecision(stateRef.current, fullName)));
     if (!sync) return { code: "no_token", status: 0 };
+    if (!current || !sync.lease.isCurrent()) return { code: "aborted", status: 0 };
     const { me } = stateRef.current.config;
-    const current = githubWrites.intentGuard("unstar_repo", fullName);
-    const result = await sync.controller.unstarExplicitly(fullName);
+    const result = await sync.controller.unstarExplicitly(fullName, false, current);
     if (!sync.lease.isCurrent() || !current()) return { code: "aborted", status: 0 };
     if (result.code === "ok") setState((prev) => sync.lease.isCurrent() && current() ? removeOwnStarEvent(prev, me, fullName) : prev);
     return result;
-  }, [getStarSync, githubWrites, recordWriteIntent]);
+  }, [getStarSync, githubWrites]);
 
   const followSyncRef = useRef<{ lease: GithubWriteLease; controller: FollowSyncController } | null>(null);
   const getFollowSync = useCallback(() => {
@@ -1339,7 +1346,7 @@ export function useAsterism() {
     if (!lease) return;
     if (followSyncRef.current?.lease.signal === lease.signal) return followSyncRef.current.controller;
     const controller = createFollowSyncController({
-      http: lease.http,
+      http: githubWrites.foregroundHttp(lease, reportWriteQueueFull),
       intentGuard: (login, action) => githubWrites.intentGuard(action === "follow" ? "follow_user" : "unfollow_user", login),
       onIntent: (login, action) => discardSync(action === "follow" ? "follow_user" : "unfollow_user", login),
       getContext: () => ({ live: lease.isCurrent(), syncEnabled: lease.isCurrent(), token: lease.token }),
@@ -1357,7 +1364,7 @@ export function useAsterism() {
     });
     followSyncRef.current = { lease, controller };
     return controller;
-  }, [discardSync, enqueueSync, githubWrites]);
+  }, [discardSync, enqueueSync, githubWrites, reportWriteQueueFull]);
 
   /** For when the tracked list is replaced: queued follows belong to the old one. */
   const resetFollowSync = useCallback(() => {
@@ -1437,31 +1444,53 @@ export function useAsterism() {
           : t(lang, "toast.skippedRepo", { repo }),
         repo,
       );
-      if (decision === "keep" || existingDecision?.decision === "keep") {
-        recordWriteIntent(decision === "keep" ? "star_repo" : "unstar_repo", repo, true, decisionBasis(applied),
-          decision === "skip" ? "skip" : undefined);
+      const kind = decision === "keep" ? "star_repo" : "unstar_repo";
+      if (decision === "keep" || existingDecision?.decision === "keep" || githubWrites.hasSharedStarDecision(repo)) {
+        publishedWriteIntents.current.set(`star:${repo.toLowerCase()}`, kind);
+        const sync = decision === "keep" ? getStarSync() : undefined;
+        const basis = decisionBasis(applied);
+        void githubWrites.recordStarDecision(repo, kind, basis, decision === "skip" ? "skip" : undefined, !!sync)
+          .then((current) => {
+            if (sync?.lease.isCurrent() && current?.()) void sync.controller.keep(repo, false, basis, current);
+          });
       }
-      if (decision === "keep") void getStarSync()?.controller.keep(repo, false, decisionBasis(applied));
     },
-    [getStarSync, recordWriteIntent, showToast],
+    [getStarSync, githubWrites, showToast],
   );
+
+  const restoreDecision = useCallback((repo: string, current: Decision | undefined, previous: Decision | null, remove = false) => {
+    const from = decisionBasis(current);
+    const to = decisionBasis(previous ?? undefined);
+    const kind = previous?.decision === "keep" ? "star_repo" : current?.decision === "keep" ? "unstar_repo" : undefined;
+    const sync = kind ? getStarSync() : undefined;
+    const keptAnnotation = !remove && (!!current?.note?.trim() || current?.tags?.some((tag) => tag.trim()));
+    void githubWrites.undoStarDecision(repo, from, to, kind,
+      () => !unmountedRef.current && decisionBasis(repoDecision(stateRef.current, repo)) === from,
+      (authorized) => {
+        if (kind) publishedWriteIntents.current.set(`star:${repo.toLowerCase()}`, kind);
+        setStateNow((prev) => {
+          if (decisionBasis(repoDecision(prev, repo)) !== from) return prev;
+          return remove ? applyUndoDecision(prev, repo) : applyRestoreDecision(prev, repo, previous);
+        });
+        const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
+        showToast(keptAnnotation ? t(lang, "toast.restoredRepoNoteKept", { repo }) : t(lang, "toast.restoredRepo", { repo }));
+        if (sync?.lease.isCurrent() && authorized) {
+          if (kind === "star_repo") sync.controller.restoreKeep(repo, from, to, authorized);
+          else void sync.controller.undoKeep(repo, false, from, authorized);
+        }
+      },
+    ).then(noticeWriteQueue);
+  }, [getStarSync, githubWrites, noticeWriteQueue, setStateNow, showToast]);
 
   const undoDecision = useCallback(
     (repo: string) => {
-      const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
       // Keep the undo stack in sync so a later Z cannot resurrect this decision.
       const nextStack = removeRepoFromUndoStack(undoStackRef.current, repo);
       undoStackRef.current = nextStack;
       setUndoStack(nextStack);
-      const current = repoDecision(stateRef.current, repo);
-      setStateNow((prev) => applyUndoDecision(prev, repo));
-      if (current?.decision === "keep") {
-        recordWriteIntent("unstar_repo", repo, true, "", "undo");
-        void getStarSync()?.controller.undoKeep(repo, false, decisionBasis(current));
-      }
-      showToast(t(lang, "toast.restoredRepo", { repo }));
+      restoreDecision(repo, repoDecision(stateRef.current, repo), null, true);
     },
-    [getStarSync, recordWriteIntent, showToast],
+    [restoreDecision],
   );
 
   const undoLastDecision = useCallback(() => {
@@ -1470,27 +1499,9 @@ export function useAsterism() {
     setUndoStack(result.stack);
     const entry = result.entry;
     if (!entry) return false;
-    const current = stateRef.current.decisions[entry.repo];
-    // Undoing keeps the note/tags written on the decision ; tell the user.
-    const keptAnnotation =
-      Boolean((current?.note ?? "").trim()) ||
-      Boolean((current?.tags ?? []).some((tag) => tag.trim()));
-    setStateNow((prev) => applyRestoreDecision(prev, entry.repo, entry.previous));
-    // Undoing a re-keep or a later skip lands on Keep again: the star stays.
-    if (entry.previous?.decision === "keep") {
-      recordWriteIntent("star_repo", entry.repo, true, decisionBasis(entry.previous), "resume");
-    } else if (current?.decision === "keep") {
-      recordWriteIntent("unstar_repo", entry.repo, true, decisionBasis(entry.previous ?? undefined), "undo");
-      void getStarSync()?.controller.undoKeep(entry.repo, false, decisionBasis(current));
-    }
-    const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
-    showToast(
-      keptAnnotation
-        ? t(lang, "toast.restoredRepoNoteKept", { repo: entry.repo })
-        : t(lang, "toast.restoredRepo", { repo: entry.repo }),
-    );
+    restoreDecision(entry.repo, stateRef.current.decisions[entry.repo], entry.previous);
     return true;
-  }, [getStarSync, recordWriteIntent, showToast]);
+  }, [restoreDecision]);
 
   const updateDecisionNote = useCallback((repo: string, note: string, tags: string[]) => {
     setStateNow((prev) => applyDecisionNote(prev, repo, note, tags));
@@ -1879,6 +1890,11 @@ export function useAsterism() {
     if (!lease) return refusedListsSync(stateRef.current, "GitHub Lists write authorization is unavailable.");
     const outcome = await githubWrites.runListsForeground(lease, () => stateRef.current.starCollections, (attempt) =>
       starManager.syncGithubStarLists({ queued: { ...attempt, collections: attempt.collections ?? [] } }));
+    if (outcome === "queue_full") {
+      const message = t(normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW"), "settings.github.writeQueueFull");
+      showErrorToast(message);
+      return refusedListsSync(stateRef.current, message);
+    }
     if (outcome) noticeWriteQueue();
     if (!outcome && lease.isCurrent()) showErrorToast(t(normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW"), "settings.github.listsReview"));
     return outcome ?? refusedListsSync(stateRef.current, "Another Lists write is running or awaits confirmation.");
@@ -1996,7 +2012,10 @@ export function useAsterism() {
             }
           }
           return pass;
-        }, !!ticket);
+        }, {
+          exactGrant: !!ticket,
+          reauthorizeLists: readOnly || ticket ? undefined : () => stateRef.current.starCollections,
+        });
         if (signal.aborted) break;
         if (!outcome) continue;
         result.succeeded.push(...outcome.succeeded);

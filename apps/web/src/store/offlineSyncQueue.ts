@@ -367,7 +367,7 @@ export interface OutboxOp {
 export function enqueueOutboxOp(
   state: SyncQueueState,
   op: OutboxOp,
-  opts: { now?: number } = {},
+  opts: { now?: number; preserve?: ReadonlySet<string> } = {},
 ): SyncQueueState {
   const now = opts.now ?? Date.now();
   const unchanged = { items: state.items.map((item) => ({ ...item })), updatedAt: state.updatedAt };
@@ -403,28 +403,28 @@ export function enqueueOutboxOp(
       status: "pending",
     });
   }
-  return capOutboxState({ items, updatedAt: nowIso });
+  return capOutboxState({ items, updatedAt: nowIso }, opts.preserve);
 }
 
 /**
  * Keeps the queue inside its capacity limits: at most `MAX_OUTBOX_PENDING_ITEMS` waiting
- * operations and `MAX_OUTBOX_DEAD_LETTER_ITEMS` parked failures. The oldest entries go
- * first, the order of the rest is untouched.
+ * operations and `MAX_OUTBOX_DEAD_LETTER_ITEMS` parked failures. Submitted entries reserve
+ * their existing slots. The oldest unprotected entries go first.
  */
-export function capOutboxState(state: SyncQueueState): SyncQueueState {
+export function capOutboxState(state: SyncQueueState, preserve?: ReadonlySet<string>): SyncQueueState {
   const items = state.items ?? [];
-  const pendingIndexes = items
-    .map((item, index) => (item.status === "dead_letter" ? -1 : index))
-    .filter((index) => index >= 0);
-  const deadIndexes = items
-    .map((item, index) => (item.status === "dead_letter" ? index : -1))
-    .filter((index) => index >= 0);
   const keep = new Set<number>();
-  for (const index of pendingIndexes.slice(Math.max(0, pendingIndexes.length - MAX_OUTBOX_PENDING_ITEMS))) {
+  const limits = { pending: MAX_OUTBOX_PENDING_ITEMS, dead_letter: MAX_OUTBOX_DEAD_LETTER_ITEMS };
+  for (const [index, item] of items.entries()) {
+    if (!preserve?.has(item.id)) continue;
     keep.add(index);
+    limits[item.status === "dead_letter" ? "dead_letter" : "pending"]--;
   }
-  for (const index of deadIndexes.slice(Math.max(0, deadIndexes.length - MAX_OUTBOX_DEAD_LETTER_ITEMS))) {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const status = items[index].status === "dead_letter" ? "dead_letter" : "pending";
+    if (keep.has(index) || limits[status] <= 0) continue;
     keep.add(index);
+    limits[status]--;
   }
   return {
     items: items.filter((_, index) => keep.has(index)).map((item) => ({ ...item })),
@@ -515,14 +515,14 @@ function safeJsonReviver(key: string, value: unknown): unknown {
  */
 export function repairOutboxState(
   raw: unknown,
-  opts: { now?: number } = {},
+  opts: { now?: number; preserve?: ReadonlySet<string> } = {},
 ): SyncQueueState {
   const now = opts.now ?? Date.now();
   try {
     const parsed = typeof raw === "string" ? parseJsonSafely(raw) : raw;
     const normalized = normalizeSyncQueueState(parsed, {
       now,
-      maxItems: MAX_OUTBOX_PENDING_ITEMS + MAX_OUTBOX_DEAD_LETTER_ITEMS,
+      maxItems: opts.preserve ? Number.MAX_SAFE_INTEGER : MAX_OUTBOX_PENDING_ITEMS + MAX_OUTBOX_DEAD_LETTER_ITEMS,
     });
     const items = normalized.items
       .filter((item) => isValidOutboxTarget(item.kind, item.target))
@@ -532,7 +532,7 @@ export function repairOutboxState(
         if (next.attempts > MAX_OUTBOX_ATTEMPTS) next.attempts = MAX_OUTBOX_ATTEMPTS;
         return next;
       });
-    return capOutboxState({ items, updatedAt: normalized.updatedAt });
+    return capOutboxState({ items, updatedAt: normalized.updatedAt }, opts.preserve);
   } catch {
     return createEmptySyncQueue(now);
   }

@@ -1034,6 +1034,7 @@ export const MESSAGES_JA: MessageDict = {
   "settings.github.listsAbandonBody": "変更はすでに GitHub に反映されている可能性があります。ローカルと GitHub のリストはそのままです。変更を送りたい場合は、新たに手動で同期してください。",
   "settings.github.listsAbandoned": "この試行を取り消しました。必要なら Star Lists の同期を開始してください。",
   "settings.github.writeLocks": "このブラウザーではタブ間の書き込みを調整できないため、GitHub への書き込みを停止しました。Web Locks に対応するブラウザーで Asterism を開いてください。",
+  "settings.github.writeQueueFull": "GitHub の書き込みキューがいっぱいです。結果が未確認の操作や失敗した書き込みを確認してから、もう一度お試しください。",
   "settings.github.writePermission": "必要な GitHub 権限を持つトークンを保存し、設定で確認してから、この同期オプションを再び有効にしてください。",
   "settings.github.followSyncLabel": "追跡した人を GitHub Following と双方向に同期",
   "settings.github.followSyncDesc": "変更は即座に同期され、失敗分はオフラインキューに残ります。",
