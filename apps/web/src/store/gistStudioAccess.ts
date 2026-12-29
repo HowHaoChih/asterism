@@ -202,7 +202,7 @@ export function limitToRunningGistPermission(imported: AsterismState, running: A
     config: {
       ...imported.config,
       autoGistSync: writeVerified && here.autoGistSync === true && autoGistSync === true,
-      gistSync: { ...link, writeVerified, credentialRevision: here.gistSync.credentialRevision },
+      gistSync: { ...link, writeVerified, credentialRevision: here.gistSync?.credentialRevision },
     },
   };
 }
