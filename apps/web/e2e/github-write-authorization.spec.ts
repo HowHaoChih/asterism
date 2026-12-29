@@ -166,7 +166,7 @@ for (const [scenario, title] of Object.entries(claimScenarios)) {
       }
       const isStalePage = location.search.includes("stale") || location.search.includes("older-delete");
       const state = {
-        __asterismEnvelope: 1, revision: (stale && !isStalePage) || (ordering && isStalePage) ? 1000 : 1, savedAt: Date.now(),
+        __asterismEnvelope: 1, revision: (stale && !isStalePage) || (ordering && isStalePage) ? 1000 : 1, savedAt: Date.now() + ((stale && !isStalePage) || (ordering && isStalePage) ? 3_600_000 : 0),
         state: { version: 2, demoSeed: false, config: { mode: "live", me: "fixture-account", uiLanguage: "en" },
           starCollections: lists ? collections : [],
           decisions: isStalePage ? {} : {
