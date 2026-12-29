@@ -579,7 +579,10 @@ fn snapshot(root: &Path, include_conflicts: bool) -> Result<Snapshot> {
     );
     Ok(Snapshot {
         revision: revision(&binding.id, &files),
-        base_revision: format!("{base_revision:x}"),
+        base_revision: base_revision
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
         main: files.main,
         conflicts: if include_conflicts {
             files.pending
