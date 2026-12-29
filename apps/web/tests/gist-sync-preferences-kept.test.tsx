@@ -60,11 +60,11 @@ function Host() {
 function start(preferences: PreferenceSnapshot, upload: "taken" | 403 | "lost") {
   const demo = createDemoState();
   state = withGistSyncMeta(
-    { ...demo, config: { ...demo.config, gistSync: { gistId: GIST } } as AppConfig },
+    { ...demo, config: { ...demo.config, gistSync: { gistId: GIST, ownerId: 1, writeVerified: true } } as AppConfig },
     { companions: { preferences: BASE } },
   );
   const gist = {
-    id: GIST, public: false, description: "", created_at: now, updated_at: now,
+    id: GIST, owner: { id: 1 }, public: false, description: "", created_at: now, updated_at: now,
     files: { [GIST_SYNC_FILENAME]: { content: JSON.stringify({ ...buildGistSyncPayload({}, { now }), preferences: { ...BASE, ...preferences } }) } },
   };
   const patches: string[] = [];
@@ -129,7 +129,7 @@ it.each((["taken", 403, "lost"] as const).flatMap((upload) => CASES.map((row) =>
       if (local === "all") expect(notice).toBeNull();
       else expect(notice?.textContent).toContain(TEXT[local]);
     } else {
-      const notice = await screen.findByTestId(upload === "lost" ? "gist-sync-local" : "gist-sync-problem");
+      const notice = await screen.findByTestId("gist-sync-local");
       expect(notice.textContent).toContain(TEXT[local]);
       expect(screen.queryByTestId("gist-sync-done")).toBeNull();
     }

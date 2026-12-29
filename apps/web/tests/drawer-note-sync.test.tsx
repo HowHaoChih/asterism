@@ -32,7 +32,7 @@ vi.mock("../src/store/useAsterism", async (load) => {
   return { ...module, useAsterism: () => (mock.app = module.useAsterism()) };
 });
 const gistBody = () => JSON.stringify({
-  id: "a".repeat(32), public: false, description: "",
+  id: "a".repeat(32), owner: { id: 1 }, public: false, description: "",
   created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-02T00:00:00Z",
   history: [{ version: String(mock.revision).padStart(40, "0") }],
   files: { [GIST_SYNC_FILENAME]: { content: JSON.stringify(mock.remote) } },
@@ -156,7 +156,7 @@ describe("automatic Gist sync while the drawer is open", () => {
     state.config = {
       ...state.config,
       autoGistSync: true,
-      gistSync: { gistId: GIST, writeVerified: true, lastDirection: "push", lastSyncedAt: "2026-12-02T00:00:00.000Z" },
+      gistSync: { gistId: GIST, ownerId: 1, writeVerified: true, lastDirection: "push", lastSyncedAt: "2026-12-02T00:00:00.000Z" },
     } as AsterismState["config"];
     mock.secrets.set("github_token", "fixture-alice-a");
     mock.remote = buildLocalGistPayload(state, "2026-12-02T00:00:00.000Z");

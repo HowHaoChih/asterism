@@ -44,8 +44,8 @@ let holdNativeWrite: ((value: string) => Promise<void>) | undefined;
 const requests: Array<{ req: HttpRequest; token: string }> = [];
 const reply = (status: number, body: unknown = {}, headers: HttpResponse["headers"] = {}): HttpResponse =>
   ({ status, headers, text: JSON.stringify(body) });
-const row = (id = GIST) => ({
-  id, public: false, files: { [GIST_SYNC_FILENAME]: { content: JSON.stringify(buildGistSyncPayload({}, { now: "2026-01-02T00:00:00.000Z" })) } },
+const row = (id = GIST, ownerId = 11) => ({
+  id, owner: { id: ownerId }, public: false, files: { [GIST_SYNC_FILENAME]: { content: JSON.stringify(buildGistSyncPayload({}, { now: "2026-01-02T00:00:00.000Z" })) } },
 });
 const continuation = { Link: '<https://external.invalid/please-continue>; rel="next"' };
 
@@ -84,8 +84,9 @@ async function fakeIpc(cmd: string, args: Record<string, unknown> = {}) {
   if (req.url.startsWith(GISTS)) {
     if (!haveBoth.has(token)) return reply(401);
     if (req.url === LIST) return reply(200, []);
-    if (req.method === "POST") return reply(201, row());
-    return reply(200, row(req.url.split("/").at(-1)));
+    const ownerId = token === OAUTH_B ? 22 : 11;
+    if (req.method === "POST") return reply(201, row(GIST, ownerId));
+    return reply(200, row(req.url.split("/").at(-1), ownerId));
   }
   return reply(200, []);
 }
@@ -342,7 +343,7 @@ describe("GitHub device login and Gist transport", () => {
 
   it("unlinks the previous account and discovers with the new account while React is batching", async () => {
     nativeToken = OAUTH_A;
-    storedState.config.gistSync = { gistId: GIST, writeVerified: true };
+    storedState.config.gistSync = { gistId: GIST, ownerId: 11, writeVerified: true };
     storedState.config.autoGistSync = true;
     const app = await open();
     await signIn(app, OAUTH_A);
@@ -353,7 +354,7 @@ describe("GitHub device login and Gist transport", () => {
     expect(gistCalls()).toHaveLength(0);
     act(() => app.result.current.updateConfig((config) => ({ ...config, me: "account-b" })));
     const device = app.result.current.githubDeviceLogin;
-    override = (req, token) => req.url === LIST && token === OAUTH_B ? reply(200, [row(OTHER_GIST)]) : undefined;
+    override = (req, token) => req.url === LIST && token === OAUTH_B ? reply(200, [row(OTHER_GIST, 22)]) : undefined;
     await act(async () => {
       await device.connect(OAUTH_B, new AbortController().signal);
       expect(await device.discoverSyncGists?.(OAUTH_B)).toMatchObject([{ id: OTHER_GIST }]);
@@ -375,7 +376,7 @@ describe("GitHub device login and Gist transport", () => {
   });
 
   it.each(["GET", "PATCH"])("discards a late %s after a same-account relink", async (method) => {
-    storedState.config.gistSync = { gistId: GIST, writeVerified: true, etag: '"old"' };
+    storedState.config.gistSync = { gistId: GIST, ownerId: 11, writeVerified: true, etag: '"old"' };
     storedState.config.autoGistSync = true;
     const app = await open();
     let release!: () => void;
@@ -399,7 +400,7 @@ describe("GitHub device login and Gist transport", () => {
   });
 
   it("retires restored legacy Gist jobs and preserves unrelated queued operations", async () => {
-    storedState.config.gistSync = { gistId: GIST, writeVerified: true };
+    storedState.config.gistSync = { gistId: GIST, ownerId: 11, writeVerified: true };
     storedState.config.autoGistSync = true;
     const enqueuedAt = new Date().toISOString();
     storedState.syncQueue = { updatedAt: enqueuedAt, items: [
@@ -418,10 +419,10 @@ describe("GitHub device login and Gist transport", () => {
   });
 
   it("retires write authorization and cached candidates when the current token is revoked", async () => {
-    storedState.config.gistSync = { gistId: GIST, writeVerified: true, etag: '"verified"' };
+    storedState.config.gistSync = { gistId: GIST, ownerId: 11, writeVerified: true, etag: '"verified"' };
     storedState.config.autoGistSync = true;
     const app = await open();
-    override = (req) => req.url === LIST ? reply(200, [row(OTHER_GIST)]) : reply(401);
+    override = (req) => req.url === LIST ? reply(200, [row(OTHER_GIST)]) : req.url.startsWith(GISTS) ? reply(401) : undefined;
     const candidates = await discoverSyncGists();
     await act(async () => {
       expect(await previewGist(GIST)).toEqual({ ok: false, code: "gist_sync.unauthorized" });
@@ -723,7 +724,7 @@ describe("GitHub device login and Gist transport", () => {
       await lose(app);
       await signIn(app, OAUTH_B);
       override = (req) => req.url === API + "/user" ? reply(403) : undefined;
-      await discoverSyncGists();
+      await expect(discoverSyncGists()).rejects.toMatchObject({ code: "gist_sync.missing_scope" });
       expect(creation()).toBe("unnamed");
       await expectBlocked();
       // Nor does the account change between its search and the creation.
@@ -783,21 +784,22 @@ describe("GitHub device login and Gist transport", () => {
     it.each([[403, {}], [200, { login: "account-a" }]])("asks for another sign-in when GitHub names no account (%i %j)", async (status, body) => {
       await lose(await open());
       override = (req) => req.url === API + "/user" ? reply(status, body) : undefined;
-      expect((await discoverSyncGists()).gists).toEqual([]);
+      await expect(discoverSyncGists()).rejects.toMatchObject({ code: status === 403 ? "gist_sync.missing_scope" : "gist_sync.invalid_payload" });
       expect(creation()).toBe("unnamed");
       await expectBlocked();
     });
 
-    it("still finds a gist while the account check is limited", async () => {
+    it("does not search for Gists while account verification is limited", async () => {
       await lose(await open());
       override = (req) => req.url === API + "/user" ? reply(429) : req.url === LIST ? reply(200, [row()]) : undefined;
-      expect((await discoverSyncGists()).gists.map(({ id }) => id)).toEqual([GIST]);
+      await expect(discoverSyncGists()).rejects.toMatchObject({ code: "gist_sync.rate_limit" });
+      expect(gistCalls().filter(({ req }) => req.url === LIST)).toEqual([]);
       override = () => undefined;
       await expectBlocked();
     });
 
     it("ends writes, candidates and automatic sync when only the account check is refused", async () => {
-      storedState.config.gistSync = { gistId: GIST, writeVerified: true, etag: '"verified"' };
+      storedState.config.gistSync = { gistId: GIST, ownerId: 11, writeVerified: true, etag: '"verified"' };
       storedState.config.autoGistSync = true;
       const kept = "unknown:0a:1";
       const app = await open();
@@ -1310,7 +1312,7 @@ describe("GitHub device login and Gist transport", () => {
     });
 
     it("is reported by the quick upload as well", async () => {
-      storedState.config.gistSync = { gistId: GIST, writeVerified: true };
+      storedState.config.gistSync = { gistId: GIST, ownerId: 11, writeVerified: true };
       const app = await open();
       const sent = deferredResponse();
       override = (req) => req.method === "PATCH" ? sent.response : undefined;
@@ -1383,11 +1385,11 @@ describe("GitHub device login and Gist transport", () => {
   });
 
   it("keeps a verified link on a rate limit and drops permission on a real list 401", async () => {
-    storedState.config.gistSync = { gistId: GIST, writeVerified: true, etag: '"verified"' };
+    storedState.config.gistSync = { gistId: GIST, ownerId: 11, writeVerified: true, etag: '"verified"' };
     storedState.config.autoGistSync = true;
     const app = await open();
     const gate = deferredResponse();
-    override = (req) => req.url === LIST ? reply(403, {}, { "x-ratelimit-remaining": "0" }) : gate.response;
+    override = (req) => req.url === LIST ? reply(403, {}, { "x-ratelimit-remaining": "0" }) : req.url.startsWith(GISTS) ? gate.response : undefined;
     await expect(discoverSyncGists()).rejects.toMatchObject({ code: "gist_sync.rate_limit" });
     expect(app.result.current.state.config.gistSync?.writeVerified).toBe(true);
     expect(app.result.current.state.config.autoGistSync).toBe(true);
@@ -1465,7 +1467,7 @@ describe("GitHub device login and Gist transport", () => {
   it.each(["legacy pull", "legacy push", "studio PATCH"] as const)(
     "revokes the same link after its settings change during %s",
     async (operation) => {
-      storedState.config.gistSync = { gistId: GIST, writeVerified: true, etag: '"before"' };
+      storedState.config.gistSync = { gistId: GIST, ownerId: 11, writeVerified: true, etag: '"before"' };
       const app = await open();
       override = (req) => req.url === LIST ? reply(200, [row(OTHER_GIST)]) : undefined;
       const candidates = await discoverSyncGists();
@@ -1510,7 +1512,7 @@ describe("GitHub device login and Gist transport", () => {
   );
 
   it("keeps successful responses fenced by the original settings snapshot", async () => {
-    storedState.config.gistSync = { gistId: GIST, writeVerified: true, etag: '"initial"' };
+    storedState.config.gistSync = { gistId: GIST, ownerId: 11, writeVerified: true, etag: '"initial"' };
     const app = await open();
     const gate = deferredResponse();
     override = (req) => req.url === GISTS + "/" + GIST ? gate.response : undefined;
@@ -1534,7 +1536,7 @@ describe("GitHub device login and Gist transport", () => {
     ["studio PATCH", "same ID rebound"],
     ["legacy pull", "reauthorization"],
   ] as const)("ignores an old 401 during %s after %s", async (operation, change) => {
-    storedState.config.gistSync = { gistId: GIST, writeVerified: true, etag: '"original"' };
+    storedState.config.gistSync = { gistId: GIST, ownerId: 11, writeVerified: true, etag: '"original"' };
     nativeToken = OAUTH_A;
     const app = await open();
     const preview = operation === "studio PATCH" ? await previewGist(GIST) : undefined;
@@ -1583,7 +1585,7 @@ describe("GitHub device login and Gist transport", () => {
   });
 
   it.each(["rate limit", "offline"] as const)("preserves write permission after %s during a PATCH", async (kind) => {
-    storedState.config.gistSync = { gistId: GIST, writeVerified: true };
+    storedState.config.gistSync = { gistId: GIST, ownerId: 11, writeVerified: true };
     storedState.config.autoGistSync = true;
     const app = await open();
     override = (req) => {
@@ -1604,13 +1606,13 @@ describe("GitHub device login and Gist transport", () => {
   });
 
   it("revokes after an automatic GET even if its scheduler stopped, then requires a new explicit confirmation", async () => {
-    storedState.config.gistSync = { gistId: GIST, writeVerified: true };
+    storedState.config.gistSync = { gistId: GIST, ownerId: 11, writeVerified: true };
     storedState.config.autoGistSync = true;
     const app = await open();
     rememberGistAutoPending(GIST);
     noteGistPending(GIST, [{ section: "notes", key: "owner/repo" }]);
     const refused = deferredResponse();
-    override = () => refused.response;
+    override = (req) => req.url.startsWith(GISTS) ? refused.response : undefined;
     let active = true;
     const request = {
       gistId: GIST, trigger: "offline" as const, push: true, isCurrent: () => active, canPush: () => active,

@@ -273,21 +273,27 @@ describe("release scan", () => {
 });
 
 describe("gist sync", () => {
+  const account = reply(200, { login: "me", id: 1 });
+  const privateGist = { id: GIST_ID, owner: { id: 1 }, public: false };
+
   it("creates a private gist, then updates the same one", async () => {
     const { result } = await mount();
-    respond = (req) => req.method === "GET" ? reply(200, { login: "me", id: 1 }) : reply(201, { id: GIST_ID, html_url: `https://gist.github.com/me/${GIST_ID}` });
+    respond = (req) => req.url.endsWith("/user") ? account
+      : reply(201, { ...privateGist, html_url: `https://gist.github.com/me/${GIST_ID}` });
     await act(async () => {
       const [a, b] = await Promise.all([result.current.pushGistSync(), result.current.pushGistSync()]);
       expect(a).toMatchObject({ ok: true, direction: "push", gistId: GIST_ID });
       expect(b).toMatchObject({ ok: false, code: "gist_sync.busy" });
     });
-    expect(result.current.state.config.gistSync).toMatchObject({ gistId: GIST_ID, lastDirection: "push" });
+    expect(result.current.state.config.gistSync).toMatchObject({ gistId: GIST_ID, ownerId: 1, lastDirection: "push" });
     const { content } = JSON.parse(requests[1].body!).files[GIST_SYNC_FILENAME];
-    respond = () => reply(200, { id: GIST_ID, public: false, files: { [GIST_SYNC_FILENAME]: { content } } });
+    respond = (req) => req.url.endsWith("/user") ? account
+      : reply(200, { ...privateGist, files: { [GIST_SYNC_FILENAME]: { content } } });
     await act(async () => void (await result.current.pushGistSync()));
     expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual([
       "GET https://api.github.com/user",
       "POST https://api.github.com/gists",
+      "GET https://api.github.com/user",
       `GET https://api.github.com/gists/${GIST_ID}`,
       `PATCH https://api.github.com/gists/${GIST_ID}`,
     ]);
@@ -340,27 +346,28 @@ describe("gist sync", () => {
       "2026-12-02T00:00:00.000Z",
     );
     act(() => result.current.setRepoUsageStatus("a/agent", "using"));
-    respond = () => reply(200, { public: false, files: { [GIST_SYNC_FILENAME]: { content: JSON.stringify(remote) } } });
+    respond = (req) => req.url.endsWith("/user") ? account
+      : reply(200, { ...privateGist, files: { [GIST_SYNC_FILENAME]: { content: JSON.stringify(remote) } } });
     await act(async () => {
       expect(await result.current.pullGistSync(GIST_ID)).toMatchObject({ ok: true, gistId: GIST_ID });
     });
     expect(result.current.state.repoUsageStatus).toEqual({ "a/agent": "using", "z/z": "reference" });
-    expect(result.current.state.config.gistSync).toMatchObject({ gistId: GIST_ID, lastDirection: "pull" });
+    expect(result.current.state.config.gistSync).toMatchObject({ gistId: GIST_ID, ownerId: 1, lastDirection: "pull" });
   });
 
   it("does not apply a pull that a restore overtook", async () => {
     const { result } = await mount();
     let release!: (res: HttpResponse) => void;
-    respond = () => new Promise((resolve) => (release = resolve));
+    respond = (req) => req.url.endsWith("/user") ? account : new Promise((resolve) => (release = resolve));
     let run: Promise<unknown> | undefined;
     act(() => {
       run = result.current.pullGistSync(GIST_ID);
     });
-    await waitFor(() => expect(requests.length).toBe(1));
+    await waitFor(() => expect(requests.length).toBe(2));
     await act(async () => void (await result.current.importJsonConfig(JSON.stringify(liveState()))));
     await act(async () => {
       const content = JSON.stringify(buildLocalGistPayload(liveState(), "2026-12-02T00:00:00.000Z"));
-      release(reply(200, { public: false, files: { [GIST_SYNC_FILENAME]: { content } } }));
+      release(reply(200, { ...privateGist, files: { [GIST_SYNC_FILENAME]: { content } } }));
       expect(await run).toMatchObject({ ok: false, code: "gist_sync.superseded" });
     });
     expect(result.current.state.config.gistSync).toBeUndefined();

@@ -5,7 +5,7 @@
  * The dialog holds no rules of its own. The owner compares and syncs; nothing is written before the
  * reader confirms a direction, and notes that would be replaced need a second, explicit yes.
  */
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowSquareOut,
@@ -72,6 +72,7 @@ export interface GistSyncDialogProps {
   hasAuth: boolean;
   /** Changes with every sign-in. A failure of an earlier one is not shown to the next. */
   session?: AbortSignal;
+  authorization?: string;
   /** Signed in with GitHub instead of a token that was typed in. */
   oauth?: boolean;
   /** Signing in works right here, without a setup. */
@@ -133,6 +134,7 @@ export function GistSyncDialog({
   linkedId,
   hasAuth,
   session,
+  authorization,
   oauth = false,
   canSignIn = false,
   initialGistId,
@@ -171,12 +173,15 @@ export function GistSyncDialog({
   const [lastFailure, setFailure] = useState<{ result: GistStudioFailure; session?: AbortSignal } | null>(null);
   const failure = lastFailure?.session === session ? (lastFailure?.result ?? null) : null;
   const [lastUpload, setLastUpload] = useState<UncertainUpload | null>(null);
-  const [preview, setPreview] = useState<GistStudioPreview | null>(null);
+  const boundary = useMemo(() => ({ session, authorization }), [session, authorization]);
+  const [shown, setPreview] = useState<{ value: GistStudioPreview; boundary: typeof boundary } | null>(null);
+  const preview = hasAuth && !session?.aborted && shown?.boundary === boundary ? shown.value : null;
   const [outdated, setOutdated] = useState(false);
   const [mode, setMode] = useState<GistStudioMode>("merge");
   const [acknowledged, setAcknowledged] = useState(false);
   const [choices, setChoices] = useState<Record<string, GistConflictChoice>>({});
-  const [done, setDone] = useState<GistStudioDone | null>(null);
+  const [finished, setDone] = useState<{ value: GistStudioDone; boundary: typeof boundary } | null>(null);
+  const done = hasAuth && !session?.aborted && finished?.boundary === boundary ? finished.value : null;
   const [unlinked, setUnlinked] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const mounted = useRef(true);
@@ -198,12 +203,12 @@ export function GistSyncDialog({
   }, []);
 
   const show = useCallback((next: GistStudioPreview, isOutdated: boolean) => {
-    setPreview(next);
+    setPreview({ value: next, boundary });
     setOutdated(isOutdated);
     setMode("merge");
     setAcknowledged(false);
     setChoices({});
-  }, []);
+  }, [boundary]);
 
   /** One task at a time; a result that comes after the dialog was closed is dropped. */
   const perform = useCallback(
@@ -287,7 +292,8 @@ export function GistSyncDialog({
 
   const uploadShown = lastUpload !== null && lastSearch === lastUpload.result;
   // The next account learns nothing about the upload of the one before.
-  const uncertain = uploadShown && lastUpload.session === session ? lastUpload : null;
+  const sameReader = hasAuth && !session?.aborted && failure?.code !== "gist_sync.wrong_owner";
+  const uncertain = uploadShown && sameReader && lastUpload.session === session ? lastUpload : null;
   const search = uploadShown && !uncertain ? SUPERSEDED : currentSearch(lastSearch);
   // While a creation runs its outcome is open anyway; that is no news yet.
   const { status: creation, attempt } = busy === "create" ? asked : { status: creationStatus(), attempt: creationAttempt() };
@@ -298,7 +304,13 @@ export function GistSyncDialog({
   // The failure that keeps this step from going on; others are shown beside what still works.
   const unusable = search?.ok === false ? search : null;
   // A refusal also ends the search it came after. What GitHub said then counts, not the old search.
-  const blocker = linkedId || (unusable && lastSearch?.ok) ? (failure ?? unusable) : unusable;
+  const oldPreview = (shown && !preview) || (finished && !done);
+  const blocker = linkedId || (unusable && lastSearch?.ok)
+    ? (failure ?? unusable ?? (oldPreview && !search ? SUPERSEDED : null))
+    : unusable;
+  // A refused upload ends its comparison too, but not what the merge did on this device before it.
+  const kept = uncertain?.result.local ?? blocker?.local;
+  const neverSent = shown && !preview && !finished && blocker?.code === "gist_sync.network_error";
   const view: GistStartView = !hasAuth
     ? "signIn"
     : busy === "find"
@@ -342,7 +354,7 @@ export function GistSyncDialog({
       setAppeared(result.ok && result.gists.length > 0);
       return;
     }
-    await perform("create", () => onCreate(status === "clear" ? undefined : accepted!), (created: GistStudioDone) => setDone(created));
+    await perform("create", () => onCreate(status === "clear" ? undefined : accepted!), (value: GistStudioDone) => setDone({ value, boundary }));
     // A yes is good for one try.
     setAccepted(null);
   };
@@ -359,7 +371,7 @@ export function GistSyncDialog({
         }
         return result;
       },
-      (result: GistStudioDone) => setDone(result),
+      (value: GistStudioDone) => setDone({ value, boundary }),
     );
     syncing.current = false;
   };
@@ -734,9 +746,14 @@ export function GistSyncDialog({
               </label>
             </Notice>
           )}
-          {uncertain?.result.local && view === "failed" && (
-            <Notice tone={uncertain.result.local === "all" ? "warn" : "danger"} testId="gist-sync-local">
-              {t.local[uncertain.result.local]}
+          {kept && view === "failed" && (
+            <Notice tone={kept === "all" ? "warn" : "danger"} testId="gist-sync-local">
+              {t.local[kept]}
+            </Notice>
+          )}
+          {view === "failed" && neverSent && (
+            <Notice tone="warn" testId="gist-sync-not-sent">
+              {t.notSent}
             </Notice>
           )}
           {problem}

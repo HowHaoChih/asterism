@@ -33,7 +33,7 @@ async function openLinked(page: Page): Promise<NativeGithub> {
       demoSeed: false,
       config: {
         mode: "live", me: "reader", uiLanguage: "zh-TW", tastemakers: [], autoGistSync: true,
-        gistSync: { gistId: GIST, writeVerified: true, lastDirection: "push", lastSyncedAt: T1 },
+        gistSync: { gistId: GIST, ownerId: 1, writeVerified: true, lastDirection: "push", lastSyncedAt: T1 },
       },
       repos: {
         [REPO]: {

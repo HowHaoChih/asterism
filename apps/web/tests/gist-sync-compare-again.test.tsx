@@ -44,6 +44,7 @@ let refused: Set<string>;
 let unreadable: Set<string>;
 let writes: string[];
 let onWrite: (key: string) => void;
+let account: { id: number } | "offline";
 let cleanups: Array<() => void> = [];
 
 const gistPreferences = () => JSON.parse(gist.files[GIST_SYNC_FILENAME].content).preferences as PreferenceSnapshot;
@@ -58,17 +59,17 @@ const patches = () => calls.filter((method) => method === "PATCH").length;
 
 beforeEach(() => {
   localStorage.clear();
-  [calls, writes, answer] = [[], [], "taken"];
+  [calls, writes, answer, account] = [[], [], "taken", { id: 1 }];
   onWrite = noop;
   [refused, unreadable] = [new Set(), new Set()];
   const demo = createDemoState();
   state = withGistSyncMeta(
     { ...demo, config: { ...demo.config, mode: "live", autoGistSync: false,
-      gistSync: { gistId: GIST, writeVerified: true } } as AppConfig },
+      gistSync: { gistId: GIST, ownerId: 1, writeVerified: true } } as AppConfig },
     { companions: { preferences: BASE } },
   );
   gist = {
-    id: GIST, public: false, description: "", created_at: now, updated_at: now,
+    id: GIST, owner: { id: 1 }, public: false, description: "", created_at: now, updated_at: now,
     files: { [GIST_SYNC_FILENAME]: { content: JSON.stringify({ ...buildGistSyncPayload({}, { now }), preferences: REMOTE }) } },
   };
   const real = localStorage;
@@ -92,7 +93,10 @@ beforeEach(() => {
       http: {
         request: async ({ url, method = "GET", body }) => {
           const { pathname } = new URL(url);
-          if (pathname === "/user") return { status: 200, headers: {}, text: JSON.stringify({ login: "reader", id: 1 }) };
+          if (pathname === "/user") {
+            if (account === "offline") throw new Error("network unreachable");
+            return { status: 200, headers: {}, text: JSON.stringify({ login: "reader", ...account }) };
+          }
           calls.push(method);
           if (pathname === "/gists") return { status: 200, headers: {}, text: JSON.stringify([gist]) };
           if (method === "PATCH") {
@@ -171,7 +175,7 @@ async function confirm(view: "done" | "local" | "problem") {
   fireEvent.click(await compared());
   return screen.findByTestId(`gist-sync-${view}`);
 }
-const VIEW = { taken: "done", 403: "problem", lost: "local" } as const;
+const VIEW = { taken: "done", 403: "local", lost: "local" } as const;
 
 const SIDES = [
   ["density", DENSITY, { density: "comfortable", newStars: 17 }],
@@ -232,6 +236,34 @@ describe.each(SIDES)("the %s was refused", (_, key, kept) => {
     expect([patches(), onDisk()]).toEqual([3, { density: "compact", newStars: 17 }]);
     expect(gistPreferences()).toMatchObject(REMOTE);
   });
+});
+
+it("says that nothing was sent when the account could not be checked, and takes no old yes", async () => {
+  start();
+  await compared();
+  account = "offline";
+  fireEvent.click(await compared());
+  expect((await screen.findByTestId("gist-sync-not-sent")).textContent).toContain("Nothing was uploaded");
+  expect(screen.queryByTestId("gist-sync-confirm")).toBeNull();
+  expect([calls, writes, base()]).toEqual([["GET"], [], BASE]);
+  account = { id: 1 };
+  await compareAgain();
+  await confirm("done");
+  expect(patches()).toBe(1);
+});
+
+it("an upload without an answer is not shown again once another account answers", async () => {
+  start();
+  await compared();
+  answer = "lost";
+  await confirm("local");
+  const [sent, stored] = [patches(), writes.length];
+  account = { id: 2 };
+  fireEvent.click(screen.getByTestId("gist-sync-retry"));
+  await waitFor(() => expect(state.config.gistSync).toBeUndefined());
+  await waitFor(() => expect(screen.queryByTestId("gist-sync-local")).toBeNull());
+  expect(screen.queryByTestId("gist-sync-confirm")).toBeNull();
+  expect([patches(), writes.length]).toEqual([sent, stored]);
 });
 
 it("a value taken back in the gist is not uploaded again from the screen", async () => {

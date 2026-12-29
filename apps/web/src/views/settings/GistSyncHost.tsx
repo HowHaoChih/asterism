@@ -12,7 +12,7 @@ import {
   unlinkGist,
 } from "../../store/gistStudio";
 import { getGistCreateAttempt, getGistCreateStatus } from "../../store/gistCreateRecovery";
-import { getGistDiscoveryRevision, getGistStudioAccess, subscribeGistStudio } from "../../store/gistStudioAccess";
+import { getGistAuthorizationRevision, getGistDiscoveryRevision, getGistStudioAccess, subscribeGistStudio } from "../../store/gistStudioAccess";
 import { hasVerifiedGistWrite } from "../../store/gistAutoStatus";
 import { readGistSyncJournal, subscribeGistSyncJournal } from "../../store/gistSyncJournal";
 import { isGitHubOAuthToken } from "../../adapters/githubDeviceLogin";
@@ -61,6 +61,7 @@ export function GistSyncHost(props: GistSyncHostProps) {
       linkedId={state.config.gistSync?.gistId}
       hasAuth={access?.hasAuth ?? false}
       session={access?.credentialSignal}
+      authorization={`${getGistAuthorizationRevision()}:${access?.getGeneration()}`}
       oauth={isGitHubOAuthToken(access?.token ?? "")}
       canSignIn={canSignInForGist()}
       initialGistId={props.initialGistId}
