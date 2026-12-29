@@ -1,4 +1,4 @@
-import type { AppConfig, HttpPort, HttpRequest, HttpResponse, StarCollection, SyncQueueItem } from "@asterism/core";
+import { githubListsMutationReceipt, type AppConfig, type HttpPort, type HttpRequest, type HttpResponse, type StarCollection, type SyncQueueItem } from "@asterism/core";
 import { isRateLimited, type StarSyncConfig } from "./githubStarSync";
 import { capOutboxState, enqueueOutboxOp, isValidOutboxTarget, repairOutboxState } from "./offlineSyncQueue";
 import { normalizeStarCollections } from "./stateMigrations";
@@ -73,6 +73,7 @@ interface AccountJournal {
   submitted: string[];
   intents: Record<string, string>;
   context: Record<string, JobContext>;
+  starClaims: Record<string, string>;
   collections: StarCollection[] | undefined;
 }
 
@@ -85,7 +86,7 @@ interface JobContext {
 
 function read(id: number): AccountJournal {
   const raw = localStorage.getItem(STORAGE_PREFIX + id);
-  if (raw === null) return { jobs: [], submitted: [], intents: {}, context: {}, collections: undefined };
+  if (raw === null) return { jobs: [], submitted: [], intents: {}, context: {}, starClaims: {}, collections: undefined };
   const value = JSON.parse(raw);
   if (!value || !Array.isArray(value.jobs)) throw new Error("GitHub write journal unavailable");
   const jobs = repairOutboxState({ items: value.jobs }).items.filter(isWriteJob);
@@ -104,6 +105,8 @@ function read(id: number): AccountJournal {
       }
       return [[id, context]];
     })),
+    starClaims: Object.fromEntries(Object.entries(value.starClaims ?? {}).filter(([repo, claim]) =>
+      isValidOutboxTarget("star_repo", repo) && typeof claim === "string").slice(-500)) as Record<string, string>,
     collections: normalizeStarCollections(value.collections),
   };
 }
@@ -192,7 +195,7 @@ function refusal(response: HttpResponse): WriteRefusal | undefined {
 }
 
 export interface GithubWriteHttp extends HttpPort {
-  request(req: HttpRequest, stillWanted?: () => boolean, dispatched?: () => void): Promise<HttpResponse>;
+  request(req: HttpRequest, stillWanted?: () => boolean, dispatched?: () => void, observed?: (response: HttpResponse) => void): Promise<HttpResponse>;
 }
 
 export interface GithubWriteLease {
@@ -410,7 +413,7 @@ export function createGithubWriteAuthorization(
     }
   };
 
-  const capture = (kind: GithubWriteKind): GithubWriteLease | undefined => {
+  const capture = (kind: GithubWriteKind, readOnly = false): GithubWriteLease | undefined => {
     const id = accountId;
     const credential = token;
     const signal = access.signal;
@@ -422,9 +425,11 @@ export function createGithubWriteAuthorization(
     const { recovery } = revisionContext(credentialRevision ?? "");
     const settings = readPermissions(id, recovery);
     if (!settings) { failStorage(); return; }
-    if (blocked[kind] || !settings.allowed[kind]) return;
+    if (!readOnly && (blocked[kind] || !settings.allowed[kind])) return;
     const isCurrent = () => {
-      if (signal.aborted || !ownsCredentialSession() || !isLive() || blocked[kind]) return false;
+      if (signal.aborted || !ownsCredentialSession() || !isLive() || accountId !== id) return false;
+      if (readOnly) return true;
+      if (blocked[kind]) return false;
       const active = readPermissions(id, recovery);
       if (!active) { failStorage(); return false; }
       return active.allowed[kind] && active.stamp === settings.stamp;
@@ -433,7 +438,7 @@ export function createGithubWriteAuthorization(
       accountId: id, signal, token: credential, isCurrent,
       grant: settings.stamp, session: credentialRevision ?? "",
       http: {
-        async request(req, stillWanted, dispatched) {
+        async request(req, stillWanted, dispatched, observed) {
           let edit = pendingEdits.get(id);
           while (edit) {
             await edit;
@@ -441,6 +446,9 @@ export function createGithubWriteAuthorization(
           }
           if (!isCurrent() || stillWanted?.() === false) {
             throw new DOMException("GitHub write authorization or intent changed", "AbortError");
+          }
+          if (readOnly && req.method !== "GET" && !(req.method === "POST" && req.url === "https://api.github.com/graphql" && !isGithubMutation(req))) {
+            throw new DOMException("GitHub verification cannot write", "AbortError");
           }
           if (navigator.onLine === false) throw new Error("Offline");
           if (new URL(req.url).origin !== "https://api.github.com") throw new Error("Invalid GitHub API origin");
@@ -457,13 +465,14 @@ export function createGithubWriteAuthorization(
               auth: undefined,
               signal: linked.signal,
             });
+            observed?.(response);
             if (!isCurrent()) throw new DOMException("GitHub write authorization changed", "AbortError");
             linked.signal.throwIfAborted();
           } finally {
             linked.detach();
           }
           const denied = refusal(response);
-          if (denied) {
+          if (denied && (!readOnly || denied === "unauthorized")) {
             invalidate();
             try {
               for (const scope of denied === "unauthorized" ? switches : [kind]) {
@@ -535,14 +544,14 @@ export function createGithubWriteAuthorization(
     }
   }
 
-  function recordIntent(kind: GithubWriteOp, target: string, basis?: string, transition?: "suspend" | "resume" | "skip") {
+  function recordIntent(kind: GithubWriteOp, target: string, basis?: string, transition?: "suspend" | "resume" | "skip" | "undo") {
     if (!isValidOutboxTarget(kind, target)) return;
     try {
       const key = intentKey(kind, target);
       const prior = localStorage.getItem(key) ?? "";
       const previous = details(prior);
       // Skipping never requests a star. Keep the exact authorization and ID of a pending unstar.
-      if (transition === "skip" && (!prior || prior.startsWith("unstar_repo:"))) return;
+      if ((transition === "skip" && !prior) || ((transition === "skip" || transition === "undo") && prior.startsWith("unstar_repo:"))) return;
       if (prior.startsWith(kind + ":") && previous.basis === basis && !previous.suspended) return;
       const next: IntentDetails = { stamp: newStamp(), basis };
       if ((transition === "suspend" || transition === "skip") && prior.startsWith("star_repo:") && previous.basis) {
@@ -632,13 +641,13 @@ export function createGithubWriteAuthorization(
     }
   }
 
-  async function discard(kind: GithubWriteOp, target: string) {
+  async function discard(kind: GithubWriteOp, target: string, only?: GithubWriteOp) {
     if (!accountId || !ownsCredentialSession()) return false;
     const id = accountId;
     const scope = githubWriteKind(kind);
     const key = target.trim().toLowerCase();
     const discarded = new Set(readJournal(id)?.jobs.filter((job) =>
-      githubWriteKind(job.kind) === scope && job.target === key).map((job) => job.id));
+      githubWriteKind(job.kind) === scope && job.target === key && (!only || job.kind === only)).map((job) => job.id));
     if (!discarded.size) return false;
     return editJournal(id, (journal) => {
       if (accountId !== id || !ownsCredentialSession()) return false;
@@ -654,6 +663,46 @@ export function createGithubWriteAuthorization(
       write(id, journal);
       return true;
     });
+  }
+
+  function starClaim(lease: GithubWriteLease, repo: string) {
+    return readJournal(lease.accountId)?.starClaims[repo.trim().toLowerCase()];
+  }
+
+  function hasPendingUnstar(lease: GithubWriteLease, repo: string) {
+    const key = repo.trim().toLowerCase();
+    const journal = readJournal(lease.accountId);
+    try {
+      return journal?.jobs.some((job) => job.kind === "unstar_repo" && job.target === key &&
+        journal.intents[job.id] === readIntent(job.kind, key)) ?? false;
+    } catch { failStorage(); return true; }
+  }
+
+  async function rememberStarClaim(lease: GithubWriteLease, repo: string, stillCurrent: () => boolean) {
+    const key = repo.trim().toLowerCase();
+    if (!isValidOutboxTarget("star_repo", key)) return;
+    return editJournal(lease.accountId, (journal) => {
+      if (!lease.isCurrent() || !stillCurrent()) return;
+      const claim = newStamp();
+      delete journal.starClaims[key];
+      journal.starClaims[key] = claim;
+      journal.starClaims = Object.fromEntries(Object.entries(journal.starClaims).slice(-500));
+      write(lease.accountId, journal);
+      return claim;
+    });
+  }
+
+  function captureStarRemoval(lease: GithubWriteLease, repo: string) {
+    const key = repo.trim().toLowerCase();
+    const claim = starClaim(lease, key);
+    return async () => {
+      if (!claim) return;
+      await editJournal(lease.accountId, (journal) => {
+        if (journal.starClaims[key] !== claim) return;
+        delete journal.starClaims[key];
+        write(lease.accountId, journal);
+      });
+    };
   }
 
   async function enqueue(lease: GithubWriteLease, kind: GithubWriteOp, target: string, collections?: StarCollection[]) {
@@ -719,6 +768,35 @@ export function createGithubWriteAuthorization(
     }
   }
 
+  const uncertainListsWork = () => {
+    if (!accountId || !ownsCredentialSession()) return;
+    const journal = readJournal(accountId);
+    const job = journal?.jobs.find((row) => row.kind === "sync_lists" && journal.submitted.includes(row.id));
+    if (job) return { id: job.id, accountId, session: credentialRevision };
+  };
+
+  async function discardUncertainLists(work: NonNullable<ReturnType<typeof uncertainListsWork>>): Promise<boolean> {
+    const lease = capture("lists", true);
+    if (!lease || work.accountId !== lease.accountId || work.session !== lease.session) return false;
+    return await withWriteClaim(lease, "lists", async () => {
+      return await editJournal(lease.accountId, (journal) => {
+        if (!lease.isCurrent() || !journal.submitted.includes(work.id) ||
+            !journal.jobs.some((job) => job.id === work.id && job.kind === "sync_lists")) return false;
+        forgetListsJob(journal, work.id);
+        write(lease.accountId, journal);
+        return true;
+      }) ?? false;
+    }) ?? false;
+  }
+
+  function forgetListsJob(journal: AccountJournal, jobId: string) {
+    journal.jobs = journal.jobs.filter((job) => job.id !== jobId);
+    journal.submitted = journal.submitted.filter((id) => id !== jobId);
+    delete journal.intents[jobId];
+    delete journal.context[jobId];
+    if (!journal.jobs.some(({ kind }) => kind === "sync_lists")) journal.collections = undefined;
+  }
+
   async function runListsForeground<T extends { ok: boolean; error?: { code: string } }>(
     lease: GithubWriteLease,
     getCollections: () => StarCollection[] | undefined,
@@ -748,10 +826,7 @@ export function createGithubWriteAuthorization(
         await editJournal(lease.accountId, (entry) => {
           const id = listJob.id;
           if (lease.session !== readCredentialRevision() || entry.submitted.includes(id) || !entry.jobs.some((job) => job.id === id)) return;
-          entry.jobs = entry.jobs.filter((job) => job.id !== id);
-          delete entry.context[id];
-          delete entry.intents[id];
-          entry.collections = undefined;
+          forgetListsJob(entry, id);
           write(lease.accountId, entry);
         });
       }
@@ -766,6 +841,7 @@ export function createGithubWriteAuthorization(
     const id = lease.accountId;
     let submitted = false;
     let uncertainMutation = false;
+    let listsMutationsInFlight = 0;
     let settled = false;
     const collections = job.kind === "sync_lists" ? readJournal(id)?.collections : undefined;
     const plan = collections && listWritePlan(collections);
@@ -819,14 +895,14 @@ export function createGithubWriteAuthorization(
     }
     return {
       collections,
+      basis,
       wasUnconfirmed,
       async verifySubmission(check: (http: HttpPort, snapshot: StarCollection[]) => Promise<boolean>) {
         if (job.kind !== "sync_lists" || !wasUnconfirmed || !collections) return false;
         const canVerify = () => {
           if (!lease.isCurrent()) return false;
           const journal = readJournal(id);
-          return !!journal?.submitted.includes(job.id) &&
-            (journal.context[job.id]?.fault ?? "") === revisionContext(lease.session).fault;
+          return !!journal?.submitted.includes(job.id);
         };
         if (!canVerify()) return false;
         const confirmed = await check({ request(req) {
@@ -836,11 +912,7 @@ export function createGithubWriteAuthorization(
         if (!confirmed) return false;
         return await editJournal(id, (journal) => {
           if (!canVerify()) return false;
-          journal.jobs = journal.jobs.filter((row) => row.id !== job.id);
-          journal.submitted = journal.submitted.filter((key) => key !== job.id);
-          delete journal.intents[job.id];
-          delete journal.context[job.id];
-          if (!journal.jobs.some(({ kind }) => kind === "sync_lists")) journal.collections = undefined;
+          forgetListsJob(journal, job.id);
           write(id, journal);
           return true;
         }) ?? false;
@@ -851,32 +923,44 @@ export function createGithubWriteAuthorization(
         ...lease,
         isCurrent,
         http: {
-          async request(req: HttpRequest, stillWanted?: () => boolean) {
+          async request(req, stillWanted, dispatched, observed) {
             if (settled || !isCurrent()) throw new DOMException("GitHub write job changed", "AbortError");
-            if (isGithubMutation(req) && !submitted && navigator.onLine !== false) {
-              const claimed = await editJournal(id, (journal) => {
-                if (!isCurrent()) return false;
-                if (!journal.submitted.includes(job.id)) {
-                  journal.submitted.push(job.id);
-                  write(id, journal);
-                }
-                return true;
-              });
-              if (!claimed) throw new DOMException("Cannot record GitHub write job", "AbortError");
-              submitted = true;
-            }
-            if (!isCurrent()) throw new DOMException("GitHub write job changed", "AbortError");
+            const mutation = isGithubMutation(req);
+            const listsMutation = mutation && job.kind === "sync_lists";
+            if (listsMutation) listsMutationsInFlight++;
             let sent = false;
+            let receipt: ReturnType<typeof githubListsMutationReceipt> = "unknown";
             try {
-              const response = await lease.http.request(req, () => !settled && isCurrent() && stillWanted?.() !== false, () => { sent = true; });
-              if (job.kind === "sync_lists" && isGithubMutation(req) && response.status >= 500) uncertainMutation = true;
-              return response;
-            } catch (error) {
-              if (sent && job.kind === "sync_lists" && isGithubMutation(req)) uncertainMutation = true;
-              throw error;
+              if (mutation && (listsMutation || !submitted)) {
+                const claimed = await editJournal(id, (journal) => {
+                  if (!isCurrent()) return false;
+                  if (!journal.submitted.includes(job.id)) {
+                    journal.submitted.push(job.id);
+                    write(id, journal);
+                  }
+                  return true;
+                });
+                if (!claimed) throw new DOMException("Cannot record GitHub write job", "AbortError");
+                submitted = true;
+              }
+              return await lease.http.request(req, () => !settled && (!listsMutation || !uncertainMutation) && isCurrent() && stillWanted?.() !== false,
+                () => { sent = true; dispatched?.(); }, (response) => {
+                  if (listsMutation) receipt = githubListsMutationReceipt(req, response);
+                  observed?.(response);
+                });
+            } finally {
+              if (listsMutation) {
+                if (sent && receipt === "unknown") uncertainMutation = true;
+                listsMutationsInFlight--;
+                if (!listsMutationsInFlight && !uncertainMutation && !wasUnconfirmed) await editJournal(id, (journal) => {
+                  if (listsMutationsInFlight || uncertainMutation || !journal.submitted.includes(job.id)) return;
+                  journal.submitted = journal.submitted.filter((key) => key !== job.id);
+                  write(id, journal);
+                });
+              }
             }
           },
-        },
+        } satisfies GithubWriteHttp,
       },
       async settle(result: SyncQueueItem | undefined) {
         await editJournal(id, (journal) => {
@@ -909,6 +993,9 @@ export function createGithubWriteAuthorization(
   return {
     replace, restoreCredential, loadCredential, withCredentialChange, commitCredential, verify, invalidate,
     setPermissions, capture, recordIntent, reconcileRestoredKeep, intentGuard, listsPlanGuard, publishListsPlan, discard, enqueue, jobs, runJob, openJob, runListsForeground,
+    starClaim, hasPendingUnstar, rememberStarClaim, captureStarRemoval,
+    uncertainListsWork, discardUncertainLists,
+    observesJournal(key: string | null) { return !!accountId && key === STORAGE_PREFIX + accountId; },
     observeStorage(key: string | null) {
       const changedCredential = (key === CREDENTIAL_REVISION || key === null) && !ownsCredentialSession();
       const changedPermissions = accountId && (key === permissionsKey(accountId) || key?.startsWith(`${permissionsKey(accountId)}:`));

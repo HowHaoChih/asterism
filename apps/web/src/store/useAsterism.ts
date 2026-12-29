@@ -80,6 +80,7 @@ import {
   formatKeptAndSynced,
   formatStarScopeHint,
   getStarSyncStatus,
+  isConfirmedStarRemoval,
   isSyncKeepToGithubEnabled,
   type StarSyncCode,
   type StarSyncConfig,
@@ -637,7 +638,7 @@ export function useAsterism() {
         const basis = decisionBasis(next);
         if (decisionBasis(prior) === basis) continue;
         const keep = next?.decision === "keep";
-        if (next?.decision === "skip" && prior?.decision !== "keep") continue;
+        if (!keep && prior?.decision !== "keep") continue;
         const transition = importIntentTransition.current ?? (next?.decision === "skip" ? "skip" : undefined);
         record(keep ? "star_repo" : "unstar_repo", repo, basis,
           (keep && transition === "resume") || (!keep && prior?.decision === "keep" && transition !== "resume") ? transition : undefined);
@@ -710,14 +711,17 @@ export function useAsterism() {
 
   useEffect(() => {
     const verify = () => { void githubWrites.verify(); };
-    const observe = (event: StorageEvent) => githubWrites.observeStorage(event.key);
+    const observe = (event: StorageEvent) => {
+      githubWrites.observeStorage(event.key);
+      if (githubWrites.observesJournal(event.key)) noticeWriteQueue();
+    };
     window.addEventListener("online", verify);
     window.addEventListener("storage", observe);
     return () => {
       window.removeEventListener("online", verify);
       window.removeEventListener("storage", observe);
     };
-  }, [githubWrites]);
+  }, [githubWrites, noticeWriteQueue]);
 
   const showToast = useCallback((text: string, undoRepoOrOptions?: string | ToastOptions) => {
     // Work that settles after unmounting must not start a timer nobody clears.
@@ -1279,11 +1283,12 @@ export function useAsterism() {
       noticeWriteQueue();
     });
   }, [githubWrites, noticeWriteQueue]);
-  const discardSync = useCallback((kind: GithubWriteOp, target: string) => {
-    singleRetries.current.delete(`${githubWriteKind(kind)}:${target.trim().toLowerCase()}`);
-    void githubWrites.discard(kind, target).then((discarded) => { if (discarded) noticeWriteQueue(); });
+  const discardSync = useCallback((kind: GithubWriteOp, target: string, only?: GithubWriteOp) => {
+    const key = `${githubWriteKind(kind)}:${target.trim().toLowerCase()}`;
+    if (!only || singleRetries.current.get(key)?.job.kind === only) singleRetries.current.delete(key);
+    void githubWrites.discard(kind, target, only).then((discarded) => { if (discarded) noticeWriteQueue(); });
   }, [githubWrites, noticeWriteQueue]);
-  const recordWriteIntent = useCallback((kind: Exclude<GithubWriteOp, "sync_lists">, target: string, changesLocalState = false, basis?: string, transition?: "suspend" | "resume" | "skip") => {
+  const recordWriteIntent = useCallback((kind: Exclude<GithubWriteOp, "sync_lists">, target: string, changesLocalState = false, basis?: string, transition?: "suspend" | "resume" | "skip" | "undo") => {
     githubWrites.recordIntent(kind, target, basis, transition);
     // The same transition observed at render must not supersede an intervening edit in another tab.
     if (changesLocalState) publishedWriteIntents.current.set(`${githubWriteKind(kind)}:${target.trim().toLowerCase()}`, kind);
@@ -1297,7 +1302,11 @@ export function useAsterism() {
     const controller = createStarSyncController({
       http: lease.http,
       intentGuard: (repo, action) => githubWrites.intentGuard(action === "star" ? "star_repo" : "unstar_repo", repo),
-      onIntent: (repo, action) => discardSync(action === "star" ? "star_repo" : "unstar_repo", repo),
+      onIntent: (repo, action, onlyObsoleteStar) => discardSync(action === "star" ? "star_repo" : "unstar_repo", repo, onlyObsoleteStar ? "star_repo" : undefined),
+      rememberStarClaim: (repo, stillCurrent) => githubWrites.rememberStarClaim(lease, repo, stillCurrent),
+      readStarClaim: (repo) => githubWrites.starClaim(lease, repo),
+      captureStarRemoval: (repo) => githubWrites.captureStarRemoval(lease, repo),
+      hasPendingUnstar: (repo) => githubWrites.hasPendingUnstar(lease, repo),
       getContext: () => ({ enabled: lease.isCurrent(), live: lease.isCurrent(), token: lease.token }),
       onStatus: (repo, status) => setState((prev) => lease.isCurrent() ? applyStarSyncStatus(prev, repo, status) : prev),
       onKeepSettled: (repo, code) => { if (lease.isCurrent()) onKeepSettled(repo, code); },
@@ -1432,7 +1441,7 @@ export function useAsterism() {
         recordWriteIntent(decision === "keep" ? "star_repo" : "unstar_repo", repo, true, decisionBasis(applied),
           decision === "skip" ? "skip" : undefined);
       }
-      if (decision === "keep") void getStarSync()?.controller.keep(repo);
+      if (decision === "keep") void getStarSync()?.controller.keep(repo, false, decisionBasis(applied));
     },
     [getStarSync, recordWriteIntent, showToast],
   );
@@ -1444,9 +1453,12 @@ export function useAsterism() {
       const nextStack = removeRepoFromUndoStack(undoStackRef.current, repo);
       undoStackRef.current = nextStack;
       setUndoStack(nextStack);
+      const current = repoDecision(stateRef.current, repo);
       setStateNow((prev) => applyUndoDecision(prev, repo));
-      recordWriteIntent("unstar_repo", repo, true, "");
-      void getStarSync()?.controller.undoKeep(repo);
+      if (current?.decision === "keep") {
+        recordWriteIntent("unstar_repo", repo, true, "", "undo");
+        void getStarSync()?.controller.undoKeep(repo, false, decisionBasis(current));
+      }
       showToast(t(lang, "toast.restoredRepo", { repo }));
     },
     [getStarSync, recordWriteIntent, showToast],
@@ -1465,11 +1477,11 @@ export function useAsterism() {
       Boolean((current?.tags ?? []).some((tag) => tag.trim()));
     setStateNow((prev) => applyRestoreDecision(prev, entry.repo, entry.previous));
     // Undoing a re-keep or a later skip lands on Keep again: the star stays.
-    if (entry.previous?.decision !== "keep") {
-      recordWriteIntent("unstar_repo", entry.repo, true, decisionBasis(entry.previous ?? undefined));
-      void getStarSync()?.controller.undoKeep(entry.repo);
-    } else {
+    if (entry.previous?.decision === "keep") {
       recordWriteIntent("star_repo", entry.repo, true, decisionBasis(entry.previous), "resume");
+    } else if (current?.decision === "keep") {
+      recordWriteIntent("unstar_repo", entry.repo, true, decisionBasis(entry.previous ?? undefined), "undo");
+      void getStarSync()?.controller.undoKeep(entry.repo, false, decisionBasis(current));
     }
     const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
     showToast(
@@ -1878,6 +1890,7 @@ export function useAsterism() {
 
   /** How many remote writes are waiting, and how many gave up for good. */
   const pendingSyncCount = getPendingSyncCount({ items: githubWrites.jobs(), updatedAt: "" });
+  const uncertainLists = githubWrites.uncertainListsWork();
 
   /**
    * Runs every queued remote write.
@@ -1886,11 +1899,11 @@ export function useAsterism() {
    * drain after a star sync never fight over the same queue.
    */
   const runAuthorizedDrain = useCallback(async (
-    retryFailed: boolean, ticket?: { lease: GithubWriteLease; job: GithubWriteJob },
+    retryFailed: boolean, ticket?: { lease: GithubWriteLease; job: GithubWriteJob }, reviewId?: string,
   ): Promise<DrainQueueResult | null> => {
     const signal = githubWrites.signal;
     if (drainInFlightRef.current === signal) return null;
-    const queue = ticket ? [ticket.job] : githubWrites.jobs();
+    const queue = ticket ? [ticket.job] : githubWrites.jobs().filter((job) => !reviewId || job.id === reviewId);
     if (stateRef.current.syncQueue?.items.some(({ kind }) => kind === "push_gist")) {
       if (rememberUncertainGistCreate(stateRef.current)) {
         showToast(t(normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW"), "settings.gist.error.createUnknown"));
@@ -1908,7 +1921,8 @@ export function useAsterism() {
       for (const item of queue) {
         if (signal.aborted || !isOnline()) break;
         if (item.status === "dead_letter" && !retryFailed) continue;
-        const lease = ticket?.lease ?? githubWrites.capture(githubWriteKind(item.kind));
+        const readOnly = item.kind === "sync_lists" && item.lastError === "write_unconfirmed";
+        const lease = ticket?.lease ?? githubWrites.capture(githubWriteKind(item.kind), readOnly);
         if (!lease || lease.signal !== signal) continue;
         const outcome = await githubWrites.runJob(lease, item, retryFailed, async (job) => {
           const attempt = githubWrites.openJob(lease, job, () => stateRef.current.starCollections, (basis) => {
@@ -1947,10 +1961,14 @@ export function useAsterism() {
             ? { ...job, status: "pending" as const, attempts: 0, nextRetryAt: undefined } : job;
           let absent = false;
           let added = false;
+          let unstarConfirmed = false;
+          const removed = job.kind === "unstar_repo" ? getStarSync()?.controller.captureStarRemoval(job.target) : undefined;
           const pass = await runSyncQueueDrain({ items: [revived], updatedAt: "" }, {
             http: {
               async request(req) {
-                const response = await attempt.lease.http.request(req);
+                const response = await attempt.lease.http.request(req, undefined, undefined, (raw) => {
+                  if (removed) unstarConfirmed ||= isConfirmedStarRemoval(req, raw);
+                });
                 if (job.kind === "star_repo") {
                   if (req.method === "GET") absent = response.status === 404;
                   if (req.method === "PUT") added = absent && response.status === 204;
@@ -1968,9 +1986,10 @@ export function useAsterism() {
               return { ok: lists.ok, rateLimited: lists.error?.code === "rate_limit", error: lists.error?.code };
             },
           }, { signal });
+          if (unstarConfirmed || pass.succeeded.length) await removed?.();
           await attempt.settle(pass.state.items[0]);
           if (pass.succeeded.length && attempt.isCurrent()) {
-            if (added) getStarSync()?.controller.confirmAddedStar(job.target);
+            if (added) await getStarSync()?.controller.confirmAddedStar(job.target, attempt.basis, attempt.isCurrent);
             if (ticket && job.kind === "unstar_repo") {
               const { me } = stateRef.current.config;
               setState((prev) => attempt.isCurrent() ? removeOwnStarEvent(prev, me, job.target) : prev);
@@ -2004,6 +2023,28 @@ export function useAsterism() {
 
   const drainSyncQueueNow = useCallback(() => runAuthorizedDrain(false), [runAuthorizedDrain]);
   const retryDeadLetterSyncOps = useCallback(() => runAuthorizedDrain(true), [runAuthorizedDrain]);
+  const reviewUncertainLists = useCallback(() => uncertainLists ? runAuthorizedDrain(true, undefined, uncertainLists.id) : Promise.resolve(null),
+    [runAuthorizedDrain, uncertainLists]);
+  const abandonUncertainLists = useCallback(async () => {
+    if (!uncertainLists) return false;
+    const locale = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
+    const label = t(locale, "settings.github.listsAbandon");
+    if (!await requestSafetyConfirm({
+      title: label,
+      body: t(locale, "settings.github.listsAbandonBody"),
+      confirmLabel: label,
+      cancelLabel: t(locale, "settings.data.resetConfirm.cancel"),
+      tone: "danger",
+    })) return false;
+    if (!await githubWrites.discardUncertainLists(uncertainLists)) {
+      noticeWriteQueue();
+      showErrorToast(t(locale, "settings.github.listsReview"));
+      return false;
+    }
+    noticeWriteQueue();
+    showToast(t(locale, "settings.github.listsAbandoned"));
+    return true;
+  }, [githubWrites, noticeWriteQueue, showErrorToast, showToast, uncertainLists]);
 
   /** A row retry may execute only the exact job that produced its receipt. */
   const retryStarSync = useCallback(async (repo: string) => {
@@ -3003,6 +3044,8 @@ export function useAsterism() {
     pendingSyncCount,
     drainSyncQueueNow,
     retryDeadLetterSyncOps,
+    reviewUncertainLists: uncertainLists ? reviewUncertainLists : undefined,
+    abandonUncertainLists: uncertainLists ? abandonUncertainLists : undefined,
     drainingSyncQueue,
     updateDecisionNote,
     syncStars,

@@ -629,7 +629,10 @@ function renderLists(config: Partial<AppConfig> = {}) {
       if (forced) return forced;
       const body = String(req.body);
       if (body.includes("createUserList")) return graphql({ createUserList: { list: { id: "UL_new" } } });
-      if (body.includes("updateUserListsForItem")) return graphql({ updateUserListsForItem: { lists: [] } });
+      if (body.includes("updateUserListsForItem")) {
+        const { variables: { input } } = JSON.parse(body) as { variables: { input: { listIds: string[] } } };
+        return graphql({ updateUserListsForItem: { lists: input.listIds.map((id) => ({ id })) } });
+      }
       if (body.includes("repository(")) return graphql({ r0: { id: "R_0" } });
       const page = { hasNextPage: false, endCursor: null };
       const nodes = Object.entries(port.lists).map(([name, repos]) => ({

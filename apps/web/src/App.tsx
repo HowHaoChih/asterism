@@ -1719,6 +1719,8 @@ function AppShell() {
                   onDrainSyncQueue={stableDrainSyncQueue}
                   drainingSyncQueue={app.drainingSyncQueue}
                   onRetryDeadLetterSyncOps={app.retryDeadLetterSyncOps}
+                  onReviewUncertainLists={app.reviewUncertainLists}
+                  onAbandonUncertainLists={app.abandonUncertainLists}
                 />
               )}
             </Suspense>

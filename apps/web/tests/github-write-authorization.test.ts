@@ -6,6 +6,7 @@ import type { AsterismState, HttpRequest, HttpResponse } from "@asterism/core";
 import { BrowserSecretPort } from "../src/adapters/browser";
 import { restoreDesktopStateBackup, TauriHttpPort, TauriSecretPort, type TauriInvoke } from "../src/adapters/tauri";
 import { getColdStartBridge } from "../src/store/coldStartBridge";
+import { getPendingSafetyConfirm, resolveSafetyConfirm } from "../src/store/safetyDialog";
 import { migrateAndNormalizeState } from "../src/store/stateMigrations";
 
 const A = "test-credential-A";
@@ -252,6 +253,228 @@ function blockStorageWrite(keyToBlock: string, blockRemoval = false, blockRead =
 }
 
 describe("GitHub write authorization", () => {
+  it.each(["disconnect", "502", "permission change"] as const)("can abandon an uncertain Lists attempt after %s without replaying it", async (failure) => {
+    let app = await open();
+    await signIn(app, A);
+    enable(app);
+    let oldId = "";
+    act(() => { oldId = app.result.current.createStarCollection(LIST)!; });
+    if (failure === "permission change") {
+      let interrupt!: () => void;
+      intercept = ({ operation }) => operation === "createUserList" ? new Promise<HttpResponse>((_resolve, reject) => {
+        interrupt = () => reject(new Error("synthetic interruption"));
+      }) : undefined;
+      let running: Promise<unknown> | undefined;
+      act(() => { running = app.result.current.syncGithubStarLists(); });
+      try {
+        await waitFor(() => expect(signature()).toEqual([["a", "POST", "/graphql createUserList"]]));
+        act(() => app.result.current.updateConfig((config) => ({ ...config, syncFollowToGithub: false })));
+      } finally {
+        await act(async () => { interrupt(); await running; });
+      }
+    } else {
+      intercept = ({ operation }) => operation !== "createUserList" ? undefined
+        : failure === "502" ? Promise.resolve(reply(502)) : Promise.reject(new Error("synthetic interruption"));
+      await act(async () => { await app.result.current.syncGithubStarLists(); });
+      expect(signature()).toEqual([["a", "POST", "/graphql createUserList"]]);
+    }
+    const previous = JSON.parse(localStorage.getItem(JOURNAL)!);
+    expect(previous.submitted).toHaveLength(1);
+    const next = "Next local collection";
+    act(() => { app.result.current.deleteStarCollection(oldId); app.result.current.createStarCollection(next); });
+    disk = structuredClone(app.result.current.state);
+    app.unmount();
+    app = await open();
+    await signIn(app, B);
+    expect(app.result.current.abandonUncertainLists).toBeUndefined();
+    await signIn(app, A2);
+    act(() => app.result.current.updateConfig((config) => ({ ...config, syncListsToGithub: false })));
+    intercept = () => undefined;
+    calls.length = 0;
+    await act(async () => { await app.result.current.reviewUncertainLists?.(); });
+    expect(calls.map(({ owner, operation }) => [owner, operation])).toEqual([["a", "readLists"]]);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).submitted).toEqual(previous.submitted);
+    let discard: Promise<boolean> | undefined;
+    act(() => { discard = app.result.current.abandonUncertainLists?.(); });
+    expect(getPendingSafetyConfirm()?.spec.body).toMatch(/可能|may/);
+    await act(async () => { resolveSafetyConfirm(false); expect(await discard).toBe(false); });
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).submitted).toEqual(previous.submitted);
+    act(() => { discard = app.result.current.abandonUncertainLists?.(); });
+    await act(async () => { resolveSafetyConfirm(true); expect(await discard).toBe(true); });
+    expect(signature()).toEqual([]);
+    expect(app.result.current.state.starCollections?.map(({ name }) => name)).toEqual([next]);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);
+    enable(app);
+    calls.length = 0;
+    await drain(app);
+    expect(signature()).toEqual([]);
+    await act(async () => { expect((await app.result.current.syncGithubStarLists()).ok).toBe(true); });
+    expect(signature()).toEqual([["a", "POST", "/graphql createUserList"]]);
+  });
+
+  it("does not leave an unconfirmed work item when permissions change before the first Lists mutation", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    act(() => { app.result.current.createStarCollection(LIST); });
+    const release = holdRequest(({ operation }) => operation === "readLists");
+    let sync: Promise<unknown> | undefined;
+    act(() => { sync = app.result.current.syncGithubStarLists(); });
+    try {
+      await waitFor(() => expect(calls.some(({ operation }) => operation === "readLists")).toBe(true));
+      act(() => app.result.current.updateConfig((config) => ({ ...config, syncFollowToGithub: false })));
+    } finally {
+      await act(async () => { release(reply(200, { data: { viewer: { lists: page } } })); await sync; });
+    }
+    expect(signature()).toEqual([]);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).submitted).toEqual([]);
+    expect(app.result.current.abandonUncertainLists).toBeUndefined();
+    intercept = () => undefined;
+    await act(async () => { expect((await app.result.current.syncGithubStarLists()).ok).toBe(true); });
+    expect(signature()).toEqual([["a", "POST", "/graphql createUserList"]]);
+  });
+
+  it("does not abandon a newer Lists attempt when an older confirmation is still open", async () => {
+    const old = await open();
+    await signIn(old, A);
+    enable(old);
+    act(() => { old.result.current.createStarCollection(LIST); });
+    intercept = ({ operation }) => operation === "createUserList" ? Promise.resolve(reply(502)) : undefined;
+    await act(async () => { await old.result.current.syncGithubStarLists(); });
+    disk = structuredClone(old.result.current.state);
+    const fresh = await open();
+    let stale: Promise<boolean> | undefined;
+    act(() => { stale = old.result.current.abandonUncertainLists?.(); });
+    const remote = { id: "old-list", name: LIST, isPrivate: true, items: page };
+    intercept = ({ operation }) => operation === "readLists"
+      ? Promise.resolve(reply(200, { data: { viewer: { lists: { ...page, nodes: [remote], totalCount: 1 } } } }))
+      : operation === "createUserList" ? Promise.resolve(reply(502)) : undefined;
+    await act(async () => { await fresh.result.current.reviewUncertainLists?.(); });
+    act(() => { fresh.result.current.createStarCollection("Second collection"); });
+    await act(async () => { await fresh.result.current.syncGithubStarLists(); });
+    const latest = localStorage.getItem(JOURNAL);
+    expect(JSON.parse(latest!).submitted).toHaveLength(1);
+    calls.length = 0;
+    await act(async () => { resolveSafetyConfirm(true); expect(await stale).toBe(false); });
+    expect(localStorage.getItem(JOURNAL)).toBe(latest);
+    expect(calls).toEqual([]);
+  });
+  it.each(["row", "queue", "reload", "detail"] as const)("preserves an explicit unstar after undoing Skip (%s)", async (route) => {
+    let app = await open();
+    await signIn(app, A);
+    enable(app);
+    starred.add(`a:${STAR}`);
+    failWrites = true;
+    await act(async () => { await app.result.current.unstarFromGithub(REPO); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    const [before] = JSON.parse(localStorage.getItem(JOURNAL)!).jobs;
+    if (route === "reload") {
+      disk = structuredClone(app.result.current.state);
+      app.unmount();
+      app = await open();
+    }
+    act(() => { app.result.current.decide(REPO, "skip"); });
+    calls.length = 0;
+    act(() => { if (route === "detail") app.result.current.undoDecision(REPO); else app.result.current.undoLastDecision(); });
+    expect(app.result.current.state.decisions[REPO]).toBeUndefined();
+    failWrites = false;
+    if (route === "row") await act(async () => { await app.result.current.retryStarSync(REPO); });
+    else await drain(app);
+    expect(calls.filter(({ path }) => path === STAR).map(({ owner, method }) => [owner, method])).toEqual([["a", "GET"], ["a", "DELETE"]]);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).not.toContainEqual(expect.objectContaining({ id: before.id }));
+  });
+
+  it.each(["row", "queue", "already absent", "other page", "undo then queue"] as const)(
+    "retires the confirmed Keep ownership when the unstar settles (%s)", async (route) => {
+      const app = await open();
+      await signIn(app, A);
+      enable(app);
+      await act(async () => { app.result.current.decide(REPO, "keep"); });
+      await waitFor(() => expect(starred.has(`a:${STAR}`)).toBe(true));
+      let writer = app;
+      if (route === "other page") {
+        disk = structuredClone(app.result.current.state);
+        writer = await open();
+      }
+      failWrites = true;
+      await act(async () => {
+        if (route === "undo then queue") writer.result.current.undoLastDecision();
+        else await writer.result.current.unstarFromGithub(REPO);
+      });
+      await waitFor(() => expect(pending(writer)).toBe(1));
+      if (route === "already absent") starred.delete(`a:${STAR}`);
+      failWrites = false;
+      calls.length = 0;
+      if (route === "row") await act(async () => { await writer.result.current.retryStarSync(REPO); });
+      else await drain(writer);
+      expect(signature()).toEqual(route === "already absent" ? [] : [["a", "DELETE", STAR]]);
+      starred.add(`a:${STAR}`);
+      calls.length = 0;
+      await act(async () => {
+        if (route === "undo then queue") app.result.current.decide(REPO, "skip");
+        app.result.current.undoLastDecision();
+      });
+      expect(signature()).toEqual([]);
+      expect(starred.has(`a:${STAR}`)).toBe(true);
+    },
+  );
+
+  it("keeps the new Keep claim when an earlier cross-page unstar settles late", async () => {
+    const old = await open();
+    await signIn(old, A);
+    enable(old);
+    await act(async () => { old.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(old.result.current.starSyncStatus[REPO]).toBe("synced"));
+    const originalClaim = JSON.parse(localStorage.getItem(JOURNAL)!).starClaims[REPO];
+    expect(originalClaim).toBeTruthy();
+    disk = structuredClone(old.result.current.state);
+    const fresh = await open();
+    failWrites = true;
+    await act(async () => { await old.result.current.unstarFromGithub(REPO); });
+    await waitFor(() => expect(pending(old)).toBe(1));
+    failWrites = false;
+    const release = holdRequest(({ path, method }) => path === STAR && method === "DELETE");
+    calls.length = 0;
+    let older: Promise<unknown> | undefined;
+    let newClaim: string | undefined;
+    act(() => { older = old.result.current.drainSyncQueueNow(); });
+    try {
+      await waitFor(() => expect(signature()).toEqual([["a", "DELETE", STAR]]));
+      starred.delete(`a:${STAR}`);
+      await act(async () => { fresh.result.current.decide(REPO, "keep"); });
+      await waitFor(() => expect(signature()).toEqual([["a", "DELETE", STAR], ["a", "PUT", STAR]]));
+      await waitFor(() => expect(fresh.result.current.starSyncStatus[REPO]).toBe("synced"));
+      newClaim = JSON.parse(localStorage.getItem(JOURNAL)!).starClaims[REPO];
+      expect(newClaim).toBeTruthy();
+      expect(newClaim).not.toBe(originalClaim);
+    } finally {
+      await act(async () => { release(reply(204)); await older; });
+    }
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).starClaims[REPO]).toBe(newClaim);
+    intercept = () => undefined;
+    await act(async () => { fresh.result.current.undoDecision(REPO); });
+    expect(fresh.result.current.state.decisions[REPO]).toBeUndefined();
+    expect(signature()).toEqual([["a", "DELETE", STAR], ["a", "PUT", STAR], ["a", "DELETE", STAR]]);
+  });
+
+  it.each(["truncated", "null", "invalid id"] as const)("never replays a Lists create after a 200 with a %s receipt", async (variant) => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    act(() => { app.result.current.createStarCollection(LIST); });
+    intercept = ({ operation }) => operation === "createUserList" ? Promise.resolve(variant === "truncated"
+      ? { ...reply(200), text: '{"data":' }
+      : reply(200, { data: { createUserList: variant === "null" ? null : { list: { id: " " } } } })) : undefined;
+    await act(async () => { await app.result.current.syncGithubStarLists(); });
+    expect(signature()).toEqual([["a", "POST", "/graphql createUserList"]]);
+    intercept = () => undefined;
+    calls.length = 0;
+    await act(async () => { await app.result.current.syncGithubStarLists(); });
+    await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+    expect(signature()).toEqual([]);
+    expect(calls.map(({ operation }) => operation)).toEqual(["readLists"]);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).submitted).toHaveLength(1);
+  });
   it("does not overwrite another tab's consent change while updating a different switch", async () => {
     const first = await open();
     await signIn(first, A);

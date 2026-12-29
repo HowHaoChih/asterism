@@ -704,19 +704,21 @@ describe("syncStarListsBidirectional", () => {
     expect(res.warnings).toMatchObject([{ code: "update_failed", repo: "o/r1" }]);
   });
 
-  it("does not count malformed write answers as done", async () => {
+  it.each(["create", "update"] as const)("stops after a malformed %s receipt without counting it as done", async (kind) => {
     const gh = fakeGithub([remote("A", "AI")], {
       intercept: (call) =>
-        call.kind === "create"
+        call.kind !== kind ? undefined
+          : kind === "create"
           ? { body: { data: { createUserList: { list: null } } } }
-          : call.kind === "update"
-            ? { body: { data: { updateUserListsForItem: null } } }
-            : undefined,
+          : { body: { data: { updateUserListsForItem: null } } },
     });
-    const locals = [col("c1", "AI", ["o/x"]), col("c2", "New")];
+    const locals = kind === "create" ? [col("c1", "AI", ["o/x"]), col("c2", "New"), col("c3", "Later")]
+      : [col("c1", "AI", ["o/x"])];
     const res = await syncStarListsBidirectional(gh.http, locals, opts);
     expect(res.summary).toMatchObject({ createdRemoteLists: 0, updatedRepos: 0 });
-    expect(codes(res.warnings)).toEqual(["create_failed", "update_failed"]);
+    expect(res).toMatchObject({ ok: false, partial: true, error: { code: "network_error" } });
+    expect(gh.of(kind)).toHaveLength(1);
+    if (kind === "create") expect(gh.of("update")).toHaveLength(0);
   });
 
   it("stops pushing when aborted and keeps the merged result", async () => {

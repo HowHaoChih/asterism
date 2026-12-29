@@ -86,6 +86,8 @@ export function SettingsView({
   onDrainSyncQueue,
   drainingSyncQueue,
   onRetryDeadLetterSyncOps,
+  onReviewUncertainLists,
+  onAbandonUncertainLists,
   canRestorePreImport,
   onRestorePreImport,
   desktopRuntimeInfo,
@@ -257,6 +259,8 @@ export function SettingsView({
                 onDrainSyncQueue={onDrainSyncQueue}
                 drainingSyncQueue={drainingSyncQueue}
                 onRetryDeadLetterSyncOps={onRetryDeadLetterSyncOps}
+                onReviewUncertainLists={onReviewUncertainLists}
+                onAbandonUncertainLists={onAbandonUncertainLists}
                 onHealthChange={reportGitHub}
               />
               <SyncBudgetSection state={state} locale={locale} pendingSyncCount={pendingSyncCount} />

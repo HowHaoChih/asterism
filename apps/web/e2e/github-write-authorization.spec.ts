@@ -93,17 +93,20 @@ const claimScenarios = {
   star: "two browser pages claim a pending GitHub write only once",
   stale: "a stale page leaves another page's pending GitHub write available",
   lists: "a foreground Lists sync cannot replay a queue retry claimed by another page",
+  recoverLists: "a second page can verify and then abandon an unconfirmed Lists attempt by keyboard",
 } as const;
 
 for (const [scenario, title] of Object.entries(claimScenarios)) {
   const stale = scenario === "stale";
-  const lists = scenario === "lists";
+  const recovering = scenario === "recoverLists";
+  const lists = scenario === "lists" || recovering;
   test(title, async ({ context, page: first, baseURL }) => {
     await context.route("**/*", (route) => new URL(route.request().url()).origin === baseURL
       ? route.continue() : route.abort());
     const target = "fixture-owner/fixture-repo";
     const path = lists ? "/graphql" : `/user/starred/${target}`;
     const calls: Array<{ method: string; path: string; operation?: string }> = [];
+    let uncertain = recovering;
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
     await context.exposeBinding("mockQueuedGithubRequest", async ({ page }, req: {
@@ -128,6 +131,7 @@ for (const [scenario, title] of Object.entries(claimScenarios)) {
         } } } }) };
       }
       if (operation === "create") {
+        if (uncertain) return { status: 200, headers: {}, text: '{"data":' };
         if (page === first) await held;
         return { status: 200, headers: {}, text: '{"data":{"createUserList":{"list":{"id":"fixture-list"}}}}' };
       }
@@ -187,6 +191,39 @@ for (const [scenario, title] of Object.entries(claimScenarios)) {
         await expect.poll(writes).toEqual(expected);
         const journal = () => second.evaluate(() => JSON.parse(localStorage.getItem("asterism:github-write-account:41")!));
         expect((await journal()).submitted).toEqual(["shared-fixture"]);
+        if (recovering) {
+          await second.reload();
+          const verify = second.getByTestId("github-lists-review");
+          const abandon = second.getByTestId("github-lists-abandon");
+          await expect(verify).toBeEnabled();
+          await verify.press("Enter");
+          const reviewed = [...expected, { method: "POST", path, operation: "query" }];
+          await expect.poll(writes).toEqual(reviewed);
+          await expect(abandon).toBeEnabled();
+          expect((await journal()).submitted).toEqual(["shared-fixture"]);
+          await abandon.press("Enter");
+          const dialog = second.getByTestId("safety-confirm-dialog");
+          await expect(dialog).toContainText("GitHub may already have applied the change");
+          await dialog.getByTestId("safety-confirm-cancel").press("Enter");
+          await expect(dialog).toHaveCount(0);
+          expect((await journal()).submitted).toEqual(["shared-fixture"]);
+          await abandon.press("Enter");
+          await dialog.getByTestId("safety-confirm-ok").press("Enter");
+          await expect(dialog).toHaveCount(0);
+          await expect(second.getByTestId("github-sync-queue-status")).toHaveCount(0);
+          expect(writes()).toEqual(reviewed);
+          expect((await journal()).jobs).toEqual([]);
+          uncertain = false;
+          const manage = second.getByTestId("settings-github-form-toggle");
+          const foreground = second.getByTestId("github-lists-sync-now");
+          if (!await foreground.isVisible()) await manage.click();
+          await expect(foreground).toBeVisible();
+          await expect(foreground).toBeEnabled();
+          await foreground.click();
+          await expect.poll(writes).toEqual([...reviewed, ...expected]);
+          await expect(second.getByTestId("github-sync-queue-status")).toHaveCount(0);
+          return;
+        }
         const manage = second.getByTestId("settings-github-form-toggle");
         if (await manage.getAttribute("aria-expanded") === "false") await manage.click();
         const foreground = second.getByTestId("github-lists-sync-now");

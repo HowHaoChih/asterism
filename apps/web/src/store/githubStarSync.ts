@@ -198,7 +198,11 @@ export interface StarSyncContext extends StarCredentials {
 export interface StarSyncControllerOptions {
   http: GithubWriteHttp;
   intentGuard?: (repo: string, action: "star" | "unstar") => () => boolean;
-  onIntent?: (repo: string, action: "star" | "unstar") => void;
+  onIntent?: (repo: string, action: "star" | "unstar", onlyObsoleteStar?: boolean) => void;
+  rememberStarClaim?: (repo: string, stillCurrent: () => boolean) => Promise<string | undefined>;
+  readStarClaim?: (repo: string) => string | undefined;
+  captureStarRemoval?: (repo: string) => () => Promise<void>;
+  hasPendingUnstar?: (repo: string) => boolean;
   /** Read again before every request, so a switch to demo mode stops queued writes. */
   getContext: () => StarSyncContext;
   /** `null` clears the record. */
@@ -214,21 +218,27 @@ export interface StarSyncControllerOptions {
 }
 
 export interface StarSyncController {
-  keep: (repo: string, reconcile?: boolean) => Promise<void>;
+  keep: (repo: string, reconcile?: boolean, version?: string) => Promise<void>;
   /** Removes the star only when this session created it with the current credentials. */
-  undoKeep: (repo: string, reconcile?: boolean) => Promise<void>;
+  undoKeep: (repo: string, reconcile?: boolean, version?: string) => Promise<void>;
   /** Removes the star on explicit request, even one from before this session. */
   unstarExplicitly: (repo: string, reconcile?: boolean) => Promise<StarSyncResult>;
   /** Records a confirmed PUT after an absent-star probe for a queued Keep. */
-  confirmAddedStar: (repo: string) => void;
+  confirmAddedStar: (repo: string, version?: string, stillCurrent?: () => boolean) => Promise<void>;
+  captureStarRemoval: (repo: string) => () => Promise<void>;
+}
+
+export function isConfirmedStarRemoval(req: HttpRequest, response: HttpResponse): boolean {
+  return (req.method === "DELETE" && response.status === 204) || (req.method === "GET" && response.status === 404);
 }
 
 export function createStarSyncController(options: StarSyncControllerOptions): StarSyncController {
   const { http, getContext, onStatus, onKeepSettled, onFailure } = options;
   /** Latest wish per repo; queued work that no longer matches it is dropped. */
   const wanted = new Map<string, boolean>();
+  const pendingUndo = new Map<string, { version?: string; current: () => boolean }>();
   /** Stars created by this session, with the credentials that created them. */
-  const ours = new Map<string, string>();
+  const ours = new Map<string, { identity: string; version?: string; claim?: string }>();
   // One queue for all repos: GitHub asks for serial mutations, and it keeps a fast
   // keep -> undo -> keep in order.
   let queue: Promise<void> = Promise.resolve();
@@ -247,12 +257,33 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     return queue;
   };
 
-  const keep = (repo: string, reconcile = false): Promise<void> => {
+  const confirmAddedStar: StarSyncController["confirmAddedStar"] = async (repo, version, stillCurrent = () => true) => {
+    const context = getContext();
+    if (!canWrite(context) || !stillCurrent()) return;
+    const claim = await options.rememberStarClaim?.(repo, stillCurrent);
+    if (options.rememberStarClaim && !claim) return;
+    if (identityOf(getContext()) === identityOf(context) && stillCurrent()) {
+      ours.set(keyOf(repo), { identity: identityOf(context), version, claim });
+    }
+  };
+
+  const captureStarRemoval: StarSyncController["captureStarRemoval"] = (repo) => {
+    const key = keyOf(repo);
+    const local = ours.get(key);
+    const removeShared = options.captureStarRemoval?.(repo);
+    return async () => {
+      if (ours.get(key) === local) ours.delete(key);
+      await removeShared?.();
+    };
+  };
+
+  const keep = (repo: string, reconcile = false, version?: string): Promise<void> => {
     const key = keyOf(repo);
     if (!canWrite(getContext())) return Promise.resolve();
     options.onIntent?.(repo, "star");
     const current = options.intentGuard?.(repo, "star") ?? (() => true);
     wanted.set(key, true);
+    pendingUndo.delete(key);
     onStatus(repo, "pending");
     return enqueue(async () => {
       if (!wanted.get(key) || !current()) return;
@@ -269,7 +300,10 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
       const { code } = before === true ? { code: "ok" as const }
         : before === "unknown" && reconcile ? { code: "network_error" as const }
         : await starRepoOnGithub(guardWriteIntent(http, () => wanted.get(key) === true && current()), repo, ctx);
-      if (before === false && code === "ok") ours.set(key, identity);
+      if (before === false && code === "ok") await confirmAddedStar(repo, version, () => {
+        const undo = pendingUndo.get(key);
+        return identityOf(getContext()) === identity && (current() || (!!undo && undo.version === version && undo.current()));
+      });
       // Undone while the PUT was in flight: the queued undo takes over from here.
       if (!wanted.get(key) || !current() || code === "aborted") return;
       onStatus(repo, code === "ok" ? "synced" : code);
@@ -278,19 +312,27 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     });
   };
 
-  const undoKeep = (repo: string, reconcile = false): Promise<void> => {
+  const undoKeep = (repo: string, reconcile = false, version?: string): Promise<void> => {
     const key = keyOf(repo);
     wanted.set(key, false);
     onStatus(repo, null);
-    options.onIntent?.(repo, "unstar");
+    options.onIntent?.(repo, "unstar", true);
     const current = options.intentGuard?.(repo, "unstar") ?? (() => true);
+    pendingUndo.set(key, { version, current });
     return enqueue(async () => {
       if (wanted.get(key) || !current()) return;
       const ctx = getContext();
       if (!canWrite(ctx)) return;
-      if (ours.get(key) !== identityOf(ctx)) return;
-      const { code } = await unstarRepoExplicitly(guardWriteIntent(http, current), repo, ctx, reconcile);
-      if (code === "ok") ours.delete(key);
+      const owned = ours.get(key);
+      if (!owned || owned.identity !== identityOf(ctx) || owned.version !== version) return;
+      if (options.readStarClaim && owned.claim !== options.readStarClaim(repo)) return;
+      if (options.hasPendingUnstar?.(repo)) return;
+      const removed = captureStarRemoval(repo);
+      let confirmed = false;
+      const { code } = await unstarRepoExplicitly(guardWriteIntent(http, current, (req, response) => {
+        confirmed ||= isConfirmedStarRemoval(req, response);
+      }), repo, ctx, reconcile);
+      if (confirmed || code === "ok") await removed();
       if (wanted.get(key) || !current()) return;
       if (code !== "ok") onStatus(repo, "unstar_failed");
       settle(repo, "unstar", code);
@@ -304,14 +346,19 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     if (!allowed(getContext())) return { code: "no_token", status: 0 };
     options.onIntent?.(repo, "unstar");
     wanted.set(key, false);
+    pendingUndo.delete(key);
     onStatus(repo, "pending");
     const current = options.intentGuard?.(repo, "unstar") ?? (() => true);
     let result: StarSyncResult = { code: "no_token", status: 0 };
     await enqueue(async () => {
       const ctx = getContext();
       if (!current()) { result = { code: "aborted", status: 0 }; return; }
-      if (allowed(ctx)) result = await unstarRepoExplicitly(guardWriteIntent(http, current), repo, ctx, reconcile);
-      if (result.code === "ok") ours.delete(key);
+      const removed = captureStarRemoval(repo);
+      let confirmed = false;
+      if (allowed(ctx)) result = await unstarRepoExplicitly(guardWriteIntent(http, current, (req, response) => {
+        confirmed ||= isConfirmedStarRemoval(req, response);
+      }), repo, ctx, reconcile);
+      if (confirmed || result.code === "ok") await removed();
       if (!current()) { result = { code: "aborted", status: 0 }; return; }
       // Kept again meanwhile: the queued keep reports from here.
       if (wanted.get(key)) return;
@@ -326,18 +373,16 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     keep,
     undoKeep,
     unstarExplicitly,
-    confirmAddedStar: (repo) => {
-      const context = getContext();
-      if (canWrite(context)) ours.set(keyOf(repo), identityOf(context));
-    },
+    confirmAddedStar,
+    captureStarRemoval,
   };
 }
 
-export function guardWriteIntent(http: GithubWriteHttp, current: () => boolean): HttpPort {
+export function guardWriteIntent(http: GithubWriteHttp, current: () => boolean, observed?: (req: HttpRequest, response: HttpResponse) => void): HttpPort {
   return {
     request: async (req) => {
       if (!current()) throw new DOMException("GitHub write intent changed", "AbortError");
-      return http.request(req, current);
+      return http.request(req, current, undefined, (response) => observed?.(req, response));
     },
   };
 }
