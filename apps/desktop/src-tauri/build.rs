@@ -74,4 +74,22 @@ fn build_macos_notifications() {
     println!("cargo:rustc-link-lib=framework=Foundation");
     // UserNotifications arrived in macOS 10.14. Keep the 10.13 launch path loadable.
     println!("cargo:rustc-link-arg=-Wl,-weak_framework,UserNotifications");
+    // Below macOS 11 (`tauri build` targets 10.13) `@available` calls a compiler-rt function.
+    // rustc links without clang's default libraries, and release LTO drops std's own copy.
+    println!("cargo:rustc-link-arg={}", clang_runtime().display());
+}
+
+fn clang_runtime() -> std::path::PathBuf {
+    let output = std::process::Command::new("xcrun")
+        .args(["--sdk", "macosx", "clang", "-print-resource-dir"])
+        .output()
+        .expect("could not start the macOS SDK compiler");
+    let resources = String::from_utf8(output.stdout).expect("clang's resource path is not UTF-8");
+    let library = std::path::Path::new(resources.trim()).join("lib/darwin/libclang_rt.osx.a");
+    assert!(
+        output.status.success() && library.is_file(),
+        "could not find clang's macOS runtime library at {}",
+        library.display()
+    );
+    library
 }
