@@ -1317,6 +1317,7 @@ export function createGithubWriteAuthorization(
     const wasUnconfirmed = initialJournal?.submitted.includes(job.id) === true;
     const starKey = job.kind === "star_repo" ? restKey("star", job.target) : undefined;
     const starReceipt = starKey ? initialJournal?.restAttempts[starKey] : undefined;
+    const reconcileRemoval = starReceipt?.method === "DELETE" && !wasUnconfirmed;
     let reviewIntent: string | undefined;
     let reviewKeep = false;
     if (job.kind === "star_repo") {
@@ -1394,6 +1395,9 @@ export function createGithubWriteAuthorization(
         const context = journal.context[job.id];
         if (context?.grant !== originalContext?.grant || context?.session !== originalContext?.session ||
             context?.basis !== originalContext?.basis || context?.fault !== originalContext?.fault) return false;
+        // An absent star only resolves the earlier removal. The current Keep
+        // still needs its own grant, and a submitted Keep can only be reviewed.
+        if (reconcileRemoval && (!sameGrant(context, lease) || journal.submitted.includes(job.id))) return false;
         if (intentStatus(journal) === "current") return true;
         // The account lock selected this job from the current numeric account's
         // journal. A new grant may verify a recorded PUT without renewing it.
@@ -1417,9 +1421,14 @@ export function createGithubWriteAuthorization(
         try {
           const response = await lease.http.request({ url, method: "GET", timeoutMs: 20_000 },
             allowed, undefined, undefined, { inspectOnly: true });
-          if (response.status === 204) {
-            const confirmed = await withStarIntent(job.target, () => editJournal(id, (journal) => {
-              if (!canReviewKeep(journal)) return false;
+          if (response.status === 204 || (response.status === 404 && reconcileRemoval)) {
+            return await withStarIntent(job.target, () => editJournal(id, (journal) => {
+              if (!canReviewKeep(journal)) return "stale" as const;
+              if (response.status === 404) {
+                delete journal.restAttempts[starKey];
+                write(id, journal);
+                return "ready" as const;
+              }
               if (starReceipt?.method === "PUT") delete journal.restAttempts[starKey];
               journal.jobs = journal.jobs.filter((row) => row.id !== job.id);
               journal.submitted = journal.submitted.filter((key) => key !== job.id);
@@ -1428,9 +1437,8 @@ export function createGithubWriteAuthorization(
               write(id, journal);
               startingIntent = reviewIntent;
               settled = true;
-              return true;
-            }));
-            return confirmed ? "confirmed" : "stale";
+              return "confirmed" as const;
+            })) ?? "stale";
           }
         } catch { /* An unavailable read leaves the delivery record unchanged. */ }
         return allowed() ? "pending" : "stale";

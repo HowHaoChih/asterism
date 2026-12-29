@@ -1166,6 +1166,198 @@ describe("GitHub write authorization", () => {
     expect(app.result.current.starSyncStatus[REPO]).toBe("synced");
   });
 
+  const starRequests = () => calls.filter(({ path }) => path === STAR).map(({ owner, method }) => [owner, method]);
+  const starJournal = () => JSON.parse(localStorage.getItem(JOURNAL)!);
+
+  async function restoreKeepAfterUnknownRemoval(
+    app: App, from: App, probeStatus: number, removalStatus = 502,
+  ) {
+    intercept = ({ path, method }) => {
+      if (path !== STAR || method !== "DELETE") return;
+      starred.delete(`a:${STAR}`);
+      return removalStatus === 0 ? Promise.reject(new Error("synthetic lost DELETE response")) : Promise.resolve(reply(removalStatus));
+    };
+    await act(async () => { await from.result.current.unstarFromGithub(REPO); });
+    const receipt = starJournal().restAttempts[`star:${REPO}`];
+    expect(receipt).toMatchObject({ method: "DELETE" });
+    expect(starred.has(`a:${STAR}`)).toBe(false);
+    if (from !== app) from.unmount();
+    intercept = ({ path, method }) => {
+      if (path !== STAR || method !== "GET") return;
+      if (probeStatus === 0) return Promise.reject(new Error("synthetic lost GET response"));
+      const response = reply(probeStatus);
+      if (probeStatus === 429) response.headers = { "retry-after": "60" };
+      return Promise.resolve(response);
+    };
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    const actionId = app.result.current.state.decisions[REPO]?.actionId;
+    expect(actionId).toBeTruthy();
+    await act(async () => { app.result.current.decide(REPO, "skip"); });
+    expect(app.result.current.state.decisions[REPO]?.decision).toBe("skip");
+    await act(async () => { expect(await app.result.current.undoLastDecision()).toBe(REPO); });
+    expect(app.result.current.state.decisions[REPO]).toMatchObject({ actionId, decision: "keep" });
+    const [{ id }] = starJournal().jobs;
+    expect(starJournal()).toMatchObject({
+      jobs: [{ id, kind: "star_repo", target: REPO }],
+      restAttempts: { [`star:${REPO}`]: receipt }, submitted: [],
+    });
+    expect(starRequests()).toEqual([["a", "DELETE"], ["a", "GET"]]);
+    intercept = () => undefined;
+    calls.length = 0;
+    return { actionId, id, receipt };
+  }
+
+  it.each([503, 0, 429].flatMap((status) => [false, true].flatMap((restart) =>
+    [false, true].map((otherPage) => [status, restart, otherPage] as const),
+  )))("resumes a Keep after verifying an older uncertain removal (GET %s, reload %s, other page %s)",
+    async (status, restart, otherPage) => {
+      let app = await open();
+      await signIn(app, A);
+      enable(app);
+      await act(async () => { app.result.current.decide(REPO, "keep"); });
+      await waitFor(() => expect(app.result.current.starSyncStatus[REPO]).toBe("synced"));
+      const from = otherPage ? await open() : app;
+      calls.length = 0;
+      const { actionId, id } = await restoreKeepAfterUnknownRemoval(app, from, status);
+      if (restart) { app.unmount(); app = await open(); }
+      expect(app.result.current.pendingSyncCount).toMatchObject({ pending: 0, deadLetter: 1 });
+      await drain(app);
+      expect(starRequests()).toEqual([]);
+      const retry = async () => {
+        await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+      };
+      await retry();
+      expect(starRequests()).toEqual([["a", "GET"]]);
+      expect(starJournal()).toMatchObject({ jobs: [{ id }], restAttempts: {}, submitted: [] });
+      expect(app.result.current.pendingSyncCount).toMatchObject({ pending: 1, deadLetter: 0 });
+      expect(starred.has(`a:${STAR}`)).toBe(false);
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
+      // The Settings queue now exposes Retry now instead of Retry failed items.
+      await drain(app);
+      expect(starRequests()).toEqual([["a", "GET"], ["a", "GET"], ["a", "PUT"]]);
+      await retry();
+      await retry();
+      expect(starRequests()).toEqual([["a", "GET"], ["a", "GET"], ["a", "PUT"]]);
+      expect(starJournal()).toMatchObject({ jobs: [], restAttempts: {}, submitted: [] });
+      expect(app.result.current.state.decisions[REPO]).toMatchObject({ actionId, decision: "keep" });
+      expect(app.result.current.starSyncStatus[REPO]).toBe("synced");
+      expect(starred.has(`a:${STAR}`)).toBe(true);
+    },
+  );
+
+  it.each(["rotate before review", "rotate after review", "other account", "permission off", "revoked"] as const)(
+    "does not renew the restored Keep's write grant on removal review (%s)", async (change) => {
+      const app = await open();
+      await signIn(app, A);
+      enable(app);
+      starred.add(`a:${STAR}`);
+      const { id, receipt } = await restoreKeepAfterUnknownRemoval(app, app, 503, 0);
+      const retry = async () => {
+        await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+      };
+      if (change === "rotate after review") await retry();
+      if (change === "rotate before review" || change === "rotate after review") {
+        await signIn(app, A2);
+        enable(app);
+      } else if (change === "other account") {
+        await signIn(app, B);
+        enable(app);
+      } else if (change === "permission off") {
+        act(() => app.result.current.setSyncKeepToGithub(false));
+      } else {
+        intercept = ({ path, method }) => path === STAR && method === "GET" ? Promise.resolve(reply(401)) : undefined;
+        await retry();
+      }
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
+      await retry();
+      await retry();
+      const checked = change === "rotate after review" || change === "revoked";
+      expect(starRequests()).toEqual(checked ? [["a", "GET"]] : []);
+      expect(starJournal()).toMatchObject({
+        jobs: [{ id }],
+        restAttempts: change === "rotate after review" ? {} : { [`star:${REPO}`]: receipt },
+        submitted: [],
+      });
+      expect(starred.has(`a:${STAR}`)).toBe(false);
+    },
+  );
+
+  it.each(["permission", "decision", "submitted", "account"] as const)(
+    "keeps the removal record when a late 404 observes a changed %s", async (change) => {
+      const app = await open();
+      await signIn(app, A);
+      enable(app);
+      starred.add(`a:${STAR}`);
+      const { id, receipt } = await restoreKeepAfterUnknownRemoval(app, app, 503, 504);
+      const finish = holdRequest(({ path, method }) => path === STAR && method === "GET");
+      let review: Promise<unknown> | undefined;
+      act(() => { review = app.result.current.retryDeadLetterSyncOps(); });
+      try {
+        await waitFor(() => expect(starRequests()).toEqual([["a", "GET"]]));
+        if (change === "permission") {
+          act(() => app.result.current.setSyncKeepToGithub(false));
+        } else if (change === "decision") {
+          await act(async () => { app.result.current.decide(REPO, "skip"); });
+        } else if (change === "account") {
+          await signIn(app, B);
+          enable(app);
+        } else {
+          // An unconfirmed Keep must remain read-only even if a DELETE receipt exists.
+          const journal = starJournal();
+          journal.submitted = [id];
+          localStorage.setItem(JOURNAL, JSON.stringify(journal));
+        }
+      } finally {
+        intercept = () => undefined;
+        await act(async () => { finish(reply(404)); await review; });
+      }
+      if (change === "submitted") {
+        await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+        expect(starRequests()).toEqual([["a", "GET"], ["a", "GET"]]);
+        expect(starJournal().submitted).toEqual([id]);
+      } else {
+        expect(starRequests()).toEqual([["a", "GET"]]);
+      }
+      expect(starJournal().restAttempts).toEqual({ [`star:${REPO}`]: receipt });
+      expect(starred.has(`a:${STAR}`)).toBe(false);
+    },
+  );
+
+  it("settles a restored Keep that is already starred without clearing an unresolved removal", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    starred.add(`a:${STAR}`);
+    const { receipt } = await restoreKeepAfterUnknownRemoval(app, app, 503);
+    starred.add(`a:${STAR}`);
+    await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+    await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+    expect(starRequests()).toEqual([["a", "GET"]]);
+    expect(starJournal()).toMatchObject({
+      jobs: [], restAttempts: { [`star:${REPO}`]: receipt }, starClaims: {},
+    });
+    expect(app.result.current.starSyncStatus[REPO]).toBe("synced");
+  });
+
+  it("does not send a submitted Keep when its REST receipt is absent", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    starred.add(`a:${STAR}`);
+    const { id } = await restoreKeepAfterUnknownRemoval(app, app, 503);
+    const journal = starJournal();
+    journal.submitted = [id];
+    journal.restAttempts = {};
+    localStorage.setItem(JOURNAL, JSON.stringify(journal));
+    await drain(app);
+    expect(starRequests()).toEqual([]);
+    await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+    await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+    expect(starRequests()).toEqual([["a", "GET"], ["a", "GET"]]);
+    expect(starJournal()).toMatchObject({ jobs: [{ id }], submitted: [id], restAttempts: {} });
+    expect(starred.has(`a:${STAR}`)).toBe(false);
+  });
+
   async function queueRestoredUnknownKeep(app: App, status = 502) {
     await signIn(app, A);
     enable(app);
