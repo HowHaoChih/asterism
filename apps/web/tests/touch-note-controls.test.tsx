@@ -146,13 +146,49 @@ describe("tags in the drawer", () => {
     expect(onSave).toHaveBeenCalledTimes(3);
   });
 
+  /** As browsers do: a click that comes from a pointer counts its taps, any other says 0. */
+  const tapClick = (add: HTMLElement, detail = 1) => fireEvent.click(add, { detail });
+
   /** A finger on the button: the browser ends the composition between the press and the click. */
   function press(field: HTMLElement, add: HTMLElement) {
     fireEvent.pointerDown(add);
     fireEvent.compositionEnd(field);
     fireEvent.pointerUp(add);
-    fireEvent.click(add);
+    tapClick(add);
   }
+
+  it("lets no press that ended elsewhere stop the keyboard or an assistive click", () => {
+    const { field, add } = openTags();
+    for (const tag of ["first", "second"]) {
+      fireEvent.compositionStart(field);
+      fireEvent.change(field, { target: { value: "ㄍㄨㄥ" } });
+      fireEvent.pointerDown(add);
+      fireEvent.compositionEnd(field);
+      // Let go outside of the button: no click, and no pointercancel either.
+      fireEvent.pointerUp(document.body);
+      fireEvent.change(field, { target: { value: tag } });
+      tapClick(add, 0);
+      expect(field.value).toBe("");
+    }
+    expect(onSave.mock.calls.map(([, , tags]) => tags)).toEqual([
+      ["cli", "first"],
+      ["cli", "first", "second"],
+    ]);
+  });
+
+  it("still guards a tap that follows such a press", () => {
+    const { field, add } = openTags();
+    fireEvent.compositionStart(field);
+    fireEvent.change(field, { target: { value: "ㄍㄨㄥ" } });
+    fireEvent.pointerDown(add);
+    fireEvent.compositionEnd(field);
+    fireEvent.pointerUp(document.body);
+    fireEvent.compositionStart(field);
+    fireEvent.change(field, { target: { value: "ㄐㄩˋ" } });
+    press(field, add);
+    expect(onSave).not.toHaveBeenCalled();
+    expect(field.value).toBe("ㄐㄩˋ");
+  });
 
   it.each(LOCALES)("does not send what a press cut off, and says what to do (%s)", (locale) => {
     const { notes, field, add } = openTags(locale);
@@ -161,7 +197,7 @@ describe("tags in the drawer", () => {
     press(field, add);
     // The second half of a double tap belongs to the same action.
     fireEvent.pointerDown(add);
-    fireEvent.click(add);
+    tapClick(add, 2);
     expect(onSave).not.toHaveBeenCalled();
     expect(field.value).toBe("ㄍㄨㄥ");
     expect(document.activeElement).toBe(field);
@@ -172,8 +208,8 @@ describe("tags in the drawer", () => {
     fireEvent.change(field, { target: { value: "工具" } });
     fireEvent.compositionEnd(field);
     fireEvent.pointerDown(add);
-    fireEvent.click(add);
-    fireEvent.click(add);
+    tapClick(add);
+    tapClick(add, 2);
     expect(onSave).toHaveBeenCalledExactlyOnceWith("a/one", "", ["cli", "工具"]);
   });
 
@@ -187,7 +223,7 @@ describe("tags in the drawer", () => {
       expect(onSave).not.toHaveBeenCalled();
       vi.advanceTimersByTime(600);
       fireEvent.pointerDown(add);
-      fireEvent.click(add);
+      tapClick(add);
       expect(onSave).toHaveBeenCalledExactlyOnceWith("a/one", "", ["cli", "hello"]);
     } finally {
       vi.useRealTimers();

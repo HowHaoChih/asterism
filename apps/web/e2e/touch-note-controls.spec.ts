@@ -61,6 +61,23 @@ async function expectTarget(page: Page, control: Locator) {
   expect(overflow).toBeLessThanOrEqual(1);
 }
 
+/** The whole tag can be read, and the cross that removes it is inside, on the screen. */
+async function expectWholeChip(chip: Locator) {
+  await chip.scrollIntoViewIfNeeded();
+  const { cross, clipped, inside } = await chip.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const icon = el.querySelector("svg")!.getBoundingClientRect();
+    return {
+      cross: icon.width,
+      clipped: Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight),
+      inside: icon.left >= box.left && icon.right <= box.right && box.right <= document.documentElement.clientWidth,
+    };
+  });
+  expect(cross).toBeGreaterThanOrEqual(10);
+  expect(clipped).toBeLessThanOrEqual(1);
+  expect(inside).toBe(true);
+}
+
 const noteButton = (page: Page) =>
   page.getByTestId("zen-card").locator('button[aria-keyshortcuts="N"]');
 
@@ -128,10 +145,15 @@ for (const width of [390, 412]) {
         for (const long of LONG_TAGS) {
           await field.fill(long);
           await add.tap();
-          await expect(notes.getByRole("button", { name: long })).toHaveCount(1);
+          const chip = notes.getByRole("button", { name: long });
+          await expect(chip).toHaveCount(1);
           await expect(field).toHaveValue("");
+          await expectWholeChip(chip);
         }
         await expectTarget(page, add);
+        const last = notes.getByRole("button", { name: LONG_TAGS[2] });
+        await last.locator("svg").tap();
+        await expect(last).toHaveCount(0);
 
         await page.goto("/");
         await page.getByTestId("nav-settings-mobile").tap();
@@ -243,6 +265,43 @@ test.describe("an input method", () => {
     await expect(field).toHaveValue("");
     await add.tap();
     await expect(tags).toHaveCount(before + 1);
+  });
+
+  test("a press let go outside the button does not stop the keyboard", async ({ page, context }) => {
+    await openApp(page, "en");
+    const notes = await keepWithNote(page, WORDS.en.fold);
+    const field = notes.locator('input[aria-keyshortcuts="T"]');
+    const add = notes.getByRole("button", { name: "Add tag", exact: true });
+    const session = await context.newCDPSession(page);
+    const ways = {
+      Space: () => page.keyboard.press("Space"),
+      Enter: () => page.keyboard.press("Enter"),
+      assistive: () => add.evaluate((el: HTMLElement) => el.click()),
+    };
+    for (const [way, activate] of Object.entries(ways)) {
+      await field.tap();
+      await expectTarget(page, add);
+      const box = (await add.boundingBox())!;
+      await compose(session, "ㄍㄨㄥ");
+      await add.evaluate((el) => {
+        Object.assign(window, { clicked: 0 });
+        el.addEventListener("click", () => Object.assign(window, { clicked: 1 }), { once: true });
+      });
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await expect(field).not.toBeFocused();
+      await page.mouse.move(box.x + box.width / 2, box.y - 60);
+      await page.mouse.up();
+      expect(await page.evaluate(() => (window as unknown as { clicked: number }).clicked)).toBe(0);
+      await expect(field).toHaveValue("ㄍㄨㄥ");
+
+      await field.fill(`after ${way}`);
+      await add.focus();
+      await activate();
+      await expect(notes.getByRole("button", { name: `Remove tag after ${way}` })).toHaveCount(1);
+      await expect(field).toHaveValue("");
+      await expect(field).toBeFocused();
+    }
   });
 });
 
