@@ -9,6 +9,8 @@ enum {
     AsterismDenied = 2,
     AsterismUnavailable = 3,
     AsterismGranted = 4,
+    AsterismPromptAnswered = 5,
+    AsterismPromptPending = 6,
 };
 
 typedef void (*AsterismNotificationCompletion)(void *context, int status);
@@ -55,32 +57,57 @@ void asterism_macos_init_notifications(void) {
     }
 }
 
+API_AVAILABLE(macos(10.14))
+static int authorization_result(UNNotificationSettings *settings) {
+    if (!settings) return AsterismUnavailable;
+    switch (settings.authorizationStatus) {
+        case UNAuthorizationStatusNotDetermined:
+            return AsterismNotDetermined;
+        case UNAuthorizationStatusDenied:
+            return AsterismDenied;
+        case UNAuthorizationStatusAuthorized:
+        case UNAuthorizationStatusProvisional:
+            return AsterismGranted;
+        default:
+            return AsterismUnavailable;
+    }
+}
+
 // Called only from the native menu. Never request permission while scheduling a signal.
+// Reports the current permission, and prompts only while it is undecided.
 API_AVAILABLE(macos(10.14))
 static void request_notification_permission(void *context, AsterismNotificationCompletion completion) {
     static BOOL requesting = NO; // Accessed on the main queue only.
     dispatch_async(dispatch_get_main_queue(), ^{
         UNUserNotificationCenter *center = asterism_notification_center();
-        if (!center || requesting) {
+        if (!center) {
             completion(context, AsterismUnavailable);
             return;
         }
-        requesting = YES;
         [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (settings && settings.authorizationStatus == UNAuthorizationStatusNotDetermined) {
-                    [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert
-                                          completionHandler:^(BOOL granted, NSError *error) {
+                int result = authorization_result(settings);
+                if (result != AsterismNotDetermined) {
+                    completion(context, result);
+                    return;
+                }
+                if (requesting) {
+                    completion(context, AsterismPromptPending);
+                    return;
+                }
+                requesting = YES;
+                [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert
+                                      completionHandler:^(BOOL granted, NSError *error) {
+                    // A refusal in the prompt also arrives as an error. Only a permission that
+                    // is still undecided afterwards means that macOS could not ask.
+                    [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *after) {
+                        BOOL failed = error && authorization_result(after) != AsterismDenied;
                         dispatch_async(dispatch_get_main_queue(), ^{
                             requesting = NO;
-                            completion(context, error ? AsterismUnavailable
-                                : granted ? AsterismGranted : AsterismDenied);
+                            completion(context, failed ? AsterismUnavailable : AsterismPromptAnswered);
                         });
                     }];
-                } else {
-                    requesting = NO;
-                    completion(context, AsterismUnavailable);
-                }
+                }];
             });
         }];
     });
@@ -110,27 +137,9 @@ static void schedule_notification(const char *title, const char *body, void *con
             }
 
             [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
-                if (!settings) {
-                    completion(context, AsterismUnavailable);
-                    return;
-                }
-                switch (settings.authorizationStatus) {
-                    case UNAuthorizationStatusNotDetermined:
-                        completion(context, AsterismNotDetermined);
-                        return;
-                    case UNAuthorizationStatusDenied:
-                        completion(context, AsterismDenied);
-                        return;
-                    case UNAuthorizationStatusAuthorized:
-                    case UNAuthorizationStatusProvisional:
-                        break;
-                    default:
-                        completion(context, AsterismUnavailable);
-                        return;
-                }
-
-                if (checkOnly) {
-                    completion(context, AsterismGranted);
+                int result = authorization_result(settings);
+                if (checkOnly || result != AsterismGranted) {
+                    completion(context, result);
                     return;
                 }
                 UNMutableNotificationContent *content = [UNMutableNotificationContent new];

@@ -73,6 +73,29 @@ fn mac_notification_status(result: std::ffi::c_int) -> MacNotificationStatus {
     }
 }
 
+/// What the menu entry tells the user after a click.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MacPermissionNotice {
+    Allowed,
+    Denied,
+    /// The system prompt of an earlier click still waits for an answer.
+    PromptPending,
+    Unavailable,
+}
+
+/// `None` when the user just answered the system prompt, which needs no second dialog.
+#[cfg(any(target_os = "macos", test))]
+fn mac_permission_notice(result: std::ffi::c_int) -> Option<MacPermissionNotice> {
+    match result {
+        2 => Some(MacPermissionNotice::Denied),
+        4 => Some(MacPermissionNotice::Allowed),
+        5 => None,
+        6 => Some(MacPermissionNotice::PromptPending),
+        _ => Some(MacPermissionNotice::Unavailable),
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
     use super::{mac_notification_status, MacNotificationStatus};
@@ -121,7 +144,7 @@ mod macos {
         }
     }
 
-    pub(super) async fn request_permission() {
+    pub(super) async fn request_permission() -> c_int {
         let (sender, done) = oneshot::channel::<c_int>();
         // SAFETY: the bridge passes ownership of the sender back through complete.
         unsafe {
@@ -131,7 +154,7 @@ mod macos {
             )
         }
         // The user can leave the system prompt open. Wait for an answer before refreshing.
-        let _ = done.await;
+        done.await.unwrap_or(-1)
     }
 }
 
@@ -145,8 +168,11 @@ pub(crate) fn init_macos() {
 pub(crate) fn request_macos_permission<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
     use tauri::Emitter;
     tauri::async_runtime::spawn(async move {
-        macos::request_permission().await;
+        let result = macos::request_permission().await;
         let _ = app.emit("asterism:notification-permission-changed", ());
+        if let Some(notice) = mac_permission_notice(result) {
+            crate::tray::show_permission_notice(&app, notice);
+        }
     });
 }
 
@@ -284,6 +310,20 @@ mod tests {
                 serde_json::to_value(mac_notification_status(result)).unwrap(),
                 serde_json::json!({ "status": status })
             );
+        }
+    }
+
+    #[test]
+    fn every_menu_click_gets_a_notice_unless_the_prompt_was_just_answered() {
+        for (result, notice) in [
+            (2, Some(MacPermissionNotice::Denied)),
+            (3, Some(MacPermissionNotice::Unavailable)),
+            (4, Some(MacPermissionNotice::Allowed)),
+            (5, None),
+            (6, Some(MacPermissionNotice::PromptPending)),
+            (-1, Some(MacPermissionNotice::Unavailable)),
+        ] {
+            assert_eq!(mac_permission_notice(result), notice, "{result}");
         }
     }
 

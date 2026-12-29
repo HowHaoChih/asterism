@@ -15,6 +15,8 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow, WindowEvent};
 
 use crate::notifications::clean;
+#[cfg(any(target_os = "macos", test))]
+use crate::notifications::MacPermissionNotice;
 use crate::window_state::WindowStateKeeper;
 
 #[cfg(any(target_os = "macos", test))]
@@ -127,6 +129,128 @@ fn mac_menu_label(locale: &str, id: &str, fallback: &'static str) -> &'static st
         (_, MENU_NOTIFICATIONS_ID) => "Allow Notifications…",
         _ => fallback,
     }
+}
+
+/// The `(title, message, button)` of the answer to a click on the notifications entry.
+#[cfg(any(target_os = "macos", test))]
+fn mac_permission_copy(
+    locale: &str,
+    notice: MacPermissionNotice,
+) -> (&'static str, &'static str, &'static str) {
+    use MacPermissionNotice::{Allowed, Denied, PromptPending, Unavailable};
+    let (title, message) = match (locale, notice) {
+        ("zh-TW", Allowed) => ("通知已允許", "可在「系統設定 → 通知 → Asterism」調整顯示方式。"),
+        ("zh-TW", Denied) => (
+            "通知已關閉",
+            "請在「系統設定 → 通知 → Asterism」開啟通知，再選一次「允許通知」確認。",
+        ),
+        ("zh-TW", PromptPending) => (
+            "macOS 正在等你決定",
+            "請在螢幕右上角或通知中心回應 Asterism 的通知要求。",
+        ),
+        ("zh-TW", Unavailable) => (
+            "無法確認通知權限",
+            "請重新開啟 Asterism 後再選「允許通知」，或查看「系統設定 → 通知」。",
+        ),
+        ("zh-CN", Allowed) => ("通知已允许", "可在「系统设置 → 通知 → Asterism」中调整显示方式。"),
+        ("zh-CN", Denied) => (
+            "通知已关闭",
+            "请在「系统设置 → 通知 → Asterism」中开启通知，再选一次「允许通知」确认。",
+        ),
+        ("zh-CN", PromptPending) => (
+            "macOS 正在等你决定",
+            "请在屏幕右上角或通知中心回应 Asterism 的通知请求。",
+        ),
+        ("zh-CN", Unavailable) => (
+            "无法确认通知权限",
+            "请重新打开 Asterism 后再选「允许通知」，或查看「系统设置 → 通知」。",
+        ),
+        ("ja", Allowed) => (
+            "通知は許可されています",
+            "表示方法は「システム設定 → 通知 → Asterism」で変更できます。",
+        ),
+        ("ja", Denied) => (
+            "通知はオフです",
+            "「システム設定 → 通知 → Asterism」で通知を許可し、もう一度「通知を許可」を選んで確認してください。",
+        ),
+        ("ja", PromptPending) => (
+            "macOS が回答を待っています",
+            "画面右上または通知センターで、Asterism の通知の確認に回答してください。",
+        ),
+        ("ja", Unavailable) => (
+            "通知の許可を確認できません",
+            "Asterism を開き直してもう一度「通知を許可」を選ぶか、「システム設定 → 通知」を確認してください。",
+        ),
+        ("ko", Allowed) => (
+            "알림이 허용되어 있습니다",
+            "표시 방식은 ‘시스템 설정 → 알림 → Asterism’에서 바꿀 수 있습니다.",
+        ),
+        ("ko", Denied) => (
+            "알림이 꺼져 있습니다",
+            "‘시스템 설정 → 알림 → Asterism’에서 알림을 허용한 뒤 ‘알림 허용’을 다시 선택해 확인하세요.",
+        ),
+        ("ko", PromptPending) => (
+            "macOS가 응답을 기다리고 있습니다",
+            "화면 오른쪽 위나 알림 센터에서 Asterism 알림 요청에 응답하세요.",
+        ),
+        ("ko", Unavailable) => (
+            "알림 권한을 확인할 수 없습니다",
+            "Asterism을 다시 연 뒤 ‘알림 허용’을 선택하거나 ‘시스템 설정 → 알림’을 확인하세요.",
+        ),
+        (_, Allowed) => (
+            "Notifications are allowed",
+            "Change how they appear in System Settings → Notifications → Asterism.",
+        ),
+        (_, Denied) => (
+            "Notifications are off",
+            "Turn them on in System Settings → Notifications → Asterism, then choose Allow Notifications again to check.",
+        ),
+        (_, PromptPending) => (
+            "macOS is waiting for your answer",
+            "Respond to the Asterism request at the top right of the screen or in Notification Center.",
+        ),
+        (_, Unavailable) => (
+            "Could not check notification permission",
+            "Reopen Asterism and choose Allow Notifications again, or check System Settings → Notifications.",
+        ),
+    };
+    let button = match locale {
+        "zh-TW" | "zh-CN" => "好",
+        "ko" => "확인",
+        _ => "OK",
+    };
+    (title, message, button)
+}
+
+/// Marks a notice as open. False when the same one is still on screen, so repeated clicks do
+/// not stack it. A different answer, such as after a change in System Settings, still shows.
+#[cfg(any(target_os = "macos", test))]
+fn claim_notice(open: &mut Vec<MacPermissionNotice>, notice: MacPermissionNotice) -> bool {
+    let free = !open.contains(&notice);
+    if free {
+        open.push(notice);
+    }
+    free
+}
+
+/// Answers a click on the notifications entry with a system dialog. It has no parent window, so
+/// the main window stays as it is, also while hidden. Must not run on the main thread.
+#[cfg(target_os = "macos")]
+pub(crate) fn show_permission_notice<R: Runtime>(app: &AppHandle<R>, notice: MacPermissionNotice) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+
+    static OPEN: Mutex<Vec<MacPermissionNotice>> = Mutex::new(Vec::new());
+    let open = || OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !claim_notice(&mut open(), notice) {
+        return;
+    }
+    let locale = TRAY_DISPLAY.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).menu_locale;
+    let (title, message, button) = mac_permission_copy(locale, notice);
+    app.dialog()
+        .message(message)
+        .title(title)
+        .buttons(MessageDialogButtons::OkCustom(button.to_string()))
+        .show(move |_| open().retain(|shown| *shown != notice));
 }
 
 /// A view the tray can open. Serialized as the view id the web app uses.
@@ -842,6 +966,48 @@ mod tests {
         for locale in [None, Some(""), Some("fr")] {
             assert_eq!(mac_menu_locale(locale), "en");
         }
+    }
+
+    #[test]
+    fn mac_permission_notices_name_the_next_step_in_all_five_locales() {
+        use MacPermissionNotice::{Allowed, Denied, PromptPending, Unavailable};
+
+        for (locale, settings) in [
+            ("en", "System Settings → Notifications"),
+            ("zh-TW", "系統設定 → 通知"),
+            ("zh-CN", "系统设置 → 通知"),
+            ("ja", "システム設定 → 通知"),
+            ("ko", "시스템 설정 → 알림"),
+        ] {
+            let entry = mac_menu_label(locale, MENU_NOTIFICATIONS_ID, "").trim_end_matches('…');
+            let mut titles = Vec::new();
+            for notice in [Allowed, Denied, PromptPending, Unavailable] {
+                let (title, message, button) = mac_permission_copy(locale, notice);
+                assert!(!titles.contains(&title), "{locale}: {title}");
+                titles.push(title);
+                assert!(message.contains("Asterism") && !button.is_empty(), "{locale}: {message}");
+                assert_eq!(message.contains(settings), notice != PromptPending, "{locale}: {message}");
+                // The entry to choose again is named exactly as in the menu.
+                assert_eq!(
+                    message.contains(entry),
+                    matches!(notice, Denied | Unavailable),
+                    "{locale}: {message}"
+                );
+                if locale != "en" {
+                    assert_ne!(title, mac_permission_copy("en", notice).0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn repeated_clicks_do_not_stack_the_same_notice() {
+        let mut open = Vec::new();
+        assert!(claim_notice(&mut open, MacPermissionNotice::Denied));
+        assert!(!claim_notice(&mut open, MacPermissionNotice::Denied));
+        assert!(claim_notice(&mut open, MacPermissionNotice::Allowed));
+        open.retain(|shown| *shown != MacPermissionNotice::Denied);
+        assert!(claim_notice(&mut open, MacPermissionNotice::Denied));
     }
 
     #[test]

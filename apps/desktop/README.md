@@ -155,7 +155,8 @@ The desktop shell uses the same rules as `apps/web/server/local-bridge.ts`:
   and body. The watchlist switch opts into one summary per scan for high-priority alerts.
   macOS checks UserNotifications authorization. Choose **Allow Notifications** in the Asterism
   menu bar to request permission. After a denial, use **System Settings → Notifications →
-  Asterism**. The watchlist rechecks on window focus and after a menu-bar authorization request.
+  Asterism**. Every later choice of the entry reads the current permission again and answers with
+  a short system dialog. It never prompts twice or changes a setting. The watchlist rechecks on window focus and after a menu-bar authorization request.
   There is no startup prompt. The webview can check permission through the existing command.
   It has no grant to request authorization.
 - **macOS results.** `scheduled` means the OS accepted a request. macOS controls when and how it
