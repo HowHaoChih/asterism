@@ -79,8 +79,8 @@ const sideways = (dialog: Locator) =>
   });
 
 async function openComparison(page: Page) {
-  // The tabs: starred, similar tools, ...
-  await page.getByRole("tab").nth(1).click();
+  // The tabs: starred, releases, similar tools, skipped.
+  await page.getByRole("tab").nth(2).click();
   const opener = page.getByTestId("library-cluster").first().locator("header button");
   await opener.click();
   const dialog = page.getByTestId("library-compare-dialog");
