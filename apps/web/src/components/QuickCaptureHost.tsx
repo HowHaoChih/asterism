@@ -1,11 +1,10 @@
 import { useMemo } from "react";
 import type { AsterismState, SupportedLocale } from "@asterism/core";
-import type { UpdateReadingQueue } from "../hooks/useReadingQueue";
+import type { SaveReadingQueue } from "../hooks/useReadingQueue";
 import {
   addReadingQueueItems,
   isValidReadingQueueFullName,
   MAX_READING_QUEUE_ITEMS,
-  readReadingQueue,
   upsertReadingQueueItem,
   type ReadingQueueEntry,
 } from "../lib/readingQueue";
@@ -16,6 +15,7 @@ import {
   type QuickCaptureDestination,
   type QuickCaptureDraft,
   type QuickCaptureItem,
+  type QuickCaptureOutcome,
 } from "./QuickCaptureModal";
 import { QUICK_CAPTURE_STRINGS } from "./quickCaptureStrings";
 
@@ -24,7 +24,9 @@ export interface QuickCaptureHostProps {
   locale: SupportedLocale;
   state: AsterismState;
   queue: readonly ReadingQueueEntry[];
-  onUpdateQueue: UpdateReadingQueue;
+  onSaveQueue: SaveReadingQueue;
+  /** False once the account changed: this form is a leftover and must not do anything any more. */
+  isCurrent: () => boolean;
   /** Saves to the library or to Explore and reports the result. */
   onCapture: (input: QuickCaptureInput) => void;
   onNotify: (message: string) => void;
@@ -62,7 +64,8 @@ export function QuickCaptureHost({
   locale,
   state,
   queue,
-  onUpdateQueue,
+  onSaveQueue,
+  isCurrent,
   onCapture,
   onNotify,
   onClose,
@@ -96,30 +99,31 @@ export function QuickCaptureHost({
   // Finished projects make room for new ones.
   const unfinished = queue.filter(({ status }) => status !== "done").length;
 
-  const addToQueue = (items: QuickCaptureItem[]) => {
+  const addToQueue = (items: QuickCaptureItem[]): QuickCaptureOutcome => {
     const copy = QUICK_CAPTURE_STRINGS[locale];
     const format = (value: number) => new Intl.NumberFormat(locale).format(value);
     let added: string[] = [];
     let leftOut = 0;
-    onUpdateQueue((current) => {
+    const saved = onSaveQueue((current) => {
       const result = addCapturedToQueue(current, items);
       ({ added, leftOut } = result);
       return result.items;
     });
-    // The queue ignores a full or blocked storage; the user should still hear about it.
-    const saved = keysOf(readReadingQueue());
+    if (!saved) return "notSaved";
     onNotify(
-      added.some((name) => !saved.has(repoKey(name)))
-        ? copy.queueNotSaved
-        : leftOut > 0
-          ? copy.queuedPartly(format(added.length), format(leftOut))
-          : copy.queued(format(added.length)),
+      leftOut > 0
+        ? copy.queuedPartly(format(added.length), format(leftOut))
+        : copy.queued(format(added.length)),
     );
+    return leftOut > 0 ? "partly" : "added";
   };
 
-  const handleAdd = (destination: QuickCaptureDestination, items: QuickCaptureItem[]) => {
-    if (destination === "queue") addToQueue(items);
-    else {
+  const handleAdd = (destination: QuickCaptureDestination, items: QuickCaptureItem[]): QuickCaptureOutcome => {
+    if (!isCurrent()) return "added";
+    if (destination === "queue") {
+      const outcome = addToQueue(items);
+      if (outcome !== "added") return outcome;
+    } else {
       onCapture({
         fullNames: items.map(({ fullName }) => fullName),
         destination,
@@ -129,6 +133,7 @@ export function QuickCaptureHost({
       });
     }
     onClose(null);
+    return "added";
   };
 
   return (
@@ -142,7 +147,9 @@ export function QuickCaptureHost({
       queueRoom={Math.max(0, MAX_READING_QUEUE_ITEMS - unfinished)}
       canQueue={isValidReadingQueueFullName}
       onAdd={handleAdd}
-      onClose={onClose}
+      onClose={(draft) => {
+        if (isCurrent()) onClose(draft);
+      }}
     />
   );
 }

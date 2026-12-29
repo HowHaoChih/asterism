@@ -362,7 +362,9 @@ describe("the dialog in the app", () => {
       },
     });
     fireEvent.click(addButton());
-    expect(toast()).toContain("could not save it");
+    expect(screen.getByRole("alert").textContent).toContain("could not save it");
+    expect(toast()).not.toContain("Added");
+    expect(input().value).toBe("acme/rocket");
   });
 
   it("explains a text without repositories and clears back into the field", async () => {

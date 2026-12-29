@@ -46,6 +46,7 @@ import { useBackHistory, useBackLayer } from "./hooks/useBackNavigation";
 import { useDialogFocus } from "./hooks/useDialogFocus";
 import { usePhoneLayout, useTouchUi } from "./hooks/useTouchUi";
 import { useShareIngress } from "./hooks/useShareIngress";
+import { useCaptureDrafts } from "./hooks/useCaptureDrafts";
 import { useDesktopQuickCapture } from "./hooks/useDesktopQuickCapture";
 import { useCuratorPreview } from "./hooks/useCuratorPreview";
 import { useStableCallback } from "./hooks/useStableCallback";
@@ -73,7 +74,6 @@ import {
 } from "./lib/themePreference";
 import { resolveTopicFilter, type TopicFilter } from "./lib/topicFilter";
 import type { QuickCaptureInput } from "./store/quickCapture";
-import type { QuickCaptureDraft } from "./components/QuickCaptureModal";
 import { buildUnifiedStarLibrary, repoKey } from "./store/starCollections";
 import { useAsterism, type ToastMessage } from "./store/useAsterism";
 import { GIST_AUTO_CHECK, hasVerifiedGistWrite } from "./store/gistAutoStatus";
@@ -1217,10 +1217,14 @@ function AppShell() {
     setTool("shortcut-studio");
   }, []);
   const handleClosePalette = useCallback(() => setShowPalette(false), []);
-  const [shareDraft, setShareDraft] = useState({ text: "", serial: 0 });
+  const { me: captureLogin, mode: captureMode } = app.state.config;
+  const capture = useCaptureDrafts(
+    app.credentialSession,
+    app.hydrated ? `${captureMode}\n${captureLogin.trim().toLowerCase()}` : null,
+  );
   const handleOpenCapture = useCallback(() => setTool("capture"), []);
   useShareIngress((text) => {
-    setShareDraft((previous) => ({ text, serial: previous.serial + 1 }));
+    if (!capture.share(text)) return;
     setShowPalette(false);
     setShowShortcuts(false);
     setTool("capture");
@@ -1232,17 +1236,7 @@ function AppShell() {
   const handleOpenWatchlist = useCallback(() => setTool("watchlist"), []);
   const handleOpenRecap = useCallback(() => setTool("recap"), []);
   const handleOpenStarterPacks = useCallback(() => setTool("starter-packs"), []);
-  const handleCloseTool = useCallback(() => { setTool(null); setShareDraft((previous) => ({ ...previous, text: "" })); }, []);
-  /** What "back" left behind in Quick Capture: in memory only, and never for another account. */
-  const captureDraft = useRef<QuickCaptureDraft | null>(null);
-  useEffect(() => {
-    captureDraft.current = null;
-  }, [app.state.config.me, app.state.config.mode, app.githubToken]);
-  const handleCloseCapture = (draft: QuickCaptureDraft | null) => {
-    // A shared text that was added or cancelled is not the end of a draft from before it.
-    if (draft || !shareDraft.text) captureDraft.current = draft;
-    handleCloseTool();
-  };
+  const handleCloseTool = useCallback(() => setTool(null), []);
   const captureRepos = (input: QuickCaptureInput) => {
     const { destination } = input;
     const { added } = app.quickCapture(input);
@@ -1862,15 +1856,19 @@ function AppShell() {
               <KeyboardShortcutsStudioHost locale={locale} onClose={handleCloseTool} />
             ) : tool === "capture" ? (
               <QuickCaptureHost
-                key={shareDraft.serial}
-                initialDraft={shareDraft.text ? { text: shareDraft.text } : captureDraft.current ?? undefined}
+                key={capture.key}
+                initialDraft={capture.initialDraft}
+                isCurrent={capture.isCurrent}
                 locale={locale}
                 state={app.state}
                 queue={readingQueue.items}
-                onUpdateQueue={readingQueue.update}
+                onSaveQueue={readingQueue.save}
                 onCapture={captureRepos}
                 onNotify={app.showToast}
-                onClose={handleCloseCapture}
+                onClose={(draft) => {
+                  capture.close(draft);
+                  handleCloseTool();
+                }}
               />
             ) : tool === "habit-studio" ? (
               <CurationHabitStudioHost

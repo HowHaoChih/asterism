@@ -1,27 +1,49 @@
 // @vitest-environment happy-dom
 /** Quick Capture on a phone: "back" keeps what was typed until it is added, cleared or cancelled. */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { SUPPORTED_LOCALES } from "@asterism/core";
 import { createDemoState } from "@asterism/core/demo";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = vi.hoisted(() => ({
   state: null as unknown,
+  /** Holds the saved state back until it resolves. */
+  loading: null as Promise<void> | null,
   saved: [] as unknown[],
   share: (() => {}) as (text: string) => void,
-  signIn: (() => {}) as (account: { me: string; token: string }) => void,
+  app: null as unknown,
+  secrets: new Map<string, string>(),
+  /** The synthetic accounts by token. A token that is not listed is refused. */
+  accounts: {} as Record<string, { login: string; id: number }>,
 }));
 vi.mock("../src/adapters", () => ({
   createRuntimeAdapters: () => ({
     storage: {
-      loadState: async () => store.state,
+      loadState: async () => {
+        await store.loading;
+        return store.state;
+      },
       saveState: async (state: unknown) => {
         store.saved.push(state);
       },
       getCache: async () => null,
       setCache: async () => {},
     },
-    secrets: { getSecret: async () => "", setSecret: async () => {} },
-    http: { setBridgeState: () => {}, request: async () => ({ status: 500, headers: {}, text: "" }) },
+    secrets: {
+      getSecret: async (key: string) => store.secrets.get(key) ?? "",
+      setSecret: async (key: string, value: string) => void store.secrets.set(key, value),
+      clearSecret: async (key: string) => void store.secrets.delete(key),
+    },
+    http: {
+      setBridgeState: () => {},
+      request: async ({ url, headers }: { url: string; headers?: Record<string, string> }) => {
+        const auth = Object.entries(headers ?? {}).find(([name]) => name.toLowerCase() === "authorization");
+        const account = store.accounts[auth?.[1].replace(/^\w+ /, "") ?? ""];
+        return url === "https://api.github.com/user" && account
+          ? { status: 200, headers: {}, text: JSON.stringify(account) }
+          : { status: 401, headers: {}, text: "{}" };
+      },
+    },
     bootstrap: async () => ({
       available: false,
       detectedEnvVars: [],
@@ -36,19 +58,21 @@ vi.mock("../src/hooks/useShareIngress", () => ({
     store.share = onShare;
   },
 }));
-/** The real store, with an account that a test can replace without any credential. */
+/** The real store. A test signs in and out through it, as Settings does. */
 vi.mock("../src/store/useAsterism", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/store/useAsterism")>();
-  const { useState } = await import("react");
+  return { ...actual, useAsterism: () => (store.app = actual.useAsterism()) };
+});
+/** The host's callbacks, to call one of a form that is gone. */
+const host = vi.hoisted(() => ({ props: null as unknown }));
+vi.mock("../src/components/QuickCaptureModal", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/components/QuickCaptureModal")>();
+  const { createElement } = await import("react");
   return {
     ...actual,
-    useAsterism: () => {
-      const app = actual.useAsterism();
-      const [account, setAccount] = useState<{ me: string; token: string } | null>(null);
-      store.signIn = setAccount;
-      if (!account) return app;
-      const config = { ...app.state.config, me: account.me };
-      return { ...app, githubToken: account.token, state: { ...app.state, config } };
+    QuickCaptureModal: (props: Parameters<typeof actual.QuickCaptureModal>[0]) => {
+      host.props = props;
+      return createElement(actual.QuickCaptureModal, props);
     },
   };
 });
@@ -56,7 +80,22 @@ vi.mock("../src/store/useAsterism", async (importOriginal) => {
 const { App } = await import("../src/App");
 const { preloadLazyViews } = await import("../src/lib/lazyView");
 const { dispatchBackNavigation } = await import("../src/lib/backNavigation");
+const { QUICK_CAPTURE_STRINGS } = await import("../src/components/quickCaptureStrings");
+const { MAX_READING_QUEUE_ITEMS, readReadingQueue, upsertReadingQueueItem, writeReadingQueue } = await import(
+  "../src/lib/readingQueue"
+);
 await preloadLazyViews();
+
+type Store = ReturnType<typeof import("../src/store/useAsterism").useAsterism>;
+type ModalProps = Parameters<typeof import("../src/components/QuickCaptureModal").QuickCaptureModal>[0];
+const app = () => store.app as Store;
+const modal = () => host.props as ModalProps;
+const A = "gho_synthetic_a";
+const B = "gho_synthetic_b";
+/** Another account that took over the name of A. */
+const A2 = "gho_synthetic_a2";
+const signIn = (token: string) => app().githubDeviceLogin.connect(token, new AbortController().signal);
+const signOut = () => app().githubDeviceLogin.disconnect();
 
 const TEXT = "- https://github.com/acme/rocket\nhalf a thought";
 const readText = vi.fn(async () => "acme/clipboard");
@@ -66,6 +105,13 @@ beforeEach(() => {
   phone = true;
   localStorage.clear();
   store.saved = [];
+  store.loading = null;
+  store.secrets.clear();
+  store.accounts = {
+    [A]: { login: "mock-a", id: 1 },
+    [B]: { login: "mock-b", id: 2 },
+    [A2]: { login: "mock-a", id: 3 },
+  };
   readText.mockClear();
   const base = createDemoState();
   store.state = { ...base, config: { ...base.config, uiLanguage: "en" } };
@@ -141,19 +187,6 @@ describe("Quick Capture on a phone", () => {
     expect(input().value).toBe("");
   });
 
-  it.each([
-    ["another name", { me: "someone-else", token: "" }],
-    ["another sign-in", { me: createDemoState().config.me, token: "synthetic" }],
-  ])("does not hand a draft over to %s", async (_, account) => {
-    await start();
-    await open();
-    type(TEXT);
-    back();
-    act(() => store.signIn(account));
-    await open();
-    expect(input().value).toBe("");
-  });
-
   it("shows a shared text first and has the draft again after it", async () => {
     await start();
     await open();
@@ -176,4 +209,213 @@ it("starts empty again on a computer, as before", async () => {
   closed();
   await open();
   expect(input().value).toBe("");
+});
+
+/** A draft with everything a form can hold. */
+async function fillDraft() {
+  type(TEXT);
+  fireEvent.click(await screen.findByRole("button", { name: "Edit the note of acme/rocket" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Private note for acme/rocket" }), { target: { value: "own note" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Tags for acme/rocket" }), { target: { value: "own-tag" } });
+  fireEvent.change(screen.getByTestId("quick-capture-shared-note"), { target: { value: "for all" } });
+}
+async function expectDraft(noteName = "Private note for acme/rocket") {
+  expect(input().value).toBe(TEXT);
+  const edit = await screen.findByRole("button", { name: "Edit the note of acme/rocket" });
+  if (edit.getAttribute("aria-expanded") === "false") fireEvent.click(edit);
+  expect((screen.getByRole("textbox", { name: noteName }) as HTMLInputElement).value).toBe("own note");
+}
+/** Nothing of an earlier session is left: not the text, nor the edits once the same text is typed again. */
+async function expectNoTrace() {
+  expect(input().value).toBe("");
+  type(TEXT);
+  fireEvent.click(await screen.findByRole("button", { name: "Edit the note of acme/rocket" }));
+  expect((screen.getByRole("textbox", { name: "Private note for acme/rocket" }) as HTMLInputElement).value).not.toContain("own note");
+  expect((screen.getByRole("textbox", { name: "Tags for acme/rocket" }) as HTMLInputElement).value).not.toContain("own-tag");
+  expect((screen.getByTestId("quick-capture-shared-note") as HTMLTextAreaElement).value).toBe("");
+}
+
+describe("a change of the account", () => {
+  const CHANGES: Record<string, { from?: string; pat?: string; change: () => unknown }> = {
+    "signing in": { change: () => signIn(A) },
+    "signing in as somebody else": { from: A, change: () => signIn(B) },
+    "signing out": { from: A, change: () => signOut() },
+    "A to B and back to A": { from: A, change: async () => { await signIn(B); await signIn(A); } },
+    "the same name with another id": { from: A, change: () => signIn(A2) },
+    "a new token under the same name": { pat: "synthetic-1", change: () => app().setGithubToken("synthetic-2") },
+    "a first token without any name": { change: () => app().setGithubToken("synthetic-1") },
+    "another profile name": { from: A, change: () => app().updateConfig((config) => ({ ...config, me: "mock-c" })) },
+  };
+
+  describe.each(Object.entries(CHANGES))("%s", (_, { from, pat, change }) => {
+    const prepare = async () => {
+      await start();
+      if (from) await act(async () => void (await signIn(from)));
+      if (pat) await act(async () => app().setGithubToken(pat));
+      await open();
+    };
+
+    it("empties the open form, and neither 'back' nor a late callback brings it back", async () => {
+      await prepare();
+      await fillDraft();
+      const old = modal();
+      await act(async () => void (await change()));
+      expect(input().value).toBe("");
+      store.saved = [];
+      act(() => {
+        old.onAdd("library", [{ fullName: "acme/late", note: "own note", tags: [] }]);
+        old.onAdd("queue", [{ fullName: "acme/late", note: "own note", tags: [] }]);
+        old.onClose({ text: TEXT });
+      });
+      expect(screen.queryByTestId("quick-capture")).not.toBeNull();
+      expect(readReadingQueue()).toEqual([]);
+      expect(app().state.decisions["acme/late"]).toBeUndefined();
+      back();
+      closed();
+      await open();
+      await expectNoTrace();
+    });
+
+    it("drops a draft that was kept", async () => {
+      await prepare();
+      await fillDraft();
+      back();
+      await act(async () => void (await change()));
+      await open();
+      await expectNoTrace();
+    });
+
+    it("drops a shared text, also one that arrives through an old callback", async () => {
+      await prepare();
+      back();
+      const oldShare = store.share;
+      act(() => oldShare("acme/shared"));
+      await waitFor(() => expect(input().value).toBe("acme/shared"));
+      await act(async () => void (await change()));
+      expect(input().value).toBe("");
+      act(() => oldShare("acme/too-late"));
+      expect(input().value).toBe("");
+      back();
+      await open();
+      expect(input().value).toBe("");
+      // A share of the new session is as good as ever.
+      act(() => store.share("acme/new"));
+      await waitFor(() => expect(input().value).toBe("acme/new"));
+    });
+  });
+
+  it("does not paste into the next session what the clipboard gave the last one", async () => {
+    await start();
+    await open();
+    let answer = (_text: string) => {};
+    readText.mockImplementationOnce(() => new Promise<string>((resolve) => (answer = resolve)));
+    fireEvent.click(screen.getByTestId("quick-capture-paste"));
+    await act(async () => void (await signIn(A)));
+    await act(async () => answer("acme/clipboard"));
+    expect(input().value).toBe("");
+  });
+
+  it.each([
+    ["GitHub refuses the token", () => signIn("gho_unknown")],
+    ["the sign-in was cancelled", () => app().githubDeviceLogin.connect(B, AbortSignal.abort())],
+  ])("keeps the open and the kept draft when %s", async (_, attempt) => {
+    await start();
+    await act(async () => void (await signIn(A)));
+    await open();
+    await fillDraft();
+    await act(async () => expect(attempt()).rejects.toThrow());
+    await expectDraft();
+    back();
+    await act(async () => expect(attempt()).rejects.toThrow());
+    await open();
+    await expectDraft();
+  });
+
+  it("is not the end of a text shared while the app was still loading", async () => {
+    let load = () => {};
+    store.loading = new Promise((resolve) => (load = resolve));
+    const base = createDemoState();
+    store.state = { ...base, config: { ...base.config, uiLanguage: "en", mode: "live", me: "mock-a" } };
+    render(<App />);
+    act(() => store.share("acme/shared"));
+    await act(async () => load());
+    await waitFor(() => expect(app().hydrated).toBe(true));
+    await waitFor(() => expect(input().value).toBe("acme/shared"));
+  });
+});
+
+describe("a reading queue that cannot be saved", () => {
+  /** Refuses the queue only. Everything else is stored as usual. */
+  const refuseQueue = () => {
+    const real = localStorage;
+    vi.stubGlobal("localStorage", new Proxy(real, {
+      get: (target, key) =>
+        key === "setItem"
+          ? (name: string, value: string) => {
+              if (name === "asterism:reading-queue") throw new DOMException("full", "QuotaExceededError");
+              target.setItem(name, value);
+            }
+          : typeof Reflect.get(target, key) === "function"
+            ? Reflect.get(target, key).bind(target)
+            : Reflect.get(target, key),
+    }));
+    return () => vi.stubGlobal("localStorage", real);
+  };
+  const names = () => readReadingQueue().map(({ fullName, goalNote }) => [fullName, goalNote]);
+  const toQueue = () => fireEvent.click(screen.getByRole("radio", { name: "Reading queue" }));
+  const add = () => fireEvent.click(screen.getByTestId("quick-capture-add"));
+
+  it("keeps the form with every edit, says so, and adds once when it is tried again", async () => {
+    await start();
+    await open();
+    await fillDraft();
+    toQueue();
+    const allow = refuseQueue();
+    add();
+    expect(screen.getByRole("alert").textContent).toBe(QUICK_CAPTURE_STRINGS.en.queueNotSaved);
+    expect(screen.getByTestId("toast-region").textContent).not.toContain("Added to your reading queue");
+    await expectDraft("Reading goal for acme/rocket");
+    add();
+    expect(names()).toEqual([]);
+
+    back();
+    await open();
+    await expectDraft("Reading goal for acme/rocket");
+    expect(screen.getByTestId("quick-capture-row").dataset.state).toBe("picked");
+    allow();
+    add();
+    closed();
+    expect(names()).toEqual([["acme/rocket", "own note"]]);
+    await open();
+    expect(input().value).toBe("");
+  });
+
+  it("tells what found no room and keeps that", async () => {
+    let queue = readReadingQueue(null);
+    for (let i = 0; i < MAX_READING_QUEUE_ITEMS - 1; i++) queue = upsertReadingQueueItem(queue, { fullName: `old/r${i}` });
+    writeReadingQueue(queue);
+    await start();
+    await open();
+    type("acme/a\nacme/b\nacme/c");
+    toQueue();
+    await waitFor(() => expect((screen.getByTestId("quick-capture-add") as HTMLButtonElement).disabled).toBe(false));
+    add();
+    expect(screen.getByTestId("toast-region").textContent).toContain(QUICK_CAPTURE_STRINGS.en.queuedPartly("1", "2"));
+    expect(input().value).toBe("acme/a\nacme/b\nacme/c");
+    expect(screen.getAllByTestId("quick-capture-row").map((row) => row.dataset.state)).toEqual(["there", "picked", "picked"]);
+    expect(names().filter(([name]) => name.startsWith("acme/"))).toEqual([["acme/a", ""]]);
+    expect((screen.getByTestId("quick-capture-add") as HTMLButtonElement).disabled).toBe(true);
+    // Neither does the shortcut claim to add anything to a full queue.
+    const said = screen.getByTestId("toast-region").textContent;
+    fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true });
+    expect(screen.getByTestId("toast-region").textContent).toBe(said);
+    expect(names()).toHaveLength(MAX_READING_QUEUE_ITEMS);
+  });
+
+  it.each(SUPPORTED_LOCALES)("does not call it added in %s", (locale) => {
+    const { queueNotSaved, queued } = QUICK_CAPTURE_STRINGS[locale];
+    const texts = SUPPORTED_LOCALES.map((other) => QUICK_CAPTURE_STRINGS[other].queueNotSaved);
+    expect(new Set(texts).size).toBe(SUPPORTED_LOCALES.length);
+    expect(queueNotSaved).not.toBe(queued("1"));
+  });
 });

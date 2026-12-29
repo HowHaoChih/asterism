@@ -146,7 +146,7 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     failed: "無法加入，請再試一次。",
     queued: (count) => `已將 ${count} 個專案加入研讀清單`,
     queuedPartly: (count, left) => `已將 ${count} 個專案加入研讀清單，${left} 個沒有空位`,
-    queueNotSaved: "已加入研讀清單，但瀏覽器無法儲存，重新載入後會消失",
+    queueNotSaved: "瀏覽器無法儲存，所以沒有加入研讀清單。內容還在這裡，請清出儲存空間後再試。",
   },
   "zh-CN": {
     subtitle: "从文字找出 GitHub 项目",
@@ -221,7 +221,7 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     failed: "无法加入，请再试一次。",
     queued: (count) => `已将 ${count} 个项目加入研读清单`,
     queuedPartly: (count, left) => `已将 ${count} 个项目加入研读清单，${left} 个没有空位`,
-    queueNotSaved: "已加入研读清单，但浏览器无法保存，重新加载后会消失",
+    queueNotSaved: "浏览器无法保存，所以没有加入研读清单。内容还在这里，请清出存储空间后再试。",
   },
   en: {
     subtitle: "Find GitHub repositories in any text",
@@ -296,7 +296,7 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     failed: "That did not work. Please try again.",
     queued: (count) => `Added to your reading queue: ${count}`,
     queuedPartly: (count, left) => `Added to your reading queue: ${count}. No room for ${left}`,
-    queueNotSaved: "Added to your reading queue, but the browser could not save it. It is gone after a reload",
+    queueNotSaved: "Not added: the browser could not save it. Your input is still here. Free some storage and try again.",
   },
   ja: {
     subtitle: "テキストから GitHub リポジトリを抽出",
@@ -371,7 +371,7 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     failed: "追加できませんでした。もう一度お試しください。",
     queued: (count) => `${count} 件を読書キューに追加しました`,
     queuedPartly: (count, left) => `${count} 件を読書キューに追加しました。${left} 件は空きがありません`,
-    queueNotSaved: "読書キューに追加しましたが、ブラウザに保存できませんでした。再読み込みすると消えます",
+    queueNotSaved: "ブラウザに保存できなかったため、読書キューに追加していません。入力内容は残っています。空き容量を増やしてから、もう一度お試しください。",
   },
   ko: {
     subtitle: "텍스트에서 GitHub 저장소 찾기",
@@ -446,6 +446,6 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     failed: "추가하지 못했습니다. 다시 시도하세요.",
     queued: (count) => `저장소 ${count}개를 독서 큐에 추가했습니다`,
     queuedPartly: (count, left) => `저장소 ${count}개를 독서 큐에 추가했습니다. ${left}개는 자리가 없습니다`,
-    queueNotSaved: "독서 큐에 추가했지만 브라우저에 저장하지 못했습니다. 새로고침하면 사라집니다",
+    queueNotSaved: "브라우저에 저장하지 못해 독서 큐에 추가하지 않았습니다. 입력한 내용은 그대로 있습니다. 저장 공간을 확보한 뒤 다시 시도하세요.",
   },
 };

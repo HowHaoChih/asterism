@@ -59,6 +59,12 @@ export interface QuickCaptureDraft {
   edits?: ReadonlyMap<string, QuickCaptureEdit>;
 }
 
+/**
+ * "partly": the rest found no room, so the dialog stays open with it. "notSaved": nothing was added,
+ * so the same can be tried again.
+ */
+export type QuickCaptureOutcome = "added" | "partly" | "notSaved";
+
 export interface QuickCaptureModalProps {
   initialDraft?: QuickCaptureDraft;
   /** Unknown languages fall back to English. */
@@ -75,8 +81,8 @@ export interface QuickCaptureModalProps {
   queueRoom: number;
   /** The reading queue does not accept every valid name. */
   canQueue: (fullName: string) => boolean;
-  /** Saves the items and closes the dialog. A thrown error is shown and nothing is lost. */
-  onAdd: (destination: QuickCaptureDestination, items: QuickCaptureItem[]) => void;
+  /** Saves the items and, when all were added, closes the dialog. After an error nothing is lost. */
+  onAdd: (destination: QuickCaptureDestination, items: QuickCaptureItem[]) => QuickCaptureOutcome | void;
   /** Gets the draft when "back" closes the dialog on a phone, and null when nothing is to be kept. */
   onClose: (draft: QuickCaptureDraft | null) => void;
 }
@@ -362,7 +368,7 @@ export function QuickCaptureModal({
     () => initialDraft?.edits ?? new Map(),
   );
   const [openKeys, setOpenKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const [problem, setProblem] = useState<"paste" | "clipboardEmpty" | "add" | null>(null);
+  const [problem, setProblem] = useState<"paste" | "clipboardEmpty" | "add" | "notSaved" | null>(null);
   const phone = useMediaQuery(PHONE_LAYOUT);
   const touch = useMediaQuery(TOUCH_INPUT);
 
@@ -450,7 +456,7 @@ export function QuickCaptureModal({
     // The list may still be one keystroke behind the field.
     const current = readText === text ? rows : buildRows(parseQuickCaptureText(text), context);
     const chosen = current.filter((row) => row.picked);
-    const items = (queued ? chosen.slice(0, queueRoom) : chosen).map((row) => {
+    const items = chosen.map((row) => {
       const own = row.note.trim();
       return queued
         ? { fullName: row.candidate.fullName, note: own, tags: [] }
@@ -460,9 +466,9 @@ export function QuickCaptureModal({
             tags: readQuickCaptureTags(`${sharedTags},${row.tags}`),
           };
     });
-    if (items.length === 0) return;
+    if (items.length === 0 || (queued && queueRoom === 0)) return;
     try {
-      onAdd(destination, items);
+      setProblem(onAdd(destination, items) === "notSaved" ? "notSaved" : null);
     } catch {
       setProblem("add");
     }
@@ -589,17 +595,13 @@ export function QuickCaptureModal({
             <p id={`${id}-input-hint`} className={HINT}>
               {copy.inputHint}
             </p>
-            {problem && (
+            {(problem === "paste" || problem === "clipboardEmpty") && (
               <p
                 role="alert"
                 data-testid="quick-capture-problem"
                 className="m-0 text-[12.5px] text-[var(--status-danger)]"
               >
-                {
-                  { paste: copy.pasteFailed, clipboardEmpty: copy.clipboardEmpty, add: copy.failed }[
-                    problem
-                  ]
-                }
+                {problem === "paste" ? copy.pasteFailed : copy.clipboardEmpty}
               </p>
             )}
           </div>
@@ -622,7 +624,10 @@ export function QuickCaptureModal({
                     name={`${id}-destination`}
                     value={value}
                     checked={destination === value}
-                    onChange={() => setDestination(value)}
+                    onChange={() => {
+                      setDestination(value);
+                      setProblem(null);
+                    }}
                     aria-label={label}
                     aria-describedby={`${id}-${value}`}
                     className={`${BOX} sm:mt-0.5`}
@@ -798,6 +803,16 @@ export function QuickCaptureModal({
         </div>
 
         <div className="quick-capture-footer flex shrink-0 flex-wrap items-center justify-between gap-2 border-0 border-t border-solid border-[var(--divider)] px-4 py-2.5">
+          {/* Next to the button that failed: the text field may be scrolled away. */}
+          {(problem === "add" || problem === "notSaved") && (
+            <p
+              role="alert"
+              data-testid="quick-capture-problem"
+              className="m-0 w-full text-[12.5px] text-[var(--status-danger)]"
+            >
+              {problem === "add" ? copy.failed : copy.queueNotSaved}
+            </p>
+          )}
           <span className="text-[12px] text-[var(--ink-muted)] max-sm:hidden [@media(hover:none)]:hidden">
             {copy.shortcut}
           </span>
