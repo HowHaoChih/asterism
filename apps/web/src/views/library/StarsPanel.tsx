@@ -36,6 +36,7 @@ import {
 import { ListDensityToggle, type ListDensity } from "../../components/ListDensityToggle";
 import { repoKey } from "../../store/starCollections";
 import type { StarSyncStatus } from "../../store/githubStarSync";
+import type { DecisionNoteEdit } from "../../store/stateTransitions";
 import { useBackLayer } from "../../hooks/useBackNavigation";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useProgressiveWindow } from "../../lib/useProgressiveWindow";
@@ -136,7 +137,7 @@ interface StarsPanelProps {
   onRetryStarSync?: (fullName: string) => void;
   onKeepStarredRepo?: (repoKey: string) => void;
   onOpen: (fullName: string) => void;
-  onUpdateNote: (fullName: string, note: string, tags: string[]) => void;
+  onUpdateNote: (fullName: string, edit: DecisionNoteEdit) => boolean | void;
   onRemove: (fullName: string) => void;
   /** Runs the two-way sync with the native GitHub Star Lists. */
   onSyncGithubLists?: () => void;

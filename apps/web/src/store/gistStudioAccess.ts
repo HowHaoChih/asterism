@@ -96,14 +96,19 @@ function revokeGistWrite(
   if (!current()) return false;
   // Object identity confirms that the guarded update was committed, including when there
   // was no link yet. Do not clear pending work for a newer link that won a pending update.
-  let updated: AsterismState["config"] | undefined;
+  let source: AsterismState | undefined;
+  let revoked: AsterismState | undefined;
   flushSync(() => access.setState((prev) => {
     if (!current() || prev.config.gistSync?.gistId !== gistId) return prev;
+    // React may call this again for the same state and still commit the first result, as strict
+    // mode does in development. Another object would then hide that the refusal was committed.
+    if (revoked && prev === source) return revoked;
+    source = prev;
     const next = requireGistReview(removeLegacyGistPushes(prev));
-    updated = { ...next.config };
-    return { ...next, config: updated };
+    revoked = { ...next, config: { ...next.config } };
+    return revoked;
   }));
-  if (!updated || access.getState().config !== updated) return false;
+  if (!revoked || access.getState().config !== revoked.config) return false;
   invalidateGistDiscovery();
   rememberGistAutoPending();
   rememberGistAutoHistoryReview();
