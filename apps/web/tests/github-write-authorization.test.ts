@@ -733,7 +733,40 @@ describe("GitHub write authorization", () => {
     expect(app.result.current.state.decisions[REPO]?.decision).toBe(event === "new decision" ? "skip" : "keep");
   });
 
-  it("retains a newer Keep when the preceding DELETE loses its response", async () => {
+  it.each(["star", "follow"] as const)("settles the latest %s intent when membership already matches after an opposite response is lost", async (kind) => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const path = kind === "star" ? STAR : FOLLOW;
+    const entry = kind === "star" ? `star:${REPO}` : `follow:${LOGIN}`;
+    if (kind === "star") {
+      await act(async () => { app.result.current.decide(REPO, "keep"); });
+      await waitFor(() => expect(app.result.current.starSyncStatus[REPO]).toBe("synced"));
+    }
+    intercept = (call) => call.path === path && call.method === (kind === "star" ? "DELETE" : "PUT")
+      ? Promise.reject(new Error("synthetic disconnection before remote application")) : undefined;
+    await act(async () => {
+      if (kind === "star") await app.result.current.undoLastDecision();
+      else app.result.current.addTastemaker(LOGIN);
+    });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    const before = JSON.parse(localStorage.getItem(JOURNAL)!).restAttempts[entry];
+    expect(before.method).toBe(kind === "star" ? "DELETE" : "PUT");
+    intercept = () => undefined;
+    calls.length = 0;
+    await act(async () => {
+      if (kind === "star") app.result.current.decide(REPO, "keep");
+      else app.result.current.removeTastemaker(LOGIN);
+    });
+    const related = () => calls.filter((call) => call.path === path).map(({ owner, method }) => [owner, method]);
+    expect(related()).toEqual([["a", "GET"]]);
+    expect(kind === "star" ? app.result.current.starSyncStatus[REPO] : app.result.current.followSyncStatus[LOGIN]?.status).toBe("synced");
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!)).toMatchObject({ jobs: [], restAttempts: { [entry]: before } });
+    await drain(app);
+    expect(related()).toEqual([["a", "GET"]]);
+  });
+
+  it("reports verified membership without replaying an earlier DELETE that may still apply", async () => {
     const old = await open();
     await signIn(old, A);
     enable(old);
@@ -752,13 +785,18 @@ describe("GitHub write authorization", () => {
     await waitFor(() => expect(fresh.result.current.starSyncStatus[unrelated]).toBe("synced"));
     expect(calls.filter(({ path }) => path === STAR).map(({ method }) => method)).toEqual(["DELETE"]);
     await act(async () => { reject(new Error("synthetic lost response")); });
-    await waitFor(() => expect(pending(fresh)).toBe(1));
-    expect(fresh.result.current.starSyncStatus[REPO]).toBe("network_error");
+    await waitFor(() => expect(fresh.result.current.starSyncStatus[REPO]).toBe("synced"));
     expect(calls.filter(({ path }) => path === STAR).map(({ method }) => method)).toEqual(["DELETE", "GET"]);
-    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toMatchObject([{ kind: "star_repo", target: REPO }]);
+    const rest = JSON.parse(localStorage.getItem(JOURNAL)!);
+    expect(rest.jobs).toEqual([]);
+    expect(rest.restAttempts[`star:${REPO}`]).toMatchObject({ method: "DELETE" });
     starred.delete(`a:${STAR}`);
     intercept = () => undefined;
     await drain(fresh);
+    expect(calls.filter(({ path }) => path === STAR).map(({ method }) => method)).toEqual(["DELETE", "GET"]);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).restAttempts).toEqual(rest.restAttempts);
+    await act(async () => { fresh.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(fresh.result.current.starSyncStatus[REPO]).toBe("synced"));
     expect(calls.filter(({ path }) => path === STAR).map(({ method }) => method)).toEqual(["DELETE", "GET", "GET", "PUT"]);
     expect(starred.has(`a:${STAR}`)).toBe(true);
     expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);

@@ -590,9 +590,11 @@ export function createGithubWriteAuthorization(
             } else if (operation?.method === probing.method) {
               // A same-direction retry has fresh evidence that the desired membership is absent.
               operation.checked = probing.stamp;
-            } else {
-              throw new Error("GitHub write delivery must be verified");
+            } else if (!operation || !authorized()) {
+              throw new DOMException("GitHub write authorization or intent changed", "AbortError");
             }
+            // The probe may agree with a newer, opposite intent. Report the observed
+            // membership while preserving the older receipt and its write fence.
           }
           return response;
         },
