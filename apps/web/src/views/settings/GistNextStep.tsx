@@ -35,8 +35,14 @@ export function GistNextStep({ tr, locale, linkedGistId }: {
     else void search();
   };
   const linked = Boolean(linkedGistId);
+  /** Strict mode runs the effect twice in development; one search is enough. */
+  const started = useRef(false);
   useEffect(() => {
-    if (!linked) void search();
+    if (linked) started.current = false;
+    else if (!started.current) {
+      started.current = true;
+      void search();
+    }
   }, [linked, search]);
 
   let title = s.searching;

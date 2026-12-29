@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** Finding the sync gists of an account, and what the reader sees for each result. */
-import type { SetStateAction } from "react";
+import { StrictMode, useState, type Dispatch, type SetStateAction } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GIST_SYNC_FILENAME, type AsterismState, type HttpResponse } from "@asterism/core";
@@ -8,7 +8,7 @@ import { registerGistSignIn, registerGistStudioOpener } from "../src/components/
 import { GIST_ONBOARDING_STRINGS } from "../src/components/gistOnboardingStrings";
 import { searchSyncGists } from "../src/components/gistSearch";
 import { createTranslator } from "../src/i18n";
-import { discoverSyncGists, registerGistStudio } from "../src/store/gistStudioAccess";
+import { discoverSyncGists, getGistAuthorizationRevision, registerGistStudio } from "../src/store/gistStudioAccess";
 import { GistNextStep } from "../src/views/settings/GistNextStep";
 
 const s = GIST_ONBOARDING_STRINGS.en;
@@ -108,6 +108,23 @@ describe("searchSyncGists", () => {
   });
 });
 
+it.each([false, true])("a refused sign-in withdraws what it had allowed (strict mode: %s)", async (strict) => {
+  let state!: AsterismState;
+  let setState!: Dispatch<SetStateAction<AsterismState>>;
+  function Store() {
+    [state, setState] = useState({ config: { mode: "live", me: "reader" } } as AsterismState);
+    return null;
+  }
+  render(<Store />, strict ? { wrapper: StrictMode } : {});
+  undo.push(registerGistStudio({
+    http: { request: async () => reply(401, {}) }, token: "gho_first", hasAuth: true,
+    getState: () => state, setState, getGeneration: () => 0, runExclusive: async (_direction, task) => task(0),
+  }));
+  const allowed = getGistAuthorizationRevision();
+  await act(async () => { expect(await searchSyncGists()).toEqual({ ok: false, code: "gist_sync.unauthorized" }); });
+  expect(getGistAuthorizationRevision()).toBe(allowed + 1);
+});
+
 describe("the step after signing in", () => {
   const show = (linkedGistId?: string) =>
     render(<GistNextStep tr={createTranslator("en")} locale="en" linkedGistId={linkedGistId} />);
@@ -120,6 +137,23 @@ describe("the step after signing in", () => {
     show();
     fireEvent.click(await action());
     expect(open).toHaveBeenCalledExactlyOnceWith("one");
+  });
+
+  it("searches once when it appears, also in strict mode, and again once the link is gone", async () => {
+    const { request } = signedIn(() => reply(200, [row("one")]));
+    const lists = () => request.mock.calls.filter(([{ url }]) => url.includes("/gists")).length;
+    const step = (linkedGistId?: string) => (
+      <StrictMode><GistNextStep tr={createTranslator("en")} locale="en" linkedGistId={linkedGistId} /></StrictMode>
+    );
+    const { rerender } = render(step());
+    expect((await action()).textContent).toBe(s.preview);
+    expect(lists()).toBe(1);
+    rerender(step("one"));
+    expect((await action()).textContent).toBe(s.compare);
+    expect(lists()).toBe(1);
+    rerender(step());
+    await waitFor(() => expect(lists()).toBe(2));
+    expect((await action()).textContent).toBe(s.preview);
   });
 
   it("removes earlier candidates when a new search fails, and recovers in place", async () => {
