@@ -193,6 +193,7 @@ export interface ToastMessage {
   id: number;
   text: string;
   undoRepo?: string;
+  undoRunId?: string;
   kind?: "info" | "error";
   persist?: boolean;
   /** Offer a "Reload" action (another tab committed newer data). */
@@ -203,10 +204,16 @@ export interface ToastMessage {
 
 export interface ToastOptions {
   undoRepo?: string;
+  undoRunId?: string;
   kind?: "info" | "error";
   persist?: boolean;
   reload?: boolean;
   exportUnsaved?: boolean;
+}
+
+interface DecisionUndoTarget {
+  repo: string;
+  onCommit?: () => false | string | void;
 }
 
 export interface FollowingImportProgress {
@@ -747,6 +754,7 @@ export function useAsterism() {
       id: Date.now(),
       text,
       ...(opts.undoRepo ? { undoRepo: opts.undoRepo } : {}),
+      ...(opts.undoRunId ? { undoRunId: opts.undoRunId } : {}),
       ...(opts.reload ? { reload: true } : {}),
       ...(opts.exportUnsaved ? { exportUnsaved: true } : {}),
       kind,
@@ -1475,7 +1483,7 @@ export function useAsterism() {
 
   const restoreDecision = useCallback(async (
     repo: string, current: Decision | undefined, previous: Decision | null, stillCurrent: () => boolean,
-    commitStack: () => void, remove = false,
+    commitStack: () => false | string | void, remove = false,
   ) => {
     const from = decisionBasis(current);
     const to = decisionBasis(previous ?? undefined);
@@ -1490,13 +1498,16 @@ export function useAsterism() {
       (authorized) => {
         publishedWriteIntents.current.set(`star:${target}`, kind ?? "unstar_repo");
         importedSkips.current.delete(target);
-        flushSync(() => {
+        const presentation = flushSync(() => {
           setStateNow((prev) => remove ? applyUndoDecision(prev, repo) : applyRestoreDecision(prev, repo, previous));
-          commitStack();
+          return commitStack();
         });
         committed = true;
         const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
-        showToast(keptAnnotation ? t(lang, "toast.restoredRepoNoteKept", { repo }) : t(lang, "toast.restoredRepo", { repo }));
+        if (presentation !== false) {
+          const text = keptAnnotation ? t(lang, "toast.restoredRepoNoteKept", { repo }) : t(lang, "toast.restoredRepo", { repo });
+          showToast(text, typeof presentation === "string" ? { undoRunId: presentation } : undefined);
+        }
         if (sync?.lease.isCurrent() && authorized) {
           if (kind === "star_repo") sync.controller.restoreKeep(repo, from, to, authorized);
           else void sync.controller.undoKeep(repo, false, from, authorized);
@@ -1507,7 +1518,7 @@ export function useAsterism() {
     return committed;
   }, [getStarSync, githubWrites, noticeWriteQueue, setStateNow, showToast]);
 
-  const queueDecisionUndo = useCallback((repo?: string) => {
+  const queueDecisionUndo = useCallback((requested?: string | (() => DecisionUndoTarget | undefined)) => {
     const epoch = undoEpoch.current;
     const generation = generationRef.current;
     const ownsSession = githubWrites.captureUndoSession();
@@ -1517,31 +1528,44 @@ export function useAsterism() {
       undoStackRef.current = next;
       setUndoStack(next);
     };
+    let committed = false;
     const run = async () => {
       if (!stillCurrent()) return;
       const stack = undoStackRef.current;
-      const selected = repo ? undefined : takeUndoEntry(stack, stateRef.current.decisions);
-      const target = repo ?? selected?.entry?.repo;
+      const choice: DecisionUndoTarget | undefined =
+        typeof requested === "function" ? requested() : requested ? { repo: requested } : undefined;
+      const selected = requested === undefined ? takeUndoEntry(stack, stateRef.current.decisions) : undefined;
+      const target = choice?.repo ?? selected?.entry?.repo;
       if (!target) {
         if (selected && selected.stack.length !== stack.length) commitStack(selected.stack);
         return;
       }
+      const current = repoDecision(stateRef.current, target);
+      if (!current) return;
       const nextStack = selected?.stack ?? removeRepoFromUndoStack(stack, target);
-      const ok = await restoreDecision(target, repoDecision(stateRef.current, target), selected?.entry?.previous ?? null,
-        stillCurrent, () => commitStack(nextStack), repo !== undefined);
+      const ok = await restoreDecision(target, current, selected?.entry?.previous ?? null,
+        stillCurrent, () => {
+          commitStack(nextStack);
+          committed = true;
+          return choice?.onCommit?.();
+        }, !!choice);
       // A second keypress behind a failed commit must not advance the stack.
       if (!ok && undoEpoch.current === epoch) undoEpoch.current++;
       return ok ? target : undefined;
     };
     const operation = pendingUndo.current ? pendingUndo.current.then(run) : run();
-    pendingUndo.current = operation;
-    void operation.then(() => {
-      if (pendingUndo.current === operation) pendingUndo.current = undefined;
-    });
+    if (!committed) {
+      pendingUndo.current = operation;
+      void operation.then(() => {
+        if (pendingUndo.current === operation) pendingUndo.current = undefined;
+      });
+    }
     return operation;
   }, [githubWrites, restoreDecision]);
 
-  const undoDecision = useCallback((repo: string) => { void queueDecisionUndo(repo); }, [queueDecisionUndo]);
+  const undoDecision = useCallback((target: string | (() => DecisionUndoTarget | undefined)) => {
+    void queueDecisionUndo(target);
+  }, [queueDecisionUndo]);
 
   const undoLastDecision = useCallback(() => {
     return undoStackRef.current.length > 0 ? queueDecisionUndo() : false;

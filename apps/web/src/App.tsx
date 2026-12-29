@@ -648,8 +648,6 @@ function AppShell() {
   const [shownToast, setShownToast] = useState<ShownToast | null>(null);
   const toastPillRef = useRef<HTMLDivElement | null>(null);
   const decisionRunRef = useRef<DecisionRun | null>(null);
-  /** Set while the toast's own Undo steps back through a run: the pill stays and counts down. */
-  const steppingBackRef = useRef(false);
   // Hover and focus are tracked separately so the timer only resumes once both are released.
   const [toastPause, setToastPause] = useState<ToastPauseState>({
     hovered: false,
@@ -811,15 +809,14 @@ function AppShell() {
   useEffect(() => {
     const toast = app.toast;
     if (!toast) return;
-    if (steppingBackRef.current) {
-      steppingBackRef.current = false;
+    if (toast.undoRunId) {
       const run = decisionRunRef.current;
       const repo = run?.repos.at(-1);
-      if (run && repo) {
+      if (run?.id === toast.undoRunId && repo) {
         const text = t(locale, run.kind === "keep" ? "toast.keptRepo" : "toast.skippedRepo", { repo });
         setShownToast({ ...toast, text, undoRepo: repo, run, pillKey: run.id });
-        return;
       }
+      return;
     }
     // A decision, or a later update about its repository (e.g. the star reached GitHub).
     const run = toast.persist ? null : decisionRunRef.current;
@@ -1123,15 +1120,24 @@ function AppShell() {
   const handleToastUndo = () => {
     const repo = shownToast?.undoRepo;
     if (!repo) return;
-    const run = decisionRunRef.current;
-    if (!run || run.repos.length < 2) {
-      app.undoDecision(repo);
-      handleDismissToast();
-      return;
-    }
-    decisionRunRef.current = { ...run, repos: run.repos.slice(0, -1) };
-    steppingBackRef.current = true;
-    app.undoDecision(run.repos[run.repos.length - 1]);
+    const runId = decisionRunRef.current?.id;
+    app.undoDecision(() => {
+      const run = decisionRunRef.current;
+      if (run?.id !== runId) return;
+      return {
+        repo: run?.repos.at(-1) ?? repo,
+        onCommit: () => {
+          if (decisionRunRef.current?.id !== runId) return;
+          if (run && run.repos.length > 1) {
+            decisionRunRef.current = { ...run, repos: run.repos.slice(0, -1) };
+            return run.id;
+          } else {
+            handleDismissToast();
+            return false;
+          }
+        },
+      };
+    });
   };
 
   const handleSelectTab = useStableCallback((tab: NavTab, viaPointer: boolean) => {
