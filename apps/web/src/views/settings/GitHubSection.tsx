@@ -641,6 +641,7 @@ export function GitHubSection({
           ref={syncNowRef}
           type="button"
           data-testid="github-stars-sync-now"
+          data-star-retry-focus="sync"
           className="btn-primary"
           disabled={syncingGithubStars}
           aria-busy={syncingGithubStars}
@@ -673,6 +674,7 @@ export function GitHubSection({
               ref={retryPendingRef}
               type="button"
               data-testid="github-sync-queue-retry"
+              data-star-retry-focus="pending"
               aria-disabled={drainingSyncQueue}
               onFocus={(event) => { focusedRetry.current = event.currentTarget; }}
               onClick={() => retryQueue(onDrainSyncQueue)}
@@ -686,6 +688,7 @@ export function GitHubSection({
               ref={retryFailedRef}
               type="button"
               data-testid="github-sync-queue-retry-failed"
+              data-star-retry-focus="failed"
               aria-disabled={drainingSyncQueue}
               onFocus={(event) => { focusedRetry.current = event.currentTarget; }}
               onClick={() => retryQueue(onRetryDeadLetterSyncOps)}

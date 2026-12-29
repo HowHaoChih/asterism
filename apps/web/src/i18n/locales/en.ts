@@ -1050,6 +1050,7 @@ export const MESSAGES_EN: MessageDict = {
   "settings.github.starReview": "The star is awaiting confirmation. Retry failed items to check its current state on GitHub.",
   "settings.github.keepAgain": "Save {repo} again to sync its GitHub star. Your library save and pending sync are still here.",
   "settings.github.keepAgainAction": "Save to Library again",
+  "settings.github.keepAgainUnconfirmed": "The GitHub star could not be confirmed. Your library save is kept.",
   "settings.github.queueRateLimited": "GitHub limited requests. Your pending sync is saved. Try again later.",
   "settings.gist.autoSyncLabel": "Auto-sync",
   "settings.gist.autoSyncDesc": "Off by default. Checks the private Gist when you open or return to the app and syncs your edits in the background.",

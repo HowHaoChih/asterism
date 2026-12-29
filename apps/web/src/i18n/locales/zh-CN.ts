@@ -1049,6 +1049,7 @@ export const MESSAGES_ZH_CN: MessageDict = {
   "settings.github.starReview": "这笔星标仍待确认。请重试失败项目，查询 GitHub 上的当前状态。",
   "settings.github.keepAgain": "{repo} 的 GitHub 星标同步需要重新收录。本地收录与待办仍保留。",
   "settings.github.keepAgainAction": "重新收录",
+  "settings.github.keepAgainUnconfirmed": "目前无法确认 GitHub 星标。本地收录仍保留。",
   "settings.github.queueRateLimited": "GitHub 已限制请求次数。同步待办仍保留，请稍后再试。",
   "settings.gist.autoSyncLabel": "自动同步",
   "settings.gist.autoSyncDesc": "默认关闭。打开或切回应用时检查私有 Gist，并在后台同步编辑。",

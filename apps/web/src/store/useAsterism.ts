@@ -209,6 +209,7 @@ export interface ToastMessage {
   /** Offer exporting the current in-memory (unsaved) state. */
   exportUnsaved?: boolean;
   keepAgain?: () => boolean;
+  starRecovery?: string;
 }
 
 export interface ToastOptions {
@@ -219,6 +220,7 @@ export interface ToastOptions {
   reload?: boolean;
   exportUnsaved?: boolean;
   keepAgain?: () => boolean;
+  starRecovery?: string;
 }
 
 interface DecisionUndoTarget {
@@ -786,6 +788,7 @@ export function useAsterism() {
       ...(opts.reload ? { reload: true } : {}),
       ...(opts.exportUnsaved ? { exportUnsaved: true } : {}),
       ...(opts.keepAgain ? { keepAgain: opts.keepAgain } : {}),
+      ...(opts.starRecovery ? { starRecovery: opts.starRecovery } : {}),
       kind,
       persist,
     });
@@ -1578,7 +1581,8 @@ export function useAsterism() {
   const undoEpoch = useRef(0);
   const pendingUndo = useRef<Promise<string | undefined> | undefined>(undefined);
   const decide = useCallback(
-    (repo: string, decision: DecisionKind, reason?: string, reasonCode?: SkipReasonCode, scheduleKeep?: (keep: BatchKeep) => void) => {
+    (repo: string, decision: DecisionKind, reason?: string, reasonCode?: SkipReasonCode,
+      scheduleKeep?: (keep: BatchKeep) => void, starRecovery?: string) => {
       undoEpoch.current++;
       const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
       const existingDecision = stateRef.current.decisions[repo];
@@ -1609,12 +1613,8 @@ export function useAsterism() {
       publishedWriteIntents.current.set(`star:${repo.toLowerCase()}`, kind);
       importedSkips.current.delete(repo.toLowerCase());
       setStateNow((prev) => applyDecision(prev, repo, decision, reason, decidedAt, actionId, reasonCode));
-      showToast(
-        decision === "keep"
-          ? t(lang, "toast.keptRepo", { repo })
-          : t(lang, "toast.skippedRepo", { repo }),
-        repo,
-      );
+      if (starRecovery) showToast(t(lang, "explore.starSync.pending"), { starRecovery, persist: true });
+      else showToast(t(lang, decision === "keep" ? "toast.keptRepo" : "toast.skippedRepo", { repo }), repo);
       if (decision === "keep" || existingDecision?.decision === "keep" || githubWrites.hasSharedStarDecision(repo)) {
         const sync = decision === "keep" ? getStarSync() : undefined;
         const basis = decisionBasis(applied);
@@ -1623,11 +1623,23 @@ export function useAsterism() {
           const current = await published;
           noticeWriteQueue();
           if (!sync?.lease.isCurrent() || !current?.()) return;
-          if (!rateLimited) return sync.controller.keep(repo, false, basis, current);
+          if (!rateLimited) {
+            if (!starRecovery) return sync.controller.keep(repo, false, basis, current);
+            const result = await sync.controller.keep(repo, false, basis, current, { notify: false });
+            return sync.lease.isCurrent() && current() ? result : undefined;
+          }
           await enqueueSync(sync.lease, "star_repo", repo, current);
           setState((prev) => sync.lease.isCurrent() && current() ? applyStarSyncStatus(prev, repo, "rate_limit") : prev);
         };
-        if (scheduleKeep && sync) scheduleKeep(run);
+        if (starRecovery) {
+          void run(false).then((code) => {
+            const locale = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
+            const text = code === "ok" ? t(locale, "explore.starSync.synced")
+              : code === "rate_limit" ? t(locale, "settings.github.queueRateLimited")
+                : t(locale, "settings.github.keepAgainUnconfirmed");
+            setToast((previous) => previous?.starRecovery === starRecovery ? { ...previous, text } : previous);
+          });
+        } else if (scheduleKeep && sync) scheduleKeep(run);
         else void run(false);
       }
     },
@@ -2328,11 +2340,13 @@ export function useAsterism() {
       if (!result.stoppedByRateLimit && blockedKeep?.stillBlocked()) {
         const { repo, stillBlocked } = blockedKeep;
         const locale = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
+        const starRecovery = createDecisionActionId();
         showToast(t(locale, "settings.github.keepAgain", { repo }), {
           persist: true,
+          starRecovery,
           keepAgain: () => {
             if (!stillBlocked()) return false;
-            decide(repo, "keep");
+            decide(repo, "keep", undefined, undefined, undefined, starRecovery);
             return true;
           },
         });
