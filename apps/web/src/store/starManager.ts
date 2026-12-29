@@ -1133,6 +1133,7 @@ export function recordGistSync(
   direction: "push" | "pull",
   now: string,
   etag?: string,
+  ownerId?: number,
 ): AsterismState {
   return {
     ...state,
@@ -1141,6 +1142,7 @@ export function recordGistSync(
       ...(state.config.gistSync?.gistId !== gistId && { autoGistSync: false }),
       gistSync: {
         gistId,
+        ...(ownerId !== undefined && { ownerId }),
         lastSyncedAt: now,
         lastDirection: direction,
         ...(etag && { etag }),

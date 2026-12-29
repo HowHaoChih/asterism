@@ -70,7 +70,7 @@ const reply = (status: number, body: unknown): HttpResponse => ({
 const gist: { content: string | null } = { content: null };
 const remote = (): GistSyncPayload => JSON.parse(gist.content!) as GistSyncPayload;
 const gistResponse = () =>
-  reply(200, { id: GIST_ID, public: false, files: { [GIST_SYNC_FILENAME]: { content: gist.content } } });
+  reply(200, { id: GIST_ID, owner: { id: 1 }, public: false, files: { [GIST_SYNC_FILENAME]: { content: gist.content } } });
 
 function fakeGithub(req: HttpRequest): HttpResponse {
   if (req.url === "https://api.github.com/user") return reply(200, { login: "me", id: 1 });
@@ -96,7 +96,7 @@ function live(over: Partial<AsterismState> = {}, linked = true): AsterismState {
   });
   return {
     ...base,
-    config: { ...base.config, mode: "live", me: "me", ...(linked ? { gistSync: { gistId: GIST_ID } } : {}) },
+    config: { ...base.config, mode: "live", me: "me", ...(linked ? { gistSync: { gistId: GIST_ID, ownerId: 1 } } : {}) },
     repos: { "a/a": repo("a/a"), "b/b": repo("b/b"), "s/s": repo("s/s") },
     ...over,
   };
@@ -256,9 +256,9 @@ describe("pull before push", () => {
   it("uploads nothing when the gist cannot be read", async () => {
     const { a } = await pair(live());
     const before = gist.content;
-    respond = (req) => (req.method === "GET" ? reply(500, {}) : fakeGithub(req));
+    respond = (req) => (req.method === "GET" && req.url.includes("/gists/") ? reply(500, {}) : fakeGithub(req));
     expect(await a.push()).toMatchObject({ ok: false, code: "gist_sync.network_error" });
-    respond = (req) => (req.method === "GET" ? reply(404, {}) : fakeGithub(req));
+    respond = (req) => (req.method === "GET" && req.url.includes("/gists/") ? reply(404, {}) : fakeGithub(req));
     expect(await a.push()).toMatchObject({ ok: false, code: "gist_sync.not_found" });
     expect(gistCalls()).toEqual(["GET", "GET"]);
     expect(gist.content).toBe(before);
@@ -276,7 +276,7 @@ describe("pull before push", () => {
   it("stops before the upload when a restore replaced the local data", async () => {
     const { a } = await pair(live());
     let release!: (res: HttpResponse) => void;
-    respond = () => new Promise((resolve) => (release = resolve));
+    respond = (req) => req.url.includes("/gists/") ? new Promise((resolve) => (release = resolve)) : fakeGithub(req);
     let run: Promise<unknown> | undefined;
     act(() => {
       run = a.app().pushGistSync();

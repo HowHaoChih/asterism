@@ -13,7 +13,7 @@ import { GistNextStep } from "../src/views/settings/GistNextStep";
 
 const s = GIST_ONBOARDING_STRINGS.en;
 const row = (id: string, day = 1, file = GIST_SYNC_FILENAME) => ({
-  id, public: false, description: `Gist ${id}`, created_at: "2026-01-01T00:00:00Z",
+  id, owner: { id: 1 }, public: false, description: `Gist ${id}`, created_at: "2026-01-01T00:00:00Z",
   updated_at: `2026-02-0${day}T00:00:00Z`, files: { [file]: { filename: file } },
 });
 type Answer = (url: string, headers: Record<string, string>) => HttpResponse | Promise<HttpResponse>;
@@ -29,7 +29,7 @@ afterEach(() => {
 
 function signedIn(answer: Answer, token = "gho_first", generation = () => 0) {
   const request = vi.fn(async (req: { url: string; headers?: Record<string, string> }) =>
-    answer(req.url, req.headers ?? {}));
+    req.url.endsWith("/user") ? reply(200, { id: 1 }) : answer(req.url, req.headers ?? {}));
   let state = { config: {} } as AsterismState;
   const setState = vi.fn((update: SetStateAction<AsterismState>) => {
     state = typeof update === "function" ? update(state) : update;
@@ -48,6 +48,7 @@ describe("searchSyncGists", () => {
     const result = await searchSyncGists();
     expect(result.ok && result.gists.map((gist) => gist.id)).toEqual(["new", "old"]);
     expect(request.mock.calls.map(([req]) => req.url)).toEqual([
+      "https://api.github.com/user",
       "https://api.github.com/gists?per_page=100",
       "https://api.github.com/gists?per_page=100&page=2",
     ]);
@@ -182,7 +183,7 @@ describe("the step after signing in", () => {
       rerender(step());
       await waitFor(() => expect(held).toHaveLength(2));
       const expectReads = (count: number, revocations = 0) => {
-        expect(request.mock.calls.map(([req]) => [(req as { method?: string }).method, req.url]))
+        expect(request.mock.calls.filter(([req]) => req.url.includes("/gists")).map(([req]) => [(req as { method?: string }).method, req.url]))
           .toEqual(Array(count).fill(["GET", "https://api.github.com/gists?per_page=100"]));
         expect(setState).toHaveBeenCalledTimes(revocations);
       };

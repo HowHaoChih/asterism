@@ -80,6 +80,31 @@ function account(...gists: FakeGist[]): NativeGithub {
   return github;
 }
 
+test("a same-name replacement cannot reuse a persisted Gist or preview it by ID", async ({ page }) => {
+  const github = account(gist(ONE, { ownerId: 11 }));
+  github.accountIds = { gho_reader: 11, gho_replacement: 22 };
+  github.accounts.gho_replacement = "reader";
+  const state = stateWith({ gistId: ONE, ownerId: 11, writeVerified: true });
+  Object.assign(state.config, { autoGistSync: true });
+  await openSettings(page, github, { state, token: "gho_replacement", locale: "en" });
+  await expect(linkedId(page)).toHaveCount(0);
+  expect(github.calls).toEqual([]);
+
+  await openSync(page);
+  await view(page, "none");
+  await sync(page, "advanced").locator("summary").click();
+  const reference = sync(page, "reference");
+  await expect(reference).toHaveAccessibleName(/gist/i);
+  await reference.fill(ONE);
+  await reference.press("Enter");
+  await view(page, "failed");
+  await expect(sync(page, "dialog")).toContainText("GitHub did not confirm this Gist");
+  await expect(sync(page, "preview")).toHaveCount(0);
+  await expect(sync(page, "dialog")).not.toContainText("Note of 1");
+  expect(github.calls).toEqual(["GET /gists", `GET /gists/${ONE}`]);
+  expect(github.uploads).toEqual([]);
+});
+
 /** One main action in reach, nothing cut off, and a full page on a phone. */
 async function expectLayout(page: Page, where: string) {
   await settle(page);

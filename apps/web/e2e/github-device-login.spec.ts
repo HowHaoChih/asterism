@@ -50,7 +50,7 @@ async function openGitHubSettings(page: Page, outcome: Outcome, theme = "light")
             }
             if (req.url === "https://api.github.com/user") {
               if (req.headers?.Authorization !== `Bearer ${token}`) throw new Error("Expected the new token");
-              return response({ login: "mock-octocat" });
+              return response({ login: "mock-octocat", id: 1 });
             }
             if (outcome === "success" && req.url === "https://api.github.com/gists?per_page=100") {
               // Keep post-login discovery in flight so the two live regions overlap reliably.

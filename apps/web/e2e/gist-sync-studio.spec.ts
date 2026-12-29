@@ -60,7 +60,7 @@ class FakeGists {
     if (status) return { status, body: { message: "refused" } };
     if (call.method === "GET" && call.url.includes("/gists?")) {
       const files = { [FILE]: { filename: FILE } };
-      const gist = { id: GIST_ID, public: this.isPublic, description: "", created_at: T1, updated_at: T2, files };
+      const gist = { id: GIST_ID, owner: { id: 1 }, public: this.isPublic, description: "", created_at: T1, updated_at: T2, files };
       return { status: 200, body: this.content === null ? [] : [gist] };
     }
     if (call.method === "GET") {
@@ -74,6 +74,7 @@ class FakeGists {
       status: call.method === "POST" ? 201 : 200,
       body: {
         id: GIST_ID,
+        owner: { id: 1 },
         public: this.isPublic,
         html_url: `https://gist.github.com/${GIST_ID}`,
         files: { [FILE]: { content: this.content } },
@@ -172,7 +173,7 @@ async function openSettings(page: Page, gists: FakeGists, seed: Seed = {}): Prom
       me: "reader",
       uiLanguage: locale,
       tastemakers: [],
-      ...(gistId && { gistSync: { gistId, lastSyncedAt: T1, lastDirection: "push" } }),
+      ...(gistId && { gistSync: { gistId, ownerId: 1, writeVerified: true, lastSyncedAt: T1, lastDirection: "push" } }),
     },
     repos: Object.fromEntries(repos.map((name) => [name, star(name)])),
     events: repos.map((repo) => ({ login: "reader", repo, starredAt: T1, starsWhenSeen: 900 })),

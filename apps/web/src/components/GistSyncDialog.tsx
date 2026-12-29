@@ -5,7 +5,7 @@
  * The dialog holds no rules of its own. The owner compares and syncs; nothing is written before the
  * reader confirms a direction, and notes that would be replaced need a second, explicit yes.
  */
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowSquareOut,
@@ -70,6 +70,7 @@ export interface GistSyncDialogProps {
   hasAuth: boolean;
   /** Changes with every sign-in. A failure of an earlier one is not shown to the next. */
   session?: AbortSignal;
+  authorization?: string;
   /** Signed in with GitHub instead of a token that was typed in. */
   oauth?: boolean;
   /** Signing in works right here, without a setup. */
@@ -123,6 +124,7 @@ export function GistSyncDialog({
   linkedId,
   hasAuth,
   session,
+  authorization,
   oauth = false,
   canSignIn = false,
   initialGistId,
@@ -160,12 +162,15 @@ export function GistSyncDialog({
   const [asked, setAsked] = useState<{ status: GistCreateStatus; attempt: string | null }>({ status: "clear", attempt: null });
   const [lastFailure, setFailure] = useState<{ result: GistStudioFailure; session?: AbortSignal } | null>(null);
   const failure = lastFailure?.session === session ? (lastFailure?.result ?? null) : null;
-  const [preview, setPreview] = useState<GistStudioPreview | null>(null);
+  const boundary = useMemo(() => ({ session, authorization }), [session, authorization]);
+  const [shown, setPreview] = useState<{ value: GistStudioPreview; boundary: typeof boundary } | null>(null);
+  const preview = hasAuth && !session?.aborted && shown?.boundary === boundary ? shown.value : null;
   const [outdated, setOutdated] = useState(false);
   const [mode, setMode] = useState<GistStudioMode>("merge");
   const [acknowledged, setAcknowledged] = useState(false);
   const [choices, setChoices] = useState<Record<string, GistConflictChoice>>({});
-  const [done, setDone] = useState<GistStudioDone | null>(null);
+  const [finished, setDone] = useState<{ value: GistStudioDone; boundary: typeof boundary } | null>(null);
+  const done = hasAuth && !session?.aborted && finished?.boundary === boundary ? finished.value : null;
   const [unlinked, setUnlinked] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const mounted = useRef(true);
@@ -186,12 +191,12 @@ export function GistSyncDialog({
   }, []);
 
   const show = useCallback((next: GistStudioPreview, isOutdated: boolean) => {
-    setPreview(next);
+    setPreview({ value: next, boundary });
     setOutdated(isOutdated);
     setMode("merge");
     setAcknowledged(false);
     setChoices({});
-  }, []);
+  }, [boundary]);
 
   /** One task at a time; a result that comes after the dialog was closed is dropped. */
   const perform = useCallback(
@@ -278,7 +283,10 @@ export function GistSyncDialog({
   // The failure that keeps this step from going on; others are shown beside what still works.
   const unusable = search?.ok === false ? search : null;
   // A refusal also ends the search it came after. What GitHub said then counts, not the old search.
-  const blocker = linkedId || (unusable && lastSearch?.ok) ? (failure ?? unusable) : unusable;
+  const oldPreview = (shown && !preview) || (finished && !done);
+  const blocker = linkedId || (unusable && lastSearch?.ok)
+    ? (failure ?? unusable ?? (oldPreview && !search ? SUPERSEDED : null))
+    : unusable;
   const view: GistStartView = !hasAuth
     ? "signIn"
     : busy === "find"
@@ -322,12 +330,12 @@ export function GistSyncDialog({
       setAppeared(result.ok && result.gists.length > 0);
       return;
     }
-    await perform("create", () => onCreate(status === "clear" ? undefined : accepted!), (created: GistStudioDone) => setDone(created));
+    await perform("create", () => onCreate(status === "clear" ? undefined : accepted!), (value: GistStudioDone) => setDone({ value, boundary }));
     // A yes is good for one try.
     setAccepted(null);
   };
   const sync = (request: GistSyncRequest) =>
-    void perform("sync", () => onSync(request), (result: GistStudioDone) => setDone(result));
+    void perform("sync", () => onSync(request), (value: GistStudioDone) => setDone({ value, boundary }));
   const unlink = () =>
     void perform("unlink", onUnlink, () => {
       setPreview(null);

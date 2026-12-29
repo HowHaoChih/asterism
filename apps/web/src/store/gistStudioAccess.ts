@@ -7,13 +7,14 @@ import { flushSync } from "react-dom";
 import {
   discoverPrivateSyncGists,
   GIST_SYNC_ERROR_CODES,
+  readGistAccount,
   type AsterismState,
   type DiscoveredPrivateSyncGist,
   type GistSyncHttpPort,
 } from "@asterism/core";
 import { gistAutoPending, hasVerifiedGistWrite, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
 import { beginGistRecoverySearch, invalidateGistCreateRetry, rememberUncertainGistCreate } from "./gistCreateRecovery";
-import { readGistSyncJournal } from "./gistSyncJournal";
+import { clearGistSyncJournal, readGistSyncJournal } from "./gistSyncJournal";
 import { removeLegacyGistPushes, requireGistReview, withoutGist } from "./gistSyncMeta";
 import { isSyncKeepToGithubEnabled, type StarSyncConfig } from "./githubStarSync";
 import type { GistSyncActionResult } from "./useStarManager";
@@ -87,11 +88,33 @@ type DiscoveryAccess = Pick<GistStudioAccess, "http" | "token" | "getState" | "s
   signal?: AbortSignal;
 };
 
+/** A fresh identity check also covers credentials managed outside this window. */
+export async function verifyGistAccount(
+  access: Pick<DiscoveryAccess, "http" | "token" | "getState">,
+  signal?: AbortSignal,
+  allowUnbound = false,
+) {
+  const result = await readGistAccount(access.http, { token: access.token, signal });
+  if (!result.ok) return result.error.code === GIST_SYNC_ERROR_CODES.invalidPayload
+    ? { ok: false as const, error: { ...result.error, code: GIST_SYNC_ERROR_CODES.wrongOwner } }
+    : result;
+  const ownerId = Number(result.id);
+  const link = access.getState().config.gistSync;
+  if (link?.gistId && link.ownerId !== ownerId && (!allowUnbound || link.ownerId !== undefined)) {
+    return {
+      ok: false as const,
+      error: { code: GIST_SYNC_ERROR_CODES.wrongOwner, message: "Find a Gist owned by this GitHub account." },
+    };
+  }
+  return { ok: true as const, ownerId };
+}
+
 /** Revoke only the authorization and link that produced the refusal. */
 function revokeGistWrite(
   access: Pick<DiscoveryAccess, "getState" | "setState">,
   gistId: string | undefined,
   current: () => boolean,
+  detach: boolean,
 ): boolean {
   if (!current()) return false;
   // Object identity confirms that the guarded update was committed, including when there
@@ -104,12 +127,13 @@ function revokeGistWrite(
     // mode does in development. Another object would then hide that the refusal was committed.
     if (revoked && prev === source) return revoked;
     source = prev;
-    const next = requireGistReview(removeLegacyGistPushes(prev));
+    const next = detach ? withoutGist(prev) : requireGistReview(removeLegacyGistPushes(prev));
     revoked = { ...next, config: { ...next.config } };
     return revoked;
   }));
   if (!revoked || access.getState().config !== revoked.config) return false;
   invalidateGistDiscovery();
+  if (detach) clearGistSyncJournal();
   rememberGistAutoPending();
   rememberGistAutoHistoryReview();
   return true;
@@ -140,11 +164,13 @@ export function retireRestoredGistWork(state: AsterismState): {
  * only to be compared.
  */
 export function limitToRunningGistPermission(imported: AsterismState, running: AsterismState, hasAuth: boolean): AsterismState {
-  const { gistSync: link, me, autoGistSync } = imported.config;
+  const { gistSync: link, autoGistSync } = imported.config;
   if (!link?.gistId) return imported;
   const here = running.config;
-  const same = hasAuth && here.gistSync?.gistId === link.gistId && here.me.trim().toLowerCase() === me.trim().toLowerCase();
-  if (!same || here.gistSync?.reviewRequired || link.reviewRequired) return requireGistReview(imported);
+  const same = hasAuth && link.ownerId !== undefined &&
+    here.gistSync?.gistId === link.gistId && here.gistSync.ownerId === link.ownerId;
+  if (!same) return withoutGist(imported);
+  if (here.gistSync?.reviewRequired || link.reviewRequired) return requireGistReview(imported);
   const writeVerified = hasVerifiedGistWrite(here.gistSync) && hasVerifiedGistWrite(link);
   return {
     ...imported,
@@ -211,7 +237,8 @@ export function restoreAfterImport(
 
 /** An upload that went out may have changed the Gist, unless GitHub clearly refused it. */
 export const mayHaveWrittenGist = ({ ok, error }: { ok: boolean; error?: { code: string } }): boolean =>
-  ok || error?.code === GIST_SYNC_ERROR_CODES.networkError || error?.code === GIST_SYNC_ERROR_CODES.publicGist;
+  ok || error?.code === GIST_SYNC_ERROR_CODES.networkError || error?.code === GIST_SYNC_ERROR_CODES.publicGist ||
+  error?.code === GIST_SYNC_ERROR_CODES.wrongOwner;
 
 /** Link identity and credential generation outlive mutable ETags and auto-sync preferences. */
 export function captureGistWriteAuthorization(
@@ -228,10 +255,13 @@ export function captureGistWriteAuthorization(
 
   return {
     isCurrent,
+    invalidatePreview() {
+      if (isCurrent()) invalidateGistDiscovery();
+    },
     revokeIfRefused(error?: { code?: string; status?: number } | null): boolean {
       const denied = (error?.code === GIST_SYNC_ERROR_CODES.unauthorized && error.status === 401) ||
-        error?.code === GIST_SYNC_ERROR_CODES.missingScope;
-      return denied && revokeGistWrite(access, gistId, isCurrent);
+        error?.code === GIST_SYNC_ERROR_CODES.missingScope || error?.code === GIST_SYNC_ERROR_CODES.wrongOwner;
+      return denied && revokeGistWrite(access, gistId, isCurrent, error?.code === GIST_SYNC_ERROR_CODES.wrongOwner);
     },
   };
 }
@@ -260,10 +290,19 @@ export async function discoverSyncGists(
   if (options.onlyUnlinked && original?.gistId) return { gists: [], isCurrent, select: () => false };
 
   let completeEmptySearch: () => void;
+  let ownerId: number;
   let gists: DiscoveredPrivateSyncGist[];
   try {
-    completeEmptySearch = await beginGistRecoverySearch({ http: current.http, token: current.token, signal }, isCurrent, options.accepted);
-    gists = await discoverPrivateSyncGists({ token: current.token, http: current.http, signal });
+    const accountCheck = readGistAccount(current.http, { token: current.token, signal });
+    completeEmptySearch = await beginGistRecoverySearch(accountCheck, signal, isCurrent, options.accepted);
+    const account = await accountCheck;
+    if (!isCurrent()) throw { code: "gist_sync.superseded" };
+    if (!account.ok) {
+      completeEmptySearch();
+      throw account.error;
+    }
+    ownerId = Number(account.id);
+    gists = await discoverPrivateSyncGists({ token: current.token, http: current.http, signal, ownerId });
   } catch (error) {
     if (!writeAuthorization.isCurrent()) throw { code: "gist_sync.superseded" };
     const refusal = error as { code?: string; status?: number } | null;
@@ -278,8 +317,8 @@ export async function discoverSyncGists(
     gists, isCurrent,
     select: (id) => {
       if (!isCurrent() || !candidates.has(id)) return false;
-      const linked = original?.gistId === id
-        ? original : { gistId: id, writeVerified: false, reviewRequired: true };
+      const linked = original?.gistId === id && original.ownerId === ownerId
+        ? original : { gistId: id, ownerId, writeVerified: false, reviewRequired: true };
       flushSync(() => current.setState((previous) => {
         if (!isCurrent() || previous.config.gistSync !== original || linked === original) return previous;
         const next = withoutGist(previous);

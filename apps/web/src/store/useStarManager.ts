@@ -60,7 +60,8 @@ import {
 } from "./bookmarkImport";
 import { isDemoSession } from "./demoCleanup";
 import { applyQuickCapture, blankRepo, isBlankRepo, type QuickCaptureInput } from "./quickCapture";
-import { captureGistWriteAuthorization, mayHaveWrittenGist, registerGistStudio } from "./gistStudioAccess";
+import { captureGistWriteAuthorization, mayHaveWrittenGist, registerGistStudio, verifyGistAccount } from "./gistStudioAccess";
+import { readGistCredentialRevision } from "./gistAutoStatus";
 import { createPrivateGist, GIST_ACCOUNT_UNKNOWN, GIST_CREATE_UNKNOWN, GIST_REVIEW_REQUIRED } from "./gistCreateRecovery";
 import { forgetOtherGist, recordRemovedRow, rememberGistContent, removeLegacyGistPushes, requireGistReview } from "./gistSyncMeta";
 import {
@@ -241,6 +242,7 @@ export interface StarManagerDeps {
   hasInjectedGithubAuth: boolean;
   /** Aborted at credential replacement, including when a previous token is used again. */
   gistCredentialSignal?: AbortSignal;
+  gistCredentialRevision?: string | null;
   gistAllowsInjectedAuth?: boolean;
   llmClient: LlmClient;
   /**
@@ -254,7 +256,10 @@ export function useStarManager(deps: StarManagerDeps) {
   const { onTransientFailure } = deps;
   const { githubToken, hasInjectedGithubAuth, llmClient } = deps;
   const hasGithubAuth = Boolean(githubToken.trim()) || hasInjectedGithubAuth;
-  const { gistCredentialSignal, gistAllowsInjectedAuth = true } = deps;
+  const { gistCredentialSignal, gistCredentialRevision, gistAllowsInjectedAuth = true } = deps;
+  const gistSessionIsCurrent = useCallback(() => !gistCredentialSignal?.aborted &&
+    (gistCredentialRevision === undefined || gistCredentialRevision === readGistCredentialRevision()),
+  [gistCredentialRevision, gistCredentialSignal]);
   const hasGistAuth = Boolean(githubToken.trim()) || (gistAllowsInjectedAuth && hasInjectedGithubAuth);
 
   const [autoTagProgress, setAutoTagProgress] = useState(IDLE_AUTO_TAG);
@@ -744,7 +749,7 @@ export function useStarManager(deps: StarManagerDeps) {
   const gistHttp = useMemo<GistSyncHttpPort>(
     () => ({
       async request(req) {
-        gistCredentialSignal?.throwIfAborted();
+        if (!gistSessionIsCurrent()) throw new Error("The GitHub credential changed.");
         if (!hasGistAuth) throw new Error("No active GitHub credential.");
         const signal = gistCredentialSignal ?? req.signal;
         const response = await http.request({
@@ -755,10 +760,11 @@ export function useStarManager(deps: StarManagerDeps) {
             : req.headers,
         });
         signal?.throwIfAborted();
+        if (!gistSessionIsCurrent()) throw new Error("The GitHub credential changed.");
         return response;
       },
     }),
-    [gistCredentialSignal, hasGistAuth, http],
+    [gistCredentialSignal, gistSessionIsCurrent, hasGistAuth, http],
   );
 
   const captureWriteAuthorization = useCallback(() => captureGistWriteAuthorization({
@@ -767,7 +773,11 @@ export function useStarManager(deps: StarManagerDeps) {
     setState,
     getGeneration: () => generationRef.current,
     getLinkGeneration: () => gistLinkRef.current.generation,
-  }), [generationRef, gistCredentialSignal, setState, stateRef]);
+  }, gistSessionIsCurrent), [generationRef, gistCredentialSignal, gistSessionIsCurrent, setState, stateRef]);
+
+  const verifyAccount = useCallback(() => verifyGistAccount({
+    http: gistHttp, token: githubToken, getState: () => stateRef.current,
+  }, gistCredentialSignal), [gistCredentialSignal, gistHttp, githubToken, stateRef]);
 
   /**
    * Uploads to the private gist. An existing gist is first downloaded and merged into the local
@@ -776,7 +786,7 @@ export function useStarManager(deps: StarManagerDeps) {
   const pushGistSync = useCallback(
     () =>
       runGistSync<GistSyncActionResult>("push", async (epoch) => {
-        if (gistCredentialSignal?.aborted) return GIST_SUPERSEDED;
+        if (!gistSessionIsCurrent()) return GIST_SUPERSEDED;
         if (!hasGistAuth) {
           return {
             ok: false,
@@ -810,8 +820,16 @@ export function useStarManager(deps: StarManagerDeps) {
         let local = stateRef.current;
         let remote: GistSyncPayload | null = null;
         let diff: GistSyncDiff | undefined;
+        let ownerId: number | undefined;
         if (storedId) {
-          const pulled = await pullFromPrivateGist(gistHttp, { gistId: storedId, token: githubToken });
+          const account = await verifyAccount();
+          if (!current()) return GIST_SUPERSEDED;
+          if (!account.ok) {
+            if (!authorization.revokeIfRefused(account.error)) authorization.invalidatePreview();
+            return failed(account.error, "The GitHub account could not be verified.");
+          }
+          ownerId = account.ownerId;
+          const pulled = await pullFromPrivateGist(gistHttp, { gistId: storedId, token: githubToken, ownerId });
           if (authorization.revokeIfRefused(pulled.error)) return failed(pulled.error, "The gist could not be read.");
           if (!current()) return GIST_SUPERSEDED;
           const { payload } = pulled;
@@ -827,7 +845,7 @@ export function useStarManager(deps: StarManagerDeps) {
         const uploaded = buildGistPushPayload(local, remote, now);
         if (!current()) return GIST_SUPERSEDED;
         const res = storedId
-          ? await pushToPrivateGist(gistHttp, uploaded, { gistId: storedId, token: githubToken, knownPrivate: true })
+          ? await pushToPrivateGist(gistHttp, uploaded, { gistId: storedId, token: githubToken, knownPrivate: true, ownerId })
           : await createPrivateGist(gistHttp, uploaded, githubToken, gistCredentialSignal, current);
         const fallback = "GitHub did not return the id of the new gist.";
         if (authorization.revokeIfRefused(res.error)) return failed(res.error, fallback);
@@ -838,7 +856,7 @@ export function useStarManager(deps: StarManagerDeps) {
         if (!res.ok || !res.gistId) return failed(res.error, fallback);
         const { gistId, url } = res;
         setState((prev) => current() && prev.config.gistSync === initialLink
-          ? recordGistSync(rememberGistContent(prev, uploaded), gistId, "push", now) : prev);
+          ? recordGistSync(rememberGistContent(prev, uploaded), gistId, "push", now, undefined, res.ownerId) : prev);
         return {
           ok: true,
           direction: "push",
@@ -848,13 +866,13 @@ export function useStarManager(deps: StarManagerDeps) {
           ...(diff ? { diff } : {}),
         };
       }),
-    [captureWriteAuthorization, generationRef, gistCredentialSignal, gistHttp, githubToken, hasGistAuth, runGistSync, setState, stateRef],
+    [captureWriteAuthorization, generationRef, gistCredentialSignal, gistHttp, gistSessionIsCurrent, githubToken, hasGistAuth, runGistSync, setState, stateRef, verifyAccount],
   );
 
   const pullGistSync = useCallback(
     (gistIdOverride?: string) =>
       runGistSync<GistSyncActionResult>("pull", async (epoch) => {
-        if (gistCredentialSignal?.aborted) return GIST_SUPERSEDED;
+        if (!gistSessionIsCurrent()) return GIST_SUPERSEDED;
         const initialLink = stateRef.current.config.gistSync;
         const authorization = captureWriteAuthorization();
         const current = () => authorization.isCurrent() && generationRef.current === epoch &&
@@ -869,8 +887,16 @@ export function useStarManager(deps: StarManagerDeps) {
         if (!hasGistAuth) {
           return { ok: false, code: GIST_SYNC_ERROR_CODES.unauthorized, message: "A GitHub credential is required." };
         }
-        const res = await pullFromPrivateGist(gistHttp, { gistId, token: githubToken });
-        const revoked = authorization.revokeIfRefused(res.error);
+        const account = await verifyAccount();
+        if (!current()) return GIST_SUPERSEDED;
+        if (!account.ok) {
+          if (!authorization.revokeIfRefused(account.error)) authorization.invalidatePreview();
+          return { ok: false, ...account.error };
+        }
+        const { ownerId } = account;
+        const res = await pullFromPrivateGist(gistHttp, { gistId, token: githubToken, ownerId });
+        const revoked = (gistId === initialLink?.gistId || res.error?.code !== GIST_SYNC_ERROR_CODES.wrongOwner) &&
+          authorization.revokeIfRefused(res.error);
         if (!revoked && !current()) return GIST_SUPERSEDED;
         const { payload } = res;
         if (!res.ok || !payload) {
@@ -887,13 +913,13 @@ export function useStarManager(deps: StarManagerDeps) {
         const { diff } = merge(stateRef.current);
         setState((prev) => {
           if (!current() || prev.config.gistSync !== initialLink) return prev;
-          const next = recordGistSync(merge(prev).state, gistId, "pull", now);
+          const next = recordGistSync(merge(prev).state, gistId, "pull", now, undefined, ownerId);
           return initialLink?.gistId && initialLink.gistId !== gistId
             ? requireGistReview(removeLegacyGistPushes(next)) : next;
         });
         return { ok: true, direction: "pull", gistId, syncedAt: now, diff };
       }),
-    [captureWriteAuthorization, generationRef, gistCredentialSignal, gistHttp, githubToken, hasGistAuth, runGistSync, setState, stateRef],
+    [captureWriteAuthorization, generationRef, gistHttp, gistSessionIsCurrent, githubToken, hasGistAuth, runGistSync, setState, stateRef, verifyAccount],
   );
 
   useEffect(
@@ -902,14 +928,14 @@ export function useStarManager(deps: StarManagerDeps) {
         http: gistHttp,
         token: githubToken,
         credentialSignal: gistCredentialSignal,
-        get hasAuth() { return hasGistAuth && !gistCredentialSignal?.aborted; },
+        get hasAuth() { return hasGistAuth && gistSessionIsCurrent(); },
         getState: () => stateRef.current,
         setState,
         getGeneration: () => generationRef.current,
         getLinkGeneration: () => gistLinkRef.current.generation,
         runExclusive: runGistSync,
       }),
-    [generationRef, gistCredentialSignal, gistHttp, githubToken, hasGistAuth, runGistSync, setState, stateRef],
+    [generationRef, gistCredentialSignal, gistHttp, gistSessionIsCurrent, githubToken, hasGistAuth, runGistSync, setState, stateRef],
   );
 
   return {

@@ -19,6 +19,7 @@ import {
   loadDemoTrendingSeed,
   ME_SYNC_MAX_PAGES,
   normalizeLocale,
+  readGistAccount,
   describeTriageFallback,
   runDeepTriageAgent,
   runTasteReflectionAgent,
@@ -45,6 +46,7 @@ import { INITIAL_LOCAL_BRIDGE_STATE, type LocalBridgeState } from "../adapters/b
 import { createRuntimeAdapters, type RuntimeAdapters } from "../adapters";
 import { notifyDesktopSignals } from "../adapters/tauri";
 import { deviceFetch } from "../adapters/githubDeviceLogin";
+import { SECRET_PREFIX } from "../adapters/browser";
 import { detectBrowserLocale, ensureLocaleLoaded, isLocaleLoaded, t } from "../i18n";
 import { downloadTextFile } from "../lib/download";
 import { translateError, translateSyncProgress } from "../i18n/coreErrors";
@@ -181,12 +183,13 @@ import { useStarManager } from "./useStarManager";
 import { rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
 import { createGithubCredentialStore } from "./githubCredentialStore";
 import {
-  discoverSyncGists, getGistAuthorizationRevision, getGistStudioAccess, limitToRunningGistPermission,
+  discoverSyncGists, getGistAuthorizationRevision, getGistStudioAccess, invalidateGistDiscovery, limitToRunningGistPermission,
   noteWithdrawnGistPermission, restoreAfterImport, retireRestoredGistWork,
   type GistDiscoveryResult, type PreImportSnapshot,
 } from "./gistStudioAccess";
 import { rememberUncertainGistCreate } from "./gistCreateRecovery";
 import { clearGistSyncJournal } from "./gistSyncJournal";
+import { GIST_CREDENTIAL_CHANGED_KEY, readGistCredentialRevision } from "./gistAutoStatus";
 import { requireGistReview, removeLegacyGistPushes, withoutGist } from "./gistSyncMeta";
 
 export interface ToastMessage {
@@ -504,6 +507,7 @@ export function useAsterism() {
   const [gistCredential, setGistCredential] = useState(() => ({
     controller: new AbortController(),
     allowInjected: false,
+    revision: readGistCredentialRevision(),
   }));
   const liveGistCredentialRef = useRef(gistCredential);
   const deviceGistChoicesRef = useRef<GistDiscoveryResult | null>(null);
@@ -882,15 +886,30 @@ export function useAsterism() {
         }
       }
 
+      const savedLink = nextState.config.gistSync;
+      const canCheckAccount = Boolean(ghTok) || (ghTok !== null && bridge.available && bridge.hasGithubToken);
+      const account = savedLink?.ownerId && canCheckAccount
+        ? await readGistAccount(http, { token: ghTok || undefined })
+        : undefined;
+      if (!active) return;
+      if (generationRef.current !== epoch || credentialAttemptRef.current !== credentialAttempt) {
+        setHydrated(true);
+        return;
+      }
+      const mismatch = Boolean(savedLink?.gistId && (!account?.ok || Number(account.id) !== savedLink.ownerId));
       const restored = retireRestoredGistWork(nextState);
       nextState = restored.state;
+      if (mismatch) {
+        clearGistSyncJournal();
+        nextState = withoutGist(nextState);
+      }
       if (restored.uncertainCreate) {
         showToast(t(normalizeLocale(nextState.config.uiLanguage, "zh-TW"), "settings.gist.error.createUnknown"));
       }
 
       // Skip writing normal defaults after hydration. Persist the safety migration for
       // unproven Gist work, or the first-run demo. The storage revision check still applies.
-      hydratedStateRef.current = saved && !restored.retired ? nextState : null;
+      hydratedStateRef.current = saved && !restored.retired && !mismatch ? nextState : null;
       storage.acknowledgeHydratedState?.(nextState);
       if (credentialAttemptRef.current === credentialAttempt) {
         liveGithubTokenRef.current = ghTok ?? "";
@@ -977,14 +996,8 @@ export function useAsterism() {
   }, [hydrated, flushPersist, saveBeforeLeaving]);
 
   const commitGithubCredential = useCallback(
-    (token: string, login?: string) => {
+    (token: string, login?: string, verifiedGistOwner?: number) => {
       const changed = token !== liveGithubTokenRef.current;
-      const previousVerified = verifiedGithubLoginRef.current;
-      const previousLogin = previousVerified ?? stateRef.current.config.me.trim();
-      const sameLogin = login?.toLowerCase() === previousLogin.toLowerCase();
-      // The editable profile name is not proof of the old token's identity.
-      const unverifiedReplacement = changed && !previousVerified && Boolean(liveGithubTokenRef.current);
-      const unlink = login ? !sameLogin || unverifiedReplacement : changed;
       // Names prove nothing, they can change hands. Unsaved notes stay only when GitHub gave the
       // same account id for the token before and for this one.
       const signedIn = signInAccountRef.current;
@@ -992,6 +1005,11 @@ export function useAsterism() {
       const confirmedId =
         login && signedIn?.attempt === credentialAttemptRef.current ? signedIn.id : undefined;
       const sameAccount = confirmedId !== undefined && confirmedId === verifiedGithubIdRef.current;
+      const link = stateRef.current.config.gistSync;
+      const ownerId = verifiedGistOwner ?? confirmedId;
+      const unlink = Boolean(link?.gistId && (
+        (changed || login) && (ownerId === undefined || ownerId !== link.ownerId)
+      ));
       if ((changed || login) && !sameAccount) endNoteDraftSession();
       verifiedGithubIdRef.current = confirmedId;
       verifiedGithubLoginRef.current = login;
@@ -999,7 +1017,12 @@ export function useAsterism() {
         rememberUncertainGistCreate(stateRef.current);
         bumpGeneration();
         liveGistCredentialRef.current.controller.abort();
-        const session = { controller: new AbortController(), allowInjected: Boolean(token) };
+        try {
+          localStorage.setItem(GIST_CREDENTIAL_CHANGED_KEY, crypto.randomUUID());
+        } catch {
+          // An unavailable localStorage cannot act as a cross-window signal.
+        }
+        const session = { controller: new AbortController(), allowInjected: Boolean(token), revision: readGistCredentialRevision() };
         liveGistCredentialRef.current = session;
         setGistCredential(session);
         deviceGistChoicesRef.current = null;
@@ -1009,8 +1032,8 @@ export function useAsterism() {
         const snapshot = preImportSnapshotRef.current;
         if (snapshot) {
           // Undoing the import must not bring back what only the sign-in before this one allowed.
-          // The import may have changed the profile name, so compare with the one from before it.
-          snapshot.accountChanged ||= unlink || login?.toLowerCase() !== snapshot.state.config.me.trim().toLowerCase();
+          const snapshotOwner = snapshot.state.config.gistSync?.ownerId;
+          snapshot.accountChanged ||= !confirmedId || (snapshotOwner !== undefined && confirmedId !== snapshotOwner) || !sameAccount;
           snapshot.authorization = null;
         }
       }
@@ -1038,7 +1061,11 @@ export function useAsterism() {
       const token = value.trim();
       const source = deviceLogin ? "device" : "manual";
       try {
-        await githubCredentials.save(token, source, check, () => commitGithubCredential(token));
+        const checking = token && token !== liveGithubTokenRef.current && stateRef.current.config.gistSync?.ownerId;
+        const account = checking ? await readGistAccount(http, { token }) : undefined;
+        check();
+        await githubCredentials.save(token, source, check, () =>
+          commitGithubCredential(token, undefined, account?.ok ? Number(account.id) : undefined));
       } catch (error) {
         // Manual saves are fire-and-forget from Settings.
         if (deviceLogin) throw error;
@@ -1048,8 +1075,22 @@ export function useAsterism() {
         }
       }
     },
-    [commitGithubCredential, githubCredentials, showErrorToast],
+    [commitGithubCredential, githubCredentials, http, showErrorToast],
   );
+
+  useEffect(() => {
+    const changedElsewhere = (event: StorageEvent) => {
+      if (event.key !== GIST_CREDENTIAL_CHANGED_KEY && event.key !== `${SECRET_PREFIX}github_token` &&
+        event.key !== `${SECRET_PREFIX}github_device_session` && event.key !== null) return;
+      liveGistCredentialRef.current.controller.abort();
+      invalidateGistDiscovery();
+      // Require this window to adopt a credential explicitly or on reload before syncing again.
+      clearGistSyncJournal();
+      flushSync(() => setStateNow((prev) => withoutGist(prev)));
+    };
+    window.addEventListener("storage", changedElsewhere);
+    return () => window.removeEventListener("storage", changedElsewhere);
+  }, [setStateNow]);
 
   const setLlmApiKey = useCallback(async (val: string) => {
     setLlmApiKeyState(val);
@@ -1102,7 +1143,8 @@ export function useAsterism() {
     const session = liveGistCredentialRef.current;
     const epoch = generationRef.current;
     const selectedToken = token.trim();
-    if (!selectedToken || liveGithubTokenRef.current !== selectedToken) return [];
+    if (!selectedToken || liveGithubTokenRef.current !== selectedToken ||
+      session.revision !== readGistCredentialRevision()) return [];
     deviceGistChoicesRef.current = null;
     const result = await discoverSyncGists({
       http, token: selectedToken, signal: session.controller.signal,
@@ -1715,6 +1757,7 @@ export function useAsterism() {
     githubToken,
     hasInjectedGithubAuth: localBridge.available && localBridge.hasGithubToken,
     gistCredentialSignal: gistCredential.controller.signal,
+    gistCredentialRevision: gistCredential.revision,
     gistAllowsInjectedAuth: gistCredential.allowInjected,
     llmClient,
     onTransientFailure: enqueueSync,

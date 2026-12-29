@@ -266,6 +266,9 @@ function normalizeGistSync(value: unknown): GistSyncConfig | undefined {
   if (!isPlainRecord(value)) return undefined;
   const out: GistSyncConfig = {};
   if (typeof value.gistId === "string" && GIST_ID_RE.test(value.gistId)) out.gistId = value.gistId;
+  if (out.gistId && typeof value.ownerId === "number" && Number.isSafeInteger(value.ownerId) && value.ownerId > 0) {
+    out.ownerId = value.ownerId;
+  }
   const lastSyncedAt = asIsoDate(value.lastSyncedAt);
   if (lastSyncedAt) out.lastSyncedAt = lastSyncedAt;
   if (value.lastDirection === "push" || value.lastDirection === "pull") {
