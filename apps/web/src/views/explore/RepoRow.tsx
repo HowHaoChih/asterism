@@ -368,7 +368,7 @@ function RepoRowImpl({
               tabIndex={tabIndex}
               title={row.repoFullName}
               aria-label={isLead ? row.repoFullName : undefined}
-              className={`min-w-0 cursor-pointer truncate border-0 bg-transparent p-0 text-left hover:underline ${
+              className={`explore-row-name min-w-0 cursor-pointer whitespace-nowrap border-0 bg-transparent p-0 text-left hover:underline ${
                 phone && !isLead ? "explore-card-name" : ""
               } ${
                 isLead
@@ -377,16 +377,19 @@ function RepoRowImpl({
               }`}
               style={{ color: "var(--ink)" }}
             >
-              {isLead ? (
-                name
-              ) : (
-                <>
-                  <span className="font-normal" style={{ color: "var(--ink-muted)" }}>
-                    {owner}/
-                  </span>
-                  <span className="font-semibold">{name}</span>
-                </>
-              )}
+              {/* The text is cut here and not by the button, whose target reaches past its box */}
+              <span className={phone && !isLead ? "contents" : "block truncate"}>
+                {isLead ? (
+                  name
+                ) : (
+                  <>
+                    <span className="font-normal" style={{ color: "var(--ink-muted)" }}>
+                      {owner}/
+                    </span>
+                    <span className="font-semibold">{name}</span>
+                  </>
+                )}
+              </span>
             </button>
 
             {newBadge}
@@ -439,6 +442,7 @@ function RepoRowImpl({
               target="_blank"
               rel="noopener noreferrer"
               tabIndex={tabIndex}
+              data-row-github
               className={`inline-flex shrink-0 items-center text-[var(--ink-muted)] hover:text-[var(--ink)] ${REVEAL_CLASS}`}
               title={t(locale, "explore.openGithubTitle")}
               aria-label={t(locale, "explore.openRepoAria", {

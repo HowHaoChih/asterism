@@ -540,3 +540,103 @@ for (const [width, height] of [
     await page.screenshot({ path: info.outputPath("explore-wide.png") });
   });
 }
+
+/**
+ * What a finger gets, asked of the page itself and not of the browser's guess at the nearest
+ * control: a name answers 21px to every side of its middle, and no neighbour loses a corner to it.
+ */
+const FINGER = [[0, 0], [-21, 0], [21, 0], [0, -21], [0, 21]] as const;
+
+for (const [width, height, colorScheme] of [
+  [390, 844, "light"],
+  [412, 915, "dark"],
+  [740, 390, "light"],
+  [844, 390, "dark"],
+] as const) {
+  for (const locale of LOCALES) {
+    test.describe(`${width}x${height} ${locale} fingers on the list`, () => {
+      test.use({ viewport: { width, height }, hasTouch: true, isMobile: true, colorScheme, locale });
+
+      test("every name is a whole target and takes nothing from its neighbours", async ({ page }) => {
+        await page.goto("/");
+        for (const density of ["comfortable", "compact"]) {
+          await page.evaluate((value) => localStorage.setItem("asterism:list-density", value), density);
+          await page.reload();
+          await expect(page.locator(`ul[data-density="${density}"] > [data-testid="repo-row"]`).first()).toBeVisible();
+          await page.evaluate(() => document.fonts.ready);
+          const { faults, narrow } = await page.evaluate(async (finger) => {
+            const faults: string[] = [];
+            let narrow = 0;
+            const owns = (el: Element, x: number, y: number) => el.contains(document.elementFromPoint(x, y));
+            const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="repo-row"]')].slice(0, 8);
+            for (const row of rows) {
+              row.scrollIntoView({ block: "center", behavior: "instant" });
+              await new Promise((done) => requestAnimationFrame(done));
+              const name = row.querySelector<HTMLElement>("[data-row-open]")!;
+              if (name.getBoundingClientRect().width < 44) narrow++;
+              // These stand alone or beside the name; each has a whole target of its own.
+              for (const el of [name, ...row.querySelectorAll<HTMLElement>('[data-testid="row-checkbox"], [data-row-github]')]) {
+                const { left, top, width, height } = el.getBoundingClientRect();
+                for (const [dx, dy] of finger) {
+                  if (!owns(el, left + width / 2 + dx, top + height / 2 + dy)) {
+                    faults.push(`${row.dataset.repo}: ${el.getAttribute("aria-label") ?? "name"} at ${dx},${dy}`);
+                  }
+                }
+              }
+              for (const el of row.querySelectorAll<HTMLElement>('.explore-swipe-content :is(button, a, [role="button"])')) {
+                const { left, right, top, bottom } = el.getBoundingClientRect();
+                for (const [x, y] of [[left + 4, top + 2], [right - 4, top + 2], [left + 4, bottom - 2], [right - 4, bottom - 2]] as const) {
+                  if (!owns(el, x, y)) {
+                    faults.push(`${row.dataset.repo}: ${el.getAttribute("aria-label") ?? el.title} lost ${x},${y}`);
+                  }
+                }
+              }
+            }
+            return { faults, narrow };
+          }, FINGER);
+          expect.soft(faults, density).toEqual([]);
+          expect(narrow, "a name narrower than a finger is among them").toBeGreaterThan(0);
+        }
+      });
+    });
+  }
+
+  test.describe(`${width}x${height} taps`, () => {
+    test.use({ viewport: { width, height }, hasTouch: true, isMobile: true, colorScheme, locale: "en" });
+
+    test("a finger beside a short name opens it, and only it", async ({ page }) => {
+      await page.goto("/");
+      const row = page.getByTestId("repo-row").first();
+      const repo = (await row.getAttribute("data-repo"))!;
+      await row.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      const name = (await row.locator("[data-row-open]").boundingBox())!;
+      expect(name.width).toBeLessThan(44);
+      const drawer = page.getByTestId("triage-drawer");
+      for (const [dx, dy] of FINGER) {
+        await page.touchscreen.tap(name.x + name.width / 2 + dx, name.y + name.height / 2 + dy);
+        await expect(drawer, `${dx},${dy}`).toHaveAttribute("data-repo", repo);
+        await page.keyboard.press("Escape");
+        await expect(drawer).toHaveCount(0);
+      }
+      await expect(page.locator('[data-testid="row-checkbox"][aria-checked="true"]')).toHaveCount(0);
+      await row.getByRole("button", { name: `Save: ${repo}` }).tap();
+      await expect(page.locator(`[data-testid="repo-row"][data-repo="${repo}"]`)).toHaveCount(0);
+      await expect(drawer).toHaveCount(0);
+    });
+  });
+}
+
+for (const width of [390, 412]) {
+  test.describe(`${width}px density`, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true });
+
+    test("both densities are 44px high in the sheet", async ({ page }) => {
+      await openApp(page);
+      const choices = page.getByTestId("explore-more-sheet").getByRole("radio");
+      await expect(choices).toHaveCount(2);
+      for (const choice of await choices.all()) {
+        expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+    });
+  });
+}

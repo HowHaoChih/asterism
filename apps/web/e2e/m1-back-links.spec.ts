@@ -170,6 +170,44 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 412, height: 915 }
   });
 }
 
+test.describe("844px touch, on its side", () => {
+  test.use({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
+
+  test("a curator card closes with one step back, alone or over the reader", async ({ page }) => {
+    await page.goto("/");
+    const row = page.getByTestId("repo-row").first();
+    const card = page.getByTestId("curator-card");
+    await row.locator('[aria-haspopup="dialog"]').last().tap();
+    await expect(card).toBeVisible();
+    await expect.poll(() => markers(page)).toBe(1);
+    await page.goBack();
+    await expect(card).toBeHidden();
+    await expect(row).toBeVisible();
+    await expect.poll(() => markers(page)).toBe(0);
+
+    await row.locator("[data-row-open]").tap();
+    const reader = page.getByTestId("triage-drawer");
+    await reader.getByTestId("drawer-starred-by").locator('[aria-haspopup="dialog"]').first().tap();
+    await expect(card).toBeVisible();
+    await expect.poll(() => markers(page)).toBe(2);
+    // The entry point of the Android back key.
+    await page.evaluate(() => window.asterismDispatchBack!());
+    await expect(card).toBeHidden();
+    await expect(reader).toBeVisible();
+    await expect.poll(() => markers(page)).toBe(1);
+  });
+});
+
+for (const width of [1440, 2560]) {
+  test(`a curator card under the mouse is no step in the history at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    await page.getByTestId("repo-row").first().locator('[aria-haspopup="dialog"]').last().click();
+    await expect(page.getByTestId("curator-card")).toBeVisible();
+    expect(await markers(page)).toBe(0);
+  });
+}
+
 test("desktop keyboard opens the anchored Library menu and Escape restores focus", async ({ page }) => {
   await page.goto("/");
   await page.getByTestId("nav-library").click();

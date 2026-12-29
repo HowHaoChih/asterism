@@ -558,12 +558,12 @@ ul[data-density="compact"] > [data-testid="repo-row"][data-lead="true"] [data-te
   font-size: 16px;
 }
 /* A long owner gives way, so the name stays readable */
-.explore-card-name > span {
+.explore-card-name > span > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.explore-card-name > span:last-child {
+.explore-card-name > span > span:last-child {
   flex-shrink: 0;
   max-width: 100%;
 }
@@ -629,6 +629,50 @@ ul[data-density="compact"] > [data-testid="repo-row"][data-lead="true"] [data-te
   }
   .explore-swipe-row.row-selected::before {
     display: none;
+  }
+}
+
+/*
+ * A finger gets 44px around the name, however short it is. The target lies over the free space
+ * and the summary, which opens the same project, so nothing moves.
+ */
+@media (pointer: coarse) {
+  .explore-row-name {
+    position: relative;
+  }
+  .explore-row-name::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+}
+/* The wide rows under a finger, as on a phone on its side: the box gets a column of its own, or it
+ * would take the start of the name. */
+@media (min-width: 48rem) and (pointer: coarse) {
+  .explore-swipe-row > .explore-swipe-content {
+    padding-left: 48px;
+  }
+  :root .explore-swipe-row [data-testid="row-checkbox"] {
+    left: 0;
+    width: 44px;
+  }
+  :root .explore-swipe-row [data-testid="row-checkbox"]::before {
+    inset: -10px 0;
+  }
+  .explore-swipe-row [data-row-github] {
+    position: relative;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin: -11px 0 -11px -8px;
+  }
+  /* The keys reach 9px below the last line, and the targets of the next row 5px above it. */
+  ul[data-density="compact"] > [data-testid="repo-row"] > .explore-swipe-content {
+    padding-bottom: 14px;
   }
 }
 
@@ -795,6 +839,10 @@ button.explore-sheet-row:disabled {
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
+}
+/* Over the inline 32px the density switch brings from the toolbars */
+.explore-sheet [role="radiogroup"] > [role="radio"] {
+  min-height: 44px !important;
 }
 .explore-sheet-choices > button[aria-pressed="true"] {
   background: var(--segment-active-bg);

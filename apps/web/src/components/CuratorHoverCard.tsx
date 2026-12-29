@@ -10,7 +10,9 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { X } from "@phosphor-icons/react";
+import { useBackLayer } from "../hooks/useBackNavigation";
 import { useDialogFocus } from "../hooks/useDialogFocus";
+import { useTouchUi } from "../hooks/useTouchUi";
 import { t as translate } from "../i18n";
 import { formatStars, languageColor } from "../lib/format";
 
@@ -999,6 +1001,11 @@ export function CuratorHoverCard({
       window.removeEventListener("pointerdown", onPointerDown, true);
     };
   }, [open, sheet, machine, cardHandlers]);
+
+  // Under a finger the card is something that was opened, so back closes it. The sheet is a dialog
+  // and has its own layer; a card that comes and goes with the mouse is no step in the history.
+  const touch = useTouchUi();
+  useBackLayer(open && !sheet && touch, () => machine.closeNow());
 
   const t = (key: CuratorCardMessageKey) => translateCuratorCard(locale, key);
 
