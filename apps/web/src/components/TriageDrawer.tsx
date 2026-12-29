@@ -69,9 +69,9 @@ import { EditorialText } from "./EditorialText";
 import { LicenseBadge } from "./LicenseBadge";
 import {
   currentNoteDraftSession,
-  readNoteDraft,
+  readDrawerNoteDraft,
   useNoteDraftSession,
-  writeNoteDraft,
+  writeDrawerNoteDraft,
 } from "../store/noteDrafts";
 import { decisionNoteConflicts, type DecisionNoteEdit } from "../store/stateTransitions";
 import { LIBRARY_MOBILE_COPY } from "../views/library/mobileStrings";
@@ -489,10 +489,10 @@ const TAG_NOTICE: Record<SupportedLocale, { repeated: string; composing: string 
 /** Two taps closer than this are one action. */
 const DOUBLE_TAP_MS = 500;
 
-/** A note that was changed here and elsewhere, left behind by a closed form. */
-function readConflict(session: number, repo: string, saved: string): DecisionNoteEdit["note"] {
-  const note = readNoteDraft(session, repo)?.note;
-  return decisionNoteConflicts({ note }, { note: saved, tags: [] }).note ? note : undefined;
+interface DrawerNoteDraft {
+  edit: NonNullable<DecisionNoteEdit["note"]>;
+  /** Only an explicit choice settles a conflict, even if sync returns to the original value. */
+  needsChoice: boolean;
 }
 
 /**
@@ -516,9 +516,11 @@ function NoteEditor({
   const saved = decision.note ?? "";
   const copy = LIBRARY_MOBILE_COPY[locale];
   const session = useNoteDraftSession();
-  /** The note while it differs from the saved one, with the value it started from. */
-  const [draft, setDraft] = useState(() => readConflict(session, decision.repo, saved));
-  const note = draft?.to ?? saved;
+  const [draft, setDraft] = useState<DrawerNoteDraft | undefined>(() => {
+    const edit = readDrawerNoteDraft(session, decision.repo);
+    return edit && { edit, needsChoice: true };
+  });
+  const note = draft?.edit.to ?? saved;
   const [tagDraft, setTagDraft] = useState("");
   const [tagNotice, setTagNotice] = useState<"repeated" | "composing" | null>(null);
   const composingTag = useRef(false);
@@ -529,15 +531,16 @@ function NoteEditor({
   const tags = decision.tags ?? [];
   /** Where to continue typing once a template is in the field. */
   const [caret, setCaret] = useState<number | null>(null);
-  const conflict = decisionNoteConflicts({ note: draft }, { note: saved, tags }).note;
-  /** Set by typing or choosing. A draft that was only found again is not saved by leaving. */
-  const edited = useRef(false);
   const latest = useRef({ draft, session, onSave });
-  latest.current = { draft, session, onSave };
+  useLayoutEffect(() => {
+    latest.current = { draft, session, onSave };
+  }, [draft, session, onSave]);
 
-  const changeNote = (to: string, from = draft?.from ?? saved) => {
-    edited.current = true;
-    setDraft(to === from && from === saved ? undefined : { from, to });
+  const changeNote = (to: string) => {
+    if (session !== currentNoteDraftSession()) return;
+    const from = draft?.edit.from ?? saved;
+    const needsChoice = draft?.needsChoice ?? false;
+    setDraft(!needsChoice && to === from && from === saved ? undefined : { edit: { from, to }, needsChoice });
   };
 
   // The data or the account was replaced: what was typed belongs to the one before.
@@ -547,30 +550,25 @@ function NoteEditor({
     setDraft(undefined);
     setTagDraft("");
     setTagNotice(null);
+  } else if (draft && !draft.needsChoice && decisionNoteConflicts({ note: draft.edit }, { note: saved, tags }).note) {
+    setDraft({ ...draft, needsChoice: true });
   }
-
-  /** The conflict this form found is settled. Any other draft of the Library stays. */
-  const found = useRef(draft);
-  const forgetFound = () => {
-    const current = currentNoteDraftSession();
-    const stored = readNoteDraft(current, decision.repo);
-    if (stored?.note && stored.note === found.current) {
-      writeNoteDraft(current, decision.repo, { ...stored, note: undefined });
-    }
-  };
 
   const commitNote = (closing: boolean) => {
     const current = latest.current;
-    if (!current.draft || !edited.current || current.session !== currentNoteDraftSession()) return;
-    if (current.onSave(decision.repo, { note: current.draft }) === false) {
-      if (!closing) return;
-      const stored = readNoteDraft(current.session, decision.repo);
-      writeNoteDraft(current.session, decision.repo, { ...stored, note: current.draft });
+    if (!current.draft || current.session !== currentNoteDraftSession()) return;
+    const { edit, needsChoice } = current.draft;
+    if (needsChoice || current.onSave(decision.repo, { note: edit }) === false) {
+      if (closing) writeDrawerNoteDraft(current.session, decision.repo, edit);
+      else if (!needsChoice) {
+        const rejected = { edit, needsChoice: true };
+        latest.current = { ...current, draft: rejected };
+        setDraft(rejected);
+      }
       return;
     }
-    forgetFound();
+    writeDrawerNoteDraft(current.session, decision.repo, undefined);
     latest.current = { ...current, draft: undefined };
-    edited.current = false;
     setDraft(undefined);
   };
   /**
@@ -590,6 +588,7 @@ function NoteEditor({
   }, [caret, noteRef]);
 
   const addTag = () => {
+    if (session !== currentNoteDraftSession()) return;
     const tag = tagDraft.trim();
     if (!tag) return;
     if (tags.includes(tag)) return setTagNotice("repeated");
@@ -629,17 +628,19 @@ function NoteEditor({
         placeholder={t(locale, "drawer.notes.placeholder")}
         className="field-input block resize-y text-[13.5px]"
       />
-      {draft && conflict && (
+      {draft?.needsChoice && (
         <NoteConflict
           copy={copy}
           message={copy.noteChanged}
           saved={saved}
           onKeepMine={() => {
-            changeNote(note, saved);
+            if (session !== currentNoteDraftSession()) return;
+            setDraft({ edit: { from: saved, to: note }, needsChoice: false });
             noteRef.current?.focus();
           }}
           onUseNewer={() => {
-            forgetFound();
+            if (session !== currentNoteDraftSession()) return;
+            writeDrawerNoteDraft(session, decision.repo, undefined);
             setDraft(undefined);
             noteRef.current?.focus();
           }}
@@ -659,11 +660,12 @@ function NoteEditor({
             <button
               key={tag}
               type="button"
-              onClick={() =>
+              onClick={() => {
+                if (session !== currentNoteDraftSession()) return;
                 onSave(decision.repo, {
                   tags: { from: tags, to: tags.filter((other) => other !== tag) },
-                })
-              }
+                });
+              }}
               aria-label={t(locale, "drawer.tags.remove", { tag })}
               className="btn-secondary max-w-full px-2 py-0.5 text-[11.5px]"
             >

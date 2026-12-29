@@ -9,6 +9,7 @@ import { createDemoState } from "@asterism/core/demo";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "../src/i18n";
+import { currentNoteDraftSession, readDrawerNoteDraft, readNoteDraft, writeDrawerNoteDraft, writeNoteDraft } from "../src/store/noteDrafts";
 import { buildLocalGistPayload } from "../src/store/starManager";
 import { applyDecisionNote, applyDecisionNoteEdit } from "../src/store/stateTransitions";
 import { LIBRARY_MOBILE_COPY } from "../src/views/library/mobileStrings";
@@ -119,6 +120,9 @@ const close = async () => {
 };
 /** What a background change saves meanwhile, without the Gist. */
 const elsewhere = (text: string, tags: string[]) => act(() => app().updateDecisionNote(REPO, text, tags));
+const libraryRow = () => document.querySelector<HTMLElement>(`li.library-row[data-repo="${REPO}"]`)!;
+const libraryField = () => within(libraryRow()).getByPlaceholderText<HTMLInputElement>(tr("library.notePlaceholder"));
+const openLibraryNote = () => fireEvent.click(libraryRow().querySelector(".library-note-button")!);
 
 async function openDrawer() {
   fireEvent.click(screen.getByTestId("nav-library"));
@@ -141,6 +145,7 @@ beforeEach(() => {
   localStorage.clear();
   mock.secrets.clear();
   mock.remote = null;
+  mock.revision = 0;
   mock.accountId = 1;
   mock.calls = [];
   mock.patched = [];
@@ -169,15 +174,87 @@ describe("automatic Gist sync while the drawer is open", () => {
   async function otherDevice(patch: { note?: string; tags?: string[] }) {
     const before = mock.remote as GistSyncPayload;
     mock.revision += 1;
+    const updatedAt = new Date(Date.UTC(2026, 11, 20, 0, 0, mock.revision)).toISOString();
     mock.remote = {
       ...before,
-      updatedAt: "2026-12-20T00:00:00.000Z",
+      updatedAt,
       decisions: before.decisions.map((row) =>
-        row.repo.toLowerCase() === REPO ? { ...row, ...patch, decidedAt: "2026-12-20T00:00:00.000Z" } : row),
+        row.repo.toLowerCase() === REPO ? { ...row, ...patch, decidedAt: updatedAt } : row),
     };
     act(() => void window.dispatchEvent(new Event("online")));
     await waitFor(() => expect(saved()).toMatchObject(patch), { timeout: 5000 });
   }
+
+  const snapshot = () => ({
+    library: readNoteDraft(currentNoteDraftSession(), REPO)?.note?.to,
+    drawer: screen.queryByTestId("drawer-notes") ? note().value : readDrawerNoteDraft(currentNoteDraftSession(), REPO)?.to,
+    saved: saved().note,
+    remote: (mock.remote as GistSyncPayload).decisions.find((row) => row.repo.toLowerCase() === REPO)?.note,
+    patches: mock.calls.filter((call) => call.startsWith("PATCH ")).length,
+  });
+
+  it("keeps the Library draft when closing a conflicting drawer draft for the same repo", async () => {
+    await linked();
+    await close();
+    openLibraryNote();
+    fireEvent.change(libraryField(), { target: { value: "Library draft" } });
+    fireEvent.keyDown(libraryField(), { key: "Escape" });
+    await openDrawer();
+    type("Drawer draft");
+    expect(snapshot()).toEqual({ library: "Library draft", drawer: "Drawer draft", saved: "Saved", remote: "Saved", patches: 0 });
+    await otherDevice({ note: "S1" });
+    expect(snapshot()).toEqual({ library: "Library draft", drawer: "Drawer draft", saved: "S1", remote: "S1", patches: 0 });
+    await close();
+    expect(snapshot()).toEqual({ library: "Library draft", drawer: "Drawer draft", saved: "S1", remote: "S1", patches: 0 });
+    openLibraryNote();
+    expect(libraryField().value).toBe("Library draft");
+    fireEvent.keyDown(libraryField(), { key: "Escape" });
+    await openDrawer();
+    expect(note().value).toBe("Drawer draft");
+    await press(copy.useNewer);
+    await close();
+    expect(snapshot()).toEqual({ library: "Library draft", drawer: undefined, saved: "S1", remote: "S1", patches: 0 });
+  });
+
+  it("keeps a reopened drawer draft when sync returns to its original base", async () => {
+    await linked();
+    type("Mine");
+    expect(snapshot()).toEqual({ library: undefined, drawer: "Mine", saved: "Saved", remote: "Saved", patches: 0 });
+    await otherDevice({ note: "S1" });
+    await close();
+    expect(snapshot()).toMatchObject({ drawer: "Mine", saved: "S1", remote: "S1", patches: 0 });
+    await openDrawer();
+    expect(note().value).toBe("Mine");
+    await otherDevice({ note: "Saved" });
+    expect(snapshot()).toMatchObject({ drawer: "Mine", saved: "Saved", remote: "Saved", patches: 0 });
+    await close();
+    expect(snapshot()).toMatchObject({ drawer: "Mine", saved: "Saved", remote: "Saved", patches: 0 });
+    await openDrawer();
+    expect(note().value).toBe("Mine");
+    expect(section().getByRole("alert").textContent).toContain("Saved");
+    await blur();
+    await act(async () => { await new Promise((done) => setTimeout(done, 10_000)); });
+    expect(snapshot()).toEqual({ library: undefined, drawer: "Mine", saved: "Saved", remote: "Saved", patches: 0 });
+  }, 30_000);
+
+  it("asks again after a choice when the saved note changes again, and keeps synced tags", async () => {
+    await linked();
+    type("Mine");
+    await otherDevice({ note: "S1" });
+    await press(copy.keepMine);
+    expect(section().queryByRole("alert")).toBeNull();
+    await otherDevice({ note: "S2", tags: ["cli", "synced"] });
+    expect(section().getByRole("alert").textContent).toContain("S2");
+    await blur();
+    await close();
+    expect(snapshot()).toMatchObject({ drawer: "Mine", saved: "S2", remote: "S2", patches: 0 });
+    await openDrawer();
+    await press(copy.keepMine);
+    await close();
+    expect(saved()).toMatchObject({ note: "Mine", tags: ["cli", "synced"] });
+    await waitFor(() => expect(mock.patched).toHaveLength(1), { timeout: 15_000 });
+    expect(snapshot()).toEqual({ library: undefined, drawer: undefined, saved: "Mine", remote: "Mine", patches: 1 });
+  }, 30_000);
 
   it("closing the untouched drawer keeps the synced note here and in the Gist", async () => {
     await linked();
@@ -319,9 +396,7 @@ describe("another change while the drawer is open", () => {
   });
   it("a draft of the Library is neither saved nor lost by the drawer", async () => {
     await start(); await openDrawer(); await close();
-    const row = document.querySelector<HTMLElement>(`li.library-row[data-repo="${REPO}"]`)!;
-    const libraryField = () => within(row).getByPlaceholderText<HTMLInputElement>(tr("library.notePlaceholder"));
-    fireEvent.click(row.querySelector(".library-note-button")!);
+    openLibraryNote();
     fireEvent.change(libraryField(), { target: { value: "Unsaved" } });
     fireEvent.keyDown(libraryField(), { key: "Escape" });
     await openDrawer();
@@ -329,8 +404,23 @@ describe("another change while the drawer is open", () => {
     await blur();
     await close();
     expect(saved().note).toBe("Saved");
-    fireEvent.click(row.querySelector(".library-note-button")!);
+    openLibraryNote();
     expect(libraryField().value).toBe("Unsaved");
+  });
+  it("cancelling the Library form leaves the drawer conflict and saved values alone", async () => {
+    await start(); await openDrawer(); await close();
+    openLibraryNote();
+    fireEvent.change(libraryField(), { target: { value: "Library draft" } });
+    fireEvent.keyDown(libraryField(), { key: "Escape" });
+    await openDrawer();
+    type("Drawer draft");
+    elsewhere("S1", ["cli"]);
+    await close();
+    openLibraryNote();
+    fireEvent.click(within(libraryRow()).getByRole("button", { name: tr("library.cancel") }));
+    expect(readNoteDraft(currentNoteDraftSession(), REPO)).toBeUndefined();
+    await openDrawer();
+    expect([note().value, saved().note]).toEqual(["Drawer draft", "S1"]);
   });
   it("without any change nothing is saved", async () => {
     await start(); await openDrawer();
@@ -359,6 +449,48 @@ describe("the data or the account is replaced while the drawer is open", () => {
     await openDrawer();
     return (backup: AsterismState) => act(async () => finish(JSON.stringify(backup)));
   }
+  it.each(["another account", "signing out", "an import", "a reset"])(
+    "%s clears both parked drafts and rejects writes from their old session",
+    async (boundary) => {
+      await start();
+      await signIn("fixture-alice-a");
+      await openDrawer();
+      await close();
+      openLibraryNote();
+      fireEvent.change(libraryField(), { target: { value: "Library draft" } });
+      fireEvent.keyDown(libraryField(), { key: "Escape" });
+      await openDrawer();
+      type("Drawer draft");
+      elsewhere("S1", ["cli"]);
+      await close();
+      const old = currentNoteDraftSession();
+      const library = readNoteDraft(old, REPO)!;
+      const drawer = readDrawerNoteDraft(old, REPO)!;
+      expect([library.note?.to, drawer.to]).toEqual(["Library draft", "Drawer draft"]);
+
+      if (boundary === "another account") {
+        mock.accountId = 2;
+        await signIn("fixture-bob-a");
+      } else if (boundary === "signing out") {
+        await act(() => app().githubDeviceLogin.disconnect!());
+      } else if (boundary === "an import") {
+        const finish = await slowImport();
+        await finish(seed());
+        await waitFor(() => expect(saved().note).toBe("Saved"));
+      } else {
+        await act(async () => void app().resetToDemo());
+        fireEvent.click(await screen.findByRole("button", { name: tr("settings.data.resetConfirm.confirm") }));
+        await waitFor(() => expect(app().state.config.mode).toBe("demo"));
+      }
+
+      const current = currentNoteDraftSession();
+      expect(current).not.toBe(old);
+      writeNoteDraft(old, REPO, library);
+      writeDrawerNoteDraft(old, REPO, drawer);
+      expect([readNoteDraft(current, REPO), readDrawerNoteDraft(current, REPO)]).toEqual([undefined, undefined]);
+      expect(mock.calls.filter((call) => call.startsWith("PATCH "))).toEqual([]);
+    },
+  );
   it("an import is not undone by closing the untouched drawer", async () => {
     await start();
     const finish = await slowImport();

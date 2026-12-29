@@ -9,14 +9,15 @@ export interface NoteDraft extends DecisionNoteEdit {
 }
 
 /**
- * Unsaved notes of the Library, by repository. They live in memory only: closing the editor with
- * "back" or leaving the view keeps them, saving or cancelling removes them.
+ * Unsaved Library forms and unresolved drawer notes, by repository. The two editors keep
+ * separate drafts in memory. Each editor clears its own draft when it is saved or discarded.
  *
  * They belong to one session: the data and the account at the time. The store ends the session
  * the moment either is replaced. Whatever still holds the number of an earlier session, such as an
  * open form or a late callback, can neither read nor write any more.
  */
 const drafts = new Map<string, NoteDraft>();
+const drawerNotes = new Map<string, NonNullable<DecisionNoteEdit["note"]>>();
 const listeners = new Set<() => void>();
 let session = 0;
 
@@ -24,6 +25,7 @@ let session = 0;
 export function endNoteDraftSession(): void {
   session += 1;
   drafts.clear();
+  drawerNotes.clear();
   listeners.forEach((listener) => listener());
 }
 
@@ -48,4 +50,14 @@ export function writeNoteDraft(from: number, fullName: string, draft: NoteDraft)
   if (from !== session) return;
   if (draft.note || draft.tags || draft.tagDraft) drafts.set(repoKey(fullName), draft);
   else drafts.delete(repoKey(fullName));
+}
+
+export function readDrawerNoteDraft(from: number, fullName: string): DecisionNoteEdit["note"] {
+  return from === session ? drawerNotes.get(repoKey(fullName)) : undefined;
+}
+
+export function writeDrawerNoteDraft(from: number, fullName: string, note: DecisionNoteEdit["note"]): void {
+  if (from !== session) return;
+  if (note) drawerNotes.set(repoKey(fullName), note);
+  else drawerNotes.delete(repoKey(fullName));
 }

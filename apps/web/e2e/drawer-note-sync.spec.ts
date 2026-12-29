@@ -65,10 +65,60 @@ const patches = (github: NativeGithub) => github.calls.filter((call) => call.sta
 
 /** Another device uploads, and this one checks as when its connection returns. */
 async function syncFromElsewhere(page: Page, github: NativeGithub, text: string) {
-  github.gists[0] = { ...github.gists[0], updatedAt: "2026-02-01T00:00:00Z", content: remoteContent(text, "2026-02-01T00:00:00.000Z") };
+  const updatedAt = new Date(Date.parse(github.gists[0].updatedAt) + 60_000).toISOString();
+  github.gists[0] = { ...github.gists[0], updatedAt, content: remoteContent(text, updatedAt) };
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect.poll(() => here(page)).toBe(text);
 }
+
+test.describe("independent drafts on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("Back keeps both drafts even when sync returns to the original note", async ({ page }) => {
+    const github = await openLinked(page);
+    const row = page.locator(`li.library-row[data-repo="${REPO}"]`);
+    const menu = row.locator(".library-row-menu button").first();
+    const libraryNote = row.getByPlaceholder("寫下備註");
+    const editLibrary = async () => {
+      await menu.tap();
+      await page.getByTestId("library-row-sheet").getByRole("button", { name: "編輯筆記" }).tap();
+    };
+    const drawerBack = async () => {
+      await page.goBack();
+      await expect(notes(page)).toHaveCount(0);
+      await expect(rowButton(page)).toBeFocused();
+    };
+
+    await drawerBack();
+    await editLibrary();
+    await libraryNote.fill("Library draft");
+    await page.goBack();
+    await expect(libraryNote).toHaveCount(0);
+    await expect(menu).toBeFocused();
+
+    await rowButton(page).tap();
+    await note(page).fill("Mine");
+    await syncFromElsewhere(page, github, "S1");
+    await expect(notes(page).getByRole("alert")).toContainText("S1");
+    await drawerBack();
+    await rowButton(page).tap();
+    await expect(note(page)).toHaveValue("Mine");
+    await syncFromElsewhere(page, github, "Saved");
+    await drawerBack();
+    await rowButton(page).tap();
+    await expect(note(page)).toHaveValue("Mine");
+    await expect(notes(page).getByRole("alert")).toContainText("Saved");
+    await notes(page).getByRole("button", { name: "改用較新的" }).tap();
+    await expect(note(page)).toBeFocused();
+    await expect(note(page)).toHaveValue("Saved");
+    await drawerBack();
+    await editLibrary();
+    await expect(libraryNote).toHaveValue("Library draft");
+    await page.waitForTimeout(UPLOAD_WAIT);
+    expect({ here: await here(page), gist: inGist(github), patches: patches(github) })
+      .toEqual({ here: "Saved", gist: "Saved", patches: 0 });
+  });
+});
 async function closeDrawer(page: Page) {
   await page.keyboard.press("Escape");
   await expect(notes(page)).toHaveCount(0);
