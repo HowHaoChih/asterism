@@ -607,6 +607,7 @@ function renderLists(config: Partial<AppConfig> = {}) {
   const requests: HttpRequest[] = [];
   const onTransientFailure = vi.fn();
   const generation = { current: 0 };
+  const signal = new AbortController().signal;
   const port = {
     /** Remote lists as name to members. */
     lists: {} as Record<string, string[]>,
@@ -654,7 +655,8 @@ function renderLists(config: Partial<AppConfig> = {}) {
       githubToken: "token",
       hasInjectedGithubAuth: false,
       llmClient: { enabled: false } as unknown as LlmClient,
-      onTransientFailure,
+      captureListsWrite: () => ({ accountId: 1, token: "token", signal, isCurrent: () => true, http }),
+      onListsSyncDeferred: onTransientFailure,
     });
     return { state, setState, manager };
   });
@@ -735,7 +737,10 @@ describe("Star Lists sync", () => {
     store.port.answer = () => answer;
     const before = store.lists();
     expect((await store.finish(store.start())).ok).toBe(false);
-    expect(store.onTransientFailure.mock.calls).toEqual([["sync_lists", "global"]]);
+    expect(store.onTransientFailure).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: 1 }),
+      [expect.objectContaining({ id: "c1", name: "Weekend" })],
+    );
     expect(store.lists()).toBe(before);
   });
 

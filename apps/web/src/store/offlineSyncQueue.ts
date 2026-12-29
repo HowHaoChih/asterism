@@ -33,10 +33,13 @@ import {
   type SyncQueueState,
 } from "@asterism/core";
 import {
+  followEndpoint,
   followUserOnGithub,
   unfollowUserOnGithub,
 } from "./githubFollowSync";
 import {
+  isRateLimited,
+  starEndpoint,
   starRepoOnGithub,
   unstarRepoOnGithub,
   type StarCredentials,
@@ -116,6 +119,8 @@ export function isPermanentSyncFailure(
 /** The remote action a queued operation stands for. */
 export interface SyncQueueExecutorDeps extends StarCredentials {
   http: HttpPort;
+  /** Read current membership before replaying a possibly delivered write. */
+  reconcile?: boolean;
   /** Read before each follow; false refuses it, because the user switched the sync off. */
   canSyncFollows?: () => boolean;
   /** Pulls and pushes the native Star Lists; resolves true when it succeeded. */
@@ -169,6 +174,22 @@ export async function executeSyncQueueItem(
     deps.canSyncFollows?.() === false
   ) {
     return { ok: false, retryable: false, error: "not_supported" };
+  }
+  if (deps.reconcile && item.kind !== "sync_lists" && item.kind !== "push_gist") {
+    const star = item.kind === "star_repo" || item.kind === "unstar_repo";
+    const url = star ? starEndpoint(item.target) : followEndpoint(item.target);
+    if (!url) return { ok: false, retryable: false, error: "invalid_target" };
+    const answer = await deps.http.request({
+      url, method: "GET", timeoutMs: 20_000,
+      headers: { Accept: "application/vnd.github+json" },
+    });
+    if (answer.status !== 204 && answer.status !== 404) {
+      const code = isRateLimited(answer) ? "rate_limit"
+        : answer.status === 401 ? "unauthorized" : answer.status === 403 ? "missing_scope" : "network_error";
+      return toOutcome(false, code, false, answer.status, star ? "star" : "follow");
+    }
+    const wanted = item.kind === "star_repo" || item.kind === "follow_user";
+    if ((answer.status === 204) === wanted) return { ok: true };
   }
   switch (item.kind) {
     case "star_repo": {

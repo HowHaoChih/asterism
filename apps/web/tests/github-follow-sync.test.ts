@@ -34,6 +34,7 @@ const response = (
 
 const fakeHttp: HttpPort = {
   request: async (req: HttpRequest) => {
+    if (req.url === "https://api.github.com/user") return response(200, '{"id":1,"login":"my-handle"}');
     calls.push(req);
     const overridden = await github.override?.(req);
     if (overridden) return overridden;
@@ -43,6 +44,9 @@ const fakeHttp: HttpPort = {
       return response(200, JSON.stringify(users.map((login) => ({ login }))));
     }
     const login = req.url.replace(`${FOLLOWING}/`, "");
+    if (req.method === "GET" && req.url.startsWith(`${FOLLOWING}/`)) {
+      return response(github.following.has(login) ? 204 : 404);
+    }
     if (req.method === "PUT") github.following.add(login);
     if (req.method === "DELETE") github.following.delete(login);
     return req.method === "PUT" || req.method === "DELETE" ? response(204) : response(200, "[]");
@@ -93,6 +97,12 @@ function liveState(config: Record<string, unknown> = {}): AsterismState {
 async function hydratedHook() {
   const hook = renderHook(() => useAsterism());
   await waitFor(() => expect(hook.result.current.hydrated).toBe(true));
+  const fixture = persisted.current as AsterismState;
+  if (session.token) {
+    await act(async () => {
+      hook.result.current.updateConfig((config) => ({ ...config, syncFollowToGithub: fixture.config.syncFollowToGithub !== false }));
+    });
+  }
   return hook;
 }
 
@@ -338,6 +348,7 @@ describe("tracked people in the store", () => {
 
   it("unfollows a removed person and keeps the local exemption when that fails", async () => {
     persisted.current = liveState({ tastemakers: [person("antfu")] });
+    github.following.add("antfu");
     github.override = () => response(500);
     const hook = await hydratedHook();
     await run(() => hook.result.current.removeTastemaker("antfu"));
@@ -352,13 +363,13 @@ describe("tracked people in the store", () => {
     expect(writes()).toEqual([`DELETE ${FOLLOWING}/antfu`, `DELETE ${FOLLOWING}/antfu`]);
   });
 
-  it("follows an accepted suggestion with the environment token", async () => {
+  it("accepts a suggestion locally when only an injected environment token is available", async () => {
     session.token = "";
     session.envToken = true;
     const hook = await hydratedHook();
     await run(() => void hook.result.current.followSuggestion("antfu"));
-    expect(writes()).toEqual([`PUT ${FOLLOWING}/antfu`]);
-    expect(calls[0].headers).not.toHaveProperty("Authorization");
+    expect(writes()).toEqual([]);
+    expect(hook.result.current.state.config.tastemakers).toEqual([expect.objectContaining({ login: "antfu" })]);
   });
 
   it("sends nothing in demo mode", async () => {
@@ -438,21 +449,16 @@ describe("tracked people in the store", () => {
   });
 
   it("writes nothing by a retry, a starter pack or the offline queue once the switch is off", async () => {
-    persisted.current = liveState({ tastemakers: [person("alice")] });
     github.override = () => response(500);
     const hook = await hydratedHook();
-    await act(async () => {
-      expect((await hook.result.current.retryFollowSync("alice")).ok).toBe(false);
-    });
-    const queue = hook.result.current.state.syncQueue!;
-    expect(queue.items.map((item) => item.kind)).toEqual(["follow_user"]);
+    await run(() => void hook.result.current.addTastemaker("alice"));
+    expect(hook.result.current.pendingSyncCount.pending).toBe(1);
     github.override = null;
     calls.length = 0;
     await run(() => hook.result.current.updateConfig((c) => ({ ...c, syncFollowToGithub: false })));
     await act(async () => {
       expect((await hook.result.current.retryFollowSync("alice")).ok).toBe(false);
-      const due = { ...queue, items: queue.items.map((item) => ({ ...item, nextRetryAt: undefined })) };
-      expect((await hook.result.current.drainSyncQueueNow({ queue: due }))?.succeeded).toEqual([]);
+      expect((await hook.result.current.drainSyncQueueNow())?.succeeded).toEqual([]);
     });
     await run(() => void hook.result.current.applyStarterPack("ai-infra", { syncToGithub: true }));
     expect(writes()).toEqual([]);

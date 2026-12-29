@@ -758,6 +758,7 @@ export function CleanupStudioDialog({
       next.delete(fullName);
       return next;
     });
+    if (code === "aborted") return;
     if (code !== "ok") {
       const token = code === "no_token" || code === "invalid_token" || code === "missing_scope";
       setMessage({

@@ -18,6 +18,7 @@ import {
 
 export type StarSyncCode =
   | "ok"
+  | "aborted"
   | "no_token"
   | "invalid_token"
   | "missing_scope"
@@ -26,7 +27,7 @@ export type StarSyncCode =
   | "invalid_repo";
 
 /** Per-repo sync record. Every value other than "pending" and "synced" can be retried. */
-export type StarSyncStatus = "pending" | "synced" | "unstar_failed" | Exclude<StarSyncCode, "ok">;
+export type StarSyncStatus = "pending" | "synced" | "unstar_failed" | Exclude<StarSyncCode, "ok" | "aborted">;
 
 export const STAR_SYNC_STATUSES: readonly StarSyncStatus[] = [
   "pending",
@@ -171,7 +172,13 @@ export async function unstarRepoExplicitly(
   http: HttpPort,
   fullName: string,
   opts: StarCredentials,
+  reconcile = false,
 ): Promise<StarSyncResult> {
+  if (reconcile) {
+    const observed = await callStarEndpoint(http, "GET", fullName, opts);
+    if (observed.status === 404) return { code: "ok", status: 404 };
+    if (observed.status !== 204) return observed;
+  }
   const res = await unstarRepoOnGithub(http, fullName, opts);
   if (res.status !== 404) return res;
   // 404 is either a token without the scope or a deleted repository: only the former
@@ -206,11 +213,11 @@ export interface StarSyncControllerOptions {
 }
 
 export interface StarSyncController {
-  keep: (repo: string) => Promise<void>;
+  keep: (repo: string, reconcile?: boolean) => Promise<void>;
   /** Removes the star only when this session created it with the current credentials. */
-  undoKeep: (repo: string) => Promise<void>;
+  undoKeep: (repo: string, reconcile?: boolean) => Promise<void>;
   /** Removes the star on explicit request, even one from before this session. */
-  unstarExplicitly: (repo: string) => Promise<StarSyncResult>;
+  unstarExplicitly: (repo: string, reconcile?: boolean) => Promise<StarSyncResult>;
   /** True when the last explicit unstar failed, so a retry must repeat that. */
   needsUnstarRetry: (repo: string) => boolean;
 }
@@ -248,7 +255,7 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     return queue;
   };
 
-  const keep = (repo: string): Promise<void> => {
+  const keep = (repo: string, reconcile = false): Promise<void> => {
     const key = keyOf(repo);
     failedUnstars.delete(key);
     if (!canWrite(getContext())) return Promise.resolve();
@@ -266,20 +273,21 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
       // Credentials or mode changed while probing: the probe no longer says anything.
       if (!canWrite(ctx) || identityOf(ctx) !== identity) return onStatus(repo, null);
 
-      const { code } =
-        before === true ? { code: "ok" as const } : await starRepoOnGithub(http, repo, ctx);
+      const { code } = before === true ? { code: "ok" as const }
+        : before === "unknown" && reconcile ? { code: "network_error" as const }
+        : await starRepoOnGithub(http, repo, ctx);
       // A timed out PUT may have arrived, and a failed one is sent again later. Either way the
       // star was not there before, so an undo may remove it.
       if (before === false && (code === "ok" || isTransient(code))) ours.set(key, identity);
       // Undone while the PUT was in flight: the queued undo takes over from here.
-      if (!wanted.get(key)) return;
+      if (!wanted.get(key) || code === "aborted") return;
       onStatus(repo, code === "ok" ? "synced" : code);
       settle(repo, "star", code);
       onKeepSettled?.(repo, code);
     });
   };
 
-  const undoKeep = (repo: string): Promise<void> => {
+  const undoKeep = (repo: string, reconcile = false): Promise<void> => {
     const key = keyOf(repo);
     failedUnstars.delete(key);
     wanted.set(key, false);
@@ -296,7 +304,7 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
         if (starred === false && !wanted.get(key)) settle(repo, "unstar", "ok");
         return;
       }
-      const { code } = await unstarRepoExplicitly(http, repo, ctx);
+      const { code } = await unstarRepoExplicitly(http, repo, ctx, reconcile);
       if (code === "ok") ours.delete(key);
       if (wanted.get(key)) return;
       if (code !== "ok") onStatus(repo, "unstar_failed");
@@ -304,7 +312,7 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     });
   };
 
-  const unstarExplicitly = async (repo: string): Promise<StarSyncResult> => {
+  const unstarExplicitly = async (repo: string, reconcile = false): Promise<StarSyncResult> => {
     const key = keyOf(repo);
     if (!starEndpoint(repo)) return { code: "invalid_repo", status: 0 };
     const allowed = (ctx: StarSyncContext) => Boolean(ctx.live) && hasCredentials(ctx);
@@ -315,7 +323,7 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     let result: StarSyncResult = { code: "no_token", status: 0 };
     await enqueue(async () => {
       const ctx = getContext();
-      if (allowed(ctx)) result = await unstarRepoExplicitly(http, repo, ctx);
+      if (allowed(ctx)) result = await unstarRepoExplicitly(http, repo, ctx, reconcile);
       if (result.code === "ok") ours.delete(key);
       // Kept again meanwhile: the queued keep reports from here.
       if (wanted.get(key)) return;

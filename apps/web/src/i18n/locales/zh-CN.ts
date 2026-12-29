@@ -1024,7 +1024,8 @@ export const MESSAGES_ZH_CN: MessageDict = {
 
   // GitHub account two-way sync (G-UI)
   "settings.github.syncGroup.title": "GitHub 账号双向同步",
-  "settings.github.syncGroup.desc": "选择哪些变更要实时镜像到你的 GitHub 账号。",
+  "settings.github.syncGroup.desc": "验证 GitHub 帐号后，选择要同步的变更。备份不会开启写入。",
+  "settings.github.writeAuthorization": "请登录或保存可验证 GitHub 帐号的令牌，以开启写入。",
   "settings.github.followSyncLabel": "追踪人物自动双向同步至 GitHub Following",
   "settings.github.followSyncDesc": "变更即时同步；失败的会排入离线队列稍后补送。",
   "settings.github.listsSyncLabel": "自定义清单与 GitHub 原生 Star Lists 双向同步",

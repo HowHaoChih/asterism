@@ -1344,6 +1344,7 @@ function AppShell() {
   /** Runs the Star Lists sync and reports what it changed, in the active language. */
   const handleSyncGithubLists = useStableCallback(async () => {
     const result = await app.syncGithubStarLists();
+    if (result.cancelled) return;
     const tr = createTranslator(locale);
     if (!result.ok && result.error?.code === "missing_scope") {
       setListsStatus(tr("library.lists.missingScope"));

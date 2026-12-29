@@ -1025,7 +1025,8 @@ export const MESSAGES_EN: MessageDict = {
 
   // GitHub account two-way sync (G-UI)
   "settings.github.syncGroup.title": "GitHub account two-way sync",
-  "settings.github.syncGroup.desc": "Choose which changes are mirrored to your GitHub account.",
+  "settings.github.syncGroup.desc": "Verify your GitHub account, then choose what to write. Backups do not turn writes on.",
+  "settings.github.writeAuthorization": "Sign in or save a token for a verifiable GitHub account to enable writes.",
   "settings.github.followSyncLabel": "Tracked people sync both ways with GitHub Following",
   "settings.github.followSyncDesc": "Syncs right away; a failed change waits in the offline queue.",
   "settings.github.listsSyncLabel": "Custom lists sync both ways with GitHub native Star Lists",

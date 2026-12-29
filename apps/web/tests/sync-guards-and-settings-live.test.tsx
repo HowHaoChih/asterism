@@ -82,6 +82,7 @@ function fakeGithub() {
 function renderStore(config: Partial<AppConfig>) {
   const github = fakeGithub();
   const onTransientFailure = vi.fn();
+  const signal = new AbortController().signal;
   const view = renderHook(() => {
     const [state, setState] = useState(() => liveState(config));
     const stateRef = useRef(state);
@@ -95,7 +96,8 @@ function renderStore(config: Partial<AppConfig>) {
       githubToken: "token",
       hasInjectedGithubAuth: false,
       llmClient: { enabled: false } as unknown as LlmClient,
-      onTransientFailure,
+      captureListsWrite: () => ({ accountId: 1, token: "token", signal, isCurrent: () => true, http: github.http }),
+      onListsSyncDeferred: onTransientFailure,
     });
     return { state, setState, manager };
   });

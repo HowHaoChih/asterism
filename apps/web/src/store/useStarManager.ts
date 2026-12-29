@@ -36,7 +36,6 @@ import {
   type StarCollection,
   type StarImportFormat,
   type StoragePort,
-  type SyncOpKind,
 } from "@asterism/core";
 import {
   bulkAssignCollection,
@@ -59,6 +58,7 @@ import {
   type CollectionImportEntry,
 } from "./bookmarkImport";
 import { isDemoSession } from "./demoCleanup";
+import type { GithubWriteLease } from "./githubWriteAuthorization";
 import { applyQuickCapture, blankRepo, isBlankRepo, type QuickCaptureInput } from "./quickCapture";
 import { captureGistWriteAuthorization, mayHaveWrittenGist, registerGistStudio } from "./gistStudioAccess";
 import { createPrivateGist, GIST_ACCOUNT_UNKNOWN, GIST_CREATE_UNKNOWN, GIST_REVIEW_REQUIRED } from "./gistCreateRecovery";
@@ -246,12 +246,14 @@ export interface StarManagerDeps {
   /**
    * Called when a remote write failed for a temporary reason, so it can be scheduled again.
    */
-  onTransientFailure?: (kind: SyncOpKind, target: string) => void;
+  captureListsWrite?: () => GithubWriteLease | undefined;
+  onListsSyncStarted?: () => void;
+  onListsSyncDeferred?: (lease: GithubWriteLease, collections: StarCollection[]) => void;
 }
 
 export function useStarManager(deps: StarManagerDeps) {
   const { http, storage, stateRef, setState, generationRef } = deps;
-  const { onTransientFailure } = deps;
+  const { captureListsWrite, onListsSyncStarted, onListsSyncDeferred } = deps;
   const { githubToken, hasInjectedGithubAuth, llmClient } = deps;
   const hasGithubAuth = Boolean(githubToken.trim()) || hasInjectedGithubAuth;
   const { gistCredentialSignal, gistAllowsInjectedAuth = true } = deps;
@@ -264,7 +266,7 @@ export function useStarManager(deps: StarManagerDeps) {
   const autoTagAbortRef = useRef<AbortController | null>(null);
   const scanInFlightRef = useRef(false);
   const gistInFlightRef = useRef(false);
-  const listsInFlightRef = useRef(false);
+  const listsInFlightRef = useRef<AbortSignal | null>(null);
 
   // Collections ------------------------------------------------------------
 
@@ -644,7 +646,10 @@ export function useStarManager(deps: StarManagerDeps) {
    * sync off, entering demo mode or replacing the data also stops a run halfway.
    */
   const syncGithubStarLists = useCallback(
-    async (opts: { mode?: "bidirectional" | "pull_only" } = {}): Promise<GithubListsSyncResult> => {
+    async (opts: {
+      mode?: "bidirectional" | "pull_only";
+      queued?: { lease: GithubWriteLease; collections: StarCollection[] };
+    } = {}): Promise<GithubListsSyncResult> => {
       const mode = opts.mode ?? "bidirectional";
       if (mode !== "pull_only" && stateRef.current.config.syncListsToGithub !== true) {
         return refusedListsSync(stateRef.current, "Star Lists sync is switched off in Settings.");
@@ -652,40 +657,47 @@ export function useStarManager(deps: StarManagerDeps) {
       if (mode !== "pull_only" && stateRef.current.config.mode !== "live") {
         return refusedListsSync(stateRef.current, "Demo data is never written to GitHub.");
       }
-      if (listsInFlightRef.current) {
+      const lease = mode === "bidirectional" ? (opts.queued?.lease ?? captureListsWrite?.()) : undefined;
+      if (mode === "bidirectional" && !lease?.isCurrent()) {
+        return refusedListsSync(stateRef.current, "GitHub write authorization is unavailable.");
+      }
+      if (listsInFlightRef.current && !listsInFlightRef.current.aborted) {
         return refusedListsSync(stateRef.current, "Another Star Lists sync is still running.");
       }
-      listsInFlightRef.current = true;
-      setSyncingStarLists(true);
       const epoch = generationRef.current;
       const controller = new AbortController();
+      const signal = lease ? AbortSignal.any([lease.signal, controller.signal]) : controller.signal;
+      listsInFlightRef.current = signal;
+      setSyncingStarLists(true);
       const mayContinue = () => {
         const { config } = stateRef.current;
         return (
           generationRef.current === epoch &&
-          (mode === "pull_only" || (config.syncListsToGithub === true && config.mode === "live"))
+          (mode === "pull_only" || (lease?.isCurrent() && config.syncListsToGithub === true && config.mode === "live"))
         );
       };
       const guardedHttp: HttpPort = {
         request: async (req) => {
           if (!mayContinue()) controller.abort();
-          controller.signal.throwIfAborted();
-          return http.request(req);
+          signal.throwIfAborted();
+          return (lease?.http ?? http).request(req);
         },
       };
       try {
-        const snapshot = stateRef.current.starCollections ?? [];
+        const snapshot = opts.queued?.collections ?? stateRef.current.starCollections ?? [];
+        if (lease && !opts.queued) onListsSyncStarted?.();
+        const token = lease?.token ?? githubToken.trim();
         const result = await syncStarListsBidirectional(
           guardedHttp,
           snapshot,
           {
             mode,
-            signal: controller.signal,
-            ...(githubToken.trim() ? { token: githubToken.trim() } : {}),
-            authenticated: hasInjectedGithubAuth,
+            signal,
+            ...(token ? { token } : {}),
+            authenticated: !lease && hasInjectedGithubAuth,
           },
         );
-        if (generationRef.current !== epoch) {
+        if (!mayContinue()) {
           // Reset or replaced meanwhile: the result belongs to data that is gone.
           return {
             ...result,
@@ -694,18 +706,21 @@ export function useStarManager(deps: StarManagerDeps) {
             mergedCollections: stateRef.current.starCollections ?? [],
           };
         }
-        setState((prev) => applyListsSync(prev, snapshot, result.mergedCollections));
+        setState((prev) => mayContinue() ? applyListsSync(prev, snapshot, result.mergedCollections) : prev);
         const failure = result.error?.code;
-        if (failure === "network_error" || failure === "rate_limit") {
-          onTransientFailure?.("sync_lists", "global");
+        if (lease && !opts.queued && (failure === "network_error" || failure === "rate_limit")) {
+          onListsSyncDeferred?.(lease, snapshot);
         }
         return result;
       } finally {
-        listsInFlightRef.current = false;
-        setSyncingStarLists(false);
+        if (listsInFlightRef.current === signal) {
+          listsInFlightRef.current = null;
+          setSyncingStarLists(false);
+        }
       }
     },
-    [generationRef, githubToken, hasInjectedGithubAuth, http, onTransientFailure, setState, stateRef],
+    [captureListsWrite, generationRef, githubToken, hasInjectedGithubAuth, http,
+      onListsSyncDeferred, onListsSyncStarted, setState, stateRef],
   );
 
   // Private gist sync ------------------------------------------------------

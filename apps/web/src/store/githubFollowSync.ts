@@ -131,6 +131,7 @@ async function callFollowEndpoint(
   action: FollowSyncAction,
   rawLogin: string,
   opts: FollowSyncOptions,
+  reconcile?: () => boolean,
 ): Promise<FollowSyncResult> {
   const login = rawLogin.trim();
   const result = (code: FollowSyncCode, status = 0): FollowSyncResult => ({
@@ -144,6 +145,12 @@ async function callFollowEndpoint(
   if (!hasCredentials(opts)) return result("not_authenticated");
   if (opts.signal?.aborted) return result("aborted");
   try {
+    if (reconcile) {
+      const observed = await http.request(buildRequest(url, "GET", opts));
+      if (!reconcile()) return result("aborted");
+      if (observed.status !== 204 && observed.status !== 404) return result(classifyFailure(observed), observed.status);
+      if ((observed.status === 204) === (action === "follow")) return result("ok", observed.status);
+    }
     const res = await http.request(buildRequest(url, action === "follow" ? "PUT" : "DELETE", opts));
     const done =
       res.status === 204 || (action === "follow" ? res.status === 200 : res.status === 404);
@@ -305,7 +312,7 @@ export interface FollowSyncControllerOptions {
 }
 
 export interface FollowSyncController {
-  request: (login: string, action: FollowSyncAction) => Promise<FollowSyncResult>;
+  request: (login: string, action: FollowSyncAction, reconcile?: boolean) => Promise<FollowSyncResult>;
   /** Follows a list. `onlyMissing` first reads who is already followed on GitHub. */
   followAll: (logins: readonly string[], opts?: { onlyMissing?: boolean }) => Promise<FollowBatchSyncResult>;
   /** Drops queued work; for when the local data is replaced. */
@@ -355,7 +362,7 @@ export function createFollowSyncController(options: FollowSyncControllerOptions)
     else if (code !== "ok") onFailure?.(login, action, code);
   };
 
-  const request: FollowSyncController["request"] = async (rawLogin, action) => {
+  const request: FollowSyncController["request"] = async (rawLogin, action, reconcile = false) => {
     const login = rawLogin.trim();
     const key = followSyncKey(login);
     const notSent = (code: FollowSyncCode) => ({ ok: false, login, code, status: 0 });
@@ -374,7 +381,10 @@ export function createFollowSyncController(options: FollowSyncControllerOptions)
         onEntry(key, null);
         return notSent("not_authenticated");
       }
-      const res = await callFollowEndpoint(http, action, login, ctx);
+      const res = await callFollowEndpoint(
+        http, action, login, ctx,
+        reconcile ? () => wanted.get(key) === wish && canWrite(getContext()) : undefined,
+      );
       // Undone, repeated or reset while in flight: that newer work reports from here.
       if (wanted.get(key) === wish) {
         record(login, action, res.ok ? "synced" : "failed", res.code);

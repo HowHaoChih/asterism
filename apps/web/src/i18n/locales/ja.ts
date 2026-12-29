@@ -1025,7 +1025,8 @@ export const MESSAGES_JA: MessageDict = {
 
   // GitHub account two-way sync (G-UI)
   "settings.github.syncGroup.title": "GitHub アカウントの双方向同期",
-  "settings.github.syncGroup.desc": "どの変更を GitHub アカウントに即座に反映するか選べます。",
+  "settings.github.syncGroup.desc": "GitHub アカウントを確認してから、書き込む変更を選びます。バックアップで書き込みは有効になりません。",
+  "settings.github.writeAuthorization": "書き込みを有効にするには、ログインするか、アカウントを確認できるトークンを保存してください。",
   "settings.github.followSyncLabel": "追跡した人を GitHub Following と双方向に同期",
   "settings.github.followSyncDesc": "変更は即座に同期され、失敗分はオフラインキューに残ります。",
   "settings.github.listsSyncLabel": "カスタムリストと GitHub ネイティブ Star Lists を双方向に同期",

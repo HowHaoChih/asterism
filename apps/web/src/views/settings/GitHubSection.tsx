@@ -233,6 +233,7 @@ export function GitHubSection({
     if (!onSyncStarLists || !listsSyncEnabled) return;
     setListsStatus(null);
     const result = await onSyncStarLists();
+    if (result.cancelled) return;
     if (!result.ok && result.error?.code === "missing_scope") {
       setListsStatus({ ok: false, text: tr("settings.github.listsSyncMissingScope") });
       return;

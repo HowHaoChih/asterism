@@ -1,0 +1,601 @@
+// @vitest-environment happy-dom
+// All transport, persistence and secrets are synthetic.
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AsterismState, HttpRequest, HttpResponse } from "@asterism/core";
+import { BrowserSecretPort } from "../src/adapters/browser";
+import { restoreDesktopStateBackup, TauriHttpPort, TauriSecretPort, type TauriInvoke } from "../src/adapters/tauri";
+import { getColdStartBridge } from "../src/store/coldStartBridge";
+import { migrateAndNormalizeState } from "../src/store/stateMigrations";
+
+const A = "test-credential-A";
+const A2 = "test-credential-A-rotated";
+const B = "test-credential-B";
+const REPO = "fixture-owner/queue-fixture";
+const LOGIN = "fixture-curator";
+const LIST = "Fixture collection";
+let disk: AsterismState;
+let pauseStaleSaves: boolean;
+let recovery: AsterismState | undefined;
+let downloaded: string;
+let secret: string;
+let injected: string;
+let failWrites: boolean;
+let failListQuery: boolean;
+let identityStatus: number;
+let sharedLogin: boolean;
+const starred = new Set<string>();
+const following = new Set<string>();
+let intercept: (record: RecordCall) => Promise<HttpResponse> | undefined;
+let stage: string;
+type RecordCall = { stage: string; owner: string; method: string; path: string; operation?: string };
+const calls: RecordCall[] = [];
+const reply = (status: number, data: unknown = null): HttpResponse => ({ status, headers: {}, text: JSON.stringify(data) });
+const page = { nodes: [], totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null } };
+const ownerOf = (token: string) => token === A || token === A2 ? "a" : token === B ? "b" : "none";
+
+async function fakeRequest(req: HttpRequest): Promise<HttpResponse> {
+  const url = new URL(req.url);
+  if (url.origin !== "https://api.github.com") throw new Error("Unexpected mock destination");
+  const explicit = new Headers(req.headers).get("authorization")?.replace(/^Bearer /, "");
+  const owner = ownerOf(explicit ?? (req.auth?.kind === "github" ? injected : ""));
+  const body = req.body ? JSON.parse(req.body) as { query?: string } : undefined;
+  const query = body?.query ?? "";
+  const operation = query.includes("createUserList") ? "createUserList"
+    : query.includes("updateUserListsForItem") ? "updateUserListsForItem"
+    : query.includes("viewer { lists") ? "readLists" : query ? "otherQuery" : undefined;
+  const record = { stage, owner, method: req.method ?? "GET", path: url.pathname, operation };
+  calls.push(record);
+  const held = intercept(record);
+  if (held) return held;
+  if (record.path === "/user") {
+    return owner === "none" || identityStatus !== 200 ? reply(identityStatus === 200 ? 401 : identityStatus)
+      : reply(200, { login: sharedLogin ? "fixture-a" : `fixture-${owner}`, id: owner === "a" ? 1 : 2 });
+  }
+  if (record.path.startsWith("/user/starred/") || record.path.startsWith("/user/following/")) {
+    const state = record.path.startsWith("/user/starred/") ? starred : following;
+    const key = `${owner}:${record.path}`;
+    if (record.method === "GET") return reply(state.has(key) ? 204 : 404);
+    if (failWrites) return reply(503);
+    if (record.method === "PUT") state.add(key);
+    if (record.method === "DELETE") state.delete(key);
+    return reply(204);
+  }
+  if (record.path === "/users/fixture-source/following") return reply(200, [{ login: LOGIN }]);
+  if (operation && owner === "none") return reply(401);
+  if (operation === "readLists") {
+    return failListQuery
+      ? reply(200, { errors: [{ type: "RATE_LIMITED", message: "Mock rate limit" }] })
+      : reply(200, { data: { viewer: { lists: page } } });
+  }
+  if (operation === "createUserList") {
+    return failWrites
+      ? reply(200, { errors: [{ type: "RATE_LIMITED", message: "Mock rate limit" }] })
+      : reply(200, { data: { createUserList: { list: { id: "fixture-list-id" } } } });
+  }
+  if (query.includes("r0: repository(")) return reply(200, { data: { r0: { id: "fixture-repo-id" } } });
+  if (operation === "updateUserListsForItem") {
+    expect(body).toMatchObject({ variables: { input: { itemId: "fixture-repo-id", listIds: ["fixture-list-id"] } } });
+    return reply(200, { data: { updateUserListsForItem: { lists: [{ id: "fixture-list-id" }] } } });
+  }
+  return reply(200, []);
+}
+
+vi.mock("../src/adapters", () => ({
+  createRuntimeAdapters: () => ({
+    mode: "desktop-native",
+    secrets: new TauriSecretPort((async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "secret_get") return args?.key === "github_token" ? secret : "";
+      if (cmd === "secret_set" && args?.key === "github_token") secret = String(args.value);
+    }) as TauriInvoke, new BrowserSecretPort(), () => false),
+    http: new TauriHttpPort((async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "desktop_http_cancel") return true;
+      if (cmd !== "desktop_http_request") throw new Error("Unexpected mock HTTP command");
+      return fakeRequest(args?.req as HttpRequest);
+    }) as TauriInvoke, { request: async () => { throw new Error("No fallback transport"); } }),
+    storage: {
+      loadState: async () => { pauseStaleSaves = false; return structuredClone(disk); },
+      saveState: async (state: AsterismState) => { if (!pauseStaleSaves) disk = structuredClone(state); },
+      getCache: async () => null,
+      setCache: async () => undefined,
+      readRecoveryBackup: async () => recovery,
+    },
+    bootstrap: async () => ({
+      checked: true, available: Boolean(injected), hasGithubToken: Boolean(injected),
+      detectedEnvVars: [], ollamaModels: [], followConfig: null,
+    }),
+  }),
+}));
+vi.mock("../src/lib/download", () => ({
+  downloadTextFile: ({ content }: { content: string }) => { downloaded = content; },
+}));
+
+const { useAsterism } = await import("../src/store/useAsterism");
+const open = async () => {
+  const app = renderHook(useAsterism);
+  await waitFor(() => expect(app.result.current.hydrated).toBe(true));
+  await act(async () => {});
+  return app;
+};
+type App = Awaited<ReturnType<typeof open>>;
+const signIn = async (app: App, token: string) => {
+  await act(async () => { await app.result.current.githubDeviceLogin.connect(token, new AbortController().signal); });
+};
+const writeCalls = () => calls.filter(({ method, operation }) => method === "PUT" || method === "DELETE" ||
+  operation === "createUserList" || operation === "updateUserListsForItem");
+const signature = () => writeCalls().map(({ owner, method, path, operation }) =>
+  [owner, method, operation ? `${path} ${operation}` : path]);
+const expectedWrites = (owner: string) => [
+  [owner, "PUT", `/user/starred/${REPO}`],
+  [owner, "PUT", `/user/following/${LOGIN}`],
+  [owner, "POST", "/graphql createUserList"],
+];
+const pending = (app: App) => app.result.current.pendingSyncCount.pending;
+const enable = (app: App) => act(() => {
+  app.result.current.updateConfig((config) => ({
+    ...config, syncKeepToGithub: true, syncFollowToGithub: true, syncListsToGithub: true,
+  }));
+});
+const drain = async (app: App) => {
+  failWrites = false;
+  stage = "retry";
+  await act(async () => { await app.result.current.drainSyncQueueNow(); });
+};
+async function queueFromNormalActions(app: App) {
+  stage = "first-attempt";
+  failWrites = true;
+  await act(async () => { app.result.current.decide(REPO, "keep"); });
+  await waitFor(() => expect(pending(app)).toBe(1));
+  await act(async () => { expect(app.result.current.addTastemaker(LOGIN)).toBe(true); });
+  await waitFor(() => expect(pending(app)).toBe(2));
+  await act(async () => { expect(app.result.current.createStarCollection(LIST)).toBeTruthy(); });
+  await act(async () => { expect((await app.result.current.syncGithubStarLists()).ok).toBe(false); });
+  await waitFor(() => expect(pending(app)).toBe(3));
+}
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(() => { throw new Error("Direct network forbidden in audit"); }));
+  const base = migrateAndNormalizeState({ version: 2, demoSeed: false } as AsterismState);
+  disk = { ...base, config: {
+    ...base.config, mode: "live", me: "fixture-a", tastemakers: [],
+    syncFollowToGithub: true, syncListsToGithub: true,
+  } };
+  pauseStaleSaves = false;
+  secret = A;
+  injected = "";
+  recovery = undefined;
+  downloaded = "";
+  failWrites = false;
+  failListQuery = false;
+  identityStatus = 200;
+  sharedLogin = false;
+  starred.clear();
+  following.clear();
+  intercept = () => undefined;
+  calls.length = 0;
+  stage = "setup";
+});
+afterEach(() => {
+  expect(fetch).not.toHaveBeenCalled();
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+function holdRequest(match: (call: RecordCall) => boolean) {
+  let finish!: (response: HttpResponse) => void;
+  const wait = new Promise<HttpResponse>((resolve) => { finish = resolve; });
+  intercept = (call) => match(call) ? wait : undefined;
+  return finish;
+}
+
+describe("GitHub write authorization", () => {
+  it.each(["device", "disconnect", "manual"] as const)(
+    "keeps A's work for A across a %s replacement even when the login name is reused",
+    async (route) => {
+      const app = await open();
+      await signIn(app, A);
+      enable(app);
+      await queueFromNormalActions(app);
+      expect(signature()).toEqual(expectedWrites("a"));
+      calls.length = 0;
+      sharedLogin = true;
+      if (route === "disconnect") {
+        await act(async () => { await app.result.current.githubDeviceLogin.disconnect(); });
+        await drain(app);
+        expect(writeCalls()).toEqual([]);
+      }
+      if (route === "manual") {
+        await act(async () => { await app.result.current.setGithubToken(B); });
+      } else await signIn(app, B);
+      enable(app);
+      expect(pending(app)).toBe(0);
+      await drain(app);
+      expect(writeCalls()).toEqual([]);
+      await signIn(app, A2);
+      expect(pending(app)).toBe(3);
+      await drain(app);
+      expect(signature()).toEqual(expectedWrites("a"));
+      expect(pending(app)).toBe(0);
+    },
+  );
+
+  it("reconciles a lost response before retrying instead of sending the same mutation twice", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const path = `/user/starred/${REPO}`;
+    intercept = (call) => {
+      if (call.method !== "PUT" || call.path !== path) return;
+      starred.add(`a:${path}`);
+      return Promise.reject(new Error("Mock connection dropped after delivery"));
+    };
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    intercept = () => undefined;
+    await drain(app);
+    expect(signature()).toEqual(expectedWrites("a").slice(0, 1));
+    expect(calls.filter((call) => call.path === path && call.method === "GET")).toHaveLength(2);
+    expect(pending(app)).toBe(0);
+  });
+
+  it("checks membership before a per-person retry after a lost response", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const path = `/user/following/${LOGIN}`;
+    intercept = (call) => {
+      if (call.method !== "PUT" || call.path !== path) return;
+      following.add(`a:${path}`);
+      return Promise.reject(new Error("Mock connection dropped after delivery"));
+    };
+    await act(async () => { app.result.current.addTastemaker(LOGIN); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    intercept = () => undefined;
+    await act(async () => { expect((await app.result.current.retryFollowSync(LOGIN)).ok).toBe(true); });
+    expect(signature()).toEqual(expectedWrites("a").slice(1, 2));
+    expect(calls.filter((call) => call.path === path && call.method === "GET")).toHaveLength(1);
+    expect(pending(app)).toBe(0);
+  });
+
+  it("queues same-account offline changes, survives restart and stays idle on wake", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await queueFromNormalActions(app);
+    expect(writeCalls()).toEqual([]);
+    disk = structuredClone(app.result.current.state);
+    app.unmount();
+    calls.length = 0;
+    const reopened = await open();
+    expect(pending(reopened)).toBe(0);
+    expect(reopened.result.current.syncKeepToGithub).toBe(false);
+    online.mockReturnValue(true);
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(pending(reopened)).toBe(3));
+    expect(writeCalls()).toEqual([]);
+    failWrites = false;
+    await act(async () => { await reopened.result.current.syncStars(); });
+    await waitFor(() => expect(signature()).toEqual(expectedWrites("a")));
+    await waitFor(() => expect(pending(reopened)).toBe(0));
+  });
+
+  function legacyBackup(state: AsterismState): AsterismState {
+    const enqueuedAt = new Date().toISOString();
+    return {
+      ...state,
+      config: { ...state.config, syncKeepToGithub: true, syncFollowToGithub: true, syncListsToGithub: true } as AsterismState["config"],
+      syncQueue: { updatedAt: enqueuedAt, items: [
+        { id: "legacy-star", kind: "star_repo", target: REPO, enqueuedAt, attempts: 0, status: "pending" },
+        { id: "legacy-follow", kind: "follow_user", target: LOGIN, enqueuedAt, attempts: 3, status: "dead_letter" },
+        { id: "legacy-lists", kind: "sync_lists", target: "global", enqueuedAt, attempts: 0, status: "pending" },
+      ] },
+    };
+  }
+
+  it.each(["ordinary JSON", "recovery export", "desktop snapshot"] as const)(
+    "does not grant write permissions or revive outbox entries from %s",
+    async (source) => {
+      const app = await open();
+      await signIn(app, A);
+      enable(app);
+      await queueFromNormalActions(app);
+      const backup = legacyBackup(structuredClone(app.result.current.state));
+      expect(backup.decisions[REPO]?.decision).toBe("keep");
+      await signIn(app, B);
+      calls.length = 0;
+      let current = app;
+      if (source === "desktop snapshot") {
+        const invoke = async (cmd: string) => {
+          expect(cmd).toBe("restore_state_backup");
+          pauseStaleSaves = true;
+          disk = structuredClone(backup);
+          return { revision: 2 };
+        };
+        expect(await restoreDesktopStateBackup("state-backup-1767225600000.json", invoke as TauriInvoke)).toMatchObject({ ok: true });
+        current.unmount();
+        current = await open();
+        expect(current.result.current.githubToken).toBe(B);
+      } else {
+        let raw = JSON.stringify(backup);
+        if (source === "recovery export") {
+          recovery = backup;
+          await act(async () => { await current.result.current.exportRecoveryBackup("fixture-recovery"); });
+          raw = downloaded;
+        }
+        await act(async () => { expect(await current.result.current.importJsonConfig(raw)).toMatchObject({ ok: true }); });
+      }
+      expect(current.result.current.state.decisions[REPO]?.decision).toBe("keep");
+      expect(current.result.current.syncKeepToGithub).toBe(false);
+      expect(current.result.current.state.config).toMatchObject({ syncFollowToGithub: false, syncListsToGithub: false });
+      enable(current);
+      expect(pending(current)).toBe(0);
+      await drain(current);
+      await act(async () => { await current.result.current.retryDeadLetterSyncOps(); });
+      expect(writeCalls()).toEqual([]);
+    },
+  );
+
+  it.each([false, true])("does not restore disabled consent or executable legacy jobs on undo (account switched: %s)", async (changed) => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const backup = legacyBackup(structuredClone(app.result.current.state));
+    await act(async () => { expect(await app.result.current.importJsonConfig(JSON.stringify(backup))).toMatchObject({ ok: true }); });
+    await act(async () => { expect(await app.result.current.importJsonConfig(JSON.stringify(disk))).toMatchObject({ ok: true }); });
+    if (changed) await signIn(app, B);
+    act(() => app.result.current.updateConfig((config) => ({
+      ...config, syncKeepToGithub: false, syncFollowToGithub: false, syncListsToGithub: false,
+    })));
+    act(() => { expect(app.result.current.restorePreImportSnapshot()).toBe(true); });
+    expect(app.result.current.syncKeepToGithub).toBe(false);
+    expect(app.result.current.state.config).toMatchObject({ syncFollowToGithub: false, syncListsToGithub: false });
+    await drain(app);
+    expect(writeCalls()).toEqual([]);
+  });
+
+  it("invalidates a foreground queue at dispatch and ignores its late receipts", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const heldRepo = "fixture-owner/held";
+    const heldLogin = "fixture-held";
+    const release = holdRequest((call) => call.owner === "a" &&
+      call.method === "PUT" && (call.path.endsWith(heldRepo) || call.path.endsWith(heldLogin)));
+    await act(async () => {
+      app.result.current.decide(heldRepo, "keep");
+      app.result.current.addTastemaker(heldLogin);
+    });
+    await waitFor(() => expect(writeCalls()).toHaveLength(2));
+    act(() => {
+      app.result.current.decide(REPO, "keep");
+      app.result.current.addTastemaker(LOGIN);
+    });
+    await signIn(app, B);
+    enable(app);
+    // The new account's explicit Keep is independent of both waiting A jobs.
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(writeCalls()).toHaveLength(3));
+    await act(async () => { release(reply(204)); });
+    expect(signature().slice(2)).toEqual(expectedWrites("b").slice(0, 1));
+    expect(app.result.current.starSyncStatus).toEqual({ [REPO]: "synced" });
+    expect(app.result.current.followSyncStatus).toEqual({});
+  });
+
+  it("stops an old drain, does not replay its submitted item, and preserves a newer same-target entry", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    await queueFromNormalActions(app);
+    calls.length = 0;
+    const release = holdRequest((call) => call.stage === "held-drain" &&
+      call.method === "PUT" && call.path === `/user/starred/${REPO}`);
+    failWrites = false;
+    stage = "held-drain";
+    let run: ReturnType<App["result"]["current"]["drainSyncQueueNow"]> | undefined;
+    act(() => { run = app.result.current.drainSyncQueueNow(); });
+    await waitFor(() => expect(signature()).toEqual(expectedWrites("a").slice(0, 1)));
+    await signIn(app, B);
+    enable(app);
+    await drain(app);
+    await signIn(app, A2);
+    expect(pending(app)).toBe(2);
+    stage = "new-intent";
+    failWrites = true;
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(pending(app)).toBe(3));
+    await act(async () => { release(reply(204)); await run; });
+    expect(writeCalls().map(({ stage }) => stage)).toEqual(["held-drain", "new-intent"]);
+    expect(pending(app)).toBe(3);
+    await drain(app);
+    expect(signature().slice(2)).toEqual([
+      ...expectedWrites("a").slice(1), ...expectedWrites("a").slice(0, 1),
+    ]);
+  });
+
+  it("skips an already submitted job after restart and can still drain unsent same-account jobs", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    await queueFromNormalActions(app);
+    calls.length = 0;
+    const release = holdRequest((call) => call.stage === "before-reload" &&
+      call.method === "PUT" && call.path === `/user/starred/${REPO}`);
+    failWrites = false;
+    stage = "before-reload";
+    let run: ReturnType<App["result"]["current"]["drainSyncQueueNow"]> | undefined;
+    act(() => { run = app.result.current.drainSyncQueueNow(); });
+    await waitFor(() => expect(signature()).toEqual(expectedWrites("a").slice(0, 1)));
+    disk = structuredClone(app.result.current.state);
+    app.unmount();
+    const reopened = await open();
+    await waitFor(() => expect(pending(reopened)).toBe(2));
+    expect(writeCalls()).toHaveLength(1);
+    await drain(reopened);
+    await act(async () => { release(reply(204)); await run; });
+    expect(signature()).toEqual(expectedWrites("a"));
+    expect(pending(reopened)).toBe(0);
+  });
+
+  it("stops unauthorized batches on credential revocation during a pre-write read", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    await queueFromNormalActions(app);
+    calls.length = 0;
+    intercept = (call) => call.method === "GET" && call.path === `/user/starred/${REPO}`
+      ? Promise.resolve(reply(401)) : undefined;
+    await drain(app);
+    expect(writeCalls()).toEqual([]);
+    expect(app.result.current.syncKeepToGithub).toBe(false);
+    expect(app.result.current.state.config).toMatchObject({ syncFollowToGithub: false, syncListsToGithub: false });
+  });
+
+  it("keeps pending unstar and unfollow with the account that asked for them", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const star = `/user/starred/${REPO}`;
+    const follow = `/user/following/${LOGIN}`;
+    for (const owner of ["a", "b"]) {
+      starred.add(`${owner}:${star}`);
+      following.add(`${owner}:${follow}`);
+    }
+    await act(async () => { app.result.current.addTastemaker(LOGIN); });
+    await waitFor(() => expect(writeCalls()).toHaveLength(1));
+    failWrites = true;
+    await act(async () => {
+      await app.result.current.unstarFromGithub(REPO);
+      app.result.current.removeTastemaker(LOGIN);
+    });
+    await waitFor(() => expect(pending(app)).toBe(2));
+    calls.length = 0;
+    await signIn(app, B);
+    enable(app);
+    await drain(app);
+    expect(writeCalls()).toEqual([]);
+    await signIn(app, A2);
+    await drain(app);
+    expect(signature()).toEqual([["a", "DELETE", star], ["a", "DELETE", follow]]);
+    expect(starred.has(`b:${star}`)).toBe(true);
+    expect(following.has(`b:${follow}`)).toBe(true);
+  });
+
+  it("reports a late unstar as aborted so callers cannot apply it to the next account", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const release = holdRequest((call) => call.method === "DELETE" && call.path === `/user/starred/${REPO}`);
+    let removing: ReturnType<App["result"]["current"]["unstarFromGithub"]> | undefined;
+    act(() => { removing = app.result.current.unstarFromGithub(REPO); });
+    await waitFor(() => expect(writeCalls()).toHaveLength(1));
+    await signIn(app, B);
+    await act(async () => {
+      release(reply(204));
+      expect(await removing).toMatchObject({ code: "aborted" });
+    });
+    expect(app.result.current.starSyncStatus).toEqual({});
+    expect(pending(app)).toBe(0);
+  });
+
+  it("drops a stale verified Lists plan after the local collection is deleted", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    let id: string | null = null;
+    act(() => { id = app.result.current.createStarCollection(LIST); });
+    failListQuery = true;
+    await act(async () => { expect((await app.result.current.syncGithubStarLists()).ok).toBe(false); });
+    expect(pending(app)).toBe(1);
+    act(() => app.result.current.deleteStarCollection(id!));
+    expect(app.result.current.state.starCollections ?? []).toEqual([]);
+    failListQuery = false;
+    await drain(app);
+    expect(pending(app)).toBe(0);
+    expect(writeCalls()).toEqual([]);
+  });
+
+  it("invalidates a second session's work when the shared credential changes", async () => {
+    const first = await open();
+    await signIn(first, A);
+    enable(first);
+    const other = await open();
+    await waitFor(() => expect(other.result.current.syncKeepToGithub).toBe(true));
+    const release = holdRequest((call) => call.method === "GET" && call.path === `/user/starred/${REPO}`);
+    act(() => { first.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(calls.some((call) => call.path === `/user/starred/${REPO}`)).toBe(true));
+    await signIn(other, B);
+    await act(async () => { release(reply(404)); });
+    expect(writeCalls()).toEqual([]);
+  });
+
+  it("stops on a disabled switch during Lists preflight and reauthenticates its mutations on explicit retry", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    act(() => { app.result.current.createStarCollection(LIST, { repoFullNames: [REPO] }); });
+    const release = holdRequest((call) => call.operation === "readLists");
+    let sync: ReturnType<App["result"]["current"]["syncGithubStarLists"]> | undefined;
+    act(() => { sync = app.result.current.syncGithubStarLists(); });
+    await waitFor(() => expect(calls.some((call) => call.operation === "readLists")).toBe(true));
+    act(() => app.result.current.updateConfig((config) => ({ ...config, syncListsToGithub: false })));
+    await act(async () => { release(reply(200, { data: { viewer: { lists: page } } })); await sync; });
+    expect(writeCalls()).toEqual([]);
+    await drain(app);
+    expect(writeCalls()).toEqual([]);
+    intercept = () => undefined;
+    enable(app);
+    await act(async () => { expect((await app.result.current.syncGithubStarLists()).ok).toBe(true); });
+    expect(signature()).toEqual([["a", "POST", "/graphql createUserList"], ["a", "POST", "/graphql updateUserListsForItem"]]);
+  });
+
+  it("requires explicit consent and does not fall back to the injected account for writes", async () => {
+    injected = B;
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    await queueFromNormalActions(app);
+    calls.length = 0;
+    await act(async () => { await app.result.current.githubDeviceLogin.disconnect(); });
+    enable(app);
+    await drain(app);
+    await act(async () => { app.result.current.decide("fixture-owner/local", "keep"); });
+    expect(writeCalls()).toEqual([]);
+    expect(app.result.current.state.decisions["fixture-owner/local"]?.decision).toBe("keep");
+    expect(app.result.current.syncKeepToGithub).toBe(false);
+  });
+
+  it("stops local-only when a manual credential cannot prove an account id", async () => {
+    const app = await open();
+    identityStatus = 403;
+    await act(async () => { await app.result.current.setGithubToken(B); });
+    enable(app);
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    expect(app.result.current.state.decisions[REPO]?.decision).toBe("keep");
+    expect(writeCalls()).toEqual([]);
+  });
+
+  it("keeps Following imports and Lists pull-only, including a failed Lists read", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const bridge = getColdStartBridge()!;
+    await act(async () => { expect(await bridge.previewFollowing("fixture-source")).toMatchObject({ logins: [LOGIN] }); });
+    await act(async () => { expect(await bridge.commitFollowing()).toMatchObject({ ok: true, added: 1 }); });
+    expect(app.result.current.state.config.tastemakers.some(({ login }) => login === LOGIN)).toBe(true);
+    act(() => { app.result.current.createStarCollection(LIST); });
+    await act(async () => { expect((await app.result.current.syncGithubStarLists({ mode: "pull_only" })).ok).toBe(true); });
+    failListQuery = true;
+    await act(async () => { expect((await app.result.current.syncGithubStarLists({ mode: "pull_only" })).ok).toBe(false); });
+    expect(calls.filter(({ operation }) => operation === "readLists")).toHaveLength(2);
+    expect(pending(app)).toBe(0);
+    await drain(app);
+    expect(writeCalls()).toEqual([]);
+  });
+});

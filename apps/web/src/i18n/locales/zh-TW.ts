@@ -1033,7 +1033,8 @@ export const MESSAGES_ZH_TW = {
 
   // GitHub account two-way sync (G-UI)
   "settings.github.syncGroup.title": "GitHub 帳號雙向同步",
-  "settings.github.syncGroup.desc": "選擇哪些變更要即時鏡射到你的 GitHub 帳號。",
+  "settings.github.syncGroup.desc": "驗證 GitHub 帳號後，選擇要同步的變更。備份不會開啟寫入。",
+  "settings.github.writeAuthorization": "請登入或儲存可驗證 GitHub 帳號的權杖，以開啟寫入。",
   "settings.github.followSyncLabel": "追蹤人物自動雙向同步至 GitHub Following",
   "settings.github.followSyncDesc": "變更即時同步；失敗的會排入離線佇列稍後補送。",
   "settings.github.listsSyncLabel": "自訂清單與 GitHub 原生 Star Lists 雙向同步",
