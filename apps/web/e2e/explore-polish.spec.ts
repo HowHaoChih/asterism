@@ -1,4 +1,4 @@
-import { expect, test, type CDPSession, type Page } from "@playwright/test";
+import { expect, test, type CDPSession, type Locator, type Page } from "@playwright/test";
 
 /**
  * The part of Explore above the list: the checklist, one row of tools and the panels they fold
@@ -547,6 +547,57 @@ for (const [width, height] of [
  */
 const FINGER = [[0, 0], [-21, 0], [21, 0], [0, -21], [0, 21]] as const;
 
+/** What reacts to a tap; the title and the summary of a row do the same thing. */
+const PRESSABLE = 'button, a[href], select, input, [role="button"], [data-row-summary]';
+
+/**
+ * Every control in `scope` is a real box of 44x44px that answers in its middle, 21px to each side
+ * and near its corners, and no two of the boxes overlap. The title of a row is only 22px high and
+ * is checked by itself; the summary is as high as its text, and only has to stay clear.
+ */
+async function targetFaults(page: Page, scope: string): Promise<string[]> {
+  return page.evaluate(
+    async ({ scope, pressable, finger }) => {
+      const faults: string[] = [];
+      const roots = [...document.querySelectorAll<HTMLElement>(scope)].slice(0, 8);
+      if (roots.length === 0) return [`nothing matches ${scope}`];
+      for (const root of roots) {
+        root.scrollIntoView({ block: "center", behavior: "instant" });
+        await new Promise((done) => requestAnimationFrame(done));
+        const found = [...root.querySelectorAll<HTMLElement>(pressable)]
+          .filter((el) => el.checkVisibility({ visibilityProperty: true }) && el.getBoundingClientRect().width > 0)
+          .map((el) => ({
+            el,
+            box: el.getBoundingClientRect(),
+            name: (el.getAttribute("aria-label") ?? el.title ?? "").slice(0, 40) || (el.textContent ?? "").slice(0, 30),
+          }));
+        for (const [at, { el, box, name }] of found.entries()) {
+          for (const other of found.slice(at + 1)) {
+            const x = Math.min(box.right, other.box.right) - Math.max(box.left, other.box.left);
+            const y = Math.min(box.bottom, other.box.bottom) - Math.max(box.top, other.box.top);
+            if (x > 0.5 && y > 0.5) faults.push(`${name} and ${other.name} overlap by ${x.toFixed(1)}x${y.toFixed(1)}`);
+          }
+          if (el.matches("[data-row-open], [data-row-summary]")) continue;
+          if (box.width < 43.99 || box.height < 43.99) faults.push(`${name} is ${box.width.toFixed(1)}x${box.height.toFixed(1)}`);
+          const cx = box.left + box.width / 2;
+          const cy = box.top + box.height / 2;
+          const points = [
+            ...finger.map(([dx, dy]) => [cx + dx, cy + dy] as const),
+            ...[box.left + 4, box.right - 4].flatMap((x) => [box.top + 3, box.bottom - 3].map((y) => [x, y] as const)),
+          ];
+          for (const [x, y] of points) {
+            // The strip of tabs scrolls: what is out of sight there is no target yet.
+            if (x < 0 || x > innerWidth) continue;
+            if (!el.contains(document.elementFromPoint(x, y))) faults.push(`${name} does not answer at ${(x - cx).toFixed(0)},${(y - cy).toFixed(0)}`);
+          }
+        }
+      }
+      return faults;
+    },
+    { scope, pressable: PRESSABLE, finger: FINGER },
+  );
+}
+
 for (const [width, height, colorScheme] of [
   [390, 844, "light"],
   [412, 915, "dark"],
@@ -575,7 +626,7 @@ for (const [width, height, colorScheme] of [
               const name = row.querySelector<HTMLElement>("[data-row-open]")!;
               if (name.getBoundingClientRect().width < 44) narrow++;
               // These stand alone or beside the name; each has a whole target of its own.
-              for (const el of [name, ...row.querySelectorAll<HTMLElement>('[data-testid="row-checkbox"], [data-row-github]')]) {
+              for (const el of [name, ...row.querySelectorAll<HTMLElement>('[data-testid="row-checkbox"]')]) {
                 const { left, top, width, height } = el.getBoundingClientRect();
                 for (const [dx, dy] of finger) {
                   if (!owns(el, left + width / 2 + dx, top + height / 2 + dy)) {
@@ -583,26 +634,111 @@ for (const [width, height, colorScheme] of [
                   }
                 }
               }
-              for (const el of row.querySelectorAll<HTMLElement>('.explore-swipe-content :is(button, a, [role="button"])')) {
-                const { left, right, top, bottom } = el.getBoundingClientRect();
-                for (const [x, y] of [[left + 4, top + 2], [right - 4, top + 2], [left + 4, bottom - 2], [right - 4, bottom - 2]] as const) {
-                  if (!owns(el, x, y)) {
-                    faults.push(`${row.dataset.repo}: ${el.getAttribute("aria-label") ?? el.title} lost ${x},${y}`);
-                  }
-                }
-              }
             }
             return { faults, narrow };
           }, FINGER);
           expect.soft(faults, density).toEqual([]);
+          expect.soft(await targetFaults(page, '[data-testid="repo-row"]'), `${density} rows`).toEqual([]);
           expect(narrow, "a name narrower than a finger is among them").toBeGreaterThan(0);
         }
       });
     });
   }
 
+  for (const locale of LOCALES) {
+    test.describe(`${width}x${height} ${locale} fingers around the list`, () => {
+      // Boxes are read right after taps, and a pressed key shrinks for a moment.
+      test.use({ viewport: { width, height }, hasTouch: true, isMobile: true, colorScheme, locale, reducedMotion: "reduce" });
+
+      test("filters, notice and curators are whole targets side by side", async ({ page }) => {
+        await page.goto("/");
+        await expect(page.getByTestId("repo-row").first()).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        expect.soft(await targetFaults(page, '[data-testid="explore-demo-banner"]'), "notice").toEqual([]);
+        await page.locator("main").evaluate((el) => el.scrollTo({ top: 0, behavior: "instant" }));
+        if (width >= 768) {
+          expect.soft(await targetFaults(page, ".explore-chrome"), "header").toEqual([]);
+          // Beside the rail the filters take two rows, not three.
+          const rows = await page.getByTestId("explore-toolbar").evaluate(
+            (el) => new Set([...el.querySelectorAll("button, select, input")].map((c) => Math.round(c.getBoundingClientRect().bottom))).size,
+          );
+          expect.soft(rows, "rows of filters").toBe(2);
+          await page.getByRole("button", { name: /門檻|阈值|Thresholds|しきい値|기준/ }).tap();
+          await expect(page.getByTestId("explore-toolbar").getByRole("spinbutton")).toHaveCount(3);
+          expect.soft(await targetFaults(page, '[data-testid="explore-toolbar"]'), "filters").toEqual([]);
+          await page.getByRole("tab").last().tap();
+          await expect(page.getByTestId("explore-toolbar").getByRole("spinbutton")).toHaveCount(0);
+          expect.soft(await targetFaults(page, '[data-testid="explore-toolbar"]'), "filters of trending").toEqual([]);
+          await page.getByRole("tab").first().tap();
+        }
+        await page.locator("[data-row-open]").first().tap();
+        await expect(page.getByTestId("drawer-starred-by")).toBeVisible();
+        expect.soft(await targetFaults(page, '[data-testid="drawer-starred-by"]'), "curators").toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), "sideways").toBeLessThanOrEqual(0);
+      });
+    });
+  }
+
   test.describe(`${width}x${height} taps`, () => {
     test.use({ viewport: { width, height }, hasTouch: true, isMobile: true, colorScheme, locale: "en" });
+
+    test("a finger near the edge of a control reaches that control", async ({ page }) => {
+      await page.goto("/");
+      const row = page.getByTestId("repo-row").first();
+      const card = page.getByTestId("curator-card");
+      const drawer = page.getByTestId("triage-drawer");
+      /** Taps 21px above and below the middle. */
+      const edges = async (target: Locator, check: () => Promise<void>) => {
+        for (const dy of [-21, 21]) {
+          // A row keeps clear of what sticks to the top; the middle of a low screen does not.
+          await target.evaluate((el) => (el.closest("li") ?? el).scrollIntoView({ block: "center", behavior: "instant" }));
+          const box = (await target.boundingBox())!;
+          await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 + dy);
+          await check();
+        }
+      };
+      const closeCard = async () => {
+        await expect(card).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(card).toHaveCount(0);
+      };
+      await expect(row).toBeVisible();
+      if (width >= 768) {
+        await edges(row.locator('[aria-haspopup="dialog"]'), closeCard);
+        await expect(drawer).toHaveCount(0);
+        // The count beside the name says the same as the pictures and is no control under a finger.
+        await row.getByText("2 starred").first().tap();
+        await expect(card).toHaveCount(0);
+        await expect(drawer).toHaveCount(0);
+
+        const [week, month] = ["7d", "30d"].map((name) => page.getByRole("button", { name, exact: true }));
+        for (const [preset, dy] of [[week!, -21], [month!, 21]] as const) {
+          const box = (await preset.boundingBox())!;
+          await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 + dy);
+          await expect(preset).toHaveAttribute("aria-pressed", "true");
+        }
+        await page.getByRole("button", { name: "90d", exact: true }).tap();
+        const compact = page.getByRole("radio", { name: "Compact" });
+        const at = (await compact.boundingBox())!;
+        await page.touchscreen.tap(at.x + 2, at.y + at.height / 2);
+        await expect(page.locator('ul[data-density="compact"]')).toBeVisible();
+      }
+      await row.locator("[data-row-open]").tap();
+      await expect(drawer).toBeVisible();
+      const people = drawer.getByTestId("drawer-starred-by").locator('[aria-haspopup="dialog"]');
+      await expect(people).toHaveCount(2);
+      for (const person of await people.all()) await edges(person, closeCard);
+      await expect(drawer).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(drawer).toHaveCount(0);
+
+      const connect = page.getByTestId("explore-demo-connect");
+      await edges(connect, async () => {
+        await expect(page.locator(".settings-view")).toBeVisible();
+        await page.getByTestId(width >= 768 ? "nav-explore" : "nav-explore-mobile").tap();
+        await expect(row).toBeVisible();
+      });
+    });
 
     test("a finger beside a short name opens it, and only it", async ({ page }) => {
       await page.goto("/");

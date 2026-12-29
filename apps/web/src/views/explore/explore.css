@@ -659,20 +659,80 @@ ul[data-density="compact"] > [data-testid="repo-row"][data-lead="true"] [data-te
   :root .explore-swipe-row [data-testid="row-checkbox"] {
     left: 0;
     width: 44px;
+    height: 44px;
+    margin-top: -10px;
   }
   :root .explore-swipe-row [data-testid="row-checkbox"]::before {
-    inset: -10px 0;
+    content: none;
   }
-  .explore-swipe-row [data-row-github] {
-    position: relative;
-    justify-content: center;
-    width: 44px;
-    height: 44px;
-    margin: -11px 0 -11px -8px;
-  }
-  /* The keys reach 9px below the last line, and the targets of the next row 5px above it. */
   ul[data-density="compact"] > [data-testid="repo-row"] > .explore-swipe-content {
     padding-bottom: 14px;
+  }
+
+  /*
+   * The page above the list. The tabs take their 4px from the title, so what sticks below the
+   * header still counts on 96px.
+   */
+  .explore-chrome .page-header-row {
+    height: 52px;
+  }
+  .explore-chrome .page-tabs-row {
+    height: 44px;
+  }
+  .explore-chrome [data-testid="list-density"] {
+    height: 44px;
+    padding: 0;
+  }
+  .explore-toolbar :is(.field-input, .btn-press, .btn-ghost),
+  .explore-toolbar .explore-segments,
+  .explore-toolbar .explore-segments > .btn-press,
+  .explore-toolbar .explore-search-slot {
+    height: 44px;
+  }
+  .explore-toolbar .explore-segments {
+    padding: 0;
+  }
+  .explore-toolbar .btn-ghost {
+    width: 44px;
+  }
+  /* The chosen segment stays a small block on its track: the rest of the box is see-through. */
+  .explore-chrome [data-testid="list-density"] > [role="radio"],
+  .explore-toolbar .explore-segments > .btn-press {
+    min-width: 44px;
+    height: 44px;
+    border: 4px solid transparent;
+    border-radius: var(--radius-sm);
+    background-clip: padding-box;
+  }
+}
+/* Below 1024px a row has a line for its actions alone. It is as high as they are, so none of them
+ * lies over the summary; its free space above and below the pictures replaces the row's own. */
+@media (min-width: 48rem) and (max-width: 63.98rem) and (pointer: coarse) {
+  .explore-row-actions {
+    height: 44px;
+  }
+  .explore-swipe-row > .explore-swipe-content {
+    padding-bottom: 3px;
+  }
+  .explore-swipe-row[data-lead="true"] > .explore-swipe-content {
+    padding-bottom: 9px;
+  }
+  /* The name of the next row reaches 5px up. */
+  ul[data-density="compact"] > [data-testid="repo-row"] > .explore-swipe-content {
+    padding-bottom: 5px;
+  }
+  /* The button after the search and the gap before it: 44px and 8px */
+  .explore-toolbar .explore-search-slot {
+    flex-basis: calc(100% - 52px);
+  }
+}
+
+/* The notice of the demo ends in two keys: as high as they are, on every width. */
+@media (pointer: coarse) {
+  .explore-demo-banner button {
+    min-width: 44px;
+    height: 44px;
+    margin-block: 0;
   }
 }
 

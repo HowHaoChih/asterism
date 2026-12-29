@@ -68,6 +68,8 @@ interface RepoRowProps {
   onRetryStarSync?: (repo: string) => void;
   /** Phone card: the name, one summary and the reason, with both decisions in reach. */
   phone?: boolean;
+  /** A finger is the main pointer: only what has room for it on the line of the actions reacts. */
+  touch?: boolean;
 }
 
 /**
@@ -153,6 +155,7 @@ function RepoRowImpl({
   starSync,
   onRetryStarSync,
   phone = false,
+  touch = false,
 }: RepoRowProps) {
   const swipe = useSwipeTriage((kind) => onDecide(row.repoFullName, kind, false));
   const swipeKind = swipe.offset === 0 ? undefined : swipe.offset > 0 ? "keep" : "skip";
@@ -281,6 +284,45 @@ function RepoRowImpl({
     );
   }
 
+  const githubLink = !phone && (
+    <a
+      href={row.repo.htmlUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      tabIndex={tabIndex}
+      className={
+        touch
+          ? "btn-ghost"
+          : `inline-flex shrink-0 items-center text-[var(--ink-muted)] hover:text-[var(--ink)] ${REVEAL_CLASS}`
+      }
+      style={touch ? ICON_ACTION_STYLE : undefined}
+      title={t(locale, "explore.openGithubTitle")}
+      aria-label={t(locale, "explore.openRepoAria", {
+        repo: row.repoFullName,
+      })}
+    >
+      <ArrowUpRight size={touch ? 15 : 13} weight="regular" />
+    </a>
+  );
+  const people = (
+    <AvatarStack
+      items={starrers}
+      size={18}
+      tooltip={!getCuratorPreview}
+      className="[--avatar-cut:var(--surface-canvas)]"
+    />
+  );
+  const consensusBadge = (
+    <span
+      className={consensusCount >= 3 ? "badge-starlight" : "badge-subtle"}
+      title={getCuratorPreview && !touch ? undefined : handleTitle}
+    >
+      {t(locale, "explore.consensusCount", {
+        count: consensusCount,
+      })}
+    </span>
+  );
+
   return (
     <li
       {...swipe.handlers}
@@ -394,19 +436,16 @@ function RepoRowImpl({
 
             {newBadge}
 
-            {!phone && consensusCount >= 2 && (
-              // For the pointer only: the pictures below open the same card from the keyboard.
-              <CuratorPreviewTrigger {...curatorCard} tabIndex={-1}>
-                <span
-                  className={consensusCount >= 3 ? "badge-starlight" : "badge-subtle"}
-                  title={getCuratorPreview ? undefined : handleTitle}
-                >
-                  {t(locale, "explore.consensusCount", {
-                    count: consensusCount,
-                  })}
-                </span>
-              </CuratorPreviewTrigger>
-            )}
+            {!phone &&
+              consensusCount >= 2 &&
+              (touch ? (
+                consensusBadge
+              ) : (
+                // For the pointer only: the pictures below open the same card from the keyboard.
+                <CuratorPreviewTrigger {...curatorCard} tabIndex={-1}>
+                  {consensusBadge}
+                </CuratorPreviewTrigger>
+              ))}
 
             {row.repo.archived && (
               <span className="badge-subtle">
@@ -437,20 +476,7 @@ function RepoRowImpl({
               </span>
             )}
 
-            {!phone && <a
-              href={row.repo.htmlUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              tabIndex={tabIndex}
-              data-row-github
-              className={`inline-flex shrink-0 items-center text-[var(--ink-muted)] hover:text-[var(--ink)] ${REVEAL_CLASS}`}
-              title={t(locale, "explore.openGithubTitle")}
-              aria-label={t(locale, "explore.openRepoAria", {
-                repo: row.repoFullName,
-              })}
-            >
-              <ArrowUpRight size={13} weight="regular" />
-            </a>}
+            {!touch && githubLink}
           </div>
 
           {!phone && <div
@@ -504,9 +530,10 @@ function RepoRowImpl({
             </EditorialText>
           </p>
 
-          {!phone && <div className="flex h-[26px] shrink-0 items-center gap-3 max-lg:w-full max-lg:justify-between">
+          {!phone && <div className="explore-row-actions flex h-[26px] shrink-0 items-center gap-3 max-lg:w-full max-lg:justify-between">
             <div className="relative -mr-[7px] flex shrink-0 items-center gap-0.5 max-lg:order-last">
               <div className="row-secondary-actions flex items-center gap-0.5">
+                {touch && githubLink}
                 <button
                   type="button"
                   onClick={() => setShowWhy((open) => !open)}
@@ -576,12 +603,11 @@ function RepoRowImpl({
               >
                 {/* The stack names every login, in its title and to assistive tech */}
                 <CuratorPreviewTrigger {...curatorCard} tabIndex={tabIndex}>
-                  <AvatarStack
-                    items={starrers}
-                    size={18}
-                    tooltip={!getCuratorPreview}
-                    className="[--avatar-cut:var(--surface-canvas)]"
-                  />
+                  {touch ? (
+                    <span className="inline-flex min-h-11 min-w-11 items-center">{people}</span>
+                  ) : (
+                    people
+                  )}
                 </CuratorPreviewTrigger>
                 {latestStarredAt && (
                   <span className="tabular" title={latestStarredAt.slice(0, 10)}>

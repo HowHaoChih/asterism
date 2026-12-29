@@ -1477,7 +1477,7 @@ export function TriageDrawer({
                                 {starSources.map((s) => {
                                   const person = peopleByLogin.get(s.login.toLowerCase());
                                   const personClass =
-                                    "group/person inline-flex min-w-0 max-w-full items-center gap-2 text-[12.5px] no-underline";
+                                    "group/person inline-flex min-w-0 max-w-full items-center gap-2 text-[12.5px] no-underline [@media(pointer:coarse)]:min-h-11";
                                   const label = (
                                     <>
                                       {person?.displayName && (
@@ -1514,7 +1514,7 @@ export function TriageDrawer({
                                       onFilterByCurator={onFilterByCurator}
                                       requirePointerMovement
                                     >
-                                      <span className={`${personClass} min-h-6`}>{label}</span>
+                                      <span className={`${personClass} [@media(pointer:fine)]:min-h-6`}>{label}</span>
                                     </CuratorPreviewTrigger>
                                   ) : (
                                     <a
