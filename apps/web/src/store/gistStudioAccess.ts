@@ -27,6 +27,7 @@ export interface GistStudioAccess {
   token: string;
   hasAuth: boolean;
   credentialSignal?: AbortSignal;
+  credentialRevision?: string | null;
   getState: () => AsterismState;
   setState: Dispatch<SetStateAction<AsterismState>>;
   /** Changes when the data is reset or replaced; results from before are then discarded. */
@@ -201,7 +202,7 @@ export function limitToRunningGistPermission(imported: AsterismState, running: A
     config: {
       ...imported.config,
       autoGistSync: writeVerified && here.autoGistSync === true && autoGistSync === true,
-      gistSync: { ...link, writeVerified },
+      gistSync: { ...link, writeVerified, credentialRevision: here.gistSync.credentialRevision },
     },
   };
 }

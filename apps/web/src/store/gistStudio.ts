@@ -560,7 +560,7 @@ export async function syncGistAutomatically(
     }
     changes.gist = total(summarizeGistSyncEffect(remote, upload));
     access.setState((prev) => current() && prev.config.gistSync?.gistId === gistId
-      ? recordGistSync(settle(prev, upload, plan.lists), gistId, "push", now, undefined, ownerId) : prev);
+      ? recordGistSync(settle(prev, upload, plan.lists), gistId, "push", now, undefined, ownerId, access.credentialRevision) : prev);
     // The GET validator described the representation before the write.
     return done(true, true, { payload: upload });
   });
@@ -732,7 +732,7 @@ export function createGist(
     const { gistId, url } = pushed;
     const lists = fitMergedLists(side.lists, upload, upload);
     access.setState((prev) => prev.config.gistSync?.gistId || isStale() ? prev :
-      recordGistSync(settle(forgetOtherGist(prev, gistId), upload, lists), gistId, "push", now, undefined, pushed.ownerId),
+      recordGistSync(settle(forgetOtherGist(prev, gistId), upload, lists), gistId, "push", now, undefined, pushed.ownerId, access.credentialRevision),
     );
     return {
       ok: true,
@@ -886,7 +886,7 @@ export function syncGist(
       access.setState((prev) => !isStale() && prev.config.gistSync === link
         ? recordGistSync(
           settle(forgetOtherGist(removeLegacyGistPushes(prev), gistId), upload, stored ? plan.lists : null),
-           gistId, "push", now, undefined, ownerId,
+          gistId, "push", now, undefined, ownerId, access.credentialRevision,
         ) : prev);
     }
     return {

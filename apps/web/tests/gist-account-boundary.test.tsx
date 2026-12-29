@@ -23,6 +23,7 @@ let content: string;
 let savedToken = "";
 let bridgeToken = true;
 let pauseStateWrites = false;
+let beforeSecretWrite: (() => Promise<unknown>) | undefined;
 const TOKEN_A = "gho_fixture_acct_a000000";
 const TOKEN_A2 = "gho_fixture_acct_a111111";
 const TOKEN_B = "gho_fixture_acct_b000000";
@@ -50,7 +51,10 @@ vi.mock("../src/adapters", () => ({
     // The secure store of the desktop app, so that a sign-in outlives a restart.
     secrets: new TauriSecretPort((async (cmd: string, args: Record<string, unknown> = {}) => {
       if (args.key !== "github_token") return "";
-      if (cmd === "secret_set") savedToken = String(args.value);
+      if (cmd === "secret_set") {
+        await beforeSecretWrite?.();
+        savedToken = String(args.value);
+      }
       return savedToken;
     }) as TauriInvoke, new BrowserSecretPort(), () => false),
     http: {
@@ -209,6 +213,7 @@ beforeEach(() => {
   savedToken = "";
   persisted.current = null;
   pauseStateWrites = false;
+  beforeSecretWrite = undefined;
   bridgeToken = false;
   content = JSON.stringify(buildGistSyncPayload(device("A remote note"), { now: T1 }));
   answer = (req) => resultFor(req);
@@ -299,6 +304,91 @@ it("keeps the link for a same-ID credential, then starts normally with persisted
   expect(gistCalls()).toEqual([["GET", "A"]]);
 });
 
+it.each([
+  [TOKEN_A2, 200], [TOKEN_A2, 403], [TOKEN_B, 200], [TOKEN_B, 403],
+] as const)("retires persisted consent when another window rotates the credential during boot (%s, %s)", async (nextToken, oldStatus) => {
+  savedToken = TOKEN_A;
+  persisted.current = device("local note", { syncQueue: { ...queue, items: queue.items.slice(1) } });
+  pauseStateWrites = true;
+  const pending = deferred();
+  answer = (req) => req.url === `${API}/user` && tokenOf(req) === TOKEN_A ? pending.response : resultFor(req);
+  const view = render(<Shell />);
+  await pass(1_000);
+  expect(requests.map(({ method, url }) => [method, url])).toEqual([["GET", `${API}/user`]]);
+
+  savedToken = nextToken;
+  act(() => {
+    localStorage.setItem(GIST_CREDENTIAL_CHANGED_KEY, "next-credential");
+    window.dispatchEvent(new StorageEvent("storage", { key: GIST_CREDENTIAL_CHANGED_KEY, newValue: "next-credential" }));
+  });
+  await pass(1_000);
+  expect.soft(app.hydrated).toBe(true);
+  await act(async () => pending.release(reply(oldStatus, { login: "reader", id: 11 })));
+  await provoke();
+  expect.soft(app.state.config.autoGistSync).toBe(false);
+  expect.soft(app.state.config.gistSync).toMatchObject({ gistId: GIST, reviewRequired: true });
+  expect.soft(gistCalls()).toEqual([]);
+  expect(persisted.current?.config.gistSync?.writeVerified).toBe(true);
+  view.unmount();
+
+  requests = [];
+  pauseStateWrites = false;
+  await start();
+  expect(app.state.decisions["acme/now"]?.note).toBe("local note");
+  await provoke();
+  expect(requests.map(({ method, url }) => [method, url])).toEqual([["GET", `${API}/user`]]);
+  expect(app.state.config.autoGistSync).toBe(false);
+  expect(app.state.syncQueue?.items.map((item) => item.kind)).toEqual(["star_repo"]);
+  if (nextToken === TOKEN_B) {
+    expect(app.state.config.gistSync).toBeUndefined();
+    return;
+  }
+
+  expect(app.state.config.gistSync).toMatchObject({ gistId: GIST, reviewRequired: true });
+  const preview = await reviewPayload();
+  expect(gistCalls()).toEqual([["GET", "A"]]);
+  await act(async () => expect(await syncGist({ preview, mode: "push", acknowledged: true })).toMatchObject({ ok: true }));
+  expect(gistCalls()).toEqual([["GET", "A"], ["GET", "A"], ["PATCH", "A"]]);
+});
+
+it("publishes the rotation before a secret save and ignores a delayed notification after new consent", async () => {
+  const view = await prepare();
+  const previous = localStorage.getItem(GIST_CREDENTIAL_CHANGED_KEY);
+  expect(persisted.current?.config.gistSync?.credentialRevision).toBe(previous);
+  const pendingSave = deferred();
+  let entered = false;
+  beforeSecretWrite = () => { entered = true; return pendingSave.response; };
+  requests = [];
+  let signInPromise!: Promise<string>;
+  await act(async () => { signInPromise = app.githubDeviceLogin.connect(TOKEN_A2, new AbortController().signal); });
+  expect(entered).toBe(true);
+  const pendingRevision = localStorage.getItem(GIST_CREDENTIAL_CHANGED_KEY);
+  expect(pendingRevision).toMatch(/^pending:/);
+  expect(savedToken).toBe(TOKEN_A);
+  expect(await app.pushGistSync()).toMatchObject({ ok: false });
+  expect(requests.map(({ method, url }) => [method, url])).toEqual([["GET", `${API}/user`]]);
+  await act(async () => {
+    pendingSave.release(reply(200));
+    expect(await signInPromise).toBe("reader");
+  });
+  expect(savedToken).toBe(TOKEN_A2);
+  const current = localStorage.getItem(GIST_CREDENTIAL_CHANGED_KEY);
+  expect(current).toBe(pendingRevision?.replace(/^pending:/, ""));
+  expect(app.state.config.gistSync).toMatchObject({ reviewRequired: true, writeVerified: false });
+
+  const preview = await reviewPayload();
+  await act(async () => expect(await syncGist({ preview, mode: "push", acknowledged: true })).toMatchObject({ ok: true }));
+  act(() => window.dispatchEvent(new StorageEvent("storage", { key: GIST_CREDENTIAL_CHANGED_KEY, newValue: pendingRevision })));
+  expect(app.state.config.gistSync).toMatchObject({ credentialRevision: current, writeVerified: true });
+  expect(gistCalls()).toEqual([["GET", "A"], ["GET", "A"], ["PATCH", "A"]]);
+  await pass(1_000);
+  view.unmount();
+  requests = [];
+  await start();
+  expect(app.state.config.gistSync).toMatchObject({ credentialRevision: current, writeVerified: true });
+  expect(requests.map(({ method, url }) => [method, url])).toEqual([["GET", `${API}/user`]]);
+});
+
 it("does not restore Gist authorization from an imported backup after changing accounts", async () => {
   await prepare();
   const backup = exported(device("A backup note", { syncQueue: queue }));
@@ -321,7 +411,10 @@ it("discards a late preview and revokes a still-open window after a shared crede
   view.rerender(<Shell showDialog />);
   await pass(1_000);
   expect(gistCalls()).toEqual([["GET", "A"]]);
-  act(() => window.dispatchEvent(new StorageEvent("storage", { key: GIST_CREDENTIAL_CHANGED_KEY, newValue: "changed" })));
+  act(() => {
+    localStorage.setItem(GIST_CREDENTIAL_CHANGED_KEY, "changed");
+    window.dispatchEvent(new StorageEvent("storage", { key: GIST_CREDENTIAL_CHANGED_KEY, newValue: "changed" }));
+  });
   await act(async () => pending.release(gistResponse()));
   expect(screen.queryByTestId("gist-sync-preview")).toBeNull();
   expect(app.state.config.gistSync).toBeUndefined();

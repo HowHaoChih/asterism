@@ -275,6 +275,9 @@ function normalizeGistSync(value: unknown): GistSyncConfig | undefined {
     out.lastDirection = value.lastDirection;
   }
   if (typeof value.writeVerified === "boolean" && out.gistId) out.writeVerified = value.writeVerified;
+  if (out.writeVerified && typeof value.credentialRevision === "string" && /^[\w-]{1,64}$/.test(value.credentialRevision)) {
+    out.credentialRevision = value.credentialRevision;
+  }
   if (value.reviewRequired === true && out.gistId) out.reviewRequired = true;
   if (out.gistId && lastSyncedAt && isGistSyncETag(value.etag)) out.etag = value.etag;
   return Object.keys(out).length > 0 ? out : undefined;

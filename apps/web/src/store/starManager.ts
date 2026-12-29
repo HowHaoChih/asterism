@@ -1134,7 +1134,10 @@ export function recordGistSync(
   now: string,
   etag?: string,
   ownerId?: number,
+  credentialRevision?: string | null,
 ): AsterismState {
+  const previousLink = state.config.gistSync?.gistId === gistId ? state.config.gistSync : undefined;
+  const approvedRevision = direction === "push" ? credentialRevision : previousLink?.credentialRevision;
   return {
     ...state,
     config: {
@@ -1143,15 +1146,16 @@ export function recordGistSync(
       gistSync: {
         gistId,
         ...(ownerId !== undefined && { ownerId }),
+        ...(approvedRevision && { credentialRevision: approvedRevision }),
         lastSyncedAt: now,
         lastDirection: direction,
         ...(etag && { etag }),
         ...(direction === "push"
           ? { writeVerified: true }
-          : state.config.gistSync?.gistId === gistId
+          : previousLink
             ? {
-              writeVerified: state.config.gistSync.writeVerified ?? state.config.gistSync.lastDirection === "push",
-              ...(state.config.gistSync.reviewRequired && { reviewRequired: true }),
+              writeVerified: previousLink.writeVerified ?? previousLink.lastDirection === "push",
+              ...(previousLink.reviewRequired && { reviewRequired: true }),
             }
             : {}),
       },

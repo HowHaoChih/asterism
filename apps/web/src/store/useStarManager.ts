@@ -61,7 +61,7 @@ import {
 import { isDemoSession } from "./demoCleanup";
 import { applyQuickCapture, blankRepo, isBlankRepo, type QuickCaptureInput } from "./quickCapture";
 import { captureGistWriteAuthorization, mayHaveWrittenGist, registerGistStudio, verifyGistAccount } from "./gistStudioAccess";
-import { readGistCredentialRevision } from "./gistAutoStatus";
+import { isGistCredentialPending, readGistCredentialRevision } from "./gistAutoStatus";
 import { createPrivateGist, GIST_ACCOUNT_UNKNOWN, GIST_CREATE_UNKNOWN, GIST_REVIEW_REQUIRED } from "./gistCreateRecovery";
 import { forgetOtherGist, recordRemovedRow, rememberGistContent, removeLegacyGistPushes, requireGistReview } from "./gistSyncMeta";
 import {
@@ -257,7 +257,7 @@ export function useStarManager(deps: StarManagerDeps) {
   const { githubToken, hasInjectedGithubAuth, llmClient } = deps;
   const hasGithubAuth = Boolean(githubToken.trim()) || hasInjectedGithubAuth;
   const { gistCredentialSignal, gistCredentialRevision, gistAllowsInjectedAuth = true } = deps;
-  const gistSessionIsCurrent = useCallback(() => !gistCredentialSignal?.aborted &&
+  const gistSessionIsCurrent = useCallback(() => !gistCredentialSignal?.aborted && !isGistCredentialPending(gistCredentialRevision) &&
     (gistCredentialRevision === undefined || gistCredentialRevision === readGistCredentialRevision()),
   [gistCredentialRevision, gistCredentialSignal]);
   const hasGistAuth = Boolean(githubToken.trim()) || (gistAllowsInjectedAuth && hasInjectedGithubAuth);
@@ -856,7 +856,7 @@ export function useStarManager(deps: StarManagerDeps) {
         if (!res.ok || !res.gistId) return failed(res.error, fallback);
         const { gistId, url } = res;
         setState((prev) => current() && prev.config.gistSync === initialLink
-          ? recordGistSync(rememberGistContent(prev, uploaded), gistId, "push", now, undefined, res.ownerId) : prev);
+          ? recordGistSync(rememberGistContent(prev, uploaded), gistId, "push", now, undefined, res.ownerId, gistCredentialRevision) : prev);
         return {
           ok: true,
           direction: "push",
@@ -866,7 +866,7 @@ export function useStarManager(deps: StarManagerDeps) {
           ...(diff ? { diff } : {}),
         };
       }),
-    [captureWriteAuthorization, generationRef, gistCredentialSignal, gistHttp, gistSessionIsCurrent, githubToken, hasGistAuth, runGistSync, setState, stateRef, verifyAccount],
+    [captureWriteAuthorization, generationRef, gistCredentialRevision, gistCredentialSignal, gistHttp, gistSessionIsCurrent, githubToken, hasGistAuth, runGistSync, setState, stateRef, verifyAccount],
   );
 
   const pullGistSync = useCallback(
@@ -928,6 +928,7 @@ export function useStarManager(deps: StarManagerDeps) {
         http: gistHttp,
         token: githubToken,
         credentialSignal: gistCredentialSignal,
+        credentialRevision: gistCredentialRevision,
         get hasAuth() { return hasGistAuth && gistSessionIsCurrent(); },
         getState: () => stateRef.current,
         setState,
@@ -935,7 +936,7 @@ export function useStarManager(deps: StarManagerDeps) {
         getLinkGeneration: () => gistLinkRef.current.generation,
         runExclusive: runGistSync,
       }),
-    [generationRef, gistCredentialSignal, gistHttp, gistSessionIsCurrent, githubToken, hasGistAuth, runGistSync, setState, stateRef],
+    [generationRef, gistCredentialRevision, gistCredentialSignal, gistHttp, gistSessionIsCurrent, githubToken, hasGistAuth, runGistSync, setState, stateRef],
   );
 
   return {

@@ -55,6 +55,7 @@ export class NativeGithub {
   /** Token to login. A token that is not listed is refused with 401. */
   accounts: Record<string, string> = {};
   accountIds: Record<string, number> = {};
+  accountChecks = 0;
   gists: FakeGist[] = [];
   /** What the next device sign-in hands out. */
   nextToken = "";
@@ -63,7 +64,7 @@ export class NativeGithub {
   /** Answers instead of the gist API; "offline" fails like a missing connection. */
   refuse: ((request: NativeRequest) => NativeResponse | "offline" | null) | null = null;
   /** Answers instead of the account check only. */
-  refuseAccount: (() => NativeResponse | "offline" | null) | null = null;
+  refuseAccount: ((token: string) => NativeResponse | "offline" | Promise<NativeResponse> | null) | null = null;
   /** Creates the gist but loses the answer. */
   loseCreateAnswer = false;
   /** Holds every gist answer until it resolves. */
@@ -112,7 +113,8 @@ export class NativeGithub {
     const login = this.accounts[token];
     const ownerId = this.accountIds[token] ?? this.accountId(login);
     if (url === "https://api.github.com/user") {
-      const refused = this.refuseAccount?.();
+      this.accountChecks++;
+      const refused = this.refuseAccount?.(token);
       if (refused) return refused;
       // Every sign-in of an account has its number.
       return login ? answer(200, { login, id: ownerId }) : answer(401, {});

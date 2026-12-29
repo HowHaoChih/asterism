@@ -65,6 +65,8 @@ export function rememberGistAutoPending(gistId?: string): void {
 export const rememberGistAutoHistoryReview = (gistId?: string) => saveGistFlag(GIST_AUTO_HISTORY_REVIEW_KEY, gistId);
 export const GIST_CREDENTIAL_CHANGED_KEY = "asterism:gist-credential-changed";
 
+export const isGistCredentialPending = (revision: string | null | undefined) => revision?.startsWith("pending:") === true;
+
 export function readGistCredentialRevision(): string | null {
   try {
     return localStorage.getItem(GIST_CREDENTIAL_CHANGED_KEY);
