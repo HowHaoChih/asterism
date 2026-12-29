@@ -216,8 +216,8 @@ describe("access to the preferences", () => {
     delete before["asterism:curation-habit-goals"];
     delete after["asterism:curation-habit-goals"];
     const choicesKey = "asterism:preference-choices";
-    const beforeChoices = JSON.parse(before[choicesKey]);
-    const afterChoices = JSON.parse(after[choicesKey]);
+    const beforeChoices = JSON.parse(before[choicesKey] ?? "{}");
+    const afterChoices = JSON.parse(after[choicesKey] ?? "{}");
     expect(afterChoices["goals.notesWritten"]).not.toBe(beforeChoices["goals.notesWritten"]);
     expect(afterChoices).toEqual({ ...beforeChoices, "goals.notesWritten": expect.stringMatching(/^[a-f0-9]{32}$/) });
     delete before[choicesKey];
