@@ -58,6 +58,11 @@ class FakeGists {
     this.calls.push(call);
     const status = this.refuse?.(call.method);
     if (status) return { status, body: { message: "refused" } };
+    if (call.method === "GET" && call.url.includes("/gists?")) {
+      const files = { [FILE]: { filename: FILE } };
+      const gist = { id: GIST_ID, public: this.isPublic, description: "", created_at: T1, updated_at: T2, files };
+      return { status: 200, body: this.content === null ? [] : [gist] };
+    }
     if (call.method === "GET") {
       if (this.content === null) return { status: 404, body: {} };
       if (call.etag === this.etag) return { status: 304 };
@@ -107,6 +112,12 @@ async function connect(page: Page, gists: FakeGists): Promise<void> {
       return pathname.startsWith("/api/local/") ? route.abort() : route.continue();
     }
     if (/^https:\/\/github\.com\/[^/?#]+\.png\?size=\d+$/.test(url)) return route.abort();
+    // Asked right before a creation: whose it is.
+    if (url === "https://api.github.com/user") {
+      return request.method() === "OPTIONS"
+        ? route.fulfill({ status: 204, headers: CORS })
+        : route.fulfill({ headers: CORS, json: { login: "reader", id: 1 } });
+    }
     if (origin === "https://api.github.com" && /^\/gists(\/[0-9a-f]+)?$/.test(pathname)) {
       if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
       const { status, body } = gists.answer({
@@ -194,6 +205,15 @@ const sync = (page: Page, name: string) => page.getByTestId(`gist-sync-${name}`)
 async function openDialog(page: Page): Promise<void> {
   await page.getByTestId("gist-studio-open").click();
   await expect(sync(page, "dialog")).toBeVisible();
+}
+
+/** Compares the gist with this id, which the search may or may not have listed. */
+async function enterId(page: Page, reference: string): Promise<void> {
+  const field = sync(page, "reference");
+  await expect(sync(page, "advanced")).toBeVisible();
+  if (!(await field.isVisible())) await sync(page, "advanced").locator("summary").click();
+  await field.fill(reference);
+  await sync(page, "check").click();
 }
 
 const cells = (page: Page, section: string) =>
@@ -349,12 +369,15 @@ for (const device of [
         const conflicts = sync(page, "conflicts").getByTestId("gist-conflict");
         await expect(conflicts).toHaveCount(3);
         const notes = conflicts.and(page.locator('[data-section="notes"]')).filter({ hasText: "acme/engine" });
-        const [here, there] = await Promise.all(
-          ["local", "remote"].map((side) => notes.locator(`[data-side="${side}"]`).boundingBox()),
-        );
+        // The dialog may still be sliding in, so both sides are measured in one frame after that.
+        await settle(page);
+        const [here, there] = await notes.evaluate((card) => ["local", "remote"].map((side) => {
+          const { y, height } = card.querySelector(`[data-side="${side}"]`)!.getBoundingClientRect();
+          return { y, height };
+        }));
         // Side by side on a desktop, one above the other on a phone.
-        if (device.touch) expect(there!.y).toBeGreaterThanOrEqual(here!.y + here!.height);
-        else expect(Math.abs(there!.y - here!.y)).toBeLessThanOrEqual(1);
+        if (device.touch) expect(there.y).toBeGreaterThanOrEqual(here.y + here.height);
+        else expect(Math.abs(there.y - here.y)).toBeLessThanOrEqual(1);
         await expectFits(page, `conflicts ${theme}`);
         await page.getByTestId("gist-conflict-all-remote").click();
         await expect(sync(page, "chosen")).toContainText("3");
@@ -457,17 +480,21 @@ for (const device of [
       await openDialog(page);
       await expect(sync(page, "content").locator('[data-section="notes"]')).toContainText("1");
       await expectFits(page, "start");
-      expect(gists.calls).toEqual([]);
+      expect(gists.calls.map((call) => call.method)).toEqual(["GET"]);
 
       await sync(page, "create").click();
       await expect(sync(page, "done")).toBeVisible();
       await expect(sync(page, "id")).toHaveText(GIST_ID);
       await expectFits(page, "created");
       expect(gists.calls.map((call) => [call.method, call.url])).toEqual([
+        ["GET", "https://api.github.com/gists?per_page=100"],
+        // Looked again right before creating.
+        ["GET", "https://api.github.com/gists?per_page=100"],
         ["POST", "https://api.github.com/gists"],
       ]);
-      expect(JSON.parse(gists.calls[0].body).public).toBe(false);
-      for (const secret of [TOKEN, LLM_KEY]) expect(gists.calls[0].body).not.toContain(secret);
+      const upload = gists.calls[2].body;
+      expect(JSON.parse(upload).public).toBe(false);
+      for (const secret of [TOKEN, LLM_KEY]) expect(upload).not.toContain(secret);
       expect(gists.payload.readingQueue).toMatchObject([{ repo: "acme/parser", goalNote: "Read the grammar" }]);
       await sync(page, "copy").click();
       await expect(sync(page, "linked")).toContainText("已複製 Gist ID。");
@@ -480,13 +507,12 @@ for (const device of [
       await onSecondDevice(browser, { ...options, baseURL, locale: "zh-TW" }, async (other) => {
         await openSettings(other, gists, { decisions: kept("acme/parser", "Second device") });
         await openDialog(other);
-        await sync(other, "reference").fill("https://example.com/not-a-gist");
-        await sync(other, "check").click();
+        await enterId(other, "https://example.com/not-a-gist");
         await expect(sync(other, "bad-reference")).toBeVisible();
-        expect(gists.calls).toEqual([]);
+        expect(gists.calls.map((call) => call.method)).toEqual(["GET"]);
 
-        await sync(other, "reference").fill(`https://gist.github.com/reader/${GIST_ID}`);
-        await sync(other, "check").click();
+        gists.calls = [];
+        await enterId(other, `https://gist.github.com/reader/${GIST_ID}`);
         await expect(sync(other, "preview")).toBeVisible();
         // Only here, only in the gist, changed, conflicts.
         expect(await cells(other, "notes")).toEqual(["1", "1", "0", "0"]);
@@ -590,8 +616,7 @@ for (const device of [
       gists.isPublic = true;
       await openSettings(page, gists, { decisions: kept("acme/engine", "Private") });
       await openDialog(page);
-      await sync(page, "reference").fill(GIST_ID);
-      await sync(page, "check").click();
+      await enterId(page, GIST_ID);
       await expect(sync(page, "problem")).toContainText("這個 Gist 是公開的");
       await expect(sync(page, "preview")).toHaveCount(0);
       await expectFits(page, "public");
@@ -601,7 +626,7 @@ for (const device of [
       await expect(sync(page, "problem")).toContainText("Token 沒有 Gist 權限");
       await expect(sync(page, "problem")).toContainText("GitHub 拒絕了這次同步（403）");
       await expect(sync(page, "dialog")).not.toContainText(TOKEN);
-      expect(gists.calls.map((call) => call.method)).toEqual(["GET", "POST"]);
+      expect(gists.calls.map((call) => call.method)).toEqual(["GET", "GET", "GET", "POST"]);
 
       await sync(page, "fix-token").click();
       await expect(sync(page, "dialog")).toHaveCount(0);
@@ -612,7 +637,7 @@ for (const device of [
       const gists = new FakeGists();
       await openSettings(page, gists, { token: "" });
       await openDialog(page);
-      await expect(sync(page, "sign-in")).toBeVisible();
+      await expect(sync(page, "state")).toHaveAttribute("data-view", "signIn");
       await expect(sync(page, "create")).toHaveCount(0);
       await expectFits(page, "no token");
       await sync(page, "open-github").click();
@@ -632,9 +657,10 @@ for (const device of [
       await expectFits(page, "unlink");
       await sync(page, "unlink-yes").click();
       await expect(sync(page, "unlinked")).toBeVisible();
-      await expect(sync(page, "create")).toBeVisible();
+      // Found again, but not linked again without a yes.
+      await expect(sync(page, "preview-gist")).toBeVisible();
       await expect(page.getByTestId("gist-studio-state")).toHaveCount(0);
-      expect(gists.calls.map((call) => call.method)).toEqual(["GET"]);
+      expect(gists.calls.map((call) => call.method)).toEqual(["GET", "GET"]);
     });
   });
 }
@@ -647,6 +673,8 @@ test("works from the keyboard alone", async ({ page }) => {
   await page.keyboard.press("Enter");
   const dialog = sync(page, "dialog");
   const inside = () => dialog.evaluate((el) => el.contains(document.activeElement));
+  await sync(page, "advanced").locator("summary").focus();
+  await page.keyboard.press("Enter");
   await sync(page, "reference").focus();
   await page.keyboard.insertText(GIST_ID);
   await page.keyboard.press("Enter");
@@ -669,6 +697,61 @@ test("works from the keyboard alone", async ({ page }) => {
 });
 
 for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
+  test(`the column names of the comparison stay apart beside a notch in ${locale}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const gists = new FakeGists();
+    gists.put({
+      decisions: [{ repo: "acme/engine", status: "skip", decidedAt: T1, note: "Remote", tags: ["x"] }],
+      collections: [{ id: "c1", name: "Tools", repos: ["acme/engine"], updatedAt: T1 }],
+      preferences: { "appearance.accent": "rose" },
+    });
+    await openSettings(page, gists, { gistId: GIST_ID, decisions: kept("acme/engine", "Local"), locale });
+    await openDialog(page);
+    await expect(sync(page, "table")).toBeVisible();
+    for (const width of [390, 412, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const [left, right] of [[0, 0], [47, 47], [47, 0], [0, 47]]) {
+        await page.evaluate((sides) => {
+          for (const [side, size] of Object.entries(sides)) {
+            document.documentElement.style.setProperty(`--safe-${side}`, `${size}px`);
+          }
+        }, { left, right, top: left || right ? 47 : 0, bottom: left || right ? 34 : 0 });
+        const where = `${locale} ${width} ${left}/${right}`;
+        await expectFits(page, where);
+        const problems = await sync(page, "table").evaluate((table) => {
+          const found: string[] = [];
+          for (const row of table.querySelectorAll("tr")) {
+            const words = [...row.children].flatMap((cell, column) => {
+              const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+              const out: Array<{ word: string; column: number; box: DOMRect }> = [];
+              while (walker.nextNode()) {
+                const node = walker.currentNode as Text;
+                for (const { 0: word, index } of node.data.matchAll(/\S+/g)) {
+                  const range = document.createRange();
+                  range.setStart(node, index);
+                  range.setEnd(node, index + word.length);
+                  const boxes = [...range.getClientRects()];
+                  // Chinese, Japanese and Korean may wrap anywhere; a Latin word stays whole.
+                  if (/^[\w-]+$/.test(word) && new Set(boxes.map(({ top }) => Math.round(top))).size > 1) found.push(`${word} is split`);
+                  out.push(...boxes.map((box) => ({ word, column, box })));
+                  const own = cell.getBoundingClientRect();
+                  if (boxes.some((box) => box.left < own.left - 0.5 || box.right > own.right + 0.5)) found.push(`${word} leaves its column`);
+                }
+              }
+              return out;
+            });
+            for (const a of words) for (const b of words) {
+              if (a.column < b.column && a.box.right > b.box.left && b.box.right > a.box.left &&
+                  a.box.bottom > b.box.top && b.box.bottom > a.box.top) found.push(`${a.word} overlaps ${b.word}`);
+            }
+          }
+          return found;
+        });
+        expect(problems, where).toEqual([]);
+      }
+    }
+  });
+
   for (const theme of ["light", "dark"] as const) {
     test.describe(`390px ${locale} ${theme}`, () => {
       test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale });
@@ -696,18 +779,16 @@ for (const locale of ["zh-TW", "zh-CN", "en", "ja", "ko"]) {
             .locator("button, summary, a, label:has(input), input[type=text]")
             .evaluateAll((controls) =>
               controls
-                .filter((el) => el.getBoundingClientRect().height < 40)
+                .filter((el) => el.checkVisibility() && el.getBoundingClientRect().height < 40)
                 .map((el) => `${el.textContent} ${el.getBoundingClientRect().height}`),
             );
           expect(small, where).toEqual([]);
         };
         await check("start");
-        await sync(page, "reference").fill("?");
-        await sync(page, "check").click();
+        await enterId(page, "?");
         await expect(sync(page, "bad-reference")).toBeVisible();
         await check("bad reference");
-        await sync(page, "reference").fill(GIST_ID);
-        await sync(page, "check").click();
+        await enterId(page, GIST_ID);
         await expect(sync(page, "preview")).toBeVisible();
         await sync(page, "differences").locator("summary").click();
         await sync(page, "mode-push").click();

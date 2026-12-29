@@ -474,6 +474,9 @@ does, the media query reports the dark startup theme, not the OS setting.
 - **Restore.** `restore_state_backup(id)` holds the store lock from start to finish. It checks the
   snapshot, snapshots the current state so the restore can be undone, then replaces `state.json`
   atomically. If it fails, a readable state stays as it was.
+- **No Gist permission.** The restored state has no automatic Gist sync, permission to upload or
+  waiting upload, since these may have been withdrawn after the snapshot. The linked Gist stays, to
+  be compared and confirmed again. The snapshot file is not changed.
 - **Revisions only go up.** The restored state gets a revision one above both the snapshot's and the
   highest one seen in this session. A window that still holds older data gets a `storage_conflict`
   instead of saving over the restored state, so the UI has to reload after a restore.

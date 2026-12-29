@@ -73,6 +73,7 @@ const gistResponse = () =>
   reply(200, { id: GIST_ID, public: false, files: { [GIST_SYNC_FILENAME]: { content: gist.content } } });
 
 function fakeGithub(req: HttpRequest): HttpResponse {
+  if (req.url === "https://api.github.com/user") return reply(200, { login: "me", id: 1 });
   if (!req.url.startsWith("https://api.github.com/gists")) return reply(200, []);
   if (req.method === "GET") return gist.content === null ? reply(404, {}) : gistResponse();
   const body = JSON.parse(req.body!) as { files: Record<string, { content: string }> };

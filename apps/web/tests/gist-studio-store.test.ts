@@ -87,7 +87,9 @@ const gistResponse = () =>
     files: { [GIST_SYNC_FILENAME]: { content: gist.content } },
   });
 
+const ACCOUNT = reply(200, { login: "me", id: 1 });
 function fakeGithub(req: HttpRequest): HttpResponse {
+  if (req.url === "https://api.github.com/user") return ACCOUNT;
   if (!req.url.startsWith("https://api.github.com/gists")) return reply(200, []);
   if (req.method === "GET") return gist.content === null ? reply(404, {}) : gistResponse();
   const body = JSON.parse(req.body!) as { files: Record<string, { content: string }> };
@@ -273,7 +275,7 @@ describe("creating and linking", () => {
   });
 
   it("explains a token without the gist scope", async () => {
-    respond = (req) => (req.method === "POST" ? reply(404, {}) : reply(200, []));
+    respond = (req) => (req.method === "POST" ? reply(404, {}) : ACCOUNT);
     const a = newDevice(live());
     expect(await on(a, (t) => t.create())).toEqual({ ok: false, code: "gist_sync.missing_scope" });
     expect(a.state.config.gistSync).toBeUndefined();

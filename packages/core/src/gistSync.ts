@@ -1838,6 +1838,44 @@ export interface DiscoveredPrivateSyncGist {
 
 const GIST_DISCOVERY_MAX_PAGES = 10;
 
+/**
+ * Whether GitHub said that the token cannot use gists. Only OAuth and classic tokens have scopes, so
+ * a missing header says nothing. Neither does an empty one, unless the token is known to have scopes.
+ */
+function lacksGistScope(token: string | undefined, header: string | undefined): boolean {
+  if (header === undefined) return false;
+  const scopes = header.split(",").map((scope) => scope.trim()).filter(Boolean);
+  if (scopes.length === 0) return /^(?:gh[op]_|[0-9a-f]{40}$)/.test(token ?? "");
+  return !scopes.includes("gist");
+}
+
+export type GistAccountResult = { ok: true; id: string } | { ok: false; error: GistSyncError };
+
+/** The account behind a credential, by the number that stays when its login changes. */
+export async function readGistAccount(
+  http: GistSyncHttpPort,
+  options: { token?: string; signal?: AbortSignal } = {},
+): Promise<GistAccountResult> {
+  let response: HttpResponse;
+  try {
+    options.signal?.throwIfAborted();
+    response = await http.request({
+      url: "https://api.github.com/user", method: "GET", headers: authHeaders(options.token),
+      timeoutMs: 15_000, signal: options.signal,
+    });
+    options.signal?.throwIfAborted();
+  } catch {
+    return failure(GIST_SYNC_ERROR_CODES.networkError, "Could not reach GitHub.");
+  }
+  const text = asString(response.text);
+  const error = httpError(asNumber(response.status), lowerCaseHeaders(response.headers), text, "reading");
+  if (error) return { ok: false, error };
+  const id = parseObject(text)?.id;
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0
+    ? { ok: true, id: String(id) }
+    : failure(invalidPayload, "GitHub did not say which account this is.", response.status);
+}
+
 function hasNextGistPage(link: string | undefined): boolean {
   for (const [, params] of (link ?? "").matchAll(/<[^<>]*>([^<]*)/g)) {
     const rel = /;\s*rel\s*=\s*(?:"([^"]*)"|([^\s;,"]+))/i.exec(params);
@@ -1888,8 +1926,7 @@ export async function discoverPrivateSyncGists(options: {
     const received = lowerCaseHeaders(response.headers);
     const error = httpError(response.status, received, response.text, "reading");
     if (error) throw error;
-    const granted = received["x-oauth-scopes"];
-    if (token?.startsWith("gho_") && granted !== undefined && !granted.split(",").some((scope) => scope.trim() === "gist")) {
+    if (lacksGistScope(token, received["x-oauth-scopes"])) {
       throw toError(GIST_SYNC_ERROR_CODES.missingScope, "GitHub did not grant the 'gist' scope.");
     }
     const rows = parseObject(response.text);

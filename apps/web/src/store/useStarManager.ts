@@ -60,8 +60,8 @@ import {
 } from "./bookmarkImport";
 import { isDemoSession } from "./demoCleanup";
 import { applyQuickCapture, blankRepo, isBlankRepo, type QuickCaptureInput } from "./quickCapture";
-import { captureGistWriteAuthorization, registerGistStudio } from "./gistStudioAccess";
-import { createPrivateGist, GIST_CREATE_UNKNOWN, GIST_REVIEW_REQUIRED } from "./gistCreateRecovery";
+import { captureGistWriteAuthorization, mayHaveWrittenGist, registerGistStudio } from "./gistStudioAccess";
+import { createPrivateGist, GIST_ACCOUNT_UNKNOWN, GIST_CREATE_UNKNOWN, GIST_REVIEW_REQUIRED } from "./gistCreateRecovery";
 import { forgetOtherGist, recordRemovedRow, rememberGistContent, removeLegacyGistPushes, requireGistReview } from "./gistSyncMeta";
 import {
   applyAutoTags,
@@ -132,7 +132,10 @@ export type GistSyncActionErrorCode =
   | "gist_sync.busy"
   /** The state was reset or replaced meanwhile; nothing was applied. */
   | "gist_sync.superseded"
+  /** As above, but the upload was on its way already and may have changed the gist. */
+  | "gist_sync.write_unconfirmed"
   | typeof GIST_CREATE_UNKNOWN
+  | typeof GIST_ACCOUNT_UNKNOWN
   | typeof GIST_REVIEW_REQUIRED;
 
 export type GistSyncActionResult =
@@ -828,7 +831,10 @@ export function useStarManager(deps: StarManagerDeps) {
           : await createPrivateGist(gistHttp, uploaded, githubToken, gistCredentialSignal, current);
         const fallback = "GitHub did not return the id of the new gist.";
         if (authorization.revokeIfRefused(res.error)) return failed(res.error, fallback);
-        if (!current()) return GIST_SUPERSEDED;
+        if (!current()) {
+          return storedId && mayHaveWrittenGist(res)
+            ? { ...GIST_SUPERSEDED, code: "gist_sync.write_unconfirmed" as const } : GIST_SUPERSEDED;
+        }
         if (!res.ok || !res.gistId) return failed(res.error, fallback);
         const { gistId, url } = res;
         setState((prev) => current() && prev.config.gistSync === initialLink

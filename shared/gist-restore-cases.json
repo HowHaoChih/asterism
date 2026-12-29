@@ -1,0 +1,423 @@
+{
+  "description": "What a restored desktop snapshot, or the webview's copy of a lost state.json, may bring back about Gist sync. The Rust and web tests check it, and the web tests start the app from it.",
+  "cases": [
+    {
+      "name": "linked, with an old upload",
+      "snapshot": {
+        "version": 2,
+        "demoSeed": false,
+        "config": {
+          "mode": "live",
+          "me": "reader",
+          "uiLanguage": "en",
+          "tastemakers": [],
+          "autoGistSync": true,
+          "gistSync": {
+            "gistId": "abc123def456",
+            "writeVerified": true,
+            "etag": "\"old\"",
+            "lastDirection": "push",
+            "lastSyncedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        "repos": {},
+        "events": [],
+        "decisions": {
+          "acme/now": {
+            "repo": "acme/now",
+            "decision": "keep",
+            "decidedAt": "2026-01-01T00:00:00.000Z",
+            "note": "from the snapshot",
+            "tags": []
+          }
+        },
+        "gistSyncMeta": {
+          "seenRows": {
+            "decisions/acme/now": [
+              "v1"
+            ]
+          }
+        },
+        "syncQueue": {
+          "updatedAt": "2026-01-01T00:00:00.000Z",
+          "items": [
+            {
+              "id": "sq_a",
+              "kind": "push_gist",
+              "target": "global",
+              "enqueuedAt": "2026-01-01T00:00:00.000Z",
+              "attempts": 2,
+              "nextRetryAt": "2026-01-01T00:00:00.000Z",
+              "status": "pending"
+            },
+            {
+              "id": "sq_b",
+              "kind": "star_repo",
+              "target": "acme/star",
+              "enqueuedAt": "2026-01-01T00:00:00.000Z",
+              "attempts": 0,
+              "status": "pending"
+            }
+          ]
+        }
+      },
+      "restored": {
+        "version": 2,
+        "demoSeed": false,
+        "config": {
+          "mode": "live",
+          "me": "reader",
+          "uiLanguage": "en",
+          "tastemakers": [],
+          "autoGistSync": false,
+          "gistSync": {
+            "gistId": "abc123def456",
+            "writeVerified": false,
+            "lastDirection": "push",
+            "lastSyncedAt": "2026-01-01T00:00:00.000Z",
+            "reviewRequired": true
+          }
+        },
+        "repos": {},
+        "events": [],
+        "decisions": {
+          "acme/now": {
+            "repo": "acme/now",
+            "decision": "keep",
+            "decidedAt": "2026-01-01T00:00:00.000Z",
+            "note": "from the snapshot",
+            "tags": []
+          }
+        },
+        "gistSyncMeta": {
+          "seenRows": {
+            "decisions/acme/now": [
+              "v1"
+            ]
+          }
+        },
+        "syncQueue": {
+          "updatedAt": "2026-01-01T00:00:00.000Z",
+          "items": [
+            {
+              "id": "sq_b",
+              "kind": "star_repo",
+              "target": "acme/star",
+              "enqueuedAt": "2026-01-01T00:00:00.000Z",
+              "attempts": 0,
+              "status": "pending"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "linked, without a queue",
+      "snapshot": {
+        "version": 2,
+        "demoSeed": false,
+        "config": {
+          "mode": "live",
+          "me": "reader",
+          "uiLanguage": "en",
+          "tastemakers": [],
+          "autoGistSync": true,
+          "gistSync": {
+            "gistId": "abc123def456",
+            "writeVerified": true,
+            "etag": "\"old\"",
+            "lastDirection": "push",
+            "lastSyncedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        "repos": {},
+        "events": [],
+        "decisions": {
+          "acme/now": {
+            "repo": "acme/now",
+            "decision": "keep",
+            "decidedAt": "2026-01-01T00:00:00.000Z",
+            "note": "from the snapshot",
+            "tags": []
+          }
+        },
+        "gistSyncMeta": {
+          "seenRows": {
+            "decisions/acme/now": [
+              "v1"
+            ]
+          }
+        }
+      },
+      "restored": {
+        "version": 2,
+        "demoSeed": false,
+        "config": {
+          "mode": "live",
+          "me": "reader",
+          "uiLanguage": "en",
+          "tastemakers": [],
+          "autoGistSync": false,
+          "gistSync": {
+            "gistId": "abc123def456",
+            "writeVerified": false,
+            "lastDirection": "push",
+            "lastSyncedAt": "2026-01-01T00:00:00.000Z",
+            "reviewRequired": true
+          }
+        },
+        "repos": {},
+        "events": [],
+        "decisions": {
+          "acme/now": {
+            "repo": "acme/now",
+            "decision": "keep",
+            "decidedAt": "2026-01-01T00:00:00.000Z",
+            "note": "from the snapshot",
+            "tags": []
+          }
+        },
+        "gistSyncMeta": {
+          "seenRows": {
+            "decisions/acme/now": [
+              "v1"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "linked by an earlier version, which had no permission of its own",
+      "snapshot": {
+        "version": 2,
+        "demoSeed": false,
+        "config": {
+          "mode": "live",
+          "me": "reader",
+          "uiLanguage": "en",
+          "tastemakers": [],
+          "gistSync": {
+            "gistId": "abc123def456",
+            "etag": "\"old\"",
+            "lastDirection": "push",
+            "lastSyncedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        "repos": {},
+        "events": [],
+        "decisions": {
+          "acme/now": {
+            "repo": "acme/now",
+            "decision": "keep",
+            "decidedAt": "2026-01-01T00:00:00.000Z",
+            "note": "from the snapshot",
+            "tags": []
+          }
+        },
+        "gistSyncMeta": {
+          "seenRows": {
+            "decisions/acme/now": [
+              "v1"
+            ]
+          }
+        }
+      },
+      "restored": {
+        "version": 2,
+        "demoSeed": false,
+        "config": {
+          "mode": "live",
+          "me": "reader",
+          "uiLanguage": "en",
+          "tastemakers": [],
+          "gistSync": {
+            "gistId": "abc123def456",
+            "writeVerified": false,
+            "lastDirection": "push",
+            "lastSyncedAt": "2026-01-01T00:00:00.000Z",
+            "reviewRequired": true
+          }
+        },
+        "repos": {},
+        "events": [],
+        "decisions": {
+          "acme/now": {
+            "repo": "acme/now",
+            "decision": "keep",
+            "decidedAt": "2026-01-01T00:00:00.000Z",
+            "note": "from the snapshot",
+            "tags": []
+          }
+        },
+        "gistSyncMeta": {
+          "seenRows": {
+            "decisions/acme/now": [
+              "v1"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "not linked, with an old upload that may have created a Gist",
+      "snapshot": {
+        "version": 2,
+        "demoSeed": false,
+        "config": {
+          "mode": "live",
+          "me": "reader",
+          "uiLanguage": "en",
+          "tastemakers": [],
+          "autoGistSync": true
+        },
+        "repos": {},
+        "events": [],
+        "decisions": {
+          "acme/now": {
+            "repo": "acme/now",
+            "decision": "keep",
+            "decidedAt": "2026-01-01T00:00:00.000Z",
+            "note": "from the snapshot",
+            "tags": []
+          }
+        },
+        "syncQueue": {
+          "updatedAt": "2026-01-01T00:00:00.000Z",
+          "items": [
+            {
+              "id": "sq_a",
+              "kind": "push_gist",
+              "target": "global",
+              "enqueuedAt": "2026-01-01T00:00:00.000Z",
+              "attempts": 2,
+              "nextRetryAt": "2026-01-01T00:00:00.000Z",
+              "status": "pending"
+            },
+            {
+              "id": "sq_b",
+              "kind": "star_repo",
+              "target": "acme/star",
+              "enqueuedAt": "2026-01-01T00:00:00.000Z",
+              "attempts": 0,
+              "status": "pending"
+            }
+          ]
+        }
+      },
+      "restored": {
+        "version": 2,
+        "demoSeed": false,
+        "config": {
+          "mode": "live",
+          "me": "reader",
+          "uiLanguage": "en",
+          "tastemakers": [],
+          "autoGistSync": false
+        },
+        "repos": {},
+        "events": [],
+        "decisions": {
+          "acme/now": {
+            "repo": "acme/now",
+            "decision": "keep",
+            "decidedAt": "2026-01-01T00:00:00.000Z",
+            "note": "from the snapshot",
+            "tags": []
+          }
+        },
+        "syncQueue": {
+          "updatedAt": "2026-01-01T00:00:00.000Z",
+          "items": [
+            {
+              "id": "sq_a",
+              "kind": "push_gist",
+              "target": "global",
+              "enqueuedAt": "2026-01-01T00:00:00.000Z",
+              "attempts": 2,
+              "status": "dead_letter"
+            },
+            {
+              "id": "sq_b",
+              "kind": "star_repo",
+              "target": "acme/star",
+              "enqueuedAt": "2026-01-01T00:00:00.000Z",
+              "attempts": 0,
+              "status": "pending"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "nothing about a Gist",
+      "snapshot": {
+        "version": 2,
+        "demoSeed": false,
+        "config": {
+          "mode": "live",
+          "me": "reader",
+          "uiLanguage": "en",
+          "tastemakers": []
+        },
+        "repos": {},
+        "events": [],
+        "decisions": {
+          "acme/now": {
+            "repo": "acme/now",
+            "decision": "keep",
+            "decidedAt": "2026-01-01T00:00:00.000Z",
+            "note": "from the snapshot",
+            "tags": []
+          }
+        },
+        "syncQueue": {
+          "updatedAt": "2026-01-01T00:00:00.000Z",
+          "items": [
+            {
+              "id": "sq_b",
+              "kind": "star_repo",
+              "target": "acme/star",
+              "enqueuedAt": "2026-01-01T00:00:00.000Z",
+              "attempts": 0,
+              "status": "pending"
+            }
+          ]
+        }
+      },
+      "restored": {
+        "version": 2,
+        "demoSeed": false,
+        "config": {
+          "mode": "live",
+          "me": "reader",
+          "uiLanguage": "en",
+          "tastemakers": []
+        },
+        "repos": {},
+        "events": [],
+        "decisions": {
+          "acme/now": {
+            "repo": "acme/now",
+            "decision": "keep",
+            "decidedAt": "2026-01-01T00:00:00.000Z",
+            "note": "from the snapshot",
+            "tags": []
+          }
+        },
+        "syncQueue": {
+          "updatedAt": "2026-01-01T00:00:00.000Z",
+          "items": [
+            {
+              "id": "sq_b",
+              "kind": "star_repo",
+              "target": "acme/star",
+              "enqueuedAt": "2026-01-01T00:00:00.000Z",
+              "attempts": 0,
+              "status": "pending"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

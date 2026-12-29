@@ -6,6 +6,7 @@ import {
   GIST_SYNC_SCHEMA_VERSION,
   buildGistSyncPayload,
   discoverPrivateSyncGists,
+  readGistAccount,
   mergeGistSyncPayload,
   pullFromPrivateGist,
   pushToPrivateGist,
@@ -90,6 +91,41 @@ describe("discoverPrivateSyncGists", () => {
       })).rejects.toMatchObject({ code });
     },
   );
+
+  it.each([
+    ["ghp_classic", "repo, read:user", true],
+    ["ghp_classic", "", true],
+    ["gho_login", "read:user", true],
+    ["a".repeat(40), "", true],
+    // The bridge adds the token, so its kind is not known here.
+    [undefined, "repo", true],
+    [undefined, "", false],
+    ["github_pat_fine", "", false],
+    ["ghu_app", "", false],
+    ["ghp_classic", undefined, false],
+    [undefined, undefined, false],
+    ["ghp_classic", "repo, gist", false],
+    [undefined, "gist", false],
+  ])("with token %s and scopes %j, an empty list means a missing scope: %s", async (token, scopes, missing) => {
+    const headers: Record<string, string> = scopes === undefined ? {} : { "X-OAuth-Scopes": scopes };
+    const search = discoverPrivateSyncGists({
+      token,
+      http: { request: async () => ({ status: 200, text: "[]", headers }) },
+    });
+    if (missing) await expect(search).rejects.toMatchObject({ code: GIST_SYNC_ERROR_CODES.missingScope });
+    else await expect(search).resolves.toEqual([]);
+  });
+
+  it.each([
+    [200, { login: "reader", id: 7 }, { ok: true, id: "7" }],
+    [200, { login: "reader" }, { ok: false, error: { code: GIST_SYNC_ERROR_CODES.invalidPayload } }],
+    [200, { login: "reader", id: "7" }, { ok: false, error: { code: GIST_SYNC_ERROR_CODES.invalidPayload } }],
+    [401, {}, { ok: false, error: { code: GIST_SYNC_ERROR_CODES.unauthorized, status: 401 } }],
+    [429, {}, { ok: false, error: { code: GIST_SYNC_ERROR_CODES.rateLimit } }],
+  ])("names the account of a credential only by its number (HTTP %i %j)", async (status, body, expected) => {
+    const http = { request: async () => ({ status, headers: {}, text: JSON.stringify(body) }) };
+    expect(await readGistAccount(http, { token: "token" })).toMatchObject(expected);
+  });
 
   it("maps network errors without exposing the token", async () => {
     await expect(discoverPrivateSyncGists({

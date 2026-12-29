@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AppConfig, AsterismState, SupportedLocale } from "@asterism/core";
 import { createDemoState } from "@asterism/core/demo";
+import { registerGistStudioOpener } from "../src/components/gistOnboarding";
 import { createTranslator, ensureLocaleLoaded, t } from "../src/i18n";
 import { isSyncKeepToGithubEnabled } from "../src/store/githubStarSync";
 import type { GistSyncActionResult } from "../src/store/useStarManager";
@@ -62,9 +63,6 @@ function renderGist(
   return { ...view, props, onPush, onPull };
 }
 
-const FORM = "settings-gist-form";
-const folded = () => document.getElementById(FORM)!.hasAttribute("hidden");
-
 const button = (view: ReturnType<typeof render>, id: string) =>
   view.getByTestId(id) as HTMLButtonElement;
 
@@ -74,10 +72,23 @@ async function click(element: HTMLElement) {
   });
 }
 
+const LINKED = baseConfig({ gistId: GIST_ID });
+
 describe("GistSyncSection", () => {
-  it("pushes and links to the created gist", async () => {
-    const view = renderGist();
-    expect(button(view, "gist-pull").disabled).toBe(true);
+  it.each(LOCALES)("starts setting up in the sync dialog, and offers nothing else (%s)", (locale) => {
+    const open = vi.fn();
+    const unregister = registerGistStudioOpener(open);
+    const view = renderGist({}, locale);
+    expect(view.getByTestId("gist-not-set-up").textContent).toContain(t(locale, "settings.gist.notSetUp"));
+    expect(view.getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(view.getByTestId("gist-set-up"));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(view.onPush).not.toHaveBeenCalled();
+    unregister();
+  });
+
+  it("pushes to the linked gist", async () => {
+    const view = renderGist({ config: LINKED });
     await click(button(view, "gist-push"));
     expect(view.onPush).toHaveBeenCalledTimes(1);
     const outcome = view.getByTestId("gist-outcome");
@@ -87,12 +98,9 @@ describe("GistSyncSection", () => {
     );
   });
 
-  it("pulls the typed id and reports what was merged; push waits for that pull", async () => {
-    const view = renderGist();
-    fireEvent.change(view.getByTestId("gist-id-input"), { target: { value: ` ${GIST_ID} ` } });
-    expect(button(view, "gist-push").disabled).toBe(true);
-    expect(view.getByTestId("gist-pull-first")).toBeTruthy();
-
+  it("pulls the linked gist and reports what was merged; its id cannot be typed over", async () => {
+    const view = renderGist({ config: LINKED });
+    expect((view.getByTestId("gist-id-input") as HTMLInputElement).readOnly).toBe(true);
     await click(button(view, "gist-pull"));
     expect(view.onPull).toHaveBeenCalledWith(GIST_ID);
     const outcome = view.getByTestId("gist-outcome");
@@ -106,10 +114,6 @@ describe("GistSyncSection", () => {
 
   it("shows the stored id and last sync, and follows an id created later", () => {
     const view = renderGist();
-    const input = view.getByTestId("gist-id-input") as HTMLInputElement;
-    expect(input.value).toBe("");
-    expect(view.queryByTestId("gist-last-sync")).toBeNull();
-
     const lastSyncedAt = "2026-12-22T00:00:00.000Z";
     view.rerender(
       <GistSyncSection
@@ -117,51 +121,15 @@ describe("GistSyncSection", () => {
         config={baseConfig({ gistId: GIST_ID, lastSyncedAt, lastDirection: "pull" })}
       />,
     );
-    expect(input.value).toBe(GIST_ID);
+    expect((view.getByTestId("gist-id-input") as HTMLInputElement).value).toBe(GIST_ID);
     expect(view.getByTestId("gist-last-sync").textContent).toBe(
       t("en", "settings.gist.lastPull", { time: new Date(lastSyncedAt).toLocaleString("en") }),
     );
     expect(button(view, "gist-push").disabled).toBe(false);
-    expect(view.queryByTestId(`${FORM}-summary`)).toBeNull();
-    expect(folded()).toBe(false);
-  });
-
-  it.each(LOCALES)("is one row until it is set up (%s)", async (locale) => {
-    const view = renderGist({}, locale);
-    expect(folded()).toBe(true);
-    expect(view.getByTestId(`${FORM}-summary`).textContent).toContain(
-      t(locale, "settings.gist.notSetUp"),
-    );
-    const toggle = view.getByTestId(`${FORM}-toggle`);
-    expect(toggle.textContent).toBe(t(locale, "settings.fold.setup"));
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    await click(toggle);
-    expect(folded()).toBe(false);
-    await click(toggle);
-    expect(folded()).toBe(true);
-  });
-
-  it("cannot be folded over a draft, a running sync or an error", async () => {
-    const draft = renderGist();
-    fireEvent.change(draft.getByTestId("gist-id-input"), { target: { value: GIST_ID } });
-    expect(folded()).toBe(false);
-    expect(draft.queryByTestId(`${FORM}-toggle`)).toBeNull();
-    cleanup();
-
-    renderGist({ gistSyncing: "push" });
-    expect(folded()).toBe(false);
-    cleanup();
-
-    const failing = renderGist({
-      onPushGistSync: async () => ({ ok: false, code: "gist_sync.network_error", message: "" }),
-    });
-    await click(button(failing, "gist-push"));
-    expect(folded()).toBe(false);
-    expect(failing.queryByTestId(`${FORM}-toggle`)).toBeNull();
   });
 
   it("disables both actions while a sync is running", () => {
-    const view = renderGist({ gistSyncing: "push" });
+    const view = renderGist({ config: LINKED, gistSyncing: "push" });
     expect(button(view, "gist-push").disabled).toBe(true);
     expect(button(view, "gist-pull").disabled).toBe(true);
     expect(button(view, "gist-push").textContent).toContain(t("en", "settings.gist.pushing"));
@@ -172,6 +140,7 @@ describe("GistSyncSection", () => {
     for (const [code, key] of Object.entries(GIST_ERROR_KEYS)) {
       const view = renderGist(
         {
+          config: LINKED,
           onPushGistSync: async () => ({
             ok: false,
             code: code as keyof typeof GIST_ERROR_KEYS,
@@ -189,11 +158,12 @@ describe("GistSyncSection", () => {
       seen.add(text);
       cleanup();
     }
-    expect(seen.size).toBe(14);
+    expect(seen.size).toBe(16);
   });
 
   it("shows a generic message when the action throws", async () => {
     const view = renderGist({
+      config: LINKED,
       onPushGistSync: async () => {
         throw new Error("boom");
       },
@@ -287,7 +257,7 @@ describe("SettingsView frame", () => {
 
   it("renders the gist card only when both callbacks are wired", () => {
     const without = render(<SettingsView {...props()} />);
-    expect(without.queryByTestId("gist-id-input")).toBeNull();
+    expect(without.queryByTestId("gist-set-up")).toBeNull();
     cleanup();
     const wired = render(
       <SettingsView
@@ -297,6 +267,6 @@ describe("SettingsView frame", () => {
         gistSyncing={null}
       />,
     );
-    expect(wired.getByTestId("gist-id-input")).toBeTruthy();
+    expect(wired.getByTestId("gist-set-up")).toBeTruthy();
   });
 });
