@@ -377,6 +377,44 @@ test.describe("undoing an import", () => {
   }
 });
 
+test("a search from before an import was undone does not replace the candidate of the next one", async ({ page }) => {
+  const github = account(gist(ONE));
+  await openSettings(page, github, {}, "github");
+  let release = () => {};
+  github.gate = new Promise((resolve) => (release = resolve));
+  const card = page.getByTestId("github-device-login");
+  await card.getByRole("button", { name: "使用 GitHub 登入" }).click();
+  await expect.poll(() => github.calls).toEqual(["GET /gists"]);
+  const next = page.getByTestId("gist-next-step");
+  await next.evaluate((node) => node.setAttribute("data-same-mount", ""));
+
+  await page.locator('#settings-data-backup input[type="file"]').setInputFiles({
+    name: "asterism-backup.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ version: 2, ...stateWith({ gistId: TWO, writeVerified: true }) })),
+  });
+  await expect(linkedId(page)).toContainText(TWO);
+  github.gate = null;
+  await page.getByRole("button", { name: "還原上一次匯入前的資料" }).click();
+  await page.getByRole("button", { name: "確認還原" }).click();
+  await expect(linkedId(page)).toHaveCount(0);
+  await expect(next).toContainText("找到你的同步 Gist");
+
+  release();
+  // The late answer goes out before this call, so the page has it once two frames have passed.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(next).toContainText("找到你的同步 Gist");
+  await expect(next).toHaveAttribute("data-same-mount", "");
+  expect(github.calls).toEqual(["GET /gists", "GET /gists"]);
+
+  await page.getByTestId("gist-next-step-action").click();
+  await expect(sync(page, "preview")).toContainText(ONE);
+  expect(github.calls.filter((call) => !call.startsWith("GET "))).toEqual([]);
+  expect(github.uploads).toEqual([]);
+  await sync(page, "confirm").click();
+  await expect(sync(page, "done")).toBeVisible();
+  expect(github.calls.filter((call) => !call.startsWith("GET "))).toEqual([`PATCH /gists/${ONE}`]);
+});
+
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

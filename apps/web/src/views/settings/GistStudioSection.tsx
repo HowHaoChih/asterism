@@ -73,6 +73,8 @@ export interface GistStudioSectionProps extends PreferenceHandlers {
   locale: SupportedLocale;
   appearance: AppearancePreferences;
   hasAuth: boolean;
+  /** Heading level of the group. */
+  level: 2 | 3;
   onUpdateConfig: (updater: (config: AppConfig) => AppConfig) => void;
 }
 
@@ -86,7 +88,7 @@ function openSettingsPage(id: string): void {
 }
 
 /** Exposes the background setting and loads the manual studio on demand. */
-export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
+export function GistStudioSection({ tr, level, ...props }: GistStudioSectionProps) {
   const { state, locale } = props;
   const copy = GIST_STUDIO_SECTION_COPY[locale];
   const [open, setOpen] = useState<false | "compare" | "history">(false);
@@ -139,7 +141,7 @@ export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
     : tr("settings.gist.neverSynced");
 
   return (
-    <SettingsGroup title={copy.title} level={3}>
+    <SettingsGroup title={copy.title} level={level}>
       <SettingsRow
         label={copy.label}
         control="fit"

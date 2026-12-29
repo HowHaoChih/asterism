@@ -28,6 +28,7 @@ import { useProgressiveWindow, WINDOW_PAGE_SIZE } from "../lib/useProgressiveWin
 import type { StarSyncResult, StarSyncStatus } from "../store/githubStarSync";
 import type { CurationRun } from "../store/curationBatch";
 import { buildUnifiedStarLibrary, repoKey } from "../store/starCollections";
+import type { DecisionNoteEdit } from "../store/stateTransitions";
 import { ClusterView } from "./library/ClusterView";
 import { ExportStudioMenu } from "./library/ExportStudioMenu";
 import { ImportStarsDialog } from "./library/ImportStarsDialog";
@@ -169,7 +170,8 @@ export interface LibraryViewProps {
   activeSummaries: Record<string, string>;
   activeBriefs: Record<string, TriageBrief>;
   onUndoDecision: (repo: string) => void;
-  onUpdateNote: (repo: string, note: string, tags: string[]) => void;
+  /** Saves the changed fields. Returns false when one was changed elsewhere meanwhile. */
+  onUpdateNote: (repo: string, edit: DecisionNoteEdit) => boolean | void;
   onOpenDrawer: (repoFullName: string, starredBy: LibraryStarSource[]) => void;
   /**
    * Write actions; without them the view is read-only. Pass a memoized object, since a new
@@ -396,8 +398,8 @@ function LibraryViewInner({
     if (onOpenRepo && repo) onOpenRepo(repo);
     else onOpenDrawer(fullName, starredByByRepo[fullName] ?? []);
   });
-  const updateNote = useStableCallback((fullName: string, note: string, nextTags: string[]) =>
-    onUpdateNote(decisionRepo(fullName), note, nextTags),
+  const updateNote = useStableCallback((fullName: string, edit: DecisionNoteEdit) =>
+    onUpdateNote(decisionRepo(fullName), edit),
   );
   const removeRepo = useStableCallback((fullName: string) => onUndoDecision(decisionRepo(fullName)));
 

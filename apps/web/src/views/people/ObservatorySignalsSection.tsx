@@ -1,4 +1,4 @@
-import { Suspense, useId, useState } from "react";
+import { Suspense, useId, useLayoutEffect, useState } from "react";
 import { CaretDown } from "@phosphor-icons/react";
 import type { SupportedLocale } from "@asterism/core";
 import { AppErrorBoundary } from "../../components/AppErrorBoundary";
@@ -32,11 +32,20 @@ function LabSkeleton() {
   );
 }
 
-/** One folded line at the end of the taste profile. */
-export function ObservatorySignalsSection(props: ObservatorySignalsLabProps) {
+/**
+ * One folded line at the end of the taste profile. Where it is a page of its own (`alone`, on a
+ * phone), arriving there unfolds it: a folded line would leave the page empty.
+ */
+export function ObservatorySignalsSection({
+  alone = false,
+  ...props
+}: ObservatorySignalsLabProps & { alone?: boolean }) {
   const copy = COPY[props.locale] ?? COPY.en;
   const id = useId();
   const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (alone) setOpen(true);
+  }, [alone]);
   return (
     <section
       aria-label={copy.title}

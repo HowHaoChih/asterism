@@ -40,11 +40,16 @@ import {
   type ConstellationNode,
 } from "./constellationLayout";
 import { claimIntro, playIntro, useViewBox } from "./constellationMotion";
+import { chartScale, holds, placeNames, sharedView, useChartSize } from "./chartNames";
 import { ClosestStars, EdgeCard, PersonCard } from "./ConstellationPanel";
+import { useMediaQuery } from "./useMediaQuery";
 
 /** Above this many people, only the closest ones keep a permanent name label. */
 const LABEL_LIMIT = 12;
 const CLOSEST_LIMIT = 3;
+/** Font size of a name in chart units, and on a touch screen its least size in CSS pixels. */
+const NAME_SIZE = 13;
+const MIN_NAME_PX = 12;
 /** Width of the invisible line that takes the pointer, in screen pixels. */
 const HIT_WIDTH = 12;
 /** Arrow keys walk the people in their ranking order, and around its ends. */
@@ -245,13 +250,15 @@ function ConstellationGraphInner({
     }
     return focusViewBox(graph.nodes.filter((n) => circle.has(n.login)), FULL_VIEW);
   }, [graph, zoomedLogin, camera]);
-  useViewBox(svgRef, FULL_VIEW, view);
+  const origin = useViewBox(svgRef, FULL_VIEW, view);
   const scale = CONSTELLATION_WIDTH / view.width;
   const nextIn = ZOOM_STEPS.find((step) => step > scale + ZOOM_EPSILON);
   const nextOut = ZOOM_STEPS.filter((step) => step < scale - ZOOM_EPSILON).at(-1);
   const atRest = camera === null && zoomedLogin === null;
 
   const drawn = graph.nodes.length >= 2;
+  const touchScreen = useMediaQuery("(hover: none)");
+  const chartSize = useChartSize(svgRef, drawn && touchScreen);
   useLayoutEffect(() => {
     if (drawn && svgRef.current && claimIntro()) playIntro(svgRef.current);
   }, [drawn]);
@@ -555,6 +562,37 @@ function ConstellationGraphInner({
       (selected || pinnedLogin === null ? edge.backbone : touches(edge, pinnedLogin)));
   const counted = findEdge(hoveredEdge) ?? selected;
   const countAt = counted && curves.get(counted.id)!.mid;
+
+  const resting = active === null && !spotlit;
+  // Next to a locked star, the one under the pointer or the focus is named as well.
+  const named = nodes.filter(
+    (node, i) => node.login === hovered || (resting ? i < LABEL_LIMIT : isLit(node.login)),
+  );
+  /** A small chart cannot hold every name at a readable size: the closest people keep theirs. */
+  const names = (() => {
+    if (!touchScreen || !chartSize) return null;
+    const { fontScale } = chartSize;
+    const least = NAME_SIZE * fontScale;
+    // Of the full chart. The preference may enlarge the names, never go below the least size.
+    const readable = (MIN_NAME_PX * Math.max(1, fontScale)) / chartScale(chartSize, FULL_VIEW);
+    // During a glide, only what fits its first and its last frame, and so all between.
+    const widest = Math.max(view.width, origin?.width ?? 0);
+    const shared = origin ? sharedView(origin, view) : view;
+    const star = nodes.find((node) => node.login === active);
+    return {
+      // The span follows every frame of the glide without a render.
+      fontSize: `max(${least}px, calc(${readable}px * var(--cg-span, 1)))`,
+      places: placeNames(
+        named.map((node) => ({ ...node, id: node.login, name: starName(node.login) })),
+        [...nodes, { ...center, radius: ME_RADIUS }],
+        {
+          view: star && !holds(shared, star) ? view : shared,
+          size: Math.max(least, (readable * widest) / FULL_VIEW.width),
+          always: active,
+        },
+      ),
+    };
+  })();
   const orbitOf = (p: { x: number; y: number }) => Math.hypot(p.x - center.x, p.y - center.y);
 
   const filterButton = (filter: Filter, label: string, swatch: string) => (
@@ -757,21 +795,24 @@ function ConstellationGraphInner({
 
             {/* Names go last so that no avatar covers them. */}
             <g aria-hidden="true" pointerEvents="none" textAnchor="middle">
-              {nodes.map((node, i) => {
-                const resting = active === null && !spotlit;
-                // Next to a locked star, the one under the pointer or the focus is named as well.
-                const isHovered = node.login === hovered;
-                if (!isHovered && (resting ? i >= LABEL_LIMIT : !isLit(node.login))) return null;
+              {named.map((node) => {
+                const place = names
+                  ? names.places.get(node.login)
+                  : { x: node.x, y: node.y + node.radius + 14, dx: 0, dy: 0 };
+                if (!place) return null;
                 const isActive = node.login === active;
                 return (
                   <text
                     key={node.login}
                     className="cg-label cg-fade"
-                    x={node.x}
-                    y={node.y + node.radius + 14}
+                    x={place.x}
+                    y={place.y}
+                    dx={place.dx ? `${place.dx}em` : undefined}
+                    dy={place.dy ? `${place.dy}em` : undefined}
+                    style={names ? { fontSize: names.fontSize } : undefined}
                     fontWeight={isActive ? 600 : 500}
                     fill={isActive ? "var(--ink)" : "var(--ink-secondary)"}
-                    opacity={isHovered ? 1 : starOpacity(node.login)}
+                    opacity={node.login === hovered ? 1 : starOpacity(node.login)}
                   >
                     {starName(node.login)}
                   </text>

@@ -251,7 +251,7 @@ describe("drawer notes", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
-  it("edits note and tags through onUpdateNote, saving an unblurred note on unmount", () => {
+  it("edits note and tags through onUpdateNote, saving an unblurred note on unmount", async () => {
     const onUpdateNote = vi.fn();
     const decision = { repo: "a/one", decision: "keep" as const, decidedAt: "", tags: ["cli"] };
     const view = render(
@@ -262,10 +262,11 @@ describe("drawer notes", () => {
     expect(document.activeElement).toBe(tagInput);
     fireEvent.change(tagInput, { target: { value: "rust" } });
     fireEvent.keyDown(tagInput, { key: "Enter" });
-    expect(onUpdateNote).toHaveBeenLastCalledWith("a/one", "", ["cli", "rust"]);
+    expect(onUpdateNote).toHaveBeenLastCalledWith("a/one", { tags: { from: ["cli"], to: ["cli", "rust"] } });
 
     fireEvent.change(screen.getByRole("textbox", { name: "Note" }), { target: { value: "later" } });
     view.unmount();
-    expect(onUpdateNote).toHaveBeenLastCalledWith("a/one", "later", ["cli"]);
+    await Promise.resolve();
+    expect(onUpdateNote).toHaveBeenLastCalledWith("a/one", { note: { from: "", to: "later" } });
   });
 });

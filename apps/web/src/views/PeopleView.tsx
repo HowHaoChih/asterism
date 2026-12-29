@@ -59,7 +59,7 @@ import { buildTastePeriods, TasteTimelineChart } from "./people/TasteTimelineCha
 import { listShortcutKey, useKeyboardList, useWindowKeydown } from "./library/useKeyboardList";
 import { CelestialEmptyState } from "../components/CelestialEmptyState";
 import { TopicTrendPanel } from "./people/TopicTrendPanel";
-import { PHONE_QUERY } from "./people/useMediaQuery";
+import { PHONE_QUERY, useMediaQuery } from "./people/useMediaQuery";
 import "./people/people.css";
 import "./people/peopleLayout.css";
 
@@ -348,6 +348,7 @@ function PeopleViewInner({
   const rootRef = useRef<HTMLDivElement>(null);
   /** The one group of the taste profile a phone shows. */
   const [segment, setSegment] = useState<TasteGroupId>("map");
+  const phone = useMediaQuery(PHONE_QUERY);
   const [followingSyncBusy, setFollowingSyncBusy] = useState(false);
   const [followingSyncNotice, setFollowingSyncNotice] = useState<string | null>(null);
 
@@ -1207,6 +1208,7 @@ function PeopleViewInner({
 
             <TasteGroup id="deeper">
               <ObservatorySignalsSection
+                alone={phone && segment === "deeper"}
                 locale={locale}
                 me={me}
                 isDemo={isDemo}

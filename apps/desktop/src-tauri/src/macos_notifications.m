@@ -9,6 +9,9 @@ enum {
     AsterismDenied = 2,
     AsterismUnavailable = 3,
     AsterismGranted = 4,
+    AsterismPromptAnswered = 5,
+    AsterismPromptPending = 6,
+    AsterismSuperseded = 7,
 };
 
 typedef void (*AsterismNotificationCompletion)(void *context, int status);
@@ -55,40 +58,129 @@ void asterism_macos_init_notifications(void) {
     }
 }
 
-// Called only from the native menu. Never request permission while scheduling a signal.
 API_AVAILABLE(macos(10.14))
-static void request_notification_permission(void *context, AsterismNotificationCompletion completion) {
-    static BOOL requesting = NO; // Accessed on the main queue only.
+static int authorization_result(UNNotificationSettings *settings) {
+    if (!settings) return AsterismUnavailable;
+    switch (settings.authorizationStatus) {
+        case UNAuthorizationStatusNotDetermined:
+            return AsterismNotDetermined;
+        case UNAuthorizationStatusDenied:
+            return AsterismDenied;
+        case UNAuthorizationStatusAuthorized:
+        case UNAuthorizationStatusProvisional:
+            return AsterismGranted;
+        default:
+            return AsterismUnavailable;
+    }
+}
+
+// Menu clicks overlap, since every settings read and the prompt are asynchronous. All of this
+// state is accessed on the main queue only.
+static NSUInteger clickCount = 0;
+static NSUInteger unansweredClick = 0; // The newest click that still waits for its read, or 0.
+static NSUInteger closedPrompts = 0;
+static BOOL promptOpen = NO;
+
+API_AVAILABLE(macos(10.14))
+static void open_permission_prompt(UNUserNotificationCenter *center, void *context,
+                                   AsterismNotificationCompletion completion) {
+    promptOpen = YES;
+    [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert
+                          completionHandler:^(BOOL granted, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            promptOpen = NO;
+            closedPrompts++;
+            NSUInteger clicksBefore = clickCount;
+            BOOL clickWaiting = unansweredClick != 0;
+            if (!error) {
+                completion(context, AsterismPromptAnswered);
+                return;
+            }
+            // A refusal in the prompt also arrives as an error. Only a permission that is still
+            // undecided afterwards means that macOS could not ask.
+            [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    int result = authorization_result(settings);
+                    BOOL answered = result == AsterismDenied || result == AsterismGranted;
+                    // A click that read the permission after the prompt closed knows better than
+                    // this late result. It may have its answer already, or still wait for it.
+                    BOOL overtaken = clickWaiting || clickCount != clicksBefore;
+                    if (overtaken && (!answered || !unansweredClick)) {
+                        completion(context, AsterismSuperseded);
+                    } else {
+                        completion(context, answered ? AsterismPromptAnswered : AsterismUnavailable);
+                    }
+                });
+            }];
+        });
+    }];
+}
+
+// Reports the current permission, and prompts only while it is undecided. An undecided read from
+// before a prompt closed is out of date: it is repeated without permission to prompt.
+API_AVAILABLE(macos(10.14))
+static void answer_click(UNUserNotificationCenter *center, NSUInteger click, BOOL mayPrompt,
+                         void *context, AsterismNotificationCompletion completion) {
+    NSUInteger closedBefore = closedPrompts;
+    [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (click != unansweredClick) {
+                completion(context, AsterismSuperseded); // A newer click has the newer answer.
+                return;
+            }
+            int result = authorization_result(settings);
+            if (result == AsterismNotDetermined) {
+                if (promptOpen) {
+                    result = AsterismPromptPending;
+                } else if (closedBefore != closedPrompts) {
+                    answer_click(center, click, NO, context, completion);
+                    return;
+                } else if (!mayPrompt) {
+                    result = AsterismUnavailable;
+                } else {
+                    unansweredClick = 0;
+                    open_permission_prompt(center, context, completion);
+                    return;
+                }
+            }
+            unansweredClick = 0;
+            completion(context, result);
+        });
+    }];
+}
+
+// Called only for the native menu. Never request permission while scheduling a signal.
+// A recheck follows a closed dialog. It counts as the newest click, so that a real click after it
+// overtakes it, but it never prompts and gives way to a click that still waits for its answer.
+API_AVAILABLE(macos(10.14))
+static void request_notification_permission(BOOL recheck, void *context,
+                                            AsterismNotificationCompletion completion) {
     dispatch_async(dispatch_get_main_queue(), ^{
         UNUserNotificationCenter *center = asterism_notification_center();
-        if (!center || requesting) {
+        if (!center) {
             completion(context, AsterismUnavailable);
             return;
         }
-        requesting = YES;
-        [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (settings && settings.authorizationStatus == UNAuthorizationStatusNotDetermined) {
-                    [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert
-                                          completionHandler:^(BOOL granted, NSError *error) {
-                        dispatch_async(dispatch_get_main_queue(), ^{
-                            requesting = NO;
-                            completion(context, error ? AsterismUnavailable
-                                : granted ? AsterismGranted : AsterismDenied);
-                        });
-                    }];
-                } else {
-                    requesting = NO;
-                    completion(context, AsterismUnavailable);
-                }
-            });
-        }];
+        if (recheck && unansweredClick) {
+            completion(context, AsterismSuperseded);
+            return;
+        }
+        unansweredClick = ++clickCount;
+        answer_click(center, unansweredClick, !recheck, context, completion);
     });
 }
 
 void asterism_macos_request_notification_permission(void *context, AsterismNotificationCompletion completion) {
     if (@available(macOS 10.14, *)) {
-        request_notification_permission(context, completion);
+        request_notification_permission(NO, context, completion);
+    } else {
+        completion(context, AsterismUnavailable);
+    }
+}
+
+void asterism_macos_recheck_notification_permission(void *context, AsterismNotificationCompletion completion) {
+    if (@available(macOS 10.14, *)) {
+        request_notification_permission(YES, context, completion);
     } else {
         completion(context, AsterismUnavailable);
     }
@@ -110,27 +202,9 @@ static void schedule_notification(const char *title, const char *body, void *con
             }
 
             [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
-                if (!settings) {
-                    completion(context, AsterismUnavailable);
-                    return;
-                }
-                switch (settings.authorizationStatus) {
-                    case UNAuthorizationStatusNotDetermined:
-                        completion(context, AsterismNotDetermined);
-                        return;
-                    case UNAuthorizationStatusDenied:
-                        completion(context, AsterismDenied);
-                        return;
-                    case UNAuthorizationStatusAuthorized:
-                    case UNAuthorizationStatusProvisional:
-                        break;
-                    default:
-                        completion(context, AsterismUnavailable);
-                        return;
-                }
-
-                if (checkOnly) {
-                    completion(context, AsterismGranted);
+                int result = authorization_result(settings);
+                if (checkOnly || result != AsterismGranted) {
+                    completion(context, result);
                     return;
                 }
                 UNMutableNotificationContent *content = [UNMutableNotificationContent new];

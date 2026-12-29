@@ -1315,6 +1315,7 @@ function AppShell() {
   // identity on every App render.
   const stableUndoDecision = useStableCallback(app.undoDecision);
   const stableUpdateDecisionNote = useStableCallback(app.updateDecisionNote);
+  const stableEditDecisionNote = useStableCallback(app.editDecisionNote);
   const stableAddTastemaker = useStableCallback(app.addTastemaker);
   const stableRemoveTastemaker = useStableCallback(app.removeTastemaker);
   const stableUpdateTastemakerWeight = useStableCallback(app.updateTastemakerWeight);
@@ -1623,7 +1624,7 @@ function AppShell() {
                   activeSummaries={app.activeSummaries}
                   activeBriefs={app.activeBriefs}
                   onUndoDecision={stableUndoDecision}
-                  onUpdateNote={stableUpdateDecisionNote}
+                  onUpdateNote={stableEditDecisionNote}
                   onOpenDrawer={handleOpenDrawer}
                   starManager={starManager}
                   starSyncStatus={starSyncStatus}
@@ -1749,7 +1750,7 @@ function AppShell() {
               onNavigate={listNav ? (delta) => listNav.navigate(delta) : undefined}
               focusReading={focusReading}
               onFocusReadingChange={setFocusReading}
-              onUpdateNote={app.updateDecisionNote}
+              onUpdateNote={app.editDecisionNote}
               starSyncStatus={starSyncStatus}
               onRetryStarSync={stableRetryStarSync}
               repos={app.state.repos}

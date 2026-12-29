@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { prefersReducedMotion } from "../../lib/motion";
 import type { ViewBox } from "./constellationGeometry";
 
@@ -49,28 +49,40 @@ export function playIntro(svg: SVGSVGElement): void {
   }
 }
 
-/** Glides the chart to `target`. A new target continues from wherever the last one got to. */
+/**
+ * Glides the chart to `target`. A new target continues from wherever the last one got to. Every
+ * frame also writes `--cg-span`, the width it shows relative to `full`, for sizes that must hold
+ * on screen. Returns where the running glide started, or null at rest.
+ */
 export function useViewBox(
   svgRef: RefObject<SVGSVGElement | null>,
   full: ViewBox,
   target: ViewBox,
-): void {
+): ViewBox | null {
   const current = useRef(full);
+  const [origin, setOrigin] = useState<ViewBox | null>(null);
   const { x, y, width, height } = target;
-  useEffect(() => {
+  // Before the paint: no frame may show the names of the new view in the old one.
+  useLayoutEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
     const show = (box: ViewBox) => {
       current.current = box;
       svg.setAttribute("viewBox", `${box.x} ${box.y} ${box.width} ${box.height}`);
+      svg.style.setProperty("--cg-span", String(box.width / full.width));
     };
     const from = current.current;
     const to = { x, y, width, height };
-    if (from.x === x && from.y === y && from.width === width) return;
+    if (from.x === x && from.y === y && from.width === width) {
+      setOrigin(null);
+      return;
+    }
     if (prefersReducedMotion()) {
+      setOrigin(null);
       show(to);
       return;
     }
+    setOrigin(from);
     let frame = 0;
     let startedAt: number | null = null;
     const step = (now: number) => {
@@ -78,6 +90,7 @@ export function useViewBox(
       const progress = Math.min(1, (now - startedAt) / ZOOM_MS);
       if (progress === 1) {
         show(to);
+        setOrigin(null);
         return;
       }
       const eased = 1 - (1 - progress) ** 3;
@@ -92,5 +105,6 @@ export function useViewBox(
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [svgRef, x, y, width, height]);
+  }, [svgRef, full.width, x, y, width, height]);
+  return origin;
 }
