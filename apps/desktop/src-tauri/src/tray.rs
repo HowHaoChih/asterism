@@ -15,6 +15,8 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow, WindowEvent};
 
 use crate::notifications::clean;
+#[cfg(any(target_os = "macos", test))]
+use crate::notifications::MacPermissionNotice;
 use crate::window_state::WindowStateKeeper;
 
 #[cfg(any(target_os = "macos", test))]
@@ -127,6 +129,181 @@ fn mac_menu_label(locale: &str, id: &str, fallback: &'static str) -> &'static st
         (_, MENU_NOTIFICATIONS_ID) => "Allow Notifications…",
         _ => fallback,
     }
+}
+
+/// The `(title, message, button)` of the answer to a click on the notifications entry.
+#[cfg(any(target_os = "macos", test))]
+fn mac_permission_copy(
+    locale: &str,
+    notice: MacPermissionNotice,
+) -> (&'static str, &'static str, &'static str) {
+    use MacPermissionNotice::{Allowed, Denied, PromptPending, Unavailable};
+    let (title, message) = match (locale, notice) {
+        ("zh-TW", Allowed) => ("通知已允許", "可在「系統設定 → 通知 → Asterism」調整顯示方式。"),
+        ("zh-TW", Denied) => (
+            "通知已關閉",
+            "請在「系統設定 → 通知 → Asterism」開啟通知，再選一次「允許通知」確認。",
+        ),
+        ("zh-TW", PromptPending) => (
+            "macOS 正在等你決定",
+            "請在螢幕右上角或通知中心回應 Asterism 的通知要求。",
+        ),
+        ("zh-TW", Unavailable) => (
+            "無法確認通知權限",
+            "請重新開啟 Asterism 後再選「允許通知」，或查看「系統設定 → 通知」。",
+        ),
+        ("zh-CN", Allowed) => ("通知已允许", "可在「系统设置 → 通知 → Asterism」中调整显示方式。"),
+        ("zh-CN", Denied) => (
+            "通知已关闭",
+            "请在「系统设置 → 通知 → Asterism」中开启通知，再选一次「允许通知」确认。",
+        ),
+        ("zh-CN", PromptPending) => (
+            "macOS 正在等你决定",
+            "请在屏幕右上角或通知中心回应 Asterism 的通知请求。",
+        ),
+        ("zh-CN", Unavailable) => (
+            "无法确认通知权限",
+            "请重新打开 Asterism 后再选「允许通知」，或查看「系统设置 → 通知」。",
+        ),
+        ("ja", Allowed) => (
+            "通知は許可されています",
+            "表示方法は「システム設定 → 通知 → Asterism」で変更できます。",
+        ),
+        ("ja", Denied) => (
+            "通知はオフです",
+            "「システム設定 → 通知 → Asterism」で通知を許可し、もう一度「通知を許可」を選んで確認してください。",
+        ),
+        ("ja", PromptPending) => (
+            "macOS が回答を待っています",
+            "画面右上または通知センターで、Asterism の通知の確認に回答してください。",
+        ),
+        ("ja", Unavailable) => (
+            "通知の許可を確認できません",
+            "Asterism を開き直してもう一度「通知を許可」を選ぶか、「システム設定 → 通知」を確認してください。",
+        ),
+        ("ko", Allowed) => (
+            "알림이 허용되어 있습니다",
+            "표시 방식은 ‘시스템 설정 → 알림 → Asterism’에서 바꿀 수 있습니다.",
+        ),
+        ("ko", Denied) => (
+            "알림이 꺼져 있습니다",
+            "‘시스템 설정 → 알림 → Asterism’에서 알림을 허용한 뒤 ‘알림 허용’을 다시 선택해 확인하세요.",
+        ),
+        ("ko", PromptPending) => (
+            "macOS가 응답을 기다리고 있습니다",
+            "화면 오른쪽 위나 알림 센터에서 Asterism 알림 요청에 응답하세요.",
+        ),
+        ("ko", Unavailable) => (
+            "알림 권한을 확인할 수 없습니다",
+            "Asterism을 다시 연 뒤 ‘알림 허용’을 선택하거나 ‘시스템 설정 → 알림’을 확인하세요.",
+        ),
+        (_, Allowed) => (
+            "Notifications are allowed",
+            "Change how they appear in System Settings → Notifications → Asterism.",
+        ),
+        (_, Denied) => (
+            "Notifications are off",
+            "Turn them on in System Settings → Notifications → Asterism, then choose Allow Notifications again to check.",
+        ),
+        (_, PromptPending) => (
+            "macOS is waiting for your answer",
+            "Respond to the Asterism request at the top right of the screen or in Notification Center.",
+        ),
+        (_, Unavailable) => (
+            "Could not check notification permission",
+            "Reopen Asterism and choose Allow Notifications again, or check System Settings → Notifications.",
+        ),
+    };
+    let button = match locale {
+        "zh-TW" | "zh-CN" => "好",
+        "ko" => "확인",
+        _ => "OK",
+    };
+    (title, message, button)
+}
+
+/// Keeps at most one permission dialog on screen.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) struct NoticeSlot {
+    shown: Option<MacPermissionNotice>,
+    /// The latest answer that differs from the open dialog.
+    waiting: Option<MacPermissionNotice>,
+    /// The order of the latest answer. The tasks that deliver answers can overtake each other.
+    latest: u64,
+    /// What the last dialog said that the user closed.
+    closed: Option<MacPermissionNotice>,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl NoticeSlot {
+    pub(crate) const fn new() -> Self {
+        Self { shown: None, waiting: None, latest: 0, closed: None }
+    }
+
+    /// Takes the answer to a click, `None` when it needs no dialog. True when it can be shown now.
+    /// An answer that is older than the latest one is dropped.
+    pub(crate) fn offer(&mut self, order: u64, answer: Option<MacPermissionNotice>) -> bool {
+        if order <= self.latest {
+            return false;
+        }
+        self.latest = order;
+        if self.shown.is_some() {
+            self.waiting = answer.filter(|notice| self.shown != Some(*notice));
+            return false;
+        }
+        self.shown = answer;
+        answer.is_some()
+    }
+
+    /// Takes the answer of the check after a closed dialog. It needs no dialog when it only
+    /// repeats what the user has just read.
+    pub(crate) fn offer_recheck(&mut self, order: u64, answer: Option<MacPermissionNotice>) -> bool {
+        let repeats = self.shown.is_none() && answer.is_some() && answer == self.closed;
+        // A repeated answer still counts as the latest one, so that no older one follows it.
+        self.offer(order, answer.filter(|_| !repeats))
+    }
+
+    /// Frees the slot. True when another answer waited. It may be out of date by now, so the
+    /// permission has to be checked again.
+    pub(crate) fn close(&mut self) -> bool {
+        self.closed = self.shown.take();
+        self.waiting.take().is_some()
+    }
+}
+
+/// Answers a click on the notifications entry with a system dialog. It has no parent window, so
+/// the main window stays as it is, also while hidden. While a dialog is open, a different answer
+/// waits for it to close and is then checked again. Must not run on the main thread.
+#[cfg(target_os = "macos")]
+pub(crate) fn show_permission_notice<R: Runtime>(
+    app: &AppHandle<R>,
+    recheck: bool,
+    order: u64,
+    answer: Option<MacPermissionNotice>,
+) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+
+    static SLOT: Mutex<NoticeSlot> = Mutex::new(NoticeSlot::new());
+    let slot = || SLOT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let show = if recheck {
+        slot().offer_recheck(order, answer)
+    } else {
+        slot().offer(order, answer)
+    };
+    let Some(notice) = answer.filter(|_| show) else { return };
+    let locale = TRAY_DISPLAY.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).menu_locale;
+    let (title, message, button) = mac_permission_copy(locale, notice);
+    let handle = app.clone();
+    app.dialog()
+        .message(message)
+        .title(title)
+        .buttons(MessageDialogButtons::OkCustom(button.to_string()))
+        .show(move |_| {
+            let check_again = slot().close();
+            if check_again {
+                crate::notifications::recheck_macos_permission(handle);
+            }
+        });
 }
 
 /// A view the tray can open. Serialized as the view id the web app uses.
@@ -842,6 +1019,130 @@ mod tests {
         for locale in [None, Some(""), Some("fr")] {
             assert_eq!(mac_menu_locale(locale), "en");
         }
+    }
+
+    #[test]
+    fn mac_permission_notices_name_the_next_step_in_all_five_locales() {
+        use MacPermissionNotice::{Allowed, Denied, PromptPending, Unavailable};
+
+        for (locale, settings) in [
+            ("en", "System Settings → Notifications"),
+            ("zh-TW", "系統設定 → 通知"),
+            ("zh-CN", "系统设置 → 通知"),
+            ("ja", "システム設定 → 通知"),
+            ("ko", "시스템 설정 → 알림"),
+        ] {
+            let entry = mac_menu_label(locale, MENU_NOTIFICATIONS_ID, "").trim_end_matches('…');
+            let mut titles = Vec::new();
+            for notice in [Allowed, Denied, PromptPending, Unavailable] {
+                let (title, message, button) = mac_permission_copy(locale, notice);
+                assert!(!titles.contains(&title), "{locale}: {title}");
+                titles.push(title);
+                assert!(message.contains("Asterism") && !button.is_empty(), "{locale}: {message}");
+                assert_eq!(message.contains(settings), notice != PromptPending, "{locale}: {message}");
+                // The entry to choose again is named exactly as in the menu.
+                assert_eq!(
+                    message.contains(entry),
+                    matches!(notice, Denied | Unavailable),
+                    "{locale}: {message}"
+                );
+                if locale != "en" {
+                    assert_ne!(title, mac_permission_copy("en", notice).0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_one_permission_dialog_is_open_at_a_time() {
+        use MacPermissionNotice::{Allowed, Denied, PromptPending};
+
+        let mut slot = NoticeSlot::new();
+        assert!(!slot.offer(1, None));
+        assert!(slot.offer(2, Some(Denied)));
+        // The same answer adds nothing.
+        assert!(!slot.offer(3, Some(Denied)));
+        assert!(!slot.close());
+
+        // Another answer must not cover the open dialog. The latest one waits.
+        assert!(slot.offer(4, Some(PromptPending)));
+        assert!(!slot.offer(5, Some(Denied)));
+        assert!(!slot.offer(6, Some(Allowed)));
+        assert_eq!(slot.waiting, Some(Allowed));
+        assert!(slot.close());
+
+        // An answer that no longer applies does not wait: the open dialog says the same again,
+        // or the user has just answered the system prompt.
+        for (order, latest) in [(7, Some(PromptPending)), (10, None)] {
+            assert!(slot.offer(order, Some(PromptPending)));
+            assert!(!slot.offer(order + 1, Some(Denied)));
+            assert!(!slot.offer(order + 2, latest));
+            assert!(!slot.close());
+        }
+        assert!(slot.offer(13, Some(Denied)));
+    }
+
+    #[test]
+    fn a_late_recheck_does_not_replace_a_newer_answer() {
+        use MacPermissionNotice::{Allowed, Denied};
+
+        let mut slot = NoticeSlot::new();
+        assert!(slot.offer(1, Some(Denied)));
+        assert!(!slot.offer(2, Some(Allowed)));
+        assert!(slot.close());
+        // The recheck gets answer 3, but a newer click is answered and its dialog closed before
+        // the recheck gets here.
+        assert!(slot.offer(4, Some(Denied)));
+        assert!(!slot.close());
+        assert!(!slot.offer(3, Some(Allowed)));
+
+        // Nor does it take the place of an answer that waits for the open dialog.
+        assert!(slot.offer(6, Some(Denied)));
+        assert!(!slot.offer(7, Some(Allowed)));
+        assert!(!slot.offer(5, None));
+        assert!(slot.close());
+        // The next click still gets its dialog.
+        assert!(slot.offer(8, Some(Denied)));
+    }
+
+    #[test]
+    fn a_recheck_speaks_only_when_it_differs_from_what_the_user_read_last() {
+        use MacPermissionNotice::{Allowed, Denied, PromptPending, Unavailable};
+
+        for (closed, waiting) in [
+            (Denied, Allowed),
+            (Allowed, Denied),
+            (PromptPending, Unavailable),
+            (Unavailable, PromptPending),
+        ] {
+            // Undecided and unreadable permissions arrive as `Unavailable`, or as
+            // `PromptPending` while the system prompt is open.
+            for now in [Allowed, Denied, PromptPending, Unavailable] {
+                // Nothing waited, so closing the dialog checks nothing.
+                let mut slot = NoticeSlot::new();
+                assert!(slot.offer(1, Some(closed)));
+                assert!(!slot.close());
+
+                assert!(slot.offer(2, Some(closed)));
+                assert!(!slot.offer(3, Some(waiting)));
+                assert!(slot.close());
+                assert_eq!(slot.offer_recheck(5, Some(now)), now != closed);
+                // Closing the result starts no further check.
+                assert!(!slot.close());
+                // Even a silent recheck is the latest answer.
+                assert!(!slot.offer(4, Some(waiting)), "{closed:?}, {now:?}");
+                assert!(slot.offer(6, Some(closed)));
+            }
+        }
+
+        // The user has read a newer dialog before the recheck gets here.
+        let mut slot = NoticeSlot::new();
+        assert!(slot.offer(1, Some(Denied)));
+        assert!(!slot.offer(2, Some(Allowed)));
+        assert!(slot.close());
+        assert!(slot.offer(3, Some(Allowed)));
+        assert!(!slot.close());
+        assert!(slot.offer_recheck(4, Some(Denied)));
     }
 
     #[test]
