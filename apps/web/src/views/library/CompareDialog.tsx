@@ -16,7 +16,7 @@ import { isBlankRepo } from "../../store/quickCapture";
 import { CompareExportBar } from "./CompareExportBar";
 import { LibraryDialog } from "./LibraryDialog";
 import type { Translate } from "./model";
-import { PHONE_QUERY, useMediaQuery } from "./useMediaQuery";
+import { useMediaQuery } from "./useMediaQuery";
 
 /** The scoring engine and its panel load when the tab is opened. */
 const CompareScorecard = lazy(() =>
@@ -24,6 +24,8 @@ const CompareScorecard = lazy(() =>
 );
 
 const MAX_COMPARED = 6;
+/** Where mobile.css makes the dialog a page: one column there. */
+const PAGE_QUERY = "(max-width: 47.99rem)";
 
 type CompareTab = "matrix" | "scorecard";
 
@@ -64,7 +66,7 @@ export function CompareDialog({
   // The store keeps the document language in step with the UI language.
   const locale = normalizeLocale(document.documentElement.lang, "en");
   const [tab, setTab] = useState<CompareTab>("matrix");
-  const phone = useMediaQuery(PHONE_QUERY);
+  const phone = useMediaQuery(PAGE_QUERY);
   /** Once opened, the scorecard stays mounted, so its preset and title survive a tab change. */
   const [scored, setScored] = useState(false);
   const matrix = useMemo(
@@ -196,7 +198,8 @@ export function CompareDialog({
       tr={tr}
       title={tr("library.compare.title", { name: title })}
       testId="library-compare-dialog"
-      maxWidth={Math.min(Math.max(560, 216 + rows.length * 232), window.innerWidth * 0.9)}
+      mobile="page"
+      maxWidth={`min(${Math.max(560, 216 + rows.length * 232)}px, 90vw)`}
       onClose={onClose}
     >
       <TabList

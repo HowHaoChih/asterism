@@ -123,7 +123,7 @@ export function CollectionMenu({
       trigger={
         <>
           <FolderSimplePlus size={14} weight={memberOf?.size ? "fill" : "regular"} />
-          {!iconOnly && <span className="max-sm:hidden">{text}</span>}
+          {!iconOnly && <span>{text}</span>}
         </>
       }
       triggerProps={{

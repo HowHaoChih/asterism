@@ -113,7 +113,13 @@
   .library-batch-bar.library-batch-bar {
     bottom: 8px;
     width: 100%;
-    justify-content: center;
+    /* The buttons wrap: far enough apart that their touch targets do not overlap. */
+    gap: 10px 8px;
+    padding-block: 8px;
+  }
+
+  .library-batch-clear {
+    margin-left: auto;
   }
 
   .library-row .library-row-extra form :is(input, textarea),

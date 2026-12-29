@@ -115,7 +115,8 @@ for (const viewport of [
             [lists, WORDS[lang].lists],
             [tag, WORDS[lang].tag],
           ] as const) {
-            await expect(button.getByText(words, { exact: true })).toBeVisible();
+            // The text as painted: hidden words do not count.
+            await expect(button).toHaveText(words, { useInnerText: true });
           }
 
           // Every button is whole, and a finger 21px above or below its middle still hits it.
@@ -125,7 +126,11 @@ for (const viewport of [
             for (const button of el.querySelectorAll<HTMLElement>("button")) {
               const name = button.getAttribute("aria-label");
               const box = button.getBoundingClientRect();
-              if (button.scrollWidth > button.clientWidth + 1) found.push(`${name} is cut off`);
+              // Not scrollWidth: that counts the pseudo element that widens the touch target.
+              const content = document.createRange();
+              content.selectNodeContents(button);
+              const inner = content.getBoundingClientRect();
+              if (inner.left < box.left - 0.5 || inner.right > box.right + 0.5) found.push(`${name} is cut off`);
               if (box.left < frame.left || box.right > frame.right) found.push(`${name} sticks out`);
               for (const dy of [-21, 0, 21]) {
                 const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2 + dy);
