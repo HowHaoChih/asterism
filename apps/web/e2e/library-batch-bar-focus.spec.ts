@@ -76,7 +76,10 @@ const putAt = (page: Page, index: number, y: number) =>
     el.closest("main")!.scrollBy({ top: box.top + box.height / 2 - wanted, behavior: "instant" });
   }, y);
 
-/** Whether all of the checkbox can be hit, and its whole row ends above the bar. */
+/**
+ * Whether all of the checkbox can be hit, and the 11px its touch target reaches out are above the
+ * bar too. The empty edge of its row may touch the bar: that is no reason to move the list.
+ */
 async function expectClear(page: Page, index: number, where: string): Promise<void> {
   await expect
     .poll(
@@ -88,7 +91,7 @@ async function expectClear(page: Page, index: number, where: string): Promise<vo
           const hits = [box.top + 2, box.top + box.height / 2, box.bottom - 2].map(
             (y) => document.elementFromPoint(x, y) === el,
           );
-          return { hits, above: !bar || el.closest("li")!.getBoundingClientRect().bottom <= bar.top };
+          return { hits, above: !bar || box.bottom + 11 <= bar.top };
         }),
       { message: where },
     )

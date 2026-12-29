@@ -82,6 +82,7 @@ import { SMART_COLLECTION_LABELS, type SmartCollectionPanel } from "./smartColle
 import { SmartListRail } from "./SmartListRail";
 import { LIBRARY_SORT_KEYS, type LibrarySortKey } from "./sortStats";
 import { useBottomBarOffset } from "./useBottomBarOffset";
+import { useClearOfBatchBar } from "./useClearOfBatchBar";
 import { useKeyboardList } from "./useKeyboardList";
 
 const PAGE_SIZE = 40;
@@ -326,10 +327,19 @@ export function StarsPanel({
     onQueryChange(view.query);
   };
 
+  const keepClear = useClearOfBatchBar({
+    sectionRef,
+    barRef: selectionRef,
+    shown: picked.length > 0,
+  });
   const toggleSelected = useStableCallback((fullName: string) => {
     const next = new Set(picked);
     if (!next.delete(fullName)) next.add(fullName);
     setSelected(next);
+    const row = Array.from(listRef.current?.children ?? []).find(
+      (el) => (el as HTMLElement).dataset.repo === fullName,
+    );
+    keepClear(row?.querySelector<HTMLElement>(".library-row-check input"));
     return next.size;
   });
 
