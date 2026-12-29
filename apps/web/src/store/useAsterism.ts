@@ -1294,14 +1294,14 @@ export function useAsterism() {
    * never loses a keep, a follow or a list change.
    */
   const singleRetries = useRef(new Map<string, { lease: GithubWriteLease; job: GithubWriteJob }>());
-  const enqueueSync = useCallback((lease: GithubWriteLease, kind: Exclude<GithubWriteOp, "sync_lists">, target: string) => {
+  const enqueueSync = useCallback(async (lease: GithubWriteLease, kind: Exclude<GithubWriteOp, "sync_lists">, target: string,
+    stillCurrent: () => boolean = () => true) => {
     const current = githubWrites.intentGuard(kind, target);
-    void githubWrites.enqueue(lease, kind, target).then((job) => {
-      if (job && lease.isCurrent() && current()) {
-        singleRetries.current.set(`${githubWriteKind(kind)}:${job.target}`, { lease, job });
-      }
-      noticeWriteQueue();
-    });
+    const job = await githubWrites.enqueue(lease, kind, target, undefined, { stillPlanned: stillCurrent });
+    if (job && lease.isCurrent() && current() && stillCurrent()) {
+      singleRetries.current.set(`${githubWriteKind(kind)}:${job.target}`, { lease, job });
+    }
+    noticeWriteQueue();
   }, [githubWrites, noticeWriteQueue]);
   const discardSync = useCallback((kind: GithubWriteOp, target: string, only?: GithubWriteOp, current?: () => boolean) => {
     const key = `${githubWriteKind(kind)}:${target.trim().toLowerCase()}`;
@@ -1327,7 +1327,9 @@ export function useAsterism() {
     const controller = createStarSyncController({
       http: githubWrites.foregroundHttp(lease, "star", reportWriteQueueFull),
       intentGuard: (repo, action) => githubWrites.intentGuard(action === "star" ? "star_repo" : "unstar_repo", repo),
-      onIntent: (repo, action, onlyObsoleteStar, current) => discardSync(action === "star" ? "star_repo" : "unstar_repo", repo, onlyObsoleteStar ? "star_repo" : undefined, current),
+      onIntent: (repo, action, onlyObsoleteStar, current) => discardSync(action === "star" ? "star_repo" : "unstar_repo", repo,
+        action === "star" ? "unstar_repo" : onlyObsoleteStar ? "star_repo" : undefined,
+        () => lease.isCurrent() && current?.() !== false),
       rememberStarClaim: (repo, stillCurrent) => githubWrites.rememberStarClaim(lease, repo, stillCurrent),
       readStarClaim: (repo) => githubWrites.starClaim(lease, repo),
       captureStarRemoval: (repo) => githubWrites.captureStarRemoval(lease, repo),
@@ -1335,12 +1337,19 @@ export function useAsterism() {
       getContext: () => ({ enabled: lease.isCurrent(), live: lease.isCurrent(), token: lease.token }),
       onStatus: (repo, status) => setState((prev) => lease.isCurrent() ? applyStarSyncStatus(prev, repo, status) : prev),
       onKeepSettled: (repo, code) => { if (lease.isCurrent()) onKeepSettled(repo, code); },
+      settleKeep: async (repo, code, current) => {
+        if (code === "ok") {
+          const removed = await githubWrites.discard("star_repo", repo, "star_repo", current);
+          if (removed && current()) singleRetries.current.delete(`star:${repo.trim().toLowerCase()}`);
+          noticeWriteQueue();
+        } else if (isTransientSyncFailure("star", code)) await enqueueSync(lease, "star_repo", repo, current);
+      },
       onFailure: (repo, action, code) => {
-        if (isTransientSyncFailure("star", code)) enqueueSync(lease, action === "star" ? "star_repo" : "unstar_repo", repo);
+        if (isTransientSyncFailure("star", code)) void enqueueSync(lease, action === "star" ? "star_repo" : "unstar_repo", repo);
       },
     });
     return starSyncRef.current = { lease, controller };
-  }, [discardSync, enqueueSync, githubWrites, onKeepSettled, reportWriteQueueFull]);
+  }, [discardSync, enqueueSync, githubWrites, noticeWriteQueue, onKeepSettled, reportWriteQueueFull]);
 
   /**
    * Removes a star on GitHub because the user asked for it, then drops it from the local
@@ -1377,7 +1386,7 @@ export function useAsterism() {
         return next;
       }),
       onFailure: (login, action, code) => {
-        if (isTransientSyncFailure("follow", code)) enqueueSync(lease, action === "follow" ? "follow_user" : "unfollow_user", login);
+        if (isTransientSyncFailure("follow", code)) void enqueueSync(lease, action === "follow" ? "follow_user" : "unfollow_user", login);
       },
     });
     followSyncRef.current = { lease, controller };
@@ -2030,7 +2039,7 @@ export function useAsterism() {
               return tracked === (job.kind === "follow_user");
             }
             return true;
-          });
+          }, retryFailed && !ticket && !reviewId);
           if (job.kind === "sync_lists" && attempt.wasUnconfirmed) {
             const confirmed = await attempt.verifySubmission(async (http, collections) => {
               const review = await syncStarListsBidirectional(http, collections, { mode: "pull_only", token: lease.token, signal });
@@ -2042,6 +2051,12 @@ export function useAsterism() {
             return {
               state: { items: [], updatedAt: "" }, succeeded: [job], deferred: [], deadLettered: [], stoppedByRateLimit: false,
             };
+          }
+          if (attempt.reviewKeep) {
+            if (!retryFailed || !await attempt.verifyKeep()) return;
+            await attempt.settle(undefined);
+            setState((prev) => attempt.isCurrent() ? applyStarSyncStatus(prev, job.target, "synced") : prev);
+            return { state: { items: [], updatedAt: "" }, succeeded: [job], deferred: [], deadLettered: [], stoppedByRateLimit: false };
           }
           if (!attempt.isCurrent()) {
             if (!ticket) await attempt.settle(undefined);
@@ -2082,6 +2097,9 @@ export function useAsterism() {
           await attempt.settle(pass.state.items[0]);
           if (pass.succeeded.length && attempt.isCurrent()) {
             if (added) await getStarSync()?.controller.confirmAddedStar(job.target, attempt.basis, attempt.isCurrent);
+            if (job.kind === "star_repo") {
+              setState((prev) => attempt.isCurrent() ? applyStarSyncStatus(prev, job.target, "synced") : prev);
+            }
             if (ticket && job.kind === "unstar_repo") {
               const { me } = stateRef.current.config;
               setState((prev) => attempt.isCurrent() ? removeOwnStarEvent(prev, me, job.target) : prev);

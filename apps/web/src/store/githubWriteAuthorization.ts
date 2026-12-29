@@ -1,5 +1,5 @@
 import { githubListsMutationReceipt, type AppConfig, type HttpPort, type HttpRequest, type HttpResponse, type StarCollection, type SyncQueueItem } from "@asterism/core";
-import { isRateLimited, type StarSyncConfig } from "./githubStarSync";
+import { isRateLimited, starEndpoint, type StarSyncConfig } from "./githubStarSync";
 import { capOutboxState, enqueueOutboxOp, isValidOutboxTarget, MAX_OUTBOX_DEAD_LETTER_ITEMS, MAX_OUTBOX_PENDING_ITEMS, repairOutboxState } from "./offlineSyncQueue";
 import { normalizeStarCollections } from "./stateMigrations";
 
@@ -640,6 +640,8 @@ export function createGithubWriteAuthorization(
     digest?: string;
     suspended?: string;
     resumed?: string;
+    retained?: string;
+    restoredKeep?: boolean;
   }
 
   function details(raw: string): IntentDetails {
@@ -740,12 +742,40 @@ export function createGithubWriteAuthorization(
   function recordStarDecision(target: string, kind: "star_repo" | "unstar_repo", basis: string,
     options: { transition?: IntentTransition; track?: boolean; from?: string } = {}) {
     if (!options.track && !hasSharedStarDecision(target)) return Promise.resolve(undefined);
+    const lease = options.track ? capture("star") : undefined;
     return withStarIntent(target, (key) => {
       const prior = starIntent(key);
       const shared = starDecisionBasis(prior);
       if (options.from !== undefined && shared !== undefined && shared !== options.from) return;
-      storeStarIntent(key, nextIntent(prior.intent, kind, basis, options.transition), basis);
+      let next = nextIntent(prior.intent, kind, basis, options.transition);
+      if (kind === "star_repo" && lease?.isCurrent() && prior.intent.startsWith("star_repo:")) {
+        const previous = details(prior.intent);
+        const journal = readJournal(lease.accountId);
+        const old = journal && restorableKeep(journal, lease, target, previous);
+        if (journal && old) next = `star_repo:${JSON.stringify({ ...details(next), retained: jobStamp(journal, old) })}`;
+      }
+      storeStarIntent(key, next, basis);
       return intentGuard(kind, target);
+    });
+  }
+
+  function sameGrant(context: JobContext | undefined, lease: GithubWriteLease) {
+    return !!context && context.grant === lease.grant && context.session === lease.session &&
+      (context.fault ?? "") === revisionContext(lease.session).fault;
+  }
+
+  function jobStamp(journal: AccountJournal, job: GithubWriteJob) {
+    const source = details(journal.intents[job.id] ?? "");
+    return source.resumed ?? source.stamp;
+  }
+
+  function restorableKeep(journal: AccountJournal, lease: GithubWriteLease, target: string, intent: IntentDetails) {
+    const key = target.trim().toLowerCase();
+    return journal.jobs.find((job) => {
+      if (job.kind !== "star_repo" || job.target !== key || journal.submitted.includes(job.id) ||
+          !sameGrant(journal.context[job.id], lease)) return false;
+      const stamp = jobStamp(journal, job);
+      return !!stamp && (stamp === (intent.resumed ?? intent.stamp) || stamp === intent.retained);
     });
   }
 
@@ -787,19 +817,15 @@ export function createGithubWriteAuthorization(
       if (kind === "star_repo" && prior.intent.startsWith("star_repo:") && previous.basis === from) {
         const lease = capture("star");
         const journal = lease && readJournal(lease.accountId);
-        const targetKey = target.trim().toLowerCase();
-        const stamp = previous.resumed ?? previous.stamp;
-        if (journal && lease.isCurrent() && stamp && !journal.restAttempts[restKey("star", target)] &&
-          journal.jobs.some((job) => {
-            if (job.kind !== "star_repo" || job.target !== targetKey || journal.submitted.includes(job.id)) return false;
-            const context = journal.context[job.id];
-            const source = details(journal.intents[job.id] ?? "");
-            return (source.resumed ?? source.stamp) === stamp && context?.grant === lease.grant &&
-              context?.session === lease.session && (context?.fault ?? "") === revisionContext(lease.session).fault;
-          })) {
-          // Keep the original unsent job and grant. The shared intent now points
-          // that exact work at the restored local action.
-          next = `star_repo:${JSON.stringify({ ...details(next), resumed: stamp })}`;
+        const work = lease && journal && lease.isCurrent() ? restorableKeep(journal, lease, target, previous) : undefined;
+        if (journal && work) {
+          const stamp = jobStamp(journal, work);
+          const unresolved = journal.restAttempts[restKey("star", target)];
+          // A parked job remains the original job while its replacement settles.
+          // A lost receipt restricts it to read-only confirmation.
+          if (!unresolved || (previous.retained === stamp && journal.context[work.id]?.basis === to)) {
+            next = `star_repo:${JSON.stringify({ ...details(next), resumed: stamp, restoredKeep: previous.retained === stamp })}`;
+          }
         }
       }
       storeStarIntent(key, next, to);
@@ -993,6 +1019,11 @@ export function createGithubWriteAuthorization(
       if (!lease.isCurrent() || !matches() || options.stillPlanned?.() === false) return;
       const key = target.trim().toLowerCase();
       const same = journal.jobs.find((job) => job.kind === kind && job.target === key);
+      const intent = readIntent(kind, target);
+      if (kind === "star_repo" && same && !journal.submitted.includes(same.id) && sameGrant(journal.context[same.id], lease)) {
+        const stamp = jobStamp(journal, same);
+        if (stamp && details(intent).resumed === stamp) return same;
+      }
       if ((same && journal.submitted.includes(same.id) && kind === "sync_lists") ||
           (options.replaces && same?.id !== options.replaces)) return;
       // A new intent always receives a new id, even when its timestamp matches an older one.
@@ -1003,7 +1034,6 @@ export function createGithubWriteAuthorization(
       const queued = next.find((job) => job.kind === kind && job.target === key);
       if (!queued) return;
       journal.jobs = next;
-      const intent = readIntent(kind, target);
       journal.intents = Object.fromEntries(journal.jobs.map(({ id }) =>
         [id, jobs.some((job) => job.id === id) ? journal.intents[id] ?? "" : intent]));
       journal.context = Object.fromEntries(journal.jobs.map(({ id }) => [id, jobs.some((job) => job.id === id)
@@ -1030,6 +1060,16 @@ export function createGithubWriteAuthorization(
       } catch { failStorage(); return false; }
     }).map((job) => {
       if (journal.submitted.includes(job.id)) return { ...job, status: "dead_letter", lastError: "write_unconfirmed" };
+      if (job.kind === "star_repo") {
+        try {
+          const intent = details(readIntent(job.kind, job.target));
+          if (intent.resumed && intent.resumed === jobStamp(journal, job)) {
+            if (journal.restAttempts[restKey("star", job.target)]) return { ...job, status: "dead_letter", lastError: "write_unconfirmed" };
+            const lease = intent.restoredKeep ? capture("star") : undefined;
+            if (intent.restoredKeep && (!lease || !sameGrant(journal.context[job.id], lease))) return { ...job, status: "dead_letter" };
+          }
+        } catch { failStorage(); }
+      }
       if ((journal.context[job.id]?.fault ?? "") !== revisionContext(credentialRevision ?? "").fault) {
         return { ...job, status: "dead_letter" };
       }
@@ -1181,7 +1221,7 @@ export function createGithubWriteAuthorization(
 
   function openJob(
     lease: GithubWriteLease, job: GithubWriteJob, getCollections: () => StarCollection[] | undefined,
-    matchesLocal: (basis?: string) => boolean,
+    matchesLocal: (basis?: string) => boolean, reauthorizeKeep = false,
   ) {
     const id = lease.accountId;
     let submitted = false;
@@ -1201,11 +1241,15 @@ export function createGithubWriteAuthorization(
     let basis = initialJournal?.context[job.id]?.basis;
     const wasUnconfirmed = initialJournal?.submitted.includes(job.id) === true;
     const unresolvedStar = job.kind === "star_repo" && !!initialJournal?.restAttempts[restKey("star", job.target)];
-    if (job.kind === "star_repo" && !wasUnconfirmed && !unresolvedStar) {
+    let reviewKeep = false;
+    if (job.kind === "star_repo" && !wasUnconfirmed) {
       try {
         const original = details(initialJournal?.intents[job.id] ?? "");
         const latest = details(readIntent(job.kind, job.target));
-        if (latest.resumed && latest.resumed === (original.resumed ?? original.stamp)) basis = latest.basis;
+        if (latest.resumed && latest.resumed === (original.resumed ?? original.stamp)) {
+          basis = latest.basis;
+          reviewKeep = unresolvedStar;
+        }
       } catch { failStorage(); }
     }
     let startingIntent: string | undefined;
@@ -1223,10 +1267,10 @@ export function createGithubWriteAuthorization(
           return latest.suspended || latest.resumed === stamp ? "unknown" : "withdrawn";
         }
         if (original === intent && (!intent || intent.startsWith(job.kind + ":"))) return faultMatches ? "current" : "unknown";
-        if (!intent || latest.suspended === stamp) return "unknown";
+        if (!intent || latest.suspended === stamp || (stamp && latest.retained === stamp)) return "unknown";
         if (job.kind === "star_repo" && latest.resumed === stamp) {
-          return faultMatches && context?.grant === lease.grant && context?.session === lease.session &&
-            !wasUnconfirmed && !unresolvedStar ? "current" : "unknown";
+          const renewed = reauthorizeKeep && latest.restoredKeep && faultMatches;
+          return (sameGrant(context, lease) || renewed) && !wasUnconfirmed ? "current" : "unknown";
         }
         return "withdrawn";
       } catch {
@@ -1251,6 +1295,15 @@ export function createGithubWriteAuthorization(
       collections,
       basis,
       wasUnconfirmed,
+      reviewKeep,
+      async verifyKeep() {
+        const url = starEndpoint(job.target);
+        if (!reviewKeep || !url || !isCurrent()) return false;
+        try {
+          const response = await lease.http.request({ url, method: "GET", timeoutMs: 20_000 }, isCurrent);
+          return response.status === 204 && isCurrent();
+        } catch { return false; }
+      },
       async verifySubmission(check: (http: HttpPort, snapshot: StarCollection[]) => Promise<boolean>) {
         if (job.kind !== "sync_lists" || !wasUnconfirmed || !collections) return false;
         const canVerify = () => {
@@ -1280,6 +1333,7 @@ export function createGithubWriteAuthorization(
           async request(req, stillWanted, dispatched, observed) {
             if (settled || !isCurrent()) throw new DOMException("GitHub write job changed", "AbortError");
             const mutation = isGithubMutation(req);
+            if (reviewKeep && mutation) throw new DOMException("Verification cannot write", "AbortError");
             const listsMutation = mutation && job.kind === "sync_lists";
             if (listsMutation) listsMutationsInFlight++;
             let sent = false;

@@ -209,6 +209,7 @@ export interface StarSyncControllerOptions {
   onStatus: (repo: string, status: StarSyncStatus | null) => void;
   /** Called when a requested star settled and the Keep was not undone meanwhile. */
   onKeepSettled?: (repo: string, code: StarSyncCode) => void;
+  settleKeep?: (repo: string, code: StarSyncCode, current: () => boolean) => Promise<void>;
   /**
    * Called when a write failed. The action says which direction was meant, so the caller
    * can schedule the same change again when the failure was only temporary.
@@ -236,8 +237,13 @@ export function isConfirmedStarRemoval(req: HttpRequest, response: HttpResponse)
 
 export function createStarSyncController(options: StarSyncControllerOptions): StarSyncController {
   const { http, getContext, onStatus, onKeepSettled, onFailure } = options;
+  interface KeepWish {
+    version?: string;
+    current: () => boolean;
+    adopted?: KeepWish;
+  }
   /** Latest wish per repo; queued work that no longer matches it is dropped. */
-  const wanted = new Map<string, { version?: string; current: () => boolean }>();
+  const wanted = new Map<string, KeepWish>();
   const pendingUndo = new Map<string, { version?: string; current: () => boolean }>();
   /** Stars created by this session, with the credentials that created them. */
   const ours = new Map<string, { identity: string; version?: string; claim?: string }>();
@@ -299,14 +305,16 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
       const before = await isRepoStarredOnGithub(guardWriteIntent(http, current), repo, ctx);
       if (before === false) await retireClaim();
 
-      if (wanted.get(key) !== keepAction || !current()) return;
       const identity = identityOf(ctx);
       ctx = getContext();
       // Credentials or mode changed while probing: the probe no longer says anything.
       if (!canWrite(ctx) || identityOf(ctx) !== identity) return onStatus(repo, null);
 
+      const original = wanted.get(key) === keepAction && current();
+      if (!original && wanted.get(key)?.adopted !== keepAction) return;
       const { code } = before === true ? { code: "ok" as const }
-        : before === "unknown" && (reconcile || mustReconcile || http.sequence) ? { code: "network_error" as const }
+        : !original || (before === "unknown" && (reconcile || mustReconcile || http.sequence))
+          ? { code: "network_error" as const }
         : await starRepoOnGithub(guardWriteIntent(http, () => wanted.get(key) === keepAction && current()), repo, ctx);
       if (before === false && code === "ok") {
         // A newer decision on this page may adopt our confirmed PUT. A decision
@@ -321,12 +329,17 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
           ours.set(key, { ...owned, version });
         }
       }
-      // Undone while the PUT was in flight: the queued undo takes over from here.
-      if (wanted.get(key) !== keepAction || !current()) return;
-      if (code === "aborted") return onStatus(repo, null);
-      onStatus(repo, code === "ok" ? "synced" : code);
-      settle(repo, "star", code);
-      onKeepSettled?.(repo, code);
+      const active = wanted.get(key);
+      const stillCurrent = () => !!active && wanted.get(key) === active && active.current() && canWrite(getContext()) &&
+        (active === keepAction || active.adopted === keepAction);
+      if (!stillCurrent()) return;
+      const result = code === "aborted" && active?.adopted === keepAction ? "network_error" : code;
+      if (result === "aborted") return onStatus(repo, null);
+      if (options.settleKeep) await options.settleKeep(repo, result, stillCurrent);
+      else settle(repo, "star", result);
+      if (!stillCurrent()) return;
+      onStatus(repo, result === "ok" ? "synced" : result);
+      onKeepSettled?.(repo, result);
     });
   };
 
@@ -363,7 +376,8 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     const ctx = getContext();
     if (!canWrite(ctx) || !current()) return;
     const key = keyOf(repo);
-    wanted.set(key, { version: to, current });
+    const replaced = wanted.get(key);
+    wanted.set(key, { version: to, current, adopted: replaced?.version === from ? replaced.adopted ?? replaced : undefined });
     pendingUndo.delete(key);
     const owned = ours.get(key);
     if (owned?.identity === identityOf(ctx) && (owned.version === from || owned.version === to) &&
