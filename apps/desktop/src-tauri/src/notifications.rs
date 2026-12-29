@@ -84,6 +84,10 @@ pub(crate) enum MacPermissionNotice {
     Unavailable,
 }
 
+/// The click was overtaken by a newer one, which gives the answer.
+#[cfg(any(target_os = "macos", test))]
+const MAC_CLICK_SUPERSEDED: std::ffi::c_int = 7;
+
 /// `None` when the user just answered the system prompt, which needs no second dialog.
 #[cfg(any(target_os = "macos", test))]
 fn mac_permission_notice(result: std::ffi::c_int) -> Option<MacPermissionNotice> {
@@ -92,6 +96,23 @@ fn mac_permission_notice(result: std::ffi::c_int) -> Option<MacPermissionNotice>
         4 => Some(MacPermissionNotice::Allowed),
         5 => None,
         6 => Some(MacPermissionNotice::PromptPending),
+        _ => Some(MacPermissionNotice::Unavailable),
+    }
+}
+
+/// What to say once an open dialog is closed, given the `waiting` answer and the permission read
+/// after that. An undecided permission has nothing to add, unless macOS could not ask for it.
+#[cfg(any(target_os = "macos", test))]
+fn mac_notice_after_dialog(
+    waiting: MacPermissionNotice,
+    now: MacNotificationStatus,
+) -> Option<MacPermissionNotice> {
+    match now {
+        MacNotificationStatus::PermissionGranted => Some(MacPermissionNotice::Allowed),
+        MacNotificationStatus::PermissionDenied => Some(MacPermissionNotice::Denied),
+        MacNotificationStatus::PermissionNotDetermined => {
+            (waiting == MacPermissionNotice::Unavailable).then_some(waiting)
+        }
         _ => Some(MacPermissionNotice::Unavailable),
     }
 }
@@ -169,8 +190,24 @@ pub(crate) fn request_macos_permission<R: tauri::Runtime>(app: tauri::AppHandle<
     use tauri::Emitter;
     tauri::async_runtime::spawn(async move {
         let result = macos::request_permission().await;
+        if result == MAC_CLICK_SUPERSEDED {
+            return;
+        }
         let _ = app.emit("asterism:notification-permission-changed", ());
-        if let Some(notice) = mac_permission_notice(result) {
+        crate::tray::show_permission_notice(&app, mac_permission_notice(result));
+    });
+}
+
+/// Reads the permission again, without asking for it, after the `closed` dialog.
+#[cfg(target_os = "macos")]
+pub(crate) fn recheck_macos_permission<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    closed: MacPermissionNotice,
+    waiting: MacPermissionNotice,
+) {
+    tauri::async_runtime::spawn(async move {
+        let notice = mac_notice_after_dialog(waiting, macos::check_or_schedule(None).await);
+        if notice.is_some() && notice != Some(closed) {
             crate::tray::show_permission_notice(&app, notice);
         }
     });
@@ -324,6 +361,24 @@ mod tests {
             (-1, Some(MacPermissionNotice::Unavailable)),
         ] {
             assert_eq!(mac_permission_notice(result), notice, "{result}");
+        }
+    }
+
+    #[test]
+    fn the_answer_after_a_dialog_follows_the_current_permission() {
+        use MacNotificationStatus::{
+            OutcomeUnknown, PermissionDenied, PermissionGranted, PermissionNotDetermined,
+        };
+        use MacPermissionNotice::{Allowed, Denied, PromptPending, Unavailable};
+
+        for waiting in [Allowed, Denied, PromptPending, Unavailable] {
+            assert_eq!(mac_notice_after_dialog(waiting, PermissionGranted), Some(Allowed));
+            assert_eq!(mac_notice_after_dialog(waiting, PermissionDenied), Some(Denied));
+            assert_eq!(mac_notice_after_dialog(waiting, OutcomeUnknown), Some(Unavailable));
+            assert_eq!(
+                mac_notice_after_dialog(waiting, PermissionNotDetermined),
+                (waiting == Unavailable).then_some(Unavailable)
+            );
         }
     }
 

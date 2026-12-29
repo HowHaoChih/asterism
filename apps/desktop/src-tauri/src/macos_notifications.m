@@ -11,6 +11,7 @@ enum {
     AsterismGranted = 4,
     AsterismPromptAnswered = 5,
     AsterismPromptPending = 6,
+    AsterismSuperseded = 7,
 };
 
 typedef void (*AsterismNotificationCompletion)(void *context, int status);
@@ -73,43 +74,86 @@ static int authorization_result(UNNotificationSettings *settings) {
     }
 }
 
+// Menu clicks overlap, since every settings read and the prompt are asynchronous. All of this
+// state is accessed on the main queue only.
+static NSUInteger clickCount = 0;
+static NSUInteger unansweredClick = 0; // The newest click that still waits for its read, or 0.
+static NSUInteger closedPrompts = 0;
+static BOOL promptOpen = NO;
+
+API_AVAILABLE(macos(10.14))
+static void open_permission_prompt(UNUserNotificationCenter *center, void *context,
+                                   AsterismNotificationCompletion completion) {
+    promptOpen = YES;
+    [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert
+                          completionHandler:^(BOOL granted, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            promptOpen = NO;
+            closedPrompts++;
+            if (!error) {
+                completion(context, AsterismPromptAnswered);
+                return;
+            }
+            // A refusal in the prompt also arrives as an error. Only a permission that is still
+            // undecided afterwards means that macOS could not ask.
+            [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    int result = authorization_result(settings);
+                    if (result == AsterismDenied || result == AsterismGranted) {
+                        completion(context, AsterismPromptAnswered);
+                    } else {
+                        completion(context, unansweredClick ? AsterismSuperseded : AsterismUnavailable);
+                    }
+                });
+            }];
+        });
+    }];
+}
+
+// Reports the current permission, and prompts only while it is undecided. An undecided read from
+// before a prompt closed is out of date: it is repeated once, without permission to prompt.
+API_AVAILABLE(macos(10.14))
+static void answer_click(UNUserNotificationCenter *center, NSUInteger click, BOOL mayPrompt,
+                         void *context, AsterismNotificationCompletion completion) {
+    NSUInteger closedBefore = closedPrompts;
+    [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (click != unansweredClick) {
+                completion(context, AsterismSuperseded); // A newer click has the newer answer.
+                return;
+            }
+            int result = authorization_result(settings);
+            if (result == AsterismNotDetermined) {
+                if (promptOpen) {
+                    result = AsterismPromptPending;
+                } else if (!mayPrompt) {
+                    result = AsterismUnavailable;
+                } else if (closedBefore != closedPrompts) {
+                    answer_click(center, click, NO, context, completion);
+                    return;
+                } else {
+                    unansweredClick = 0;
+                    open_permission_prompt(center, context, completion);
+                    return;
+                }
+            }
+            unansweredClick = 0;
+            completion(context, result);
+        });
+    }];
+}
+
 // Called only from the native menu. Never request permission while scheduling a signal.
-// Reports the current permission, and prompts only while it is undecided.
 API_AVAILABLE(macos(10.14))
 static void request_notification_permission(void *context, AsterismNotificationCompletion completion) {
-    static BOOL requesting = NO; // Accessed on the main queue only.
     dispatch_async(dispatch_get_main_queue(), ^{
         UNUserNotificationCenter *center = asterism_notification_center();
         if (!center) {
             completion(context, AsterismUnavailable);
             return;
         }
-        [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                int result = authorization_result(settings);
-                if (result != AsterismNotDetermined) {
-                    completion(context, result);
-                    return;
-                }
-                if (requesting) {
-                    completion(context, AsterismPromptPending);
-                    return;
-                }
-                requesting = YES;
-                [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert
-                                      completionHandler:^(BOOL granted, NSError *error) {
-                    // A refusal in the prompt also arrives as an error. Only a permission that
-                    // is still undecided afterwards means that macOS could not ask.
-                    [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *after) {
-                        BOOL failed = error && authorization_result(after) != AsterismDenied;
-                        dispatch_async(dispatch_get_main_queue(), ^{
-                            requesting = NO;
-                            completion(context, failed ? AsterismUnavailable : AsterismPromptAnswered);
-                        });
-                    }];
-                }];
-            });
-        }];
+        unansweredClick = ++clickCount;
+        answer_click(center, unansweredClick, YES, context, completion);
     });
 }
 

@@ -222,35 +222,60 @@ fn mac_permission_copy(
     (title, message, button)
 }
 
-/// Marks a notice as open. False when the same one is still on screen, so repeated clicks do
-/// not stack it. A different answer, such as after a change in System Settings, still shows.
+/// Keeps at most one permission dialog on screen.
 #[cfg(any(target_os = "macos", test))]
-fn claim_notice(open: &mut Vec<MacPermissionNotice>, notice: MacPermissionNotice) -> bool {
-    let free = !open.contains(&notice);
-    if free {
-        open.push(notice);
+struct NoticeSlot {
+    shown: Option<MacPermissionNotice>,
+    /// The latest answer that differs from the open dialog.
+    waiting: Option<MacPermissionNotice>,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl NoticeSlot {
+    /// Takes the answer to a click, `None` when it needs no dialog. True when it can be shown now.
+    fn offer(&mut self, answer: Option<MacPermissionNotice>) -> bool {
+        if self.shown.is_some() {
+            self.waiting = answer.filter(|notice| self.shown != Some(*notice));
+            return false;
+        }
+        self.shown = answer;
+        answer.is_some()
     }
-    free
+
+    /// Frees the slot. Returns the waiting answer, which may be out of date by now.
+    fn close(&mut self) -> Option<MacPermissionNotice> {
+        self.shown = None;
+        self.waiting.take()
+    }
 }
 
 /// Answers a click on the notifications entry with a system dialog. It has no parent window, so
-/// the main window stays as it is, also while hidden. Must not run on the main thread.
+/// the main window stays as it is, also while hidden. While a dialog is open, a different answer
+/// waits for it to close and is then checked again. Must not run on the main thread.
 #[cfg(target_os = "macos")]
-pub(crate) fn show_permission_notice<R: Runtime>(app: &AppHandle<R>, notice: MacPermissionNotice) {
+pub(crate) fn show_permission_notice<R: Runtime>(
+    app: &AppHandle<R>,
+    answer: Option<MacPermissionNotice>,
+) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
-    static OPEN: Mutex<Vec<MacPermissionNotice>> = Mutex::new(Vec::new());
-    let open = || OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !claim_notice(&mut open(), notice) {
-        return;
-    }
+    static SLOT: Mutex<NoticeSlot> = Mutex::new(NoticeSlot { shown: None, waiting: None });
+    let slot = || SLOT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let show = slot().offer(answer);
+    let Some(notice) = answer.filter(|_| show) else { return };
     let locale = TRAY_DISPLAY.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).menu_locale;
     let (title, message, button) = mac_permission_copy(locale, notice);
+    let handle = app.clone();
     app.dialog()
         .message(message)
         .title(title)
         .buttons(MessageDialogButtons::OkCustom(button.to_string()))
-        .show(move |_| open().retain(|shown| *shown != notice));
+        .show(move |_| {
+            let waiting = slot().close();
+            if let Some(waiting) = waiting {
+                crate::notifications::recheck_macos_permission(handle, notice, waiting);
+            }
+        });
 }
 
 /// A view the tray can open. Serialized as the view id the web app uses.
@@ -1001,14 +1026,31 @@ mod tests {
     }
 
     #[test]
-    fn repeated_clicks_do_not_stack_the_same_notice() {
-        let mut open = Vec::new();
-        assert!(claim_notice(&mut open, MacPermissionNotice::Denied));
-        assert!(!claim_notice(&mut open, MacPermissionNotice::Denied));
-        // Another answer must not cover the dialog that is still open.
-        assert!(!claim_notice(&mut open, MacPermissionNotice::Allowed));
-        open.retain(|shown| *shown != MacPermissionNotice::Denied);
-        assert!(claim_notice(&mut open, MacPermissionNotice::Denied));
+    fn only_one_permission_dialog_is_open_at_a_time() {
+        use MacPermissionNotice::{Allowed, Denied, PromptPending};
+
+        let mut slot = NoticeSlot { shown: None, waiting: None };
+        assert!(!slot.offer(None));
+        assert!(slot.offer(Some(Denied)));
+        // The same answer adds nothing.
+        assert!(!slot.offer(Some(Denied)));
+        assert_eq!(slot.close(), None);
+
+        // Another answer must not cover the open dialog. The latest one waits.
+        assert!(slot.offer(Some(PromptPending)));
+        assert!(!slot.offer(Some(Denied)));
+        assert!(!slot.offer(Some(Allowed)));
+        assert_eq!(slot.close(), Some(Allowed));
+
+        // An answer that no longer applies does not wait: the open dialog says the same again,
+        // or the user has just answered the system prompt.
+        for latest in [Some(PromptPending), None] {
+            assert!(slot.offer(Some(PromptPending)));
+            assert!(!slot.offer(Some(Denied)));
+            assert!(!slot.offer(latest));
+            assert_eq!(slot.close(), None);
+        }
+        assert!(slot.offer(Some(Denied)));
     }
 
     #[test]
