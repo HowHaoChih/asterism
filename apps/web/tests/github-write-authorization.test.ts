@@ -1166,6 +1166,157 @@ describe("GitHub write authorization", () => {
     expect(app.result.current.starSyncStatus[REPO]).toBe("synced");
   });
 
+  async function queueRestoredUnknownKeep(app: App, status = 502) {
+    await signIn(app, A);
+    enable(app);
+    const requests = () => calls.filter(({ path }) => path === STAR).map(({ owner, method }) => [owner, method]);
+    intercept = ({ path, method }) => {
+      if (path !== STAR || method !== "PUT") return;
+      return status === 0 ? Promise.reject(new Error("synthetic lost response")) : Promise.resolve(reply(status));
+    };
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(app.result.current.pendingSyncCount.deadLetter).toBe(1));
+    const original = app.result.current.state.decisions[REPO]!.actionId;
+    const originalJournal = JSON.parse(localStorage.getItem(JOURNAL)!);
+    const originalJob = originalJournal.jobs[0].id;
+    const receipt = originalJournal.restAttempts[`star:${REPO}`];
+    intercept = ({ path, method }) => path === STAR && method === "PUT" ? Promise.resolve(reply(503)) : undefined;
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    const replacementAction = app.result.current.state.decisions[REPO]!.actionId;
+    const replacement = JSON.parse(localStorage.getItem(JOURNAL)!).jobs[0].id;
+    expect(replacement).not.toBe(originalJob);
+    expect(replacementAction).not.toBe(original);
+    expect(requests()).toEqual([["a", "GET"], ["a", "PUT"], ["a", "GET"], ["a", "PUT"]]);
+    await act(async () => { expect(await app.result.current.undoLastDecision()).toBe(REPO); });
+    expect(app.result.current.state.decisions[REPO]?.actionId).toBe(original);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!)).toMatchObject({
+      jobs: [{ id: replacement }], restAttempts: { [`star:${REPO}`]: receipt },
+    });
+    intercept = () => undefined;
+    calls.length = 0;
+    return { original, replacement, receipt, requests };
+  }
+
+  it.each([
+    [502, "renew token", false], [504, "toggle", true], [0, "renew token", true],
+    [502, "toggle", false], [502, "unchanged", false],
+  ] as const)("explicitly verifies restored uncertain Keep %s after %s (reload %s)", async (status, change, restart) => {
+    let app = await open();
+    const { original, replacement, receipt, requests } = await queueRestoredUnknownKeep(app, status);
+    if (change === "renew token") {
+      await signIn(app, A2);
+    } else if (change === "toggle") {
+      act(() => app.result.current.updateConfig((config) => ({ ...config, syncKeepToGithub: false })));
+      await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+      expect(requests()).toEqual([]);
+    }
+    if (change !== "unchanged") enable(app);
+    if (restart) { app.unmount(); app = await open(); }
+    await drain(app);
+    expect(requests()).toEqual([]);
+
+    await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+    expect(requests()).toEqual([["a", "GET"]]);
+    expect(app.result.current.pendingSyncCount).toMatchObject({ pending: 0, deadLetter: 1 });
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!)).toMatchObject({
+      jobs: [{ id: replacement }], restAttempts: { [`star:${REPO}`]: receipt },
+    });
+    starred.add(`a:${STAR}`);
+    await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+    expect(requests()).toEqual([["a", "GET"], ["a", "GET"]]);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!)).toMatchObject({ jobs: [], restAttempts: {}, starClaims: {} });
+    expect(app.result.current.state.decisions[REPO]?.actionId).toBe(original);
+    expect(app.result.current.starSyncStatus[REPO]).toBe("synced");
+    if (!restart) {
+      await act(async () => { expect(await app.result.current.undoLastDecision()).toBe(REPO); });
+      expect(requests()).toEqual([["a", "GET"], ["a", "GET"]]);
+      expect(starred.has(`a:${STAR}`)).toBe(true);
+    }
+  });
+
+  it.each(["disable", "same login different ID", "changed decision", "mismatched job"] as const)(
+    "does not verify a restored unknown Keep without a current authorization and job (%s)", async (scenario) => {
+      const app = await open();
+      sharedLogin = scenario === "same login different ID";
+      const { replacement, receipt, requests } = await queueRestoredUnknownKeep(app);
+      if (scenario === "same login different ID") {
+        const previous = app.result.current.state.config.me;
+        await signIn(app, B);
+        enable(app);
+        expect(app.result.current.state.config.me).toBe(previous);
+      } else if (scenario === "disable") {
+        act(() => app.result.current.setSyncKeepToGithub(false));
+      } else if (scenario === "changed decision") {
+        await act(async () => { app.result.current.decide(REPO, "skip"); });
+      } else {
+        const journal = JSON.parse(localStorage.getItem(JOURNAL)!);
+        journal.intents[replacement] = 'star_repo:{"stamp":"unrelated-fixture"}';
+        localStorage.setItem(JOURNAL, JSON.stringify(journal));
+      }
+      await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+      expect(requests()).toEqual([]);
+      expect(JSON.parse(localStorage.getItem(JOURNAL)!).restAttempts[`star:${REPO}`]).toEqual(receipt);
+    },
+  );
+
+  it.each(["permission", "decision", "job"] as const)(
+    "does not settle a restored Keep from a late GET when its %s changed", async (scenario) => {
+      const app = await open();
+      const { replacement, receipt, requests } = await queueRestoredUnknownKeep(app);
+      await signIn(app, A2);
+      enable(app);
+      const finish = holdRequest(({ path, method }) => path === STAR && method === "GET");
+      let review: Promise<unknown> | undefined;
+      act(() => { review = app.result.current.retryDeadLetterSyncOps(); });
+      try {
+        await waitFor(() => expect(requests()).toEqual([["a", "GET"]]));
+        if (scenario === "permission") {
+          act(() => app.result.current.setSyncKeepToGithub(false));
+          enable(app);
+        } else if (scenario === "decision") {
+          await act(async () => { app.result.current.decide(REPO, "skip"); });
+        } else {
+          const journal = JSON.parse(localStorage.getItem(JOURNAL)!);
+          journal.jobs[0].id = "fixture-newer-job";
+          journal.intents["fixture-newer-job"] = journal.intents[replacement];
+          journal.context["fixture-newer-job"] = journal.context[replacement];
+          delete journal.intents[replacement];
+          delete journal.context[replacement];
+          localStorage.setItem(JOURNAL, JSON.stringify(journal));
+        }
+      } finally {
+        intercept = () => undefined;
+        starred.add(`a:${STAR}`);
+        await act(async () => { finish(reply(204)); await review; });
+      }
+      expect(requests()).toEqual([["a", "GET"]]);
+      expect(JSON.parse(localStorage.getItem(JOURNAL)!)).toMatchObject({
+        jobs: [{ id: scenario === "job" ? "fixture-newer-job" : replacement }],
+        restAttempts: { [`star:${REPO}`]: receipt }, starClaims: {},
+      });
+      if (scenario === "permission") {
+        await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+        expect(requests()).toEqual([["a", "GET"], ["a", "GET"]]);
+        expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);
+      }
+    },
+  );
+
+  it("stops explicit restored Keep reviews when GitHub revokes the credential", async () => {
+    const app = await open();
+    const { replacement, receipt, requests } = await queueRestoredUnknownKeep(app);
+    await signIn(app, A2);
+    enable(app);
+    intercept = ({ path, method }) => path === STAR && method === "GET" ? Promise.resolve(reply(401)) : undefined;
+    await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+    await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+    expect(requests()).toEqual([["a", "GET"]]);
+    expect(app.result.current.syncKeepToGithub).toBe(false);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!)).toMatchObject({
+      jobs: [{ id: replacement }], restAttempts: { [`star:${REPO}`]: receipt },
+    });
+  });
+
   it.each([["GET", 404], ["PUT", 503], ["PUT", 204], ["PUT", 502]] as const)(
     "restores an original held %s (%s) through a replacement and an intermediate Skip", async (method, status) => {
       const app = await open();

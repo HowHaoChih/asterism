@@ -2196,6 +2196,7 @@ export function useAsterism() {
           continue;
         }
         const outcome = await githubWrites.runJob(lease, item, retryFailed, async (job) => {
+          const explicitRetry = retryFailed && !ticket && !reviewId;
           const attempt = githubWrites.openJob(lease, job, () => stateRef.current.starCollections, (basis) => {
             const state = stateRef.current;
             if (job.kind === "star_repo") {
@@ -2211,7 +2212,10 @@ export function useAsterism() {
               return tracked === (job.kind === "follow_user");
             }
             return true;
-          }, retryFailed && !ticket && !reviewId);
+          }, {
+            reauthorizeKeep: explicitRetry,
+            manualKeepReview: explicitRetry && item.lastError === "write_unconfirmed",
+          });
           if (job.kind === "sync_lists" && attempt.wasUnconfirmed) {
             const confirmed = await attempt.verifySubmission(async (http, collections) => {
               const review = await syncStarListsBidirectional(http, collections, { mode: "pull_only", token: lease.token, signal });
@@ -2227,11 +2231,11 @@ export function useAsterism() {
           if (attempt.reviewKeep) {
             if (!retryFailed) return;
             const locale = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
-            if (!await attempt.verifyKeep()) {
-              if (attempt.isCurrent()) showToast(t(locale, "settings.github.starReview"));
+            const review = await attempt.verifyKeep();
+            if (review !== "confirmed") {
+              if (review === "pending") showToast(t(locale, "settings.github.starReview"));
               return;
             }
-            await attempt.settle(undefined);
             if (!attempt.isCurrent()) return;
             getStarSync()?.controller.rememberKeepSuccess(job.target, attempt.basis);
             showToast(t(locale, "explore.starSync.synced"));

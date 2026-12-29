@@ -309,7 +309,7 @@ const focusJournal = "asterism:github-write-account:41";
 
 for (const scenario of [
   "skip-undo", "keep-undo", "skipped-reply", "intermediate-skip",
-  "reload-get", "reload-put", "refused-put", "ordinary-lost", "uncertain-replacement",
+  "reload-get", "reload-put", "refused-put", "ordinary-lost", "uncertain-replacement", "uncertain-renewed-permission",
 ] as const) {
   test(`Focus triage preserves the current Keep across ${scenario}`, async ({ context, page, baseURL }) => {
     await context.route("**/*", (route) => new URL(route.request().url()).origin === baseURL
@@ -317,6 +317,7 @@ for (const scenario of [
     const calls: string[] = [];
     const skip = scenario === "skip-undo" || scenario === "skipped-reply" || scenario === "intermediate-skip";
     const undo = skip || scenario === "keep-undo";
+    const uncertainReplacement = scenario === "uncertain-replacement" || scenario === "uncertain-renewed-permission";
     let phase = "original";
     let starred = false;
     let release!: () => void;
@@ -336,13 +337,13 @@ for (const scenario of [
       calls.push(phase + ":" + req.method);
       if (undo && phase === "original" && req.method === "GET") await held;
       if (!undo && phase === "original" && req.method === "PUT") {
-        return response(scenario === "ordinary-lost" || scenario === "uncertain-replacement" ? 502 : 503);
+        return response(scenario === "ordinary-lost" || uncertainReplacement ? 502 : 503);
       }
       if (phase === "replacement") {
         if (scenario === "reload-get" && req.method === "GET") { await held; return response(404); }
         if (scenario === "reload-put" && req.method === "PUT") { await held; return response(502); }
         if (scenario === "refused-put" && req.method === "PUT") return response(404);
-        if (scenario === "uncertain-replacement" && req.method === "PUT") return response(503);
+        if (uncertainReplacement && req.method === "PUT") return response(503);
       }
       if (req.method === "PUT") starred = true;
       return response(starred ? 204 : 404);
@@ -479,7 +480,7 @@ for (const scenario of [
         const replacement = scenario === "reload-get" ? ["replacement:GET"] : ["replacement:GET", "replacement:PUT"];
         await expect.poll(() => calls).toEqual(["original:GET", "original:PUT", ...replacement]);
         if (scenario === "refused-put") await expect.poll(async () => (await state()).uncertain).toBe(false);
-        if (scenario === "uncertain-replacement") {
+        if (uncertainReplacement) {
           await expect.poll(async () => {
             const { jobs } = await state();
             return jobs.length === 1 && jobs[0] !== firstJob;
@@ -487,8 +488,8 @@ for (const scenario of [
         }
         const saved = await state();
         expect(saved.jobs).toHaveLength(1);
-        if (scenario === "reload-put" || scenario === "uncertain-replacement") expect(saved.uncertain).toBe(true);
-        if (scenario === "uncertain-replacement") {
+        if (scenario === "reload-put" || uncertainReplacement) expect(saved.uncertain).toBe(true);
+        if (uncertainReplacement) {
           await page.keyboard.press("z");
           await expect.poll(async () => (await state()).actionId).toBe(first);
         }
@@ -501,10 +502,25 @@ for (const scenario of [
           await page.goto("/?restarted=1#settings-section-github");
         }
         release();
-        if (scenario === "reload-put" || scenario === "uncertain-replacement") {
+        if (scenario === "reload-put" || uncertainReplacement) {
           const sent = ["original:GET", "original:PUT", ...replacement];
-          const actionId = scenario === "uncertain-replacement" ? first : saved.actionId;
-          if (scenario === "uncertain-replacement") {
+          const actionId = uncertainReplacement ? first : saved.actionId;
+          if (scenario === "uncertain-renewed-permission") {
+            const star = page.getByTestId("github-star-sync-switch");
+            const retry = page.getByTestId("github-sync-queue-retry-failed");
+            await expect(star).toBeChecked();
+            await star.click();
+            await expect(star).not.toBeChecked();
+            await retry.click();
+            await expect(retry).toBeEnabled();
+            expect(calls).toEqual(sent);
+            expect((await state()).jobs).toEqual(saved.jobs);
+            await star.click();
+            await expect(star).toBeChecked();
+            await page.reload();
+            await expect(star).toBeChecked();
+          }
+          if (uncertainReplacement) {
             const sync = page.getByTestId("github-stars-sync-now");
             await sync.click();
             await expect(sync).toBeEnabled();
@@ -516,7 +532,7 @@ for (const scenario of [
           await page.getByTestId("github-sync-queue-retry").click();
           await expect.poll(() => calls).toEqual(["original:GET", "original:PUT", ...replacement, "retry:GET", "retry:PUT"]);
         }
-        expect((await state()).actionId).toBe(scenario === "uncertain-replacement" ? first : saved.actionId);
+        expect((await state()).actionId).toBe(uncertainReplacement ? first : saved.actionId);
       }
       await expect.poll(async () => (await state()).jobs).toEqual([]);
       expect(await state()).toMatchObject({ decision: "keep", uncertain: false });

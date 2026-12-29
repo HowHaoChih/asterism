@@ -235,7 +235,8 @@ function refusal(response: HttpResponse): WriteRefusal | undefined {
 }
 
 export interface GithubWriteHttp extends HttpPort {
-  request(req: HttpRequest, stillWanted?: () => boolean, dispatched?: () => void, observed?: (response: HttpResponse) => void): Promise<HttpResponse>;
+  request(req: HttpRequest, stillWanted?: () => boolean, dispatched?: () => void, observed?: (response: HttpResponse) => void,
+    options?: { inspectOnly: boolean }): Promise<HttpResponse>;
   sequence?<T>(target: string, method: RestAttempt["method"], run: (reconcile: boolean) => Promise<T>): Promise<T | undefined>;
 }
 
@@ -508,7 +509,7 @@ export function createGithubWriteAuthorization(
       accountId: id, signal, token: credential, isCurrent,
       grant: settings.stamp, session: credentialRevision ?? "",
       http: {
-        async request(req, stillWanted, dispatched, observed) {
+        async request(req, stillWanted, dispatched, observed, options) {
           if (kind === "star") {
             const target = new URL(req.url).pathname.match(/^\/user\/starred\/(.+)$/)?.[1];
             if (target) {
@@ -540,7 +541,7 @@ export function createGithubWriteAuthorization(
           const method = req.method;
           const operation = key ? restOperations.get(`${id}:${key}`) : undefined;
           let probing: RestAttempt | undefined;
-          if (key && method === "GET") {
+          if (key && method === "GET" && !options?.inspectOnly) {
             const journal = readJournal(id);
             if (!journal) throw new DOMException("GitHub write journal unavailable", "AbortError");
             probing = journal.restAttempts[key];
@@ -1292,7 +1293,8 @@ export function createGithubWriteAuthorization(
 
   function openJob(
     lease: GithubWriteLease, job: GithubWriteJob, getCollections: () => StarCollection[] | undefined,
-    matchesLocal: (basis?: string) => boolean, reauthorizeKeep = false,
+    matchesLocal: (basis?: string) => boolean,
+    { reauthorizeKeep = false, manualKeepReview = false } = {},
   ) {
     const id = lease.accountId;
     let submitted = false;
@@ -1309,9 +1311,13 @@ export function createGithubWriteAuthorization(
       return current === plan || (!!effectivePlan && current === listWritePlan(effectivePlan));
     };
     const initialJournal = readJournal(id);
-    let basis = initialJournal?.context[job.id]?.basis;
+    const originalIntent = initialJournal?.intents[job.id] ?? "";
+    const originalContext = initialJournal?.context[job.id];
+    let basis = originalContext?.basis;
     const wasUnconfirmed = initialJournal?.submitted.includes(job.id) === true;
-    const starReceipt = job.kind === "star_repo" ? initialJournal?.restAttempts[restKey("star", job.target)] : undefined;
+    const starKey = job.kind === "star_repo" ? restKey("star", job.target) : undefined;
+    const starReceipt = starKey ? initialJournal?.restAttempts[starKey] : undefined;
+    let reviewIntent: string | undefined;
     let reviewKeep = false;
     if (job.kind === "star_repo") {
       try {
@@ -1329,6 +1335,7 @@ export function createGithubWriteAuthorization(
         if (raw === (initialJournal?.intents[job.id] ?? "") && (wasUnconfirmed || starReceipt?.method === "PUT")) {
           reviewKeep = true;
         }
+        if (reviewKeep) reviewIntent = raw;
       } catch { failStorage(); }
     }
     let startingIntent: string | undefined;
@@ -1376,6 +1383,28 @@ export function createGithubWriteAuthorization(
       try { startingIntent ??= readIntent(job.kind, job.target); } catch { failStorage(); return false; }
       return true;
     }
+    function canReviewKeep(journal: AccountJournal | undefined) {
+      if (!starKey || reviewIntent === undefined || !journal || !lease.isCurrent() || !matchesLocal(basis)) return false;
+      if (!journal.jobs.some((row) => row.id === job.id && row.kind === "star_repo" && row.target === job.target)) return false;
+      const receipt = journal.restAttempts[starKey];
+      if (receipt?.stamp !== starReceipt?.stamp || receipt?.method !== starReceipt?.method ||
+          (!receipt && !journal.submitted.includes(job.id))) return false;
+      try {
+        if (readIntent(job.kind, job.target) !== reviewIntent || (journal.intents[job.id] ?? "") !== originalIntent) return false;
+        const context = journal.context[job.id];
+        if (context?.grant !== originalContext?.grant || context?.session !== originalContext?.session ||
+            context?.basis !== originalContext?.basis || context?.fault !== originalContext?.fault) return false;
+        if (intentStatus(journal) === "current") return true;
+        // The account lock selected this job from the current numeric account's
+        // journal. A new grant may verify a recorded PUT without renewing it.
+        return manualKeepReview && !!basis && receipt?.method === "PUT" && !!context?.grant &&
+          context.basis === details(originalIntent).basis &&
+          (context.fault ?? "") === revisionContext(lease.session).fault;
+      } catch {
+        failStorage();
+        return false;
+      }
+    }
     return {
       collections,
       basis,
@@ -1383,11 +1412,28 @@ export function createGithubWriteAuthorization(
       reviewKeep,
       async verifyKeep() {
         const url = starEndpoint(job.target);
-        if (!reviewKeep || !url || !isCurrent()) return false;
+        const allowed = () => canReviewKeep(readJournal(id));
+        if (!reviewKeep || !url || !starKey || !allowed()) return "stale";
         try {
-          const response = await lease.http.request({ url, method: "GET", timeoutMs: 20_000 }, isCurrent);
-          return response.status === 204 && isCurrent();
-        } catch { return false; }
+          const response = await lease.http.request({ url, method: "GET", timeoutMs: 20_000 },
+            allowed, undefined, undefined, { inspectOnly: true });
+          if (response.status === 204) {
+            const confirmed = await withStarIntent(job.target, () => editJournal(id, (journal) => {
+              if (!canReviewKeep(journal)) return false;
+              if (starReceipt?.method === "PUT") delete journal.restAttempts[starKey];
+              journal.jobs = journal.jobs.filter((row) => row.id !== job.id);
+              journal.submitted = journal.submitted.filter((key) => key !== job.id);
+              delete journal.intents[job.id];
+              delete journal.context[job.id];
+              write(id, journal);
+              startingIntent = reviewIntent;
+              settled = true;
+              return true;
+            }));
+            return confirmed ? "confirmed" : "stale";
+          }
+        } catch { /* An unavailable read leaves the delivery record unchanged. */ }
+        return allowed() ? "pending" : "stale";
       },
       async verifySubmission(check: (http: HttpPort, snapshot: StarCollection[]) => Promise<boolean>) {
         if (job.kind !== "sync_lists" || !wasUnconfirmed || !collections) return false;
