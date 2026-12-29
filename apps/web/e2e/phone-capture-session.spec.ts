@@ -39,8 +39,10 @@ test.describe("the account changes", () => {
   /** What the shell does when another app shares something. */
   const share = (page: Page, text: string) =>
     page.evaluate((text) => {
-      const handlers = Reflect.get(window, "nativeListeners") as Record<string, (event: unknown) => void>;
-      handlers["asterism://share-intent"]({ event: "asterism://share-intent", id: 1, payload: { text } });
+      const handlers = Reflect.get(window, "nativeListeners") as Record<string, Array<(event: unknown) => void>>;
+      for (const handler of handlers["asterism://share-intent"]) {
+        handler({ event: "asterism://share-intent", id: 1, payload: { text } });
+      }
     }, text);
 
   async function openSettings(page: Page): Promise<NativeGithub> {
@@ -53,10 +55,13 @@ test.describe("the account changes", () => {
       const internals = Reflect.get(window, "__TAURI_INTERNALS__");
       const { invoke } = internals;
       const callbacks: Array<(event: unknown) => void> = [];
-      const listeners: Record<string, (event: unknown) => void> = {};
+      // All of them, as in the shell. In development React subscribes twice, and one is not active.
+      const listeners: Record<string, Array<(event: unknown) => void>> = {};
       internals.transformCallback = (callback: (event: unknown) => void) => callbacks.push(callback) - 1;
       internals.invoke = async (command: string, args: Record<string, unknown> = {}) => {
-        if (command === "plugin:event|listen") listeners[String(args.event)] = callbacks[Number(args.handler)];
+        if (command === "plugin:event|listen") {
+          (listeners[String(args.event)] ??= []).push(callbacks[Number(args.handler)]);
+        }
         return invoke(command, args);
       };
       Reflect.set(window, "nativeListeners", listeners);
