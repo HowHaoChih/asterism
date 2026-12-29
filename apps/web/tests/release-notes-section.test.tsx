@@ -46,6 +46,7 @@ const section = (locale: SupportedLocale = "en") => <ReleaseNotesSection repo={r
 const id = (name: string) => screen.getByTestId(`release-notes-${name}`);
 const absent = (name: string) => expect(screen.queryByTestId(`release-notes-${name}`)).toBeNull();
 const rows = () => [...document.querySelectorAll<HTMLElement>("[data-release]")].map((row) => row.dataset.release);
+const item = (at: number) => document.querySelectorAll("[data-release]")[at];
 const open = () => fireEvent.click(id("toggle"));
 const paste = (text: string) => {
   if (!screen.queryByTestId("release-notes-text")) fireEvent.click(id("paste-toggle"));
@@ -113,10 +114,38 @@ describe("reading from GitHub", () => {
     await screen.findByTestId("release-notes-list");
     expect(rows()).toHaveLength(5);
     expect(id("more").textContent).toBe("Show 3 more");
+    id("more").focus();
     fireEvent.click(id("more"));
     expect(rows()).toHaveLength(8);
-    expect((document.activeElement as HTMLElement).dataset.release).toBe(rows()[5]);
+    expect(document.activeElement).toBe(item(5));
     absent("more");
+  });
+
+  it("takes the focus there when asked before the effects of the last render ran", async () => {
+    connect();
+    render(section());
+    open();
+    // waitFor looks again on each DOM change, and outside act: the press lands between
+    // the commit that brings the button and the passive effects of that commit.
+    await waitFor(() => id("more").click());
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    expect(document.activeElement).toBe(item(5));
+  });
+
+  it("moves the focus to each new page, and never takes it back", async () => {
+    connect(async () => Array.from({ length: 12 }, (_, i) => release(`v${12 - i}.0.0`, "- Small things")));
+    render(section());
+    open();
+    await screen.findByTestId("release-notes-list");
+    fireEvent.click(id("more"));
+    expect(document.activeElement).toBe(item(5));
+    fireEvent.click(id("more"));
+    expect(document.activeElement).toBe(item(10));
+
+    id("toggle").focus();
+    fireEvent.click(id("attention"));
+    fireEvent.click(id("attention"));
+    expect(document.activeElement).toBe(id("toggle"));
   });
 
   it("filters the releases that need attention", async () => {
@@ -239,6 +268,115 @@ describe("without a connection", () => {
     expect(text).not.toHaveBeenCalled();
     fireEvent.change(id("file"), { target: { files: [new File([JSON.stringify(RELEASES)], "releases.json")] } });
     await screen.findByTestId("release-notes-list");
+    expect(rows()[0]).toBe("v2.0.0");
+  });
+
+  it.each([
+    ["keeps the focus where the reader went", true],
+    ["focuses the results when the reader stayed", false],
+  ])("after a file is read, %s", async (_, moves) => {
+    render(section());
+    open();
+    fireEvent.click(id("paste-toggle"));
+    let finish = (_: string) => {};
+    const file = new File(["x"], "CHANGELOG.md");
+    vi.spyOn(file, "text").mockReturnValue(new Promise((done) => (finish = done)));
+    id("file").focus();
+    fireEvent.change(id("file"), { target: { files: [file] } });
+    if (moves) id("toggle").focus();
+    await act(async () => finish("## 1.0.0\n- First"));
+    expect(document.activeElement).toBe(id(moves ? "toggle" : "results"));
+  });
+
+  /** A file that is read only when the test says so. */
+  const choose = (name = "CHANGELOG.md", size?: number) => {
+    let finish = (_: string) => {};
+    let fail = () => {};
+    const file = new File(["x"], name);
+    if (size) Object.defineProperty(file, "size", { value: size });
+    vi.spyOn(file, "text").mockReturnValue(
+      new Promise((done, reject) => {
+        finish = done;
+        fail = () => reject(new Error("gone"));
+      }),
+    );
+    fireEvent.change(id("file"), { target: { files: [file] } });
+    return { finish: (text: string) => act(async () => finish(text)), fail: () => act(async () => fail()) };
+  };
+  const openForm = () => {
+    render(section());
+    open();
+    fireEvent.click(id("paste-toggle"));
+  };
+
+  it.each(["read", "text"])("moves to the results when the focus is on the form's %s as it goes away", async (control) => {
+    openForm();
+    id("file").focus();
+    const file = choose();
+    id(control).focus();
+    await file.finish("## 1.0.0\n- First");
+    absent("text");
+    expect(document.activeElement).toBe(id("results"));
+  });
+
+  it("leaves the focus alone when the form was closed during the read", async () => {
+    openForm();
+    // A press on the label leaves the focus where it was.
+    id("paste-toggle").focus();
+    const file = choose();
+    fireEvent.click(id("paste-toggle"));
+    await file.finish("## 1.0.0\n- First");
+    expect(rows()).toEqual(["1.0.0"]);
+    expect(document.activeElement).toBe(id("paste-toggle"));
+  });
+
+  it.each(["answers", "fails"])("drops an older file that %s after the newer one", async (outcome) => {
+    openForm();
+    id("file").focus();
+    const older = choose("old.md");
+    const newer = choose("new.md");
+    await newer.finish("## 2.0.0\n- New");
+    expect(document.activeElement).toBe(id("results"));
+    // Opening the form clears its error, so open it before the older read ends.
+    fireEvent.click(id("paste-toggle"));
+    id("toggle").focus();
+    await (outcome === "fails" ? older.fail() : older.finish("## 1.0.0\n- Old"));
+    expect(rows()).toEqual(["2.0.0"]);
+    expect(document.activeElement).toBe(id("toggle"));
+    expect(id("text")).toBeTruthy();
+    absent("paste-error");
+  });
+
+  it.each([
+    ["cannot be understood", undefined, "No versions found"],
+    ["is too large", 3 * 1024 * 1024, "over 2 MB"],
+  ])("keeps the error of a newer file that %s", async (_, size, words) => {
+    openForm();
+    const older = choose("old.md");
+    const newer = choose("new.md", size);
+    if (!size) await newer.finish("hello");
+    id("file").focus();
+    await older.finish("## 1.0.0\n- Old");
+    expect(id("paste-error").textContent).toContain(words);
+    expect(screen.queryByTestId("release-notes-results")).toBeNull();
+    expect(document.activeElement).toBe(id("file"));
+  });
+
+  it("drops a file when text was read after it was chosen", async () => {
+    openForm();
+    const file = choose();
+    paste("## 2.0.0\n- Typed");
+    await file.finish("## 1.0.0\n- Old");
+    expect(rows()).toEqual(["2.0.0"]);
+  });
+
+  it("drops a file when GitHub was asked after it was chosen", async () => {
+    connect();
+    openForm();
+    await screen.findByTestId("release-notes-list");
+    const file = choose();
+    await act(async () => void fireEvent.click(id("load")));
+    await file.finish("## 1.0.0\n- Old");
     expect(rows()[0]).toBe("v2.0.0");
   });
 
