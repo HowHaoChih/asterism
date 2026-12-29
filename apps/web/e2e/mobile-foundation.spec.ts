@@ -480,26 +480,33 @@ for (const viewport of PHONES) {
 }
 
 /**
- * A real tap, over once the key is back at its own size. `:active` lands some frames after `tap()`
- * resolves and leaves by a transition, so the press is watched for from before the tap.
+ * The left edge of the leftmost key in the reader's header and footer, read in the frame that ends
+ * a quiet spell. After a tap `:active` may show some frames late or not at all, so a press is
+ * neither waited for nor ruled out by one still frame: the keys, looked up afresh in every frame,
+ * have to hold still for 20 frames in a row.
  */
-async function tapAndRelease(key: Locator) {
-  const press = await key.evaluateHandle((el) => {
-    const state = { el, seen: false };
-    const watch = () => {
-      if (el.matches(":active")) state.seen = true;
-      else requestAnimationFrame(watch);
-    };
-    watch();
-    return state;
-  });
-  await key.tap();
-  await key.page().waitForFunction(
-    ({ el, seen }) => seen && !el.matches(":active") && getComputedStyle(el).transform === "none",
-    press,
+async function restingLeftmost(page: Page): Promise<number> {
+  const resting = await page.waitForFunction(
+    (state) => {
+      const drawer = document.querySelector('[data-testid="triage-drawer"]');
+      const keys = [
+        ...(drawer?.querySelectorAll('[data-testid="drawer-header"] button, [data-testid="drawer-footer-bar"] button') ??
+          []),
+      ].filter((key) => key.checkVisibility({ visibilityProperty: true }) && key.getBoundingClientRect().width > 0);
+      const moving =
+        keys.some((key) => key.matches(":active") || getComputedStyle(key).transform !== "none") ||
+        drawer
+          ?.getAnimations({ subtree: true })
+          .some((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity);
+      state.still = keys.length === 0 || moving ? 0 : state.still + 1;
+      return state.still < 20 ? null : { left: Math.min(...keys.map((key) => key.getBoundingClientRect().left)) };
+    },
+    { still: 0 },
     { timeout: 5_000 },
   );
-  await press.dispose();
+  const { left } = (await resting.jsonValue())!;
+  await resting.dispose();
+  return left;
 }
 
 for (const viewport of [
@@ -526,18 +533,7 @@ for (const viewport of [
         keep: bar.locator(".triage-keep-key"),
         close: drawer.getByRole("button", { name: "關閉抽屜" }),
       };
-      /** Header and footer in one pass, so both are read in the same frame. */
-      const leftmost = () =>
-        drawer.evaluate((el) =>
-          Math.min(
-            ...[...el.querySelectorAll('[data-testid="drawer-header"] button, [data-testid="drawer-footer-bar"] button')]
-              .filter((button) => button.checkVisibility({ visibilityProperty: true }))
-              .map((button) => button.getBoundingClientRect())
-              .filter((box) => box.width > 0 && box.height > 0)
-              .map((box) => box.left),
-          ),
-        );
-      const atRest = await leftmost();
+      const atRest = await restingLeftmost(page);
 
       for (const [left, right] of [
         [47, 0],
@@ -553,6 +549,8 @@ for (const viewport of [
           },
           [left, right],
         );
+        // Also lets the keys tapped in the last round come to rest before anything is measured.
+        const leftmost = await restingLeftmost(page);
         // The surface itself does not move, and its strips have its own colour.
         expect(await drawer.boundingBox(), where).toEqual(frame);
         const strips = await drawer.evaluate((el) => {
@@ -583,7 +581,7 @@ for (const viewport of [
         );
         expect(outside, where).toEqual([]);
         // Once, not twice: the inset moves the controls by its own width.
-        if (full && right === 0) expect(await leftmost(), where).toBeCloseTo(atRest + left, 0);
+        if (full && right === 0) expect(leftmost, where).toBeCloseTo(atRest + left, 0);
 
         const tops = new Set<number>();
         for (const [name, key] of Object.entries(keys)) {
@@ -603,9 +601,9 @@ for (const viewport of [
         expect(tops.size, where).toBeLessThanOrEqual(1);
 
         const first = (await drawer.getAttribute("data-repo"))!;
-        await tapAndRelease(keys.next);
+        await keys.next.tap();
         await expect(drawer).not.toHaveAttribute("data-repo", first);
-        await tapAndRelease(keys.prev);
+        await keys.prev.tap();
         await expect(drawer).toHaveAttribute("data-repo", first);
       }
     });
