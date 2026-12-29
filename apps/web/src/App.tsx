@@ -1858,6 +1858,9 @@ function AppShell() {
               <QuickCaptureHost
                 key={capture.key}
                 initialDraft={capture.initialDraft}
+                inputRef={capture.input}
+                otherDrafts={capture.others}
+                onOpenDraft={capture.open}
                 isCurrent={capture.isCurrent}
                 locale={locale}
                 state={app.state}

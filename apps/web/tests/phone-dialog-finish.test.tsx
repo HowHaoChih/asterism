@@ -344,6 +344,186 @@ describe("a change of the account", () => {
   });
 });
 
+describe("several drafts of one session", () => {
+  const share = (text: string) => act(() => store.share(text));
+  const cancel = () => fireEvent.click(screen.getByTestId("quick-capture-close"));
+  const others = () => screen.queryAllByTestId("quick-capture-other-draft").map((el) => el.textContent);
+  const B = "https://github.com/acme/boat";
+  const note = () => (screen.getByTestId("quick-capture-shared-note") as HTMLTextAreaElement).value;
+
+  describe.each([["signed out", false], ["signed in", true]])("%s", (_, signedIn) => {
+    const prepare = async () => {
+      await start();
+      if (signedIn) await act(async () => void (await signIn(A)));
+      await open();
+      await fillDraft();
+    };
+
+    it("has the typed draft again after a shared one was edited, kept and closed", async () => {
+      await prepare();
+      back();
+      share(B);
+      expect(input().value).toBe(B);
+      type(`${B} edited`);
+      fireEvent.change(await screen.findByTestId("quick-capture-shared-note"), { target: { value: "note of B" } });
+      back();
+      await open();
+      expect(input().value).toBe(`${B} edited`);
+      expect(note()).toBe("note of B");
+      cancel();
+      await open();
+      await expectDraft();
+      expect(note()).toBe("for all");
+      expect(others()).toEqual([]);
+    });
+
+    it("keeps what is being typed when a share comes in", async () => {
+      await prepare();
+      share(B);
+      expect(input().value).toBe(B);
+      cancel();
+      await open();
+      await expectDraft();
+      expect(note()).toBe("for all");
+    });
+  });
+
+  it("goes from one draft to another, each with its own input", async () => {
+    await start();
+    await open();
+    await fillDraft();
+    share(B);
+    expect(others()).toEqual(["- https://github.com/acme/rocket"]);
+    type(`${B}\nmore`);
+    fireEvent.click(screen.getByTestId("quick-capture-other-draft"));
+    await expectDraft();
+    expect(others()).toEqual([B]);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(screen.getByTestId("quick-capture").contains(document.activeElement)).toBe(true);
+    fireEvent.click(screen.getByTestId("quick-capture-other-draft"));
+    expect(input().value).toBe(`${B}\nmore`);
+    expect(readText).not.toHaveBeenCalled();
+  });
+
+  it("keeps every one of several shares, also of two at once, and adds only the one that is open", async () => {
+    await start();
+    await open();
+    type("acme/typed");
+    act(() => {
+      store.share("acme/one");
+      store.share("acme/two");
+    });
+    share("acme/three");
+    // The same text again is the same draft.
+    share("acme/one");
+    expect(input().value).toBe("acme/one");
+    expect(others()).toEqual(["acme/typed", "acme/two", "acme/three"]);
+    await waitFor(() => expect((screen.getByTestId("quick-capture-add") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("quick-capture-add"));
+    closed();
+    const { decisions } = app().state;
+    expect(decisions["acme/one"]?.decision).toBe("keep");
+    for (const name of ["acme/typed", "acme/two", "acme/three"]) expect(decisions[name]).toBeUndefined();
+    const left: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      await open();
+      left.push(input().value);
+      cancel();
+    }
+    expect(left.sort()).toEqual(["acme/three", "acme/two", "acme/typed"]);
+    await open();
+    expect(input().value).toBe("");
+  });
+
+  it("ignores late callbacks of a form that another draft replaced", async () => {
+    await start();
+    await open();
+    type("acme/typed");
+    const old = modal();
+    share(B);
+    act(() => {
+      old.onAdd("library", [{ fullName: "acme/typed", note: "", tags: [] }]);
+      old.onClose(null);
+    });
+    expect(input().value).toBe(B);
+    expect(others()).toEqual(["acme/typed"]);
+    expect(app().state.decisions["acme/typed"]).toBeUndefined();
+  });
+
+  it("clearing one leaves the others", async () => {
+    await start();
+    await open();
+    type("acme/typed");
+    share(B);
+    fireEvent.click(screen.getByTestId("quick-capture-clear"));
+    back();
+    await open();
+    expect(input().value).toBe("acme/typed");
+    expect(others()).toEqual([]);
+  });
+
+  it("keeps them all when a sign-in is refused or cancelled, and none after it succeeds", async () => {
+    await start();
+    await open();
+    await fillDraft();
+    share(B);
+    await act(async () => expect(signIn("gho_unknown")).rejects.toThrow());
+    await act(async () =>
+      expect(app().githubDeviceLogin.connect(A, AbortSignal.abort())).rejects.toThrow(),
+    );
+    expect(input().value).toBe(B);
+    expect(others()).toHaveLength(1);
+    await act(async () => void (await signIn(A)));
+    expect(input().value).toBe("");
+    expect(others()).toEqual([]);
+    share("acme/new");
+    expect(others()).toEqual([]);
+    await act(async () => void (await signOut()));
+    expect(input().value).toBe("");
+    back();
+    await open();
+    await expectNoTrace();
+  });
+
+  it("keeps the rest of a partly added draft while a share is handled", async () => {
+    let queue = readReadingQueue(null);
+    for (let i = 0; i < MAX_READING_QUEUE_ITEMS - 1; i++) queue = upsertReadingQueueItem(queue, { fullName: `old/r${i}` });
+    writeReadingQueue(queue);
+    await start();
+    await open();
+    type("acme/a - first goal\nacme/b - second goal");
+    fireEvent.click(screen.getByRole("radio", { name: "Reading queue" }));
+    await waitFor(() => expect((screen.getByTestId("quick-capture-add") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("quick-capture-add"));
+    share(B);
+    cancel();
+    // Another tab finished one.
+    writeReadingQueue(readReadingQueue().filter(({ fullName }) => fullName !== "old/r0"));
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key: "asterism:reading-queue" })));
+    await open();
+    expect(screen.getAllByTestId("quick-capture-row").map((row) => row.dataset.state)).toEqual(["there", "picked"]);
+    fireEvent.click(screen.getByTestId("quick-capture-add"));
+    closed();
+    expect(readReadingQueue().filter(({ fullName }) => fullName.startsWith("acme/")).map(({ fullName, goalNote }) => [fullName, goalNote]))
+      .toEqual([["acme/b", "second goal"], ["acme/a", "first goal"]]);
+  });
+
+  it.each(SUPPORTED_LOCALES)("names the other drafts in %s", async (locale) => {
+    const base = createDemoState();
+    store.state = { ...base, config: { ...base.config, uiLanguage: locale } };
+    await start();
+    await open();
+    type("acme/typed");
+    share(B);
+    const copy = QUICK_CAPTURE_STRINGS[locale];
+    const group = screen.getByRole("group", { name: copy.otherDrafts("1") });
+    expect(within(group).getByRole("button", { name: copy.continueDraft("acme/typed") })).toBeTruthy();
+    expect(screen.getByTestId("quick-capture").getAttribute("aria-describedby")).toContain(
+      group.getAttribute("aria-labelledby"),
+    );
+  });
+});
+
 describe("a reading queue that cannot be saved", () => {
   /** Refuses the queue only. Everything else is stored as usual. */
   const refuseQueue = () => {

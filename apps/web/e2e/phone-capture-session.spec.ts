@@ -45,7 +45,33 @@ test.describe("the account changes", () => {
       }
     }, text);
 
-  async function openSettings(page: Page): Promise<NativeGithub> {
+  const others = (page: Page) => page.getByTestId("quick-capture-other-draft");
+  const tags = (page: Page) => page.getByTestId("quick-capture-shared-tags");
+  const note = (page: Page) => page.getByTestId("quick-capture-shared-note");
+  const BOAT = "https://github.com/acme/boat";
+
+  /** Text, note and tags as typed by hand. */
+  async function typeDraft(page: Page): Promise<void> {
+    await openCapture(page);
+    await input(page).fill("acme/typed");
+    await tags(page).fill("orbit, engine");
+    await note(page).fill("note of the typed one");
+  }
+  async function expectTyped(page: Page): Promise<void> {
+    await expect(input(page)).toHaveValue("acme/typed");
+    await expect(tags(page)).toHaveValue("orbit, engine");
+    await expect(note(page)).toHaveValue("note of the typed one");
+  }
+  async function back(page: Page): Promise<void> {
+    await page.goBack();
+    await expect(form(page)).toHaveCount(0);
+  }
+  async function cancel(page: Page): Promise<void> {
+    await page.getByTestId("quick-capture-close").tap();
+    await expect(form(page)).toHaveCount(0);
+  }
+
+  async function openSettings(page: Page, locale = "zh-TW"): Promise<NativeGithub> {
     const github = new NativeGithub();
     github.accounts = { [A]: "mock-a", [B]: "mock-b" };
     github.nextToken = A;
@@ -66,6 +92,8 @@ test.describe("the account changes", () => {
       };
       Reflect.set(window, "nativeListeners", listeners);
     });
+    // After the synthetic GitHub, which has a language of its own.
+    await page.addInitScript((locale) => localStorage.setItem("asterism_ui_language", locale), locale);
     await page.goto("/");
     await expect(page.getByTestId("repo-row").first()).toBeVisible();
     await page.getByTestId("nav-settings-mobile").tap();
@@ -134,6 +162,150 @@ test.describe("the account changes", () => {
     await openCapture(page);
     await expect(input(page)).toHaveValue(SHARED);
   });
+
+  for (const signedIn of [false, true]) {
+    const account = `signed ${signedIn ? "in" : "out"}`;
+    const prepare = async (page: Page): Promise<void> => {
+      const github = await openSettings(page);
+      if (!signedIn) return;
+      github.codePending = false;
+      await signIn(page);
+      await expect.poll(() => stored(page)).toBe(A);
+    };
+
+    test(`a typed draft outlives a shared one, ${account}`, async ({ page }) => {
+      await prepare(page);
+      // The typed one is kept, then a shared one is edited, kept and cancelled.
+      await typeDraft(page);
+      await back(page);
+      await share(page, BOAT);
+      await expect(input(page)).toHaveValue(BOAT);
+      await note(page).fill("note of the boat");
+      await back(page);
+      await openCapture(page);
+      await expect(input(page)).toHaveValue(BOAT);
+      await expect(note(page)).toHaveValue("note of the boat");
+      await cancel(page);
+      await openCapture(page);
+      await expectTyped(page);
+      await expect(others(page)).toHaveCount(0);
+
+      // A share arrives in the middle of typing.
+      await share(page, BOAT);
+      await expect(input(page)).toHaveValue(BOAT);
+      await expect(note(page)).toHaveValue("");
+      await cancel(page);
+      await openCapture(page);
+      await expectTyped(page);
+    });
+
+    test(`shares in a row and a typed draft stay apart, ${account}`, async ({ page }) => {
+      await prepare(page);
+      await typeDraft(page);
+      await share(page, "acme/one");
+      await share(page, "acme/two");
+      await expect(input(page)).toHaveValue("acme/two");
+      await expect(others(page)).toHaveText(["acme/typed", "acme/one"]);
+      await form(page).locator('input[type="radio"][value="queue"]').check();
+      await page.getByTestId("quick-capture-add").tap();
+      await expect(form(page)).toHaveCount(0);
+      const queue = await page.evaluate(() => JSON.parse(localStorage.getItem("asterism:reading-queue")!));
+      expect(queue.map((item: { fullName: string }) => item.fullName)).toEqual(["acme/two"]);
+      await openCapture(page);
+      await expect(input(page)).toHaveValue("acme/one");
+      await others(page).tap();
+      await expectTyped(page);
+      await expect(others(page)).toHaveText(["acme/one"]);
+    });
+  }
+
+  test("a cancelled sign-in keeps every draft, a successful one none", async ({ page }) => {
+    const github = await openSettings(page);
+    await typeDraft(page);
+    await back(page);
+    await signIn(page);
+    await expect(login(page).getByTestId("github-device-code")).toBeVisible();
+    await share(page, BOAT);
+    await expect(input(page)).toHaveValue(BOAT);
+    await back(page);
+    await login(page).getByRole("button", { name: "取消登入" }).tap();
+    await expect(login(page).getByRole("status")).toHaveText("已取消登入。");
+    expect(await stored(page)).toBe("");
+    await openCapture(page);
+    await expect(input(page)).toHaveValue(BOAT);
+    await others(page).tap();
+    await expectTyped(page);
+    await back(page);
+
+    github.codePending = false;
+    await signIn(page);
+    await expect.poll(() => stored(page)).toBe(A);
+    await openCapture(page);
+    await expect(others(page)).toHaveCount(0);
+    await expectForgotten(page);
+    await expect(others(page)).toHaveCount(0);
+  });
+
+  for (const [locale, [group, go]] of Object.entries({
+    "zh-TW": ["另有 4 份未送出的草稿", "續寫「acme/typed」"],
+    "zh-CN": ["另有 4 份未提交的草稿", "继续编辑“acme/typed”"],
+    en: ["Other unsent drafts: 4", "Continue “acme/typed”"],
+    ja: ["ほかに未送信の下書きが 4 件あります", "「acme/typed」の続きを書く"],
+    ko: ["보내지 않은 다른 초안 4개", "“acme/typed” 이어서 쓰기"],
+  })) {
+    test(`the other drafts can be reached above a keyboard, ${locale}`, async ({ page }) => {
+      await page.addInitScript(() =>
+        localStorage.setItem(
+          "asterism:appearance-preferences",
+          JSON.stringify({ accent: "ink", fontScale: "large", motion: "system" }),
+        ),
+      );
+      await openSettings(page, locale);
+      await typeDraft(page);
+      await input(page).focus();
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        root.style.setProperty("--vv-height", "420px");
+        root.style.setProperty("--vv-offset-top", "0px");
+        root.dataset.keyboard = "open";
+      });
+      const long = `https://github.com/acme/${"long-name-".repeat(12)}`;
+      for (const text of ["acme/one", long, "acme/three", BOAT]) await share(page, text);
+      await expect(input(page)).toHaveValue(BOAT);
+      const inside = () => form(page).evaluate((el) => el.contains(document.activeElement));
+      await expect.poll(inside).toBe(true);
+
+      const list = form(page).getByRole("group", { name: group, exact: true });
+      await expect(list.getByRole("button")).toHaveCount(4);
+      const label = await list.getAttribute("aria-labelledby");
+      expect((await form(page).getAttribute("aria-describedby"))!.split(" ")).toContain(label);
+      await settle(page);
+      const box = (await form(page).boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(420.5);
+      for (const button of await list.getByRole("button").all()) {
+        await button.scrollIntoViewIfNeeded();
+        const at = (await button.boundingBox())!;
+        expect(await button.evaluate((el) => (el as HTMLElement).offsetHeight)).toBeGreaterThanOrEqual(44);
+        expect(at.x).toBeGreaterThanOrEqual(box.x);
+        expect(at.x + at.width).toBeLessThanOrEqual(box.x + box.width);
+        expect(
+          await button.evaluate((el) => {
+            const { x, y, width, height } = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+          }),
+        ).toBe(true);
+      }
+      expect(await form(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      // The field is still reached by scrolling, clear of the button below it.
+      await input(page).scrollIntoViewIfNeeded();
+      await expect(input(page)).toBeInViewport({ ratio: 0.5 });
+
+      await list.getByRole("button", { name: go, exact: true }).tap();
+      await expectTyped(page);
+      await expect.poll(inside).toBe(true);
+      await expect(form(page)).toHaveCount(1);
+    });
+  }
 });
 
 for (const [locale, message] of Object.entries(NOT_SAVED)) {

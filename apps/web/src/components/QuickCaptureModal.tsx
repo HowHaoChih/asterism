@@ -13,11 +13,13 @@ import {
   useDeferredValue,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ClipboardEvent as ReactClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { ClipboardText, NotePencil, X } from "@phosphor-icons/react";
@@ -67,6 +69,11 @@ export type QuickCaptureOutcome = "added" | "partly" | "notSaved";
 
 export interface QuickCaptureModalProps {
   initialDraft?: QuickCaptureDraft;
+  /** Always holds the current input, for whatever interrupts it; null without text, undefined once closed. */
+  inputRef?: RefObject<QuickCaptureDraft | null | undefined>;
+  /** Further drafts that wait to be added or cancelled. */
+  otherDrafts?: ReadonlyArray<{ id: number; text: string }>;
+  onOpenDraft?: (id: number) => void;
   /** Unknown languages fall back to English. */
   locale: SupportedLocale | (string & {});
   /** Lower-case `owner/repo` of everything in the library. */
@@ -328,6 +335,9 @@ function RepoRow({ row, destination, open, copy, format, onEdit, onToggleOpen }:
 
 export function QuickCaptureModal({
   initialDraft,
+  inputRef: draftRef,
+  otherDrafts = [],
+  onOpenDraft,
   locale,
   libraryKeys,
   exploreKeys,
@@ -351,7 +361,7 @@ export function QuickCaptureModal({
   // Its onClose is Escape, which is also what "back" sends. The buttons of the dialog discard.
   const panelRef = useDialogFocus<HTMLDivElement>(true, {
     onClose: () =>
-      onClose((phone || touch) && hasText ? { text, destination, sharedTags, sharedNote, edits } : null),
+      onClose(phone || touch ? draft : null),
   });
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const pasteRef = useRef<HTMLButtonElement>(null);
@@ -398,6 +408,16 @@ export function QuickCaptureModal({
   const { stats, skipped } = parsed;
   const hasText = text.trim() !== "";
   const queued = destination === "queue";
+  const draft: QuickCaptureDraft | null = hasText
+    ? { text, destination, sharedTags, sharedNote, edits }
+    : null;
+  useLayoutEffect(() => {
+    if (!draftRef) return;
+    draftRef.current = draft;
+    return () => {
+      draftRef.current = undefined;
+    };
+  });
   const destinations = [
     { value: "library", label: copy.library, hint: copy.libraryHint },
     { value: "explore", label: copy.explore, hint: copy.exploreHint },
@@ -518,7 +538,7 @@ export function QuickCaptureModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${id}-title`}
-        aria-describedby={`${id}-subtitle`}
+        aria-describedby={`${id}-subtitle${otherDrafts.length > 0 ? ` ${id}-others` : ""}`}
         lang={lang}
         data-testid="quick-capture"
         tabIndex={-1}
@@ -548,6 +568,30 @@ export function QuickCaptureModal({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-3 text-[13px]">
+          {otherDrafts.length > 0 && (
+            <div role="group" aria-labelledby={`${id}-others`} className="flex min-w-0 shrink-0 flex-col gap-1.5">
+              <p id={`${id}-others`} className={`m-0 ${LABEL}`}>
+                {copy.otherDrafts(format(otherDrafts.length))}
+              </p>
+              <div className="flex max-h-[152px] min-w-0 flex-col gap-1.5 overflow-y-auto overscroll-contain">
+                {otherDrafts.map((other) => {
+                  const title = other.text.trim().split("\n", 1)[0].trim().slice(0, 120);
+                  return (
+                    <button
+                      key={other.id}
+                      type="button"
+                      onClick={() => onOpenDraft?.(other.id)}
+                      aria-label={copy.continueDraft(title)}
+                      data-testid="quick-capture-other-draft"
+                      className={`btn-secondary w-full shrink-0 justify-start focus-visible:-outline-offset-2 ${TOUCH} ${FOCUS}`}
+                    >
+                      <span className="min-w-0 truncate">{title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <div className="flex min-w-0 flex-col gap-1.5">
             <div className="quick-capture-source flex min-w-0 items-center justify-between gap-2">
               <label htmlFor={`${id}-input`} className={LABEL}>

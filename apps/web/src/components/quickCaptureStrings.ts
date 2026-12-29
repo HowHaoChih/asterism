@@ -11,6 +11,8 @@ export interface QuickCaptureStrings {
   pasteFailed: string;
   clipboardEmpty: string;
   clear: string;
+  otherDrafts: (count: string) => string;
+  continueDraft: (title: string) => string;
   destination: string;
   library: string;
   libraryHint: string;
@@ -83,6 +85,8 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     pasteFailed: "瀏覽器不允許讀取剪貼簿，請在欄位中用鍵盤或選單貼上。",
     clipboardEmpty: "剪貼簿沒有文字，請先複製連結",
     clear: "清空",
+    otherDrafts: (count) => `另有 ${count} 份未送出的草稿`,
+    continueDraft: (title) => `續寫「${title}」`,
     destination: "加入到",
     library: "我的清單",
     libraryHint: "附上筆記與標籤，不會在 GitHub 上加星",
@@ -158,6 +162,8 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     pasteFailed: "浏览器不允许读取剪贴板，请在输入框中用键盘或菜单粘贴。",
     clipboardEmpty: "剪贴板没有文字，请先复制链接",
     clear: "清空",
+    otherDrafts: (count) => `另有 ${count} 份未提交的草稿`,
+    continueDraft: (title) => `继续编辑“${title}”`,
     destination: "加入到",
     library: "我的清单",
     libraryHint: "附上笔记与标签，不会在 GitHub 上加星",
@@ -233,6 +239,8 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     pasteFailed: "The browser does not allow reading the clipboard. Paste into the field with the keyboard or its menu.",
     clipboardEmpty: "The clipboard has no text. Copy a link first",
     clear: "Clear",
+    otherDrafts: (count) => `Other unsent drafts: ${count}`,
+    continueDraft: (title) => `Continue “${title}”`,
     destination: "Add to",
     library: "Library",
     libraryHint: "With notes and tags. Nothing is starred on GitHub",
@@ -308,6 +316,8 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     pasteFailed: "ブラウザがクリップボードの読み取りを許可していません。キーボードかメニューで欄に貼り付けてください。",
     clipboardEmpty: "クリップボードにテキストがありません。先にリンクをコピーしてください",
     clear: "クリア",
+    otherDrafts: (count) => `ほかに未送信の下書きが ${count} 件あります`,
+    continueDraft: (title) => `「${title}」の続きを書く`,
     destination: "追加先",
     library: "マイリスト",
     libraryHint: "メモとタグ付きで保存。GitHub ではスターしません",
@@ -383,6 +393,8 @@ export const QUICK_CAPTURE_STRINGS: Record<SupportedLocale, QuickCaptureStrings>
     pasteFailed: "브라우저가 클립보드 읽기를 허용하지 않습니다. 키보드나 메뉴로 입력란에 붙여넣으세요.",
     clipboardEmpty: "클립보드에 텍스트가 없습니다. 먼저 링크를 복사하세요",
     clear: "지우기",
+    otherDrafts: (count) => `보내지 않은 다른 초안 ${count}개`,
+    continueDraft: (title) => `“${title}” 이어서 쓰기`,
     destination: "추가할 곳",
     library: "내 목록",
     libraryHint: "메모와 태그를 함께 저장하며 GitHub에서 스타하지 않습니다",

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type ComponentProps } from "react";
 import type { AsterismState, SupportedLocale } from "@asterism/core";
 import type { SaveReadingQueue } from "../hooks/useReadingQueue";
 import {
@@ -19,13 +19,14 @@ import {
 } from "./QuickCaptureModal";
 import { QUICK_CAPTURE_STRINGS } from "./quickCaptureStrings";
 
-export interface QuickCaptureHostProps {
+export interface QuickCaptureHostProps
+  extends Pick<ComponentProps<typeof QuickCaptureModal>, "inputRef" | "otherDrafts" | "onOpenDraft"> {
   initialDraft?: QuickCaptureDraft;
   locale: SupportedLocale;
   state: AsterismState;
   queue: readonly ReadingQueueEntry[];
   onSaveQueue: SaveReadingQueue;
-  /** False once the account changed: this form is a leftover and must not do anything any more. */
+  /** False once the account or the draft changed: this form is a leftover and must not do anything. */
   isCurrent: () => boolean;
   /** Saves to the library or to Explore and reports the result. */
   onCapture: (input: QuickCaptureInput) => void;
@@ -61,6 +62,9 @@ export function addCapturedToQueue(
 /** Connects Quick Capture to the library, Explore and the reading queue. */
 export function QuickCaptureHost({
   initialDraft,
+  inputRef,
+  otherDrafts,
+  onOpenDraft,
   locale,
   state,
   queue,
@@ -139,6 +143,9 @@ export function QuickCaptureHost({
   return (
     <QuickCaptureModal
       initialDraft={initialDraft}
+      inputRef={inputRef}
+      otherDrafts={otherDrafts}
+      onOpenDraft={onOpenDraft}
       locale={locale}
       libraryKeys={libraryKeys}
       exploreKeys={exploreKeys}
