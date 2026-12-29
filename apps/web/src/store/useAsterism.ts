@@ -989,11 +989,11 @@ export function useAsterism() {
       // same account id for the token before and for this one.
       const signedIn = signInAccountRef.current;
       signInAccountRef.current = null;
-      const accountId =
+      const confirmedId =
         login && signedIn?.attempt === credentialAttemptRef.current ? signedIn.id : undefined;
-      const sameAccount = accountId !== undefined && accountId === verifiedGithubIdRef.current;
+      const sameAccount = confirmedId !== undefined && confirmedId === verifiedGithubIdRef.current;
       if ((changed || login) && !sameAccount) endNoteDraftSession();
-      verifiedGithubIdRef.current = accountId;
+      verifiedGithubIdRef.current = confirmedId;
       verifiedGithubLoginRef.current = login;
       if (changed || login) {
         rememberUncertainGistCreate(stateRef.current);
