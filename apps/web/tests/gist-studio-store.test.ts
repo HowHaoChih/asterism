@@ -609,44 +609,44 @@ describe("secrets and paths", () => {
 describe("automatic Gist checks", () => {
   it.each([[false, false], [false, true], [true, false]] as const)(
     "keeps a choice after reopening (main state saved: %s, queued upload: %s)", async (saved, push) => {
-    const goal = () => readCurationHabitTargets().newStars;
-    const prefs = {
-      read: () => ({ "goals.newStars": goal() }),
-      apply: (changes: PreferenceSnapshot) => {
-        const kept = writeAsSync(() => writeCurationHabitTargets({ newStars: changes["goals.newStars"] }));
-        return { saved: kept ? keysOf(changes) : [], failed: kept ? [] : keysOf(changes) };
-      },
-    };
-    const { a } = await pair(live(), { preferences: { "goals.newStars": 5 } });
-    a.state = { ...a.state, config: { ...a.state.config, autoGistSync: true } };
-    let disk = a.state;
-    saveState = async (state) => { if (saved) disk = structuredClone(state); };
-    gist.content = JSON.stringify(buildGistSyncPayload({ preferences: { "goals.newStars": 17 } }, { now: T2 }));
-    await on(a, async (t) => {
-      expect(goal()).toBe(5);
-      expect(await t.auto({}, prefs)).toMatchObject({ ok: true });
-      expect(goal()).toBe(17);
-      if (saved) expect(await flushAutosave(true)).toBe(true);
-    });
-    a.state = disk;
-    expect(getGistSyncMeta(disk).companions?.preferences?.["goals.newStars"]).toBe(saved ? 17 : 5);
-    requests = [];
-    await on(a, async (t) => {
-      expect(goal()).toBe(17);
-      expect(writeCurationHabitTargets({ newStars: 5 })).toBe(true);
-      const result = await t.auto({ push }, prefs);
-      expect([goal(), remote().preferences?.["goals.newStars"], gistCalls()]).toEqual([5, 17, ["GET"]]);
-      expect(result).toMatchObject(saved ? { ok: true } : { ok: false, code: "review" });
-      if (saved) return;
+      const goal = () => readCurationHabitTargets().newStars;
+      const prefs = {
+        read: () => ({ "goals.newStars": goal() }),
+        apply: (changes: PreferenceSnapshot) => {
+          const kept = writeAsSync(() => writeCurationHabitTargets({ newStars: changes["goals.newStars"] }));
+          return { saved: kept ? keysOf(changes) : [], failed: kept ? [] : keysOf(changes) };
+        },
+      };
+      const { a } = await pair(live(), { preferences: { "goals.newStars": 5 } });
+      a.state = { ...a.state, config: { ...a.state.config, autoGistSync: true } };
+      let disk = a.state;
+      saveState = async (state) => { if (saved) disk = structuredClone(state); };
+      gist.content = JSON.stringify(buildGistSyncPayload({ preferences: { "goals.newStars": 17 } }, { now: T2 }));
+      await on(a, async (t) => {
+        expect(goal()).toBe(5);
+        expect(await t.auto({}, prefs)).toMatchObject({ ok: true });
+        expect(goal()).toBe(17);
+        if (saved) expect(await flushAutosave(true)).toBe(true);
+      });
+      a.state = disk;
+      expect(getGistSyncMeta(disk).companions?.preferences?.["goals.newStars"]).toBe(saved ? 17 : 5);
+      requests = [];
+      await on(a, async (t) => {
+        expect(goal()).toBe(17);
+        expect(writeCurationHabitTargets({ newStars: 5 })).toBe(true);
+        const result = await t.auto({ push }, prefs);
+        expect([goal(), remote().preferences?.["goals.newStars"], gistCalls()]).toEqual([5, 17, ["GET"]]);
+        expect(result).toMatchObject(saved ? { ok: true } : { ok: false, code: "review" });
+        if (saved) return;
 
-      const shown = await t.preview(undefined, prefs);
-      const conflict = { section: "preferences", key: "goals.newStars" } as const;
-      expect(shown.conflicts).toContainEqual(expect.objectContaining({ ...conflict, local: "5", remote: "17" }));
-      expect(await t.confirm(shown, "merge", false, prefs, { [gistConflictId(conflict)]: "local" })).toMatchObject({ ok: true });
-      expect([goal(), remote().preferences?.["goals.newStars"], gistCalls()])
-        .toEqual([5, 5, ["GET", "GET", "GET", "PATCH"]]);
+        const shown = await t.preview(undefined, prefs);
+        const conflict = { section: "preferences", key: "goals.newStars" } as const;
+        expect(shown.conflicts).toContainEqual(expect.objectContaining({ ...conflict, local: "5", remote: "17" }));
+        expect(await t.confirm(shown, "merge", false, prefs, { [gistConflictId(conflict)]: "local" })).toMatchObject({ ok: true });
+        expect([goal(), remote().preferences?.["goals.newStars"], gistCalls()])
+          .toEqual([5, 5, ["GET", "GET", "GET", "PATCH"]]);
+      });
     });
-  });
   it.each(["final GET", "PATCH"] as const)("revokes auto-sync on a late 401 from its %s", async (stage) => {
     const { a } = await pair(live({ decisions: kept("a/a", "base note") }));
     await on(a, async (t) => {
@@ -957,6 +957,30 @@ describe("an upload without a clear answer", () => {
   const verified = (state: AsterismState): AsterismState => ({
     ...state,
     config: { ...state.config, autoGistSync: true, gistSync: { ...state.config.gistSync!, writeVerified: true } },
+  });
+
+  it.each([false, true])("does not resend an unanswered automatic PATCH (arrived: %s)", async (arrives) => {
+    const { a } = await pair(live({ decisions: kept("a/a", "before") }));
+    a.state = verified(a.state);
+    let disk = a.state;
+    saveState = async (state) => { disk = structuredClone(state); };
+    await on(a, async (t) => {
+      act(() => t.app().updateDecisionNote("a/a", "after", []));
+      respond = loseAnswer(null, arrives);
+      expect(await t.auto({ push: true })).toEqual({ ok: false, code: "gist_sync.upload_unknown" });
+      expect(gistCalls()).toEqual(["GET", "GET", "PATCH"]);
+      expect(t.app().state.decisions["a/a"].note).toBe("after");
+    });
+    a.state = disk;
+    expect(a.state.config.gistSync).toMatchObject({ writeVerified: false, reviewRequired: true });
+    expect(remote().decisions[0].note).toBe(arrives ? "after" : "before");
+    respond = fakeGithub;
+    await on(a, async (t) => {
+      expect(await t.auto({ push: true })).toMatchObject({ code: "gist_sync.superseded" });
+      expect(gistCalls()).toEqual(["GET", "GET", "PATCH"]);
+      expect((await t.preview()).comparison.identical).toBe(arrives);
+      expect(gistCalls()).toEqual(["GET", "GET", "PATCH", "GET"]);
+    });
   });
 
   it.each([

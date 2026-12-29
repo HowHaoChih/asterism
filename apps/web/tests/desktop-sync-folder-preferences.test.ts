@@ -11,7 +11,7 @@ import {
 import {
   CURATION_HABIT_GOALS_STORAGE_KEY as GOALS, readCurationHabitTargets, writeCurationHabitTargets,
 } from "../src/lib/curationHabitStorage";
-import { PREFERENCE_CHOICES_KEY, writeAsSync } from "../src/lib/preferenceWrites";
+import { clearPreferenceChoices, PREFERENCE_CHOICES_KEY, writeAsSync } from "../src/lib/preferenceWrites";
 import { configureSyncFolder, connectSyncFolder, readSyncFolderView, syncFolder } from "../src/lib/desktopSyncFolder";
 import { flushAutosave } from "../src/store/backupRestoreFlow";
 import { getGistSyncMeta, withGistSyncMeta } from "../src/store/gistSyncMeta";
@@ -137,6 +137,7 @@ beforeEach(async () => {
 afterEach(() => {
   unmount();
   cleanups.forEach((undo) => undo());
+  clearPreferenceChoices();
   vi.unstubAllGlobals();
   localStorage.clear();
 });
@@ -177,6 +178,26 @@ it("uses the native base when reopening with an older unversioned seen record", 
   await syncFolder(true);
   expect([error(), onDisk().newStars, file.preferences?.["goals.newStars"], writeAttempts])
     .toEqual([undefined, 17, 17, 1]);
+});
+
+it("keeps a newer choice made while committing the folder base", async () => {
+  file = payload(NEW);
+  const invoke = native.invoke.getMockImplementation()!;
+  native.invoke.mockImplementation(async (command, args) => {
+    if (command === "write_sync_folder") {
+      native.invoke.mockImplementation(invoke);
+      writeCurationHabitTargets({ newStars: 5 });
+    }
+    return invoke(command, args);
+  });
+  await syncFolder(true);
+  expect([error(), onDisk().newStars, file.preferences?.["goals.newStars"], writeAttempts])
+    .toEqual([undefined, 5, 17, 1]);
+  expect(localStorage.getItem(PREFERENCE_CHOICES_KEY)).toContain("goals.newStars");
+  expect(JSON.stringify(file)).not.toContain("baseRevision");
+  await syncFolder(true);
+  expect([error(), onDisk().newStars, file.preferences?.["goals.newStars"], writeAttempts])
+    .toEqual([undefined, 5, 5, 2]);
 });
 
 it("requires a comparison when a partial merge outlives its main-state record", async () => {

@@ -63,6 +63,7 @@ import {
   forgetOtherGist,
   getGistSyncMeta,
   isLastSeen,
+  requireGistReview,
   recordNoteEdit,
   rememberGistContent,
   rowVersion,
@@ -497,10 +498,9 @@ export function readGistAutoContent(
 }
 
 const total = ({ added, updated, removed }: GistSyncEffect) => added + updated + removed;
-
 /** Pauses that wait for the reader; every other failure is one of the request. */
 const ATTENTION_CODES: ReadonlySet<GistAutoFailureCode> = new Set([
-  "review", "remote_changed", "concurrent_write", "storage",
+  "review", "remote_changed", "concurrent_write", "storage", "gist_sync.upload_unknown",
   GIST_SYNC_ERROR_CODES.unauthorized, GIST_SYNC_ERROR_CODES.missingScope,
   GIST_SYNC_ERROR_CODES.publicGist, "gist_sync.not_writable",
   GIST_SYNC_ERROR_CODES.wrongOwner,
@@ -630,6 +630,14 @@ export async function syncGistAutomatically(
     const pushed = await pushToPrivateGist(access.http, upload, { gistId, token: access.token, knownPrivate: true, ownerId });
     if (authorization.revokeIfRefused(pushed.error)) return readError(pushed.error);
     if (!current()) return fail("gist_sync.superseded");
+    if (pushed.error?.code === GIST_SYNC_ERROR_CODES.networkError) {
+      // A failed read may retry. An unanswered PATCH needs a fresh comparison and consent.
+      flushSync(() => access.setState((prev) => current() && prev.config.gistSync?.gistId === gistId
+        ? requireGistReview(prev) : prev));
+      authorization.invalidatePreview();
+      await saveMainState();
+      return fail("gist_sync.upload_unknown");
+    }
     if (!pushed.ok) {
       return pushed.error?.code === GIST_SYNC_ERROR_CODES.notFound
         ? fail("gist_sync.not_writable")
@@ -672,15 +680,15 @@ function buildPreview(side: LocalSide, remote: GistSyncPayload, gistId: string, 
   const unchanged = sinceLastSync(side.state, local, remote);
   const { after, preferences } = planSync(side, remote, "merge", now);
   const chosen = readPreferenceChoices();
-  const conflictBase: IsUnchangedSinceSync = (which, section, key) =>
+  const unchangedForReview: IsUnchangedSinceSync = (which, section, key) =>
     section === "preferences" && key in preferences && chosen.includes(key as PreferenceKey)
       ? false : unchanged(which, section, key);
   return {
     gistId,
     linked,
     remoteUpdatedAt: remote.updatedAt,
-    comparison: compareGistSyncPayloads(local, remote, unchanged),
-    conflicts: listGistConflicts(local, remote, conflictBase).map((conflict) => ({
+    comparison: compareGistSyncPayloads(local, remote, unchangedForReview),
+    conflicts: listGistConflicts(local, remote, unchangedForReview).map((conflict) => ({
       ...conflict,
       merged: describeGistRow(after, conflict),
     })),
