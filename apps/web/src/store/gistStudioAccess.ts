@@ -11,8 +11,9 @@ import {
   type DiscoveredPrivateSyncGist,
   type GistSyncHttpPort,
 } from "@asterism/core";
-import { rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
-import { beginGistRecoverySearch, invalidateGistCreateRetry } from "./gistCreateRecovery";
+import { gistAutoPending, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
+import { beginGistRecoverySearch, invalidateGistCreateRetry, rememberUncertainGistCreate } from "./gistCreateRecovery";
+import { readGistSyncJournal } from "./gistSyncJournal";
 import { removeLegacyGistPushes, requireGistReview, withoutGist } from "./gistSyncMeta";
 import type { GistSyncActionResult } from "./useStarManager";
 
@@ -106,6 +107,25 @@ function revokeGistWrite(
   rememberGistAutoPending();
   rememberGistAutoHistoryReview();
   return true;
+}
+
+/**
+ * For a saved state or a backup, before the app uses it. Waiting Gist work does not prove which
+ * credential authorized it, so it is dropped, and a linked Gist stays only to be compared: nothing
+ * is written and no automatic sync runs until the reader confirms a new preview.
+ */
+export function retireRestoredGistWork(state: AsterismState): {
+  state: AsterismState;
+  retired: boolean;
+  /** An old upload may have created a Gist that is not linked. */
+  uncertainCreate: boolean;
+} {
+  const gistId = state.config.gistSync?.gistId;
+  const retired = state.syncQueue?.items.some((item) => item.kind === "push_gist") ||
+    readGistSyncJournal().queue !== null || Boolean(gistId && gistAutoPending(gistId));
+  if (!retired) return { state, retired, uncertainCreate: false };
+  const uncertainCreate = rememberUncertainGistCreate(state);
+  return { state: requireGistReview(removeLegacyGistPushes(state)), retired, uncertainCreate };
 }
 
 /** An upload that went out may have changed the Gist, unless GitHub clearly refused it. */

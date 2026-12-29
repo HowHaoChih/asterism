@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { NativeGithub, syncContent, type FakeGist } from "./support/nativeGithub";
 import { settle } from "./support/settle";
@@ -176,6 +177,54 @@ for (const device of DEVICES) {
     });
   }
 }
+
+test.describe("a backup of a linked device", () => {
+  test.setTimeout(90_000);
+  for (const old of [true, false]) {
+    test(old ? "with an old upload waits for a new review" : "without one keeps its automatic sync", async ({ page }) => {
+      const github = account(gist(ONE));
+      const link = { gistId: ONE, writeVerified: true, lastDirection: "push", lastSyncedAt: T1 };
+      const state = stateWith(link);
+      Object.assign(state.config, { autoGistSync: true });
+      await openSettings(page, github, { token: "gho_reader", state });
+      // Automatic sync is running before the import.
+      await expect.poll(() => github.calls.length).toBeGreaterThan(0);
+      const downloading = page.waitForEvent("download");
+      await page.getByRole("button", { name: "匯出本機備份" }).click();
+      const backup = JSON.parse(await readFile(await (await downloading).path(), "utf8"));
+      expect(backup.config).toMatchObject({ autoGistSync: true, gistSync: { gistId: ONE, writeVerified: true } });
+      backup.decisions["acme/local"].note = "Imported note";
+      if (old) backup.syncQueue = queuedUpload().syncQueue;
+      const importing = async () => {
+        await page.locator('#settings-data-backup input[type="file"]').setInputFiles({
+          name: "asterism-backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup, null, 2)),
+        });
+        await expect(page.locator(".toast-pill")).toContainText("匯入");
+      };
+      github.calls = [];
+      await importing();
+      if (!old) {
+        await expect.poll(() => github.calls.includes(`PATCH /gists/${ONE}`), { timeout: 20_000 }).toBe(true);
+        return;
+      }
+      // Longer than an edit waits for its upload.
+      await page.waitForTimeout(10_000);
+      expect(github.calls).toEqual([]);
+      await page.reload();
+      await page.getByTestId("nav-settings").click();
+      await expect(linkedId(page)).toBeVisible();
+      await page.waitForTimeout(3_000);
+      expect(github.calls).toEqual([]);
+      await openSync(page);
+      await expect(sync(page, "preview")).toBeVisible();
+      expect(github.calls.filter((call) => !call.startsWith("GET "))).toEqual([]);
+      await sync(page, "confirm").click();
+      await expect(sync(page, "done")).toBeVisible();
+      expect(github.calls.filter((call) => !call.startsWith("GET "))).toEqual([`PATCH /gists/${ONE}`]);
+      expect(github.uploads.at(-1)).toContain("Imported note");
+    });
+  }
+});
 
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });

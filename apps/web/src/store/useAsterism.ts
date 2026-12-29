@@ -175,11 +175,11 @@ import { isBlankRepo } from "./quickCapture";
 import { reposToHydrate } from "./starManager";
 import { setSyncBudgetSource } from "./syncBudgetSource";
 import { useStarManager } from "./useStarManager";
-import { gistAutoPending, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
+import { rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
 import { createGithubCredentialStore } from "./githubCredentialStore";
-import { discoverSyncGists, getGistStudioAccess, type GistDiscoveryResult } from "./gistStudioAccess";
+import { discoverSyncGists, getGistStudioAccess, retireRestoredGistWork, type GistDiscoveryResult } from "./gistStudioAccess";
 import { rememberUncertainGistCreate } from "./gistCreateRecovery";
-import { clearGistSyncJournal, readGistSyncJournal } from "./gistSyncJournal";
+import { clearGistSyncJournal } from "./gistSyncJournal";
 import { requireGistReview, removeLegacyGistPushes, withoutGist } from "./gistSyncMeta";
 
 export interface ToastMessage {
@@ -862,21 +862,15 @@ export function useAsterism() {
         }
       }
 
-      const linkedGist = nextState.config.gistSync?.gistId;
-      const legacyGistPush = nextState.syncQueue?.items.some((item) => item.kind === "push_gist");
-      const restoredGistWork = legacyGistPush || readGistSyncJournal().queue !== null ||
-        (linkedGist && gistAutoPending(linkedGist));
-      if (restoredGistWork) {
-        if (rememberUncertainGistCreate(nextState)) {
-          showToast(t(normalizeLocale(nextState.config.uiLanguage, "zh-TW"), "settings.gist.error.createUnknown"));
-        }
-        // Restored jobs do not prove which credential authorized the write.
-        nextState = requireGistReview(removeLegacyGistPushes(nextState));
+      const restored = retireRestoredGistWork(nextState);
+      nextState = restored.state;
+      if (restored.uncertainCreate) {
+        showToast(t(normalizeLocale(nextState.config.uiLanguage, "zh-TW"), "settings.gist.error.createUnknown"));
       }
 
       // Skip writing normal defaults after hydration. Persist the safety migration for
       // unproven Gist work, or the first-run demo. The storage revision check still applies.
-      hydratedStateRef.current = saved && !restoredGistWork ? nextState : null;
+      hydratedStateRef.current = saved && !restored.retired ? nextState : null;
       storage.acknowledgeHydratedState?.(nextState);
       if (credentialAttemptRef.current === credentialAttempt) {
         liveGithubTokenRef.current = ghTok ?? "";
@@ -2280,13 +2274,12 @@ export function useAsterism() {
       setCanRestorePreImport(true);
 
       if (classified.kind === "backup") {
-        const imported = migrateAndNormalizeState(
+        const { state: imported } = retireRestoredGistWork(migrateAndNormalizeState(
           classified.state,
           demoTrendingSeed ? { demoTrendingSeed } : undefined,
-        );
-        // Now, not on the next start: a creation may follow right away.
-        rememberUncertainGistCreate(imported);
-        setStateNow(imported);
+        ));
+        // At once, so that no timer of the automatic sync finds the link and permission from before.
+        flushSync(() => setStateNow(imported));
         showToast(t(lang, "toast.backupImported"));
         return { ok: true, kind: "backup" };
       }
