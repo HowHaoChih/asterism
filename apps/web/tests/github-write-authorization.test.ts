@@ -1127,6 +1127,30 @@ describe("GitHub write authorization", () => {
     await drain(app);
     expect(signature()).toEqual([["a", "PUT", STAR]]);
   });
+
+  it("waits for an import undo to republish its original Keep before a manual queue drain", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const withoutKeep = JSON.stringify(app.result.current.state);
+    failWrites = true;
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    const [original] = JSON.parse(localStorage.getItem(JOURNAL)!).jobs;
+    await act(async () => { expect((await app.result.current.importJsonConfig(withoutKeep)).ok).toBe(true); });
+    expect(app.result.current.state.decisions[REPO]).toBeUndefined();
+    expect(pending(app)).toBe(0);
+    failWrites = false;
+    calls.length = 0;
+    await act(async () => {
+      expect(app.result.current.restorePreImportSnapshot()).toBe(true);
+      const result = await app.result.current.drainSyncQueueNow();
+      expect(result?.succeeded).toMatchObject([{ id: original.id }]);
+    });
+    expect(calls.filter(({ path }) => path === STAR).map(({ owner, method }) => [owner, method]))
+      .toEqual([["a", "GET"], ["a", "PUT"]]);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);
+  });
   it.each([B, ""])("rejects a manual browser PAT change the store did not persist (%s)", async (value) => {
     browserSecrets = true;
     localStorage.setItem(PAT_KEY, A);

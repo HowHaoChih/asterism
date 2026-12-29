@@ -470,6 +470,7 @@ describe("undoing an import", () => {
     undo();
     expect(app.state).toEqual(before);
     expect(app.state.decisions["acme/star"]?.decision).toBe("keep");
+    await pass(0);
     expect(app.pendingSyncCount.pending).toBe(1);
     requests = [];
     await provoke();

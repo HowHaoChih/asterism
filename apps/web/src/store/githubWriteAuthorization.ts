@@ -449,6 +449,17 @@ export function createGithubWriteAuthorization(
       grant: settings.stamp, session: credentialRevision ?? "",
       http: {
         async request(req, stillWanted, dispatched, observed) {
+          if (kind === "star") {
+            const target = new URL(req.url).pathname.match(/^\/user\/starred\/(.+)$/)?.[1];
+            if (target) {
+              const key = intentKey("star_repo", target);
+              let decision = pendingStarIntents.get(key);
+              while (decision) {
+                await decision;
+                decision = pendingStarIntents.get(key);
+              }
+            }
+          }
           let edit = pendingEdits.get(id);
           while (edit) {
             await edit;
@@ -608,21 +619,22 @@ export function createGithubWriteAuthorization(
     pruneUnusedIntents(key);
   }
 
-  const pendingStarIntents = new Map<string, number>();
-  async function withStarIntent<T>(target: string, change: (key: string) => T | Promise<T>): Promise<T | undefined> {
-    if (!isValidOutboxTarget("star_repo", target)) return;
-    if (!navigator.locks) { failStorage(false, "locks"); return; }
+  const pendingStarIntents = new Map<string, Promise<unknown>>();
+  function withStarIntent<T>(target: string, change: (key: string) => T | Promise<T>): Promise<T | undefined> {
+    if (!isValidOutboxTarget("star_repo", target)) return Promise.resolve(undefined);
     const key = intentKey("star_repo", target);
-    pendingStarIntents.set(key, (pendingStarIntents.get(key) ?? 0) + 1);
-    try {
-      return await navigator.locks.request(key, () => change(key));
-    } catch {
-      failStorage();
-    } finally {
-      const pending = pendingStarIntents.get(key) ?? 1;
-      if (pending <= 1) pendingStarIntents.delete(key);
-      else pendingStarIntents.set(key, pending - 1);
-    }
+    const operation = (async () => {
+      if (!navigator.locks) { failStorage(false, "locks"); return; }
+      try { return await navigator.locks.request(key, () => change(key)); }
+      catch { failStorage(); }
+    })();
+    pendingStarIntents.set(key, operation);
+    void operation.then(() => { if (pendingStarIntents.get(key) === operation) pendingStarIntents.delete(key); });
+    return operation;
+  }
+
+  function waitForStarIntents() {
+    return pendingStarIntents.size ? Promise.all(pendingStarIntents.values()) : undefined;
   }
 
   function recordStarDecision(target: string, kind: "star_repo" | "unstar_repo", basis: string, transition?: IntentTransition, track = false) {
@@ -1168,7 +1180,7 @@ export function createGithubWriteAuthorization(
 
   return {
     replace, restoreCredential, loadCredential, withCredentialChange, commitCredential, verify, invalidate,
-    setPermissions, capture, foregroundHttp, recordIntent, recordStarDecision, recordExplicitUnstar, undoStarDecision, hasSharedStarDecision,
+    setPermissions, capture, foregroundHttp, recordIntent, recordStarDecision, recordExplicitUnstar, undoStarDecision, hasSharedStarDecision, waitForStarIntents,
     reconcileRestoredKeep, intentGuard, listsPlanGuard, publishListsPlan, discard, enqueue, jobs, runJob, openJob, runListsForeground,
     starClaim, hasPendingUnstar, rememberStarClaim, captureStarRemoval,
     uncertainListsWork, discardUncertainLists,

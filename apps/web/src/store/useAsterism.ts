@@ -643,12 +643,13 @@ export function useAsterism() {
         const kind = keep ? "star_repo" : "unstar_repo";
         if (published.get(`star:${repo}`) === kind) continue;
         void githubWrites.recordStarDecision(repo, kind, basis,
-          (keep && transition === "resume") || (!keep && prior?.decision === "keep" && transition !== "resume") ? transition : undefined);
+          (keep && transition === "resume") || (!keep && prior?.decision === "keep" && transition !== "resume") ? transition : undefined)
+          .then(noticeWriteQueue);
       }
     }
     const plan = listWritePlan(state.starCollections);
     if (plan !== listWritePlan(previous.starCollections)) void githubWrites.publishListsPlan(plan);
-  }, [githubWrites, hydrated, state]);
+  }, [githubWrites, hydrated, noticeWriteQueue, state]);
   const persistTimerRef = useRef<number | null>(null);
   const dirtyRef = useRef(false);
   const pendingSavesRef = useRef(0);
@@ -1451,11 +1452,12 @@ export function useAsterism() {
         const basis = decisionBasis(applied);
         void githubWrites.recordStarDecision(repo, kind, basis, decision === "skip" ? "skip" : undefined, !!sync)
           .then((current) => {
+            noticeWriteQueue();
             if (sync?.lease.isCurrent() && current?.()) void sync.controller.keep(repo, false, basis, current);
           });
       }
     },
-    [getStarSync, githubWrites, showToast],
+    [getStarSync, githubWrites, noticeWriteQueue, showToast],
   );
 
   const restoreDecision = useCallback((repo: string, current: Decision | undefined, previous: Decision | null, remove = false) => {
@@ -1919,6 +1921,11 @@ export function useAsterism() {
   ): Promise<DrainQueueResult | null> => {
     const signal = githubWrites.signal;
     if (drainInFlightRef.current === signal) return null;
+    const decisions = ticket || reviewId ? undefined : githubWrites.waitForStarIntents();
+    if (decisions) {
+      await decisions;
+      if (signal.aborted || drainInFlightRef.current === signal) return null;
+    }
     const queue = ticket ? [ticket.job] : githubWrites.jobs().filter((job) => !reviewId || job.id === reviewId);
     if (stateRef.current.syncQueue?.items.some(({ kind }) => kind === "push_gist")) {
       if (rememberUncertainGistCreate(stateRef.current)) {
