@@ -23,13 +23,13 @@ export interface MixedPage {
 export async function openMixed(
   playwright: PlaywrightWorkerArgs["playwright"],
   device: MixedInput,
-  options: { baseURL: string; width: number; height?: number },
+  options: { baseURL: string; width: number; height?: number; locale?: string },
 ): Promise<MixedPage> {
   const browser = await playwright.chromium.launch({ args: [`--blink-settings=${MIXED_INPUT[device]}`] });
   const context = await browser.newContext({
     baseURL: options.baseURL,
     viewport: { width: options.width, height: options.height ?? 768 },
-    locale: "en",
+    locale: options.locale ?? "en",
   });
   await context.route("**/*", (route) => {
     const { hostname, pathname, protocol } = new URL(route.request().url());
