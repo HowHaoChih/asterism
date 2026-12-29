@@ -349,7 +349,10 @@ describe("failed queued writes", () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
 
     view.rerender(<Harness {...props} drainingSyncQueue />);
-    expect((view.getByTestId(RETRY_FAILED) as HTMLButtonElement).disabled).toBe(true);
+    const retryFailed = view.getByTestId(RETRY_FAILED);
+    expect(retryFailed.getAttribute("aria-disabled")).toBe("true");
+    await click(retryFailed);
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it("needs both a failed write and a handler", () => {

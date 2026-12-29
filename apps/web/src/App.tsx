@@ -827,7 +827,7 @@ function AppShell() {
     }
     // Anything else, an undo included, ends the run.
     decisionRunRef.current = null;
-    setShownToast({ ...toast, pillKey: toast.id });
+    setShownToast({ ...toast, pillKey: toast.starRecovery ?? toast.id });
     // `locale` only words the message; switching language must not bring an old toast back.
   }, [app.toast]);
 
@@ -862,10 +862,23 @@ function AppShell() {
   }, [shownToast, toastPaused, hideToast, touchUi]);
 
   const { dismissToast } = app;
+  const restoreStarRetryFocus = useCallback(() => {
+    if (!shownToast?.starRecovery || !toastPillRef.current?.contains(document.activeElement)) return;
+    for (const control of ["failed", "pending", "sync"]) {
+      const target = mainRef.current?.querySelector<HTMLButtonElement>(
+        `button[data-star-retry-focus="${control}"]:not(:disabled):not([aria-disabled="true"])`,
+      );
+      if (target) {
+        target.focus({ preventScroll: true });
+        break;
+      }
+    }
+  }, [shownToast?.starRecovery]);
   const handleDismissToast = useCallback(() => {
+    restoreStarRetryFocus();
     hideToast();
     dismissToast();
-  }, [dismissToast, hideToast]);
+  }, [dismissToast, hideToast, restoreStarRetryFocus]);
 
   // The focus timer reports the end of a phase while the reader is elsewhere. The notice waits
   // for them, but leaves once the reading queue is open: on a phone it would cover its buttons.
@@ -1494,10 +1507,12 @@ function AppShell() {
     return <AppShellSkeleton label={t(locale, "app.title")} />;
   }
 
-  const toastLive = toastLiveRegionProps(shownToast?.text ?? "", shownToast?.kind === "error");
+  const toastLive = shownToast?.starRecovery
+    ? { role: "status" as const, ariaLive: "polite" as const }
+    : toastLiveRegionProps(shownToast?.text ?? "", shownToast?.kind === "error");
   const toastIsError = shownToast?.kind === "error" || toastLive.role === "alert";
   const ToastIcon = toastIsError ? WarningCircle : CheckCircle;
-  const toastHasPageAction = Boolean(shownToast?.exportUnsaved || shownToast?.reload);
+  const toastHasPageAction = Boolean(shownToast?.exportUnsaved || shownToast?.reload || shownToast?.keepAgain);
   const { autoGistSync, gistSync } = app.state.config;
   const hasGistAuth = Boolean(app.githubToken.trim()) || (app.localBridge.available && app.localBridge.hasGithubToken);
   // Z is only handled by the Explore list, and not while the drawer covers it.
@@ -1985,13 +2000,15 @@ function AppShell() {
               }
             }}
           >
-            <ToastIcon
-              size={15}
-              weight="fill"
-              aria-hidden="true"
-              className="shrink-0"
-              style={{ color: toastIsError ? "var(--status-danger)" : "var(--status-ok)" }}
-            />
+            {!shownToast.starRecovery && (
+              <ToastIcon
+                size={15}
+                weight="fill"
+                aria-hidden="true"
+                className="shrink-0"
+                style={{ color: toastIsError ? "var(--status-danger)" : "var(--status-ok)" }}
+              />
+            )}
             <span className="min-w-0 flex-1 [overflow-wrap:anywhere]" style={{ color: "var(--ink)" }}>
               {shownToast.run && shownToast.run.repos.length > 1 ? (
                 <RunToastText locale={locale} run={shownToast.run} />
@@ -2028,6 +2045,15 @@ function AppShell() {
                 <ToastAction
                   label={t(locale, "app.reloadPage")}
                   onClick={() => window.location.reload()}
+                />
+              )}
+              {shownToast.keepAgain && (
+                <ToastAction
+                  label={t(locale, "settings.github.keepAgainAction")}
+                  onClick={() => {
+                    restoreStarRetryFocus();
+                    if (!shownToast.keepAgain?.()) handleDismissToast();
+                  }}
                 />
               )}
               <button

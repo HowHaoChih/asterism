@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowsClockwise, CheckCircle, XCircle } from "@phosphor-icons/react";
 import type {
   AppConfig,
@@ -287,6 +287,25 @@ export function GitHubSection({
   const deadLetterCount = pendingSyncCount?.deadLetter ?? 0;
   const ordinaryFailedCount = deadLetterCount - (onReviewUncertainLists ? 1 : 0);
   const canRetryFailed = ordinaryFailedCount > 0 && Boolean(onRetryDeadLetterSyncOps);
+  const canRetryPending = (pendingSyncCount?.pending ?? 0) > 0 && Boolean(onDrainSyncQueue);
+  const hasQueue = (pendingSyncCount?.total ?? 0) > 0;
+  const syncNowRef = useRef<HTMLButtonElement>(null);
+  const retryPendingRef = useRef<HTMLButtonElement>(null);
+  const retryFailedRef = useRef<HTMLButtonElement>(null);
+  const focusedRetry = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    const previous = focusedRetry.current;
+    if (!previous || previous.isConnected) return;
+    focusedRetry.current = null;
+    if (document.activeElement !== document.body) return;
+    const next = retryFailedRef.current ?? retryPendingRef.current ?? syncNowRef.current;
+    next?.focus({ preventScroll: true });
+  }, [canRetryFailed, canRetryPending]);
+
+  function retryQueue(retry: (() => Promise<unknown>) | undefined) {
+    if (drainingSyncQueue || !retry) return;
+    void retry();
+  }
 
   const importPanel = (
     <FollowingImportPanel
@@ -619,8 +638,10 @@ export function GitHubSection({
 
       <div {...SETTING} className="settings-actions min-h-[52px] px-4 py-2.5">
         <button
+          ref={syncNowRef}
           type="button"
           data-testid="github-stars-sync-now"
+          data-star-retry-focus="sync"
           className="btn-primary"
           disabled={syncingGithubStars}
           aria-busy={syncingGithubStars}
@@ -635,60 +656,64 @@ export function GitHubSection({
       </div>
 
       {/* The offline outbox stays outside the fold, so waiting or failed writes are never hidden. */}
-      {(pendingSyncCount?.total ?? 0) > 0 && (
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-[12.5px]"
-          style={{ background: "var(--status-warn-soft)", color: "var(--ink-secondary)" }}
-          data-testid="github-sync-queue-status"
-        >
-          <span>
-            {tr("settings.github.queuePending", {
-              pending: pendingSyncCount?.pending ?? 0,
-              failed: pendingSyncCount?.deadLetter ?? 0,
-            })}
-          </span>
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Delivering the queue skips failed writes, so with only those left it does nothing. */}
-            {onDrainSyncQueue && (pendingSyncCount?.pending ?? 0) > 0 && (
-              <button
-                type="button"
-                data-testid="github-sync-queue-retry"
-                disabled={drainingSyncQueue}
-                onClick={() => void onDrainSyncQueue()}
-                className="btn-secondary"
-              >
-                {tr("settings.github.queueRetry")}
-              </button>
-            )}
-            {canRetryFailed && (
-              <button
-                type="button"
-                data-testid="github-sync-queue-retry-failed"
-                disabled={drainingSyncQueue}
-                onClick={() => void onRetryDeadLetterSyncOps?.()}
-                className="btn-secondary"
-              >
-                {tr("settings.syncQueue.retryFailed", { count: ordinaryFailedCount })}
-              </button>
-            )}
-          </div>
-          {onReviewUncertainLists && onAbandonUncertainLists && (
-            <div className="flex w-full flex-wrap items-center gap-2">
-              <p id="github-lists-pending-review" className="w-full" role="status">{tr("settings.github.listsReview")}</p>
-              <button type="button" className="btn-secondary" data-testid="github-lists-review"
-                aria-describedby="github-lists-pending-review" disabled={drainingSyncQueue}
-                onClick={() => void onReviewUncertainLists()}>
-                {tr("settings.github.listsVerify")}
-              </button>
-              <button type="button" className="btn-secondary" data-testid="github-lists-abandon"
-                aria-describedby="github-lists-pending-review" disabled={drainingSyncQueue}
-                onClick={() => void onAbandonUncertainLists()}>
-                {tr("settings.github.listsAbandon")}
-              </button>
-            </div>
+      <div
+        className={hasQueue ? "flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-[12.5px]" : "sr-only"}
+        style={{ background: "var(--status-warn-soft)", color: "var(--ink-secondary)" }}
+        data-testid={hasQueue ? "github-sync-queue-status" : undefined}
+      >
+        <span role="status" aria-atomic="true">
+          {tr("settings.github.queuePending", {
+            pending: pendingSyncCount?.pending ?? 0,
+            failed: pendingSyncCount?.deadLetter ?? 0,
+          })}
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Delivering the queue skips failed writes, so with only those left it does nothing. */}
+          {canRetryPending && (
+            <button
+              ref={retryPendingRef}
+              type="button"
+              data-testid="github-sync-queue-retry"
+              data-star-retry-focus="pending"
+              aria-disabled={drainingSyncQueue}
+              onFocus={(event) => { focusedRetry.current = event.currentTarget; }}
+              onClick={() => retryQueue(onDrainSyncQueue)}
+              className="btn-secondary aria-disabled:opacity-50"
+            >
+              {tr("settings.github.queueRetry")}
+            </button>
+          )}
+          {canRetryFailed && (
+            <button
+              ref={retryFailedRef}
+              type="button"
+              data-testid="github-sync-queue-retry-failed"
+              data-star-retry-focus="failed"
+              aria-disabled={drainingSyncQueue}
+              onFocus={(event) => { focusedRetry.current = event.currentTarget; }}
+              onClick={() => retryQueue(onRetryDeadLetterSyncOps)}
+              className="btn-secondary aria-disabled:opacity-50"
+            >
+              {tr("settings.syncQueue.retryFailed", { count: ordinaryFailedCount })}
+            </button>
           )}
         </div>
-      )}
+        {hasQueue && onReviewUncertainLists && onAbandonUncertainLists && (
+          <div className="flex w-full flex-wrap items-center gap-2">
+            <p id="github-lists-pending-review" className="w-full" role="status">{tr("settings.github.listsReview")}</p>
+            <button type="button" className="btn-secondary" data-testid="github-lists-review"
+              aria-describedby="github-lists-pending-review" disabled={drainingSyncQueue}
+              onClick={() => void onReviewUncertainLists()}>
+              {tr("settings.github.listsVerify")}
+            </button>
+            <button type="button" className="btn-secondary" data-testid="github-lists-abandon"
+              aria-describedby="github-lists-pending-review" disabled={drainingSyncQueue}
+              onClick={() => void onAbandonUncertainLists()}>
+              {tr("settings.github.listsAbandon")}
+            </button>
+          </div>
+        )}
+      </div>
     </SettingsGroup>
   );
 }

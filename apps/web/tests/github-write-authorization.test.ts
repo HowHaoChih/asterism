@@ -1,14 +1,17 @@
 // @vitest-environment happy-dom
 // All transport, persistence and secrets are synthetic.
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, waitFor, within } from "@testing-library/react";
+import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AsterismState, HttpRequest, HttpResponse } from "@asterism/core";
+import { normalizeLocale, SUPPORTED_LOCALES } from "@asterism/core";
 import { BrowserSecretPort } from "../src/adapters/browser";
 import { restoreDesktopStateBackup, TauriHttpPort, TauriSecretPort, type TauriInvoke } from "../src/adapters/tauri";
 import { getColdStartBridge } from "../src/store/coldStartBridge";
 import { getPendingSafetyConfirm, resolveSafetyConfirm } from "../src/store/safetyDialog";
 import { enqueueOutboxOp } from "../src/store/offlineSyncQueue";
 import { migrateAndNormalizeState } from "../src/store/stateMigrations";
+import { ensureLocaleLoaded, t } from "../src/i18n";
 
 const A = "test-credential-A";
 const A2 = "test-credential-A-rotated";
@@ -1169,6 +1172,242 @@ describe("GitHub write authorization", () => {
   const starRequests = () => calls.filter(({ path }) => path === STAR).map(({ owner, method }) => [owner, method]);
   const starJournal = () => JSON.parse(localStorage.getItem(JOURNAL)!);
 
+  async function renderRecoverySettings(app: App, retryId = "github-sync-queue-retry-failed") {
+    disk = structuredClone(app.result.current.state);
+    app.unmount();
+    const { App: Root } = await import("../src/App");
+    const { preloadLazyViews } = await import("../src/lib/lazyView");
+    await preloadLazyViews();
+    const view = render(createElement(Root));
+    const settings = await view.findByTestId("nav-settings");
+    await act(async () => { fireEvent.click(settings); });
+    const button = await view.findByTestId(retryId);
+    const status = view.getByTestId("toast-region");
+    return { view, button, status, region: within(status) };
+  }
+
+  it.each([false, true])("keeps the original save after the Settings recovery toast (already starred: %s)", async (alreadyStarred) => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    starred.add(`a:${STAR}`);
+    await restoreKeepAfterUnknownRemoval(app, app, 503);
+    act(() => app.result.current.updateDecisionNote(REPO, "Synthetic note", ["fixture"]));
+    await signIn(app, A2);
+    enable(app);
+    if (alreadyStarred) starred.add(`a:${STAR}`);
+    const locale = normalizeLocale(app.result.current.state.config.uiLanguage, "zh-TW");
+    await ensureLocaleLoaded(locale);
+    const original = app.result.current.state.decisions[REPO];
+    const { view, button, status, region } = await renderRecoverySettings(app);
+    const journal = starJournal();
+    calls.length = 0;
+    await act(async () => { button.focus(); fireEvent.click(button); });
+    const keepAgain = await region.findByRole("button", { name: t(locale, "settings.github.keepAgainAction") });
+    expect(starRequests()).toEqual([]);
+    expect(starJournal()).toEqual(journal);
+    await act(async () => { keepAgain.focus(); fireEvent.click(keepAgain); fireEvent.click(keepAgain); });
+    await waitFor(() => expect(view.queryByTestId("github-sync-queue-status")).toBeNull());
+    await region.findByText(t(locale, "explore.starSync.synced"));
+    expect(status.getAttribute("aria-live")).toBe("polite");
+    expect(region.queryByRole("button", { name: t(locale, "app.undo") })).toBeNull();
+    const close = region.getByRole("button", { name: t(locale, "app.dismissNotification") });
+    await act(async () => { close.focus(); fireEvent.click(close); });
+    expect(document.activeElement).toBe(view.getByTestId("github-stars-sync-now"));
+    expect(starRequests()).toEqual(alreadyStarred ? [["a", "GET"]] : [["a", "GET"], ["a", "PUT"]]);
+    await waitFor(() => expect(disk.decisions[REPO]?.actionId).not.toBe(original?.actionId));
+    expect(disk.decisions[REPO]).toMatchObject({ decision: "keep", note: "Synthetic note", tags: ["fixture"] });
+    expect(starred.has(`a:${STAR}`)).toBe(true);
+    if (!alreadyStarred) {
+      await act(async () => { fireEvent.click(view.getByTestId("nav-explore")); });
+      await act(async () => { fireEvent.keyDown(window, { key: "z" }); });
+      await waitFor(() => expect(disk.decisions[REPO]).toEqual(original));
+      expect(starRequests()).toEqual([["a", "GET"], ["a", "PUT"]]);
+      expect(starred.has(`a:${STAR}`)).toBe(true);
+    }
+  });
+
+  it.each(SUPPORTED_LOCALES)("announces an unconfirmed Settings recovery without Undo in %s", async (locale) => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    failWrites = true;
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await act(async () => { app.result.current.decide(REPO, "skip"); });
+    await act(async () => { expect(await app.result.current.undoLastDecision()).toBe(REPO); });
+    await signIn(app, A2);
+    enable(app);
+    act(() => app.result.current.updateConfig((config) => ({ ...config, uiLanguage: locale })));
+    await ensureLocaleLoaded(locale);
+    const { button, status, region } = await renderRecoverySettings(app, "github-sync-queue-retry");
+    const journal = starJournal();
+    calls.length = 0;
+    await act(async () => { fireEvent.click(button); });
+    expect(status.textContent).toContain(REPO);
+    expect(starJournal()).toEqual(journal);
+    expect(calls).toEqual([]);
+    await act(async () => { fireEvent.click(region.getByRole("button", { name: t(locale, "settings.github.keepAgainAction") })); });
+    await region.findByText(t(locale, "settings.github.keepAgainUnconfirmed"));
+    expect(status.getAttribute("role")).toBe("status");
+    expect(status.getAttribute("aria-live")).toBe("polite");
+    expect(region.queryByRole("button", { name: t(locale, "app.undo") })).toBeNull();
+    expect(region.queryByText(t(locale, "explore.starSync.synced"))).toBeNull();
+    expect(starRequests()).toEqual([["a", "GET"], ["a", "PUT"]]);
+    expect(starJournal().jobs).toMatchObject([{ kind: "star_repo", target: REPO }]);
+    expect(disk.decisions[REPO]?.decision).toBe("keep");
+  });
+
+  it("returns focus on dismiss and ignores recovery after Settings switches to another account", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    await restoreKeepAfterUnknownRemoval(app, app, 503);
+    await signIn(app, A2);
+    enable(app);
+    const locale = normalizeLocale(app.result.current.state.config.uiLanguage, "zh-TW");
+    const { view, button, region } = await renderRecoverySettings(app);
+    const journal = starJournal();
+    const prompt = async () => {
+      await act(async () => { button.focus(); fireEvent.click(button); });
+      return region.findByRole("button", { name: t(locale, "settings.github.keepAgainAction") });
+    };
+    await prompt();
+    const close = region.getByRole("button", { name: t(locale, "app.dismissNotification") });
+    await act(async () => { close.focus(); fireEvent.click(close); });
+    expect(document.activeElement).toBe(button);
+    await prompt();
+    const sync = view.getByTestId("github-stars-sync-now");
+    await act(async () => { sync.focus(); fireEvent.click(region.getByRole("button", { name: t(locale, "app.dismissNotification") })); });
+    expect(document.activeElement).toBe(sync);
+    const staleAction = await prompt();
+    const fold = view.getByTestId("settings-github-form-toggle");
+    if (fold.getAttribute("aria-expanded") === "false") await act(async () => { fireEvent.click(fold); });
+    const pat = document.querySelector<HTMLInputElement>("#settings-github-pat input, input#settings-github-pat")!;
+    await act(async () => { fireEvent.change(pat, { target: { value: B } }); fireEvent.blur(pat); });
+    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({ owner: "b", path: "/user" })));
+    await waitFor(() => expect(view.queryByTestId("github-sync-queue-status")).toBeNull());
+    calls.length = 0;
+    await act(async () => { fireEvent.click(staleAction); });
+    expect(calls).toEqual([]);
+    expect(starJournal()).toEqual(journal);
+    expect(disk.decisions[REPO]?.decision).toBe("keep");
+  });
+
+  it("does not reopen a dismissed Settings recovery toast when its GET finishes", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    await restoreKeepAfterUnknownRemoval(app, app, 503);
+    await signIn(app, A2);
+    enable(app);
+    const locale = normalizeLocale(app.result.current.state.config.uiLanguage, "zh-TW");
+    const { view, button, status, region } = await renderRecoverySettings(app);
+    calls.length = 0;
+    await act(async () => { fireEvent.click(button); });
+    const finish = holdRequest(({ path, method }) => path === STAR && method === "GET");
+    try {
+      await act(async () => { fireEvent.click(region.getByRole("button", { name: t(locale, "settings.github.keepAgainAction") })); });
+      await region.findByText(t(locale, "explore.starSync.pending"));
+      expect(region.queryByRole("button", { name: t(locale, "app.undo") })).toBeNull();
+      await waitFor(() => expect(starRequests()).toEqual([["a", "GET"]]));
+      const dismiss = region.getByRole("button", { name: t(locale, "app.dismissNotification") });
+      await act(async () => { dismiss.focus(); fireEvent.click(dismiss); });
+      expect(document.activeElement).toBe(view.getByTestId("github-sync-queue-retry"));
+    } finally {
+      intercept = () => undefined;
+      await act(async () => { finish(reply(204)); });
+    }
+    await waitFor(() => expect(view.queryByTestId("github-sync-queue-status")).toBeNull());
+    expect(document.activeElement).toBe(view.getByTestId("github-stars-sync-now"));
+    expect(status.textContent).toBe("");
+    expect(starRequests()).toEqual([["a", "GET"]]);
+    expect(disk.decisions[REPO]?.decision).toBe("keep");
+  });
+
+  it.each(["429", "unknown PUT"] as const)("leaves Settings retry read-only for %s", async (scenario) => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    if (scenario === "429") {
+      await restoreKeepAfterUnknownRemoval(app, app, 503);
+      failWrites = true;
+      await act(async () => { expect(app.result.current.addTastemaker(LOGIN)).toBe(true); });
+      await waitFor(() => expect(starJournal().jobs).toHaveLength(2));
+      failWrites = false;
+      intercept = ({ path }) => path === STAR ? Promise.resolve(reply(429)) : undefined;
+    } else {
+      intercept = ({ path, method }) => path === STAR && method === "PUT"
+        ? Promise.reject(new Error("Synthetic lost PUT response")) : undefined;
+      await act(async () => { app.result.current.decide(REPO, "keep"); });
+      expect(starRequests()).toEqual([["a", "GET"], ["a", "PUT"]]);
+      intercept = () => undefined;
+    }
+    const locale = normalizeLocale(app.result.current.state.config.uiLanguage, "zh-TW");
+    const { button, region } = await renderRecoverySettings(app);
+    const journal = starJournal();
+    calls.length = 0;
+    await act(async () => { button.focus(); fireEvent.click(button); });
+    await region.findByText(t(locale, scenario === "429" ? "settings.github.queueRateLimited" : "settings.github.starReview"));
+    expect(document.activeElement).toBe(button);
+    expect(starRequests()).toEqual([["a", "GET"]]);
+    expect(calls).toHaveLength(1);
+    expect(starJournal()).toEqual(journal);
+    expect(region.queryByRole("button", { name: t(locale, "settings.github.keepAgainAction") })).toBeNull();
+    expect(disk.decisions[REPO]?.decision).toBe("keep");
+  });
+
+  it.each(["unknown DELETE", "restored 503 Keep"] as const)("explains a zero-request manual retry after reauthorization (%s)", async (scenario) => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const keep = async () => { await act(async () => { app.result.current.decide(REPO, "keep"); }); };
+    if (scenario === "unknown DELETE") {
+      starred.add(`a:${STAR}`);
+      intercept = ({ path, method }) => {
+        if (path !== STAR) return;
+        if (method === "DELETE") {
+          starred.delete(`a:${STAR}`);
+          return Promise.resolve(reply(502));
+        }
+        if (method === "GET") return Promise.resolve(reply(503));
+      };
+      await act(async () => { await app.result.current.unstarFromGithub(REPO); });
+      await keep();
+      await keep();
+      expect(starRequests()).toEqual([["a", "DELETE"], ["a", "GET"], ["a", "GET"]]);
+    } else {
+      failWrites = true;
+      await keep();
+      await act(async () => { app.result.current.decide(REPO, "skip"); });
+      await act(async () => { expect(await app.result.current.undoLastDecision()).toBe(REPO); });
+      expect(starRequests()).toEqual([["a", "GET"], ["a", "PUT"]]);
+      expect(starJournal().restAttempts).toEqual({});
+    }
+    intercept = () => undefined;
+    failWrites = false;
+    await signIn(app, A2);
+    enable(app);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
+    const decision = app.result.current.state.decisions[REPO];
+    const journal = starJournal();
+    expect(journal.jobs).toHaveLength(1);
+    calls.length = 0;
+    expect(app.result.current.toast?.keepAgain).toBeUndefined();
+    await act(async () => {
+      if (app.result.current.pendingSyncCount.deadLetter) await app.result.current.retryDeadLetterSyncOps();
+      else await app.result.current.drainSyncQueueNow();
+    });
+    expect(calls).toEqual([]);
+    expect(starJournal()).toEqual(journal);
+    expect(app.result.current.state.decisions[REPO]).toEqual(decision);
+    expect(app.result.current.toast?.text).toContain(REPO);
+    expect(app.result.current.toast?.text).toMatch(/重新收錄|Save .* again/);
+    expect(app.result.current.toast?.keepAgain).toBeTypeOf("function");
+    await act(async () => { app.result.current.toast?.keepAgain?.(); });
+    expect(starRequests()).toEqual([["a", "GET"], ["a", "PUT"]]);
+    expect(app.result.current.pendingSyncCount.total).toBe(0);
+  });
+
   async function restoreKeepAfterUnknownRemoval(
     app: App, from: App, probeStatus: number, removalStatus = 502,
   ) {
@@ -1207,6 +1446,55 @@ describe("GitHub write authorization", () => {
     return { actionId, id, receipt };
   }
 
+  it.each(["account", "same login with another ID", "permission", "revoked", "decision", "job"] as const)(
+    "ignores an earlier Keep again action after a changed %s", async (change) => {
+      const app = await open();
+      if (change === "same login with another ID") sharedLogin = true;
+      await signIn(app, A);
+      enable(app);
+      starred.add(`a:${STAR}`);
+      await restoreKeepAfterUnknownRemoval(app, app, 503);
+      await signIn(app, A2);
+      enable(app);
+      await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+      const keepAgain = app.result.current.toast?.keepAgain;
+      expect(keepAgain).toBeTypeOf("function");
+      expect(starRequests()).toEqual([]);
+
+      if (change === "account" || change === "same login with another ID") {
+        await signIn(app, B);
+        enable(app);
+        await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+        expect(app.result.current.toast?.keepAgain).toBe(keepAgain);
+      } else if (change === "permission") {
+        act(() => app.result.current.setSyncKeepToGithub(false));
+      } else if (change === "revoked") {
+        intercept = ({ path }) => path === FOLLOW ? Promise.resolve(reply(401)) : undefined;
+        await act(async () => { expect(app.result.current.addTastemaker(LOGIN)).toBe(true); });
+        await waitFor(() => expect(app.result.current.syncKeepToGithub).toBe(false));
+      } else if (change === "decision") {
+        await act(async () => { app.result.current.decide(REPO, "skip"); });
+      } else {
+        const journal = starJournal();
+        const [{ id }] = journal.jobs;
+        const newer = "fixture-newer-keep";
+        journal.jobs[0].id = newer;
+        journal.intents[newer] = journal.intents[id];
+        journal.context[newer] = journal.context[id];
+        delete journal.intents[id];
+        delete journal.context[id];
+        localStorage.setItem(JOURNAL, JSON.stringify(journal));
+      }
+      const decision = app.result.current.state.decisions[REPO];
+      const journal = starJournal();
+      calls.length = 0;
+      await act(async () => { keepAgain?.(); });
+      expect(calls).toEqual([]);
+      expect(starJournal()).toEqual(journal);
+      expect(app.result.current.state.decisions[REPO]).toEqual(decision);
+    },
+  );
+
   it.each([503, 0, 429].flatMap((status) => [false, true].flatMap((restart) =>
     [false, true].map((otherPage) => [status, restart, otherPage] as const),
   )))("resumes a Keep after verifying an older uncertain removal (GET %s, reload %s, other page %s)",
@@ -1244,6 +1532,27 @@ describe("GitHub write authorization", () => {
       expect(starred.has(`a:${STAR}`)).toBe(true);
     },
   );
+
+  it("stops the manual batch at a rate-limited Keep review and preserves both jobs", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    starred.add(`a:${STAR}`);
+    await restoreKeepAfterUnknownRemoval(app, app, 503);
+    failWrites = true;
+    await act(async () => { expect(app.result.current.addTastemaker(LOGIN)).toBe(true); });
+    await waitFor(() => expect(starJournal().jobs).toHaveLength(2));
+    failWrites = false;
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
+    const journal = starJournal();
+    const decision = app.result.current.state.decisions[REPO];
+    calls.length = 0;
+    intercept = ({ path, method }) => path === STAR && method === "GET" ? Promise.resolve(reply(429)) : undefined;
+    await act(async () => { expect(await app.result.current.retryDeadLetterSyncOps()).toMatchObject({ stoppedByRateLimit: true }); });
+    expect(calls.map(({ owner, method, path }) => [owner, method, path])).toEqual([["a", "GET", STAR]]);
+    expect(starJournal()).toEqual(journal);
+    expect(app.result.current.state.decisions[REPO]).toEqual(decision);
+  });
 
   it.each(["rotate before review", "rotate after review", "other account", "permission off", "revoked"] as const)(
     "does not renew the restored Keep's write grant on removal review (%s)", async (change) => {

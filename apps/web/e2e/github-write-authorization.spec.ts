@@ -307,6 +307,97 @@ const focusRepo = "fixture-owner/fixture-repo";
 const focusStar = "/user/starred/" + focusRepo;
 const focusJournal = "asterism:github-write-account:41";
 
+test.describe("Settings star recovery on a touch viewport", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("repairs a blocked Keep without offering Undo and restores focus on dismissal", async ({ context, page, baseURL }) => {
+    await context.route("**/*", (route) => new URL(route.request().url()).origin === baseURL
+      ? route.continue() : route.abort());
+    const calls: string[] = [];
+    await page.exposeBinding("settingsRecoveryGithub", (_source, req: {
+      url: string; method: string; headers?: Record<string, string>;
+    }) => {
+      const url = new URL(req.url);
+      expect(url.origin).toBe("https://api.github.com");
+      expect(req.headers?.Authorization).toBe("Bearer fixture-recovery-token");
+      if (url.pathname === "/user") {
+        return { status: 200, headers: {}, text: '{"id":41,"login":"fixture-account"}' };
+      }
+      if (url.pathname !== focusStar) return { status: 200, headers: {}, text: "[]" };
+      calls.push(req.method);
+      return { status: req.method === "GET" ? 404 : 204, headers: {}, text: "" };
+    });
+    await page.addInitScript(({ target, journal }) => {
+      const decidedAt = new Date().toISOString();
+      const actionId = "fixture-existing-keep";
+      const basis = JSON.stringify(["keep", decidedAt, actionId]);
+      const intent = "star_repo:" + JSON.stringify({ stamp: "fixture-current", basis, retained: "fixture-first" });
+      const job = {
+        id: "fixture-queued-keep", kind: "star_repo", target, enqueuedAt: decidedAt, attempts: 0, status: "pending",
+      };
+      const stateKey = "test:settings-recovery-state";
+      localStorage.setItem("asterism:github-write-permissions:41", JSON.stringify({ revision: 1, star: true }));
+      localStorage.setItem("asterism:github-write-intent:star:" + target, JSON.stringify({ intent, decision: basis }));
+      localStorage.setItem(journal, JSON.stringify({
+        jobs: [job], intents: { [job.id]: intent },
+        context: { [job.id]: { basis, grant: "earlier-grant", session: "earlier-session" } },
+        restAttempts: { ["star:" + target]: { method: "DELETE", stamp: "fixture-unanswered-delete" } },
+      }));
+      localStorage.setItem(stateKey, JSON.stringify({
+        __asterismEnvelope: 1, revision: 1, savedAt: Date.now(),
+        state: {
+          version: 2, demoSeed: false, config: { mode: "live", me: "fixture-account", uiLanguage: "en" },
+          decisions: { [target]: { repo: target, decision: "keep", decidedAt, actionId, note: "Fixture note", tags: ["fixture"] } },
+        },
+      }));
+      const bridge = window as unknown as { settingsRecoveryGithub: (request: unknown) => Promise<unknown> };
+      Object.assign(window, {
+        __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+        __TAURI_INTERNALS__: {
+          transformCallback: () => 0,
+          invoke: (cmd: string, args: Record<string, unknown> = {}) => {
+            if (cmd === "desktop_bootstrap") return { available: true, hasGithubToken: false };
+            if (cmd === "secret_get") return args.key === "github_token" ? "fixture-recovery-token" : "";
+            if (cmd === "storage_load_state") return JSON.parse(localStorage.getItem(stateKey)!);
+            if (cmd === "storage_save_state") localStorage.setItem(stateKey, JSON.stringify(args.value));
+            if (cmd === "desktop_http_request") return bridge.settingsRecoveryGithub(args.req);
+            return null;
+          },
+        },
+      });
+    }, { target: focusRepo, journal: focusJournal });
+
+    await page.goto("/#settings-section-github");
+    const retry = page.getByTestId("github-sync-queue-retry-failed");
+    const toast = page.getByTestId("toast-region");
+    const recover = toast.getByRole("button", { name: "Save to Library again" });
+    const dismiss = toast.getByRole("button", { name: "Dismiss notification" });
+    await retry.tap();
+    await expect(recover).toBeVisible();
+    expect(calls).toEqual([]);
+    await dismiss.focus();
+    await dismiss.press("Enter");
+    await expect(retry).toBeFocused();
+
+    await retry.tap();
+    await recover.tap();
+    await expect(toast).toHaveAttribute("role", "status");
+    await expect(toast).toContainText("Starred on GitHub");
+    await expect(toast.getByRole("button", { name: "Undo" })).toHaveCount(0);
+    await expect(page.getByTestId("github-sync-queue-status")).toHaveCount(0);
+    expect(calls).toEqual(["GET", "PUT"]);
+    await expect.poll(() => page.evaluate((repo) => {
+      const saved = JSON.parse(localStorage.getItem("test:settings-recovery-state")!);
+      return (saved.state ?? saved).decisions[repo];
+    }, focusRepo)).toMatchObject({ decision: "keep", note: "Fixture note", tags: ["fixture"] });
+
+    await dismiss.focus();
+    await dismiss.press("Enter");
+    await expect(page.getByTestId("github-stars-sync-now")).toBeFocused();
+    expect(calls).toEqual(["GET", "PUT"]);
+  });
+});
+
 for (const scenario of [
   "skip-undo", "keep-undo", "skipped-reply", "intermediate-skip",
   "reload-get", "reload-put", "refused-put", "ordinary-lost", "uncertain-replacement", "uncertain-renewed-permission",

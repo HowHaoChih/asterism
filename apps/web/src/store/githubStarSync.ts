@@ -221,7 +221,8 @@ export interface StarSyncControllerOptions {
 }
 
 export interface StarSyncController {
-  keep: (repo: string, reconcile?: boolean, version?: string, authorized?: () => boolean) => Promise<StarSyncCode | void>;
+  keep: (repo: string, reconcile?: boolean, version?: string, authorized?: () => boolean,
+    feedback?: { notify?: boolean; resuming?: boolean }) => Promise<StarSyncCode | void>;
   /** Removes the star only when this session created it with the current credentials. */
   undoKeep: (repo: string, reconcile?: boolean, version?: string, authorized?: () => boolean) => Promise<void>;
   restoreKeep: (repo: string, from: string, to: string, current: () => boolean, suspended?: { queued: boolean }) => void;
@@ -243,6 +244,7 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     version?: string;
     current: () => boolean;
     adopted?: KeepWish;
+    notify?: boolean;
   }
   interface KeepReceipt {
     code: StarSyncCode | "unsent";
@@ -314,21 +316,21 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     };
   };
 
-  const publishKeepResult = async (repo: string, code: Exclude<StarSyncCode, "aborted">, current: () => boolean) => {
+  const publishKeepResult = async (repo: string, code: Exclude<StarSyncCode, "aborted">, current: () => boolean, notify = true) => {
     if (options.settleKeep) await options.settleKeep(repo, code, current);
     else settle(repo, "star", code);
     if (!current()) return;
     onStatus(repo, code === "ok" ? "synced" : code);
-    onKeepSettled?.(repo, code);
+    if (notify) onKeepSettled?.(repo, code);
   };
 
-  const keep = (repo: string, reconcile = false, version?: string, authorized?: () => boolean, resuming = false) => {
+  const keep: StarSyncController["keep"] = (repo, reconcile = false, version, authorized, { notify, resuming } = {}) => {
     const key = keyOf(repo);
     if (!canWrite(getContext())) return Promise.resolve();
     const current = authorized ?? options.intentGuard?.(repo, "star") ?? (() => true);
     if (!current()) return Promise.resolve();
     options.onIntent?.(repo, "star", undefined, current);
-    const keepAction = { version, current };
+    const keepAction = { version, current, notify };
     wanted.set(key, keepAction);
     const active = activeKeeps.get(key) ?? new Set<KeepWish>();
     active.add(keepAction);
@@ -357,7 +359,7 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
         if (!canWrite(ctx)) return onStatus(repo, null);
         if (resuming && options.hasUnconfirmedPut?.(repo)) {
           receipt = { code: "network_error" };
-          await publishKeepResult(repo, "network_error", canSend);
+          await publishKeepResult(repo, "network_error", canSend, notify);
           return "network_error" as const;
         }
         const retireClaim = captureStarRemoval(repo);
@@ -400,7 +402,7 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
           const stillCurrent = () => currentWish() === settling && canWrite(getContext());
           const result = code === "aborted" && settling.adopted === keepAction ? "network_error" : code;
           if (result === "aborted") return onStatus(repo, null);
-          await publishKeepResult(repo, result, stillCurrent);
+          await publishKeepResult(repo, result, stillCurrent, settling.notify);
           wish = currentWish();
           if (wish === settling) return result;
         }
@@ -460,7 +462,7 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     if (!receipt) return;
     const authorized = () => wanted.get(key) === wish && current() && canWrite(getContext());
     if (receipt.code === "unsent") {
-      if (!suspended.queued) void keep(repo, true, to, current, true);
+      if (!suspended.queued) void keep(repo, true, to, current, { resuming: true });
       return;
     }
     if (receipt.code === "aborted") return;

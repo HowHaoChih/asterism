@@ -208,6 +208,8 @@ export interface ToastMessage {
   reload?: boolean;
   /** Offer exporting the current in-memory (unsaved) state. */
   exportUnsaved?: boolean;
+  keepAgain?: () => boolean;
+  starRecovery?: string;
 }
 
 export interface ToastOptions {
@@ -217,6 +219,8 @@ export interface ToastOptions {
   persist?: boolean;
   reload?: boolean;
   exportUnsaved?: boolean;
+  keepAgain?: () => boolean;
+  starRecovery?: string;
 }
 
 interface DecisionUndoTarget {
@@ -783,6 +787,8 @@ export function useAsterism() {
       ...(opts.undoRunId ? { undoRunId: opts.undoRunId } : {}),
       ...(opts.reload ? { reload: true } : {}),
       ...(opts.exportUnsaved ? { exportUnsaved: true } : {}),
+      ...(opts.keepAgain ? { keepAgain: opts.keepAgain } : {}),
+      ...(opts.starRecovery ? { starRecovery: opts.starRecovery } : {}),
       kind,
       persist,
     });
@@ -1575,7 +1581,8 @@ export function useAsterism() {
   const undoEpoch = useRef(0);
   const pendingUndo = useRef<Promise<string | undefined> | undefined>(undefined);
   const decide = useCallback(
-    (repo: string, decision: DecisionKind, reason?: string, reasonCode?: SkipReasonCode, scheduleKeep?: (keep: BatchKeep) => void) => {
+    (repo: string, decision: DecisionKind, reason?: string, reasonCode?: SkipReasonCode,
+      scheduleKeep?: (keep: BatchKeep) => void, starRecovery?: string) => {
       undoEpoch.current++;
       const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
       const existingDecision = stateRef.current.decisions[repo];
@@ -1606,12 +1613,8 @@ export function useAsterism() {
       publishedWriteIntents.current.set(`star:${repo.toLowerCase()}`, kind);
       importedSkips.current.delete(repo.toLowerCase());
       setStateNow((prev) => applyDecision(prev, repo, decision, reason, decidedAt, actionId, reasonCode));
-      showToast(
-        decision === "keep"
-          ? t(lang, "toast.keptRepo", { repo })
-          : t(lang, "toast.skippedRepo", { repo }),
-        repo,
-      );
+      if (starRecovery) showToast(t(lang, "explore.starSync.pending"), { starRecovery, persist: true });
+      else showToast(t(lang, decision === "keep" ? "toast.keptRepo" : "toast.skippedRepo", { repo }), repo);
       if (decision === "keep" || existingDecision?.decision === "keep" || githubWrites.hasSharedStarDecision(repo)) {
         const sync = decision === "keep" ? getStarSync() : undefined;
         const basis = decisionBasis(applied);
@@ -1620,11 +1623,23 @@ export function useAsterism() {
           const current = await published;
           noticeWriteQueue();
           if (!sync?.lease.isCurrent() || !current?.()) return;
-          if (!rateLimited) return sync.controller.keep(repo, false, basis, current);
+          if (!rateLimited) {
+            if (!starRecovery) return sync.controller.keep(repo, false, basis, current);
+            const result = await sync.controller.keep(repo, false, basis, current, { notify: false });
+            return sync.lease.isCurrent() && current() ? result : undefined;
+          }
           await enqueueSync(sync.lease, "star_repo", repo, current);
           setState((prev) => sync.lease.isCurrent() && current() ? applyStarSyncStatus(prev, repo, "rate_limit") : prev);
         };
-        if (scheduleKeep && sync) scheduleKeep(run);
+        if (starRecovery) {
+          void run(false).then((code) => {
+            const locale = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
+            const text = code === "ok" ? t(locale, "explore.starSync.synced")
+              : code === "rate_limit" ? t(locale, "settings.github.queueRateLimited")
+                : t(locale, "settings.github.keepAgainUnconfirmed");
+            setToast((previous) => previous?.starRecovery === starRecovery ? { ...previous, text } : previous);
+          });
+        } else if (scheduleKeep && sync) scheduleKeep(run);
         else void run(false);
       }
     },
@@ -1881,7 +1896,7 @@ export function useAsterism() {
             // A successful sync is a good moment to deliver what the network swallowed
             // earlier. Failures stay in the queue and are retried later.
             if (githubWrites.jobs().length || stateRef.current.syncQueue?.items.some(({ kind }) => kind === "push_gist")) {
-              void drainSyncQueueNow();
+              void runAuthorizedDrain();
             }
           }
         },
@@ -2158,9 +2173,14 @@ export function useAsterism() {
    * Resolves to null when another drain is still running, so the button and the automatic
    * drain after a star sync never fight over the same queue.
    */
-  const runAuthorizedDrain = useCallback(async (
-    retryFailed: boolean, ticket?: { lease: GithubWriteLease; job: GithubWriteJob }, reviewId?: string,
-  ): Promise<DrainQueueResult | null> => {
+  const runAuthorizedDrain = useCallback(async ({
+    retryFailed = false, ticket, reviewId, manual = false,
+  }: {
+    retryFailed?: boolean;
+    ticket?: { lease: GithubWriteLease; job: GithubWriteJob };
+    reviewId?: string;
+    manual?: boolean;
+  } = {}): Promise<DrainQueueResult | null> => {
     const signal = githubWrites.signal;
     if (drainInFlightRef.current === signal) return null;
     const decisions = ticket || reviewId ? undefined : githubWrites.waitForStarIntents();
@@ -2183,6 +2203,7 @@ export function useAsterism() {
       state: { items: [], updatedAt: "" },
       succeeded: [], deferred: [], deadLettered: [], stoppedByRateLimit: false,
     };
+    let blockedKeep: { repo: string; stillBlocked: () => boolean } | undefined;
     try {
       for (const { item, waitForTarget } of queue) {
         if (signal.aborted || !isOnline()) break;
@@ -2216,6 +2237,11 @@ export function useAsterism() {
             reauthorizeKeep: explicitRetry,
             manualKeepReview: explicitRetry && item.lastError === "write_unconfirmed",
           });
+          if (manual && attempt.needsFreshKeep()) {
+            const repo = repoDecision(stateRef.current, job.target)?.repo ?? job.target;
+            if (!blockedKeep?.stillBlocked()) blockedKeep = { repo, stillBlocked: attempt.needsFreshKeep };
+            return;
+          }
           if (job.kind === "sync_lists" && attempt.wasUnconfirmed) {
             const confirmed = await attempt.verifySubmission(async (http, collections) => {
               const review = await syncStarListsBidirectional(http, collections, { mode: "pull_only", token: lease.token, signal });
@@ -2232,6 +2258,10 @@ export function useAsterism() {
             if (!retryFailed) return;
             const locale = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
             const review = await attempt.verifyKeep();
+            if (review === "rate_limit") {
+              showToast(t(locale, "settings.github.queueRateLimited"));
+              return { state: { items: [], updatedAt: "" }, succeeded: [], deferred: [], deadLettered: [], stoppedByRateLimit: true };
+            }
             if (review !== "confirmed") {
               if (review === "pending") showToast(t(locale, "settings.github.starReview"));
               return;
@@ -2307,6 +2337,20 @@ export function useAsterism() {
         }
       }
       if (signal.aborted) return null;
+      if (!result.stoppedByRateLimit && blockedKeep?.stillBlocked()) {
+        const { repo, stillBlocked } = blockedKeep;
+        const locale = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
+        const starRecovery = createDecisionActionId();
+        showToast(t(locale, "settings.github.keepAgain", { repo }), {
+          persist: true,
+          starRecovery,
+          keepAgain: () => {
+            if (!stillBlocked()) return false;
+            decide(repo, "keep", undefined, undefined, undefined, starRecovery);
+            return true;
+          },
+        });
+      }
       result.state = { items: githubWrites.jobs(), updatedAt: new Date().toISOString() };
       result.deferred = result.state.items.filter((item) => item.status === "pending");
       return result;
@@ -2319,11 +2363,11 @@ export function useAsterism() {
         }
       }
     }
-  }, [getStarSync, githubWrites, noticeWriteQueue, showErrorToast, showToast, starManager]);
+  }, [decide, getStarSync, githubWrites, noticeWriteQueue, showErrorToast, showToast, starManager]);
 
-  const drainSyncQueueNow = useCallback(() => runAuthorizedDrain(false), [runAuthorizedDrain]);
-  const retryDeadLetterSyncOps = useCallback(() => runAuthorizedDrain(true), [runAuthorizedDrain]);
-  const reviewUncertainLists = useCallback(() => uncertainLists ? runAuthorizedDrain(true, undefined, uncertainLists.id) : Promise.resolve(null),
+  const drainSyncQueueNow = useCallback(() => runAuthorizedDrain({ manual: true }), [runAuthorizedDrain]);
+  const retryDeadLetterSyncOps = useCallback(() => runAuthorizedDrain({ retryFailed: true, manual: true }), [runAuthorizedDrain]);
+  const reviewUncertainLists = useCallback(() => uncertainLists ? runAuthorizedDrain({ retryFailed: true, reviewId: uncertainLists.id }) : Promise.resolve(null),
     [runAuthorizedDrain, uncertainLists]);
   const abandonUncertainLists = useCallback(async () => {
     if (!uncertainLists) return false;
@@ -2352,7 +2396,7 @@ export function useAsterism() {
     const ticket = singleRetries.current.get(key);
     const receipt = getStarSyncStatus(stateRef.current)[repo];
     if (!ticket || !receipt) return;
-    const pass = await runAuthorizedDrain(true, ticket);
+    const pass = await runAuthorizedDrain({ retryFailed: true, ticket });
     if (singleRetries.current.get(key) !== ticket || !pass) return;
     const succeeded = pass.succeeded.some(({ id }) => id === ticket.job.id);
     if (!succeeded && pass.state.items.some(({ id }) => id === ticket.job.id)) return;
@@ -2367,7 +2411,7 @@ export function useAsterism() {
     const ticket = singleRetries.current.get(ticketKey);
     const receipt = followSyncStatusRef.current[key];
     if (!ticket || receipt?.status !== "failed") return { ok: false, login, code: "not_authenticated", status: 0 };
-    const pass = await runAuthorizedDrain(true, ticket);
+    const pass = await runAuthorizedDrain({ retryFailed: true, ticket });
     const succeeded = pass?.succeeded.some(({ id }) => id === ticket.job.id) ?? false;
     if (pass && singleRetries.current.get(ticketKey) === ticket && (succeeded || !pass.state.items.some(({ id }) => id === ticket.job.id))) {
       singleRetries.current.delete(ticketKey);
