@@ -270,17 +270,17 @@ it("checks the persisted credential before reusing a verified link after an inte
   pauseStateWrites = true;
   await signIn(TOKEN_B);
   expect(savedToken).toBe(TOKEN_B);
-  expect(persisted.current?.config.gistSync?.ownerId).toBe(11);
+  expect(persisted.current?.config.gistSync).toMatchObject({ gistId: GIST, writeVerified: true });
   expect(persisted.current?.config.autoGistSync).toBe(true);
   view.unmount();
   pauseStateWrites = false;
   requests = [];
   await start();
+  await provoke();
+  expect(gistCalls()).toEqual([]);
   expect(app.state.config.gistSync).toBeUndefined();
   expect(app.state.config.autoGistSync).toBe(false);
-  await provoke();
   expect(requests.filter((req) => req.url === `${API}/user`)).toHaveLength(1);
-  expect(gistCalls()).toEqual([]);
 });
 
 it("keeps the link for a same-ID credential, then starts normally with persisted consent", async () => {
