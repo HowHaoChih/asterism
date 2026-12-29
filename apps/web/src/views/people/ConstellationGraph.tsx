@@ -40,7 +40,7 @@ import {
   type ConstellationNode,
 } from "./constellationLayout";
 import { claimIntro, playIntro, useViewBox } from "./constellationMotion";
-import { chartScale, placeNames, useChartSize } from "./chartNames";
+import { chartScale, holds, placeNames, sharedView, useChartSize } from "./chartNames";
 import { ClosestStars, EdgeCard, PersonCard } from "./ConstellationPanel";
 import { useMediaQuery } from "./useMediaQuery";
 
@@ -250,7 +250,7 @@ function ConstellationGraphInner({
     }
     return focusViewBox(graph.nodes.filter((n) => circle.has(n.login)), FULL_VIEW);
   }, [graph, zoomedLogin, camera]);
-  useViewBox(svgRef, FULL_VIEW, view);
+  const origin = useViewBox(svgRef, FULL_VIEW, view);
   const scale = CONSTELLATION_WIDTH / view.width;
   const nextIn = ZOOM_STEPS.find((step) => step > scale + ZOOM_EPSILON);
   const nextOut = ZOOM_STEPS.filter((step) => step < scale - ZOOM_EPSILON).at(-1);
@@ -569,18 +569,30 @@ function ConstellationGraphInner({
     (node, i) => node.login === hovered || (resting ? i < LABEL_LIMIT : isLit(node.login)),
   );
   /** A small chart cannot hold every name at a readable size: the closest people keep theirs. */
-  const nameSize =
-    touchScreen && chartSize
-      ? chartSize.fontScale * Math.max(NAME_SIZE, MIN_NAME_PX / chartScale(chartSize, view))
-      : null;
-  const places =
-    nameSize === null
-      ? null
-      : placeNames(
-          named.map((node) => ({ ...node, id: node.login, name: starName(node.login) })),
-          [...nodes, { ...center, radius: ME_RADIUS }],
-          { view, size: nameSize, always: active },
-        );
+  const names = (() => {
+    if (!touchScreen || !chartSize) return null;
+    const { fontScale } = chartSize;
+    const least = NAME_SIZE * fontScale;
+    // Of the full chart. The preference may enlarge the names, never go below the least size.
+    const readable = (MIN_NAME_PX * Math.max(1, fontScale)) / chartScale(chartSize, FULL_VIEW);
+    // During a glide, only what fits its first and its last frame, and so all between.
+    const widest = Math.max(view.width, origin?.width ?? 0);
+    const shared = origin ? sharedView(origin, view) : view;
+    const star = nodes.find((node) => node.login === active);
+    return {
+      // The span follows every frame of the glide without a render.
+      fontSize: `max(${least}px, calc(${readable}px * var(--cg-span, 1)))`,
+      places: placeNames(
+        named.map((node) => ({ ...node, id: node.login, name: starName(node.login) })),
+        [...nodes, { ...center, radius: ME_RADIUS }],
+        {
+          view: star && !holds(shared, star) ? view : shared,
+          size: Math.max(least, (readable * widest) / FULL_VIEW.width),
+          always: active,
+        },
+      ),
+    };
+  })();
   const orbitOf = (p: { x: number; y: number }) => Math.hypot(p.x - center.x, p.y - center.y);
 
   const filterButton = (filter: Filter, label: string, swatch: string) => (
@@ -784,9 +796,9 @@ function ConstellationGraphInner({
             {/* Names go last so that no avatar covers them. */}
             <g aria-hidden="true" pointerEvents="none" textAnchor="middle">
               {named.map((node) => {
-                const place = places
-                  ? places.get(node.login)
-                  : { x: node.x, y: node.y + node.radius + 14 };
+                const place = names
+                  ? names.places.get(node.login)
+                  : { x: node.x, y: node.y + node.radius + 14, dx: 0, dy: 0 };
                 if (!place) return null;
                 const isActive = node.login === active;
                 return (
@@ -795,7 +807,9 @@ function ConstellationGraphInner({
                     className="cg-label cg-fade"
                     x={place.x}
                     y={place.y}
-                    style={nameSize === null ? undefined : { fontSize: nameSize }}
+                    dx={place.dx ? `${place.dx}em` : undefined}
+                    dy={place.dy ? `${place.dy}em` : undefined}
+                    style={names ? { fontSize: names.fontSize } : undefined}
                     fontWeight={isActive ? 600 : 500}
                     fill={isActive ? "var(--ink)" : "var(--ink-secondary)"}
                     opacity={node.login === hovered ? 1 : starOpacity(node.login)}

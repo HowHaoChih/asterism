@@ -3,7 +3,7 @@ import type { DistributionEntry, Repo, StarEvent, SupportedLocale, Tastemaker } 
 import { buildTasteConstellation, TASTE_MAP_HEIGHT, TASTE_MAP_WIDTH, type TasteMapNode } from "../views/people/tasteConstellationLayout";
 import { starsNear, ZOOM_LEVELS, zoomViewBox } from "../views/people/tasteMapTouch";
 import { useMediaQuery } from "../views/people/useMediaQuery";
-import { ASCENT, chartScale, DESCENT, nameWidth, useChartSize, wrapName } from "../views/people/chartNames";
+import { ASCENT, chartScale, DESCENT, placePlate, useChartSize } from "../views/people/chartNames";
 import type { ViewBox } from "../views/people/constellationGeometry";
 import "./tasteConstellationMap.css";
 
@@ -37,23 +37,21 @@ function kindName(node: TasteMapNode, copy: (typeof COPY)[SupportedLocale]): str
 
 /**
  * The chosen star's whole name on a plate of its own, drawn after every star so that none covers
- * it. `lift` puts it above the star, where a finger does not hide it.
+ * it, and placed so that it covers none. `lift` prefers the place above the star, where a finger
+ * does not hide it.
  */
-function ChosenName({ node, box, size, lift }: { node: TasteMapNode; box: ViewBox; size: number; lift: boolean }) {
-  const pad = size * 0.4;
-  const lines = wrapName(node.label, (box.width - 4 * pad) / size);
-  const width = Math.max(...lines.map(nameWidth)) * size + 2 * pad;
-  const lineHeight = (ASCENT + DESCENT) * size;
-  const height = lines.length * lineHeight;
-  const above = node.y - node.radius - 6 - height;
-  const below = node.y + node.radius + 6;
-  const top = (lift && above >= box.y) || below + height > box.y + box.height ? above : below;
-  const x = Math.min(box.x + box.width - pad / 2 - width / 2, Math.max(box.x + pad / 2 + width / 2, node.x));
+function ChosenName({ node, nodes, box, size, lift }: { node: TasteMapNode; nodes: readonly TasteMapNode[]; box: ViewBox; size: number; lift: boolean }) {
+  const { x: left, y: top, width: across, height: down } = box;
+  const { lines, x, y, width, height, leader } = useMemo(
+    () => placePlate({ ...node, name: node.label }, nodes.filter((other) => other !== node), { view: { x: left, y: top, width: across, height: down }, size, lift }),
+    [node, nodes, left, top, across, down, size, lift],
+  );
   return (
     <g aria-hidden="true" className="taste-map__chosen" data-testid="taste-map-chosen">
-      <rect x={x - width / 2} y={top} width={width} height={height} rx={size * 0.3} />
+      {leader && <line x1={leader.from.x} y1={leader.from.y} x2={leader.to.x} y2={leader.to.y} />}
+      <rect x={x} y={y} width={width} height={height} rx={size * 0.3} />
       <text textAnchor="middle" style={{ fontSize: size }}>
-        {lines.map((line, index) => <tspan key={index} x={x} y={top + index * lineHeight + ASCENT * size}>{line}</tspan>)}
+        {lines.map((line, index) => <tspan key={index} x={x + width / 2} y={y + (index * (ASCENT + DESCENT) + ASCENT) * size}>{line}</tspan>)}
       </text>
     </g>
   );
@@ -168,7 +166,7 @@ export function TasteConstellationMap({ locale, languages, topics, tastemakers, 
                 </g>
               );
             })}
-            {active && <ChosenName node={active} box={box} size={chosenSize} lift={compact} />}
+            {active && <ChosenName node={active} nodes={graph.nodes} box={box} size={chosenSize} lift={compact} />}
           </svg>
           <p className="taste-map__help" id="taste-map-help">{copy.help}</p>
           {!asList && <p className="taste-map__tap">{copy.tap}</p>}

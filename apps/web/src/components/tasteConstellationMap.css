@@ -41,6 +41,7 @@
 .taste-map__label { fill:var(--map-muted); font-size:10px; font-family:inherit; paint-order:stroke; stroke:var(--map-paper); stroke-width:3px; stroke-linejoin:round; pointer-events:none; }
 .taste-map__chosen { pointer-events:none; }
 .taste-map__chosen rect { fill:var(--map-paper); stroke:var(--map-line); stroke-width:1; vector-effect:non-scaling-stroke; }
+.taste-map__chosen line { stroke:var(--map-ink); stroke-width:1; vector-effect:non-scaling-stroke; }
 .taste-map__chosen text { fill:var(--map-ink); font-family:inherit; font-weight:650; }
 .taste-map__heat { fill:var(--map-topic); opacity:.12; transform-origin:center; animation:taste-map-pulse 3.5s ease-in-out infinite; }
 .taste-map__help { margin:0; padding:0 22px 12px; color:var(--map-muted); font-size:11px; }
