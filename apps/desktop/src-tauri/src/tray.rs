@@ -224,19 +224,25 @@ fn mac_permission_copy(
 
 /// Keeps at most one permission dialog on screen.
 #[cfg(any(target_os = "macos", test))]
-struct NoticeSlot {
+pub(crate) struct NoticeSlot {
     shown: Option<MacPermissionNotice>,
     /// The latest answer that differs from the open dialog.
     waiting: Option<MacPermissionNotice>,
     /// The order of the latest answer. The tasks that deliver answers can overtake each other.
     latest: u64,
+    /// What the last dialog said that the user closed.
+    closed: Option<MacPermissionNotice>,
 }
 
 #[cfg(any(target_os = "macos", test))]
 impl NoticeSlot {
+    pub(crate) const fn new() -> Self {
+        Self { shown: None, waiting: None, latest: 0, closed: None }
+    }
+
     /// Takes the answer to a click, `None` when it needs no dialog. True when it can be shown now.
     /// An answer that is older than the latest one is dropped.
-    fn offer(&mut self, order: u64, answer: Option<MacPermissionNotice>) -> bool {
+    pub(crate) fn offer(&mut self, order: u64, answer: Option<MacPermissionNotice>) -> bool {
         if order <= self.latest {
             return false;
         }
@@ -249,10 +255,19 @@ impl NoticeSlot {
         answer.is_some()
     }
 
+    /// Takes the answer of the check after a closed dialog. It needs no dialog when it only
+    /// repeats what the user has just read.
+    pub(crate) fn offer_recheck(&mut self, order: u64, answer: Option<MacPermissionNotice>) -> bool {
+        if answer.is_some() && answer == self.closed {
+            return false;
+        }
+        self.offer(order, answer)
+    }
+
     /// Frees the slot. True when another answer waited. It may be out of date by now, so the
     /// permission has to be checked again.
-    fn close(&mut self) -> bool {
-        self.shown = None;
+    pub(crate) fn close(&mut self) -> bool {
+        self.closed = self.shown.take();
         self.waiting.take().is_some()
     }
 }
@@ -263,14 +278,19 @@ impl NoticeSlot {
 #[cfg(target_os = "macos")]
 pub(crate) fn show_permission_notice<R: Runtime>(
     app: &AppHandle<R>,
+    recheck: bool,
     order: u64,
     answer: Option<MacPermissionNotice>,
 ) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
-    static SLOT: Mutex<NoticeSlot> = Mutex::new(NoticeSlot { shown: None, waiting: None, latest: 0 });
+    static SLOT: Mutex<NoticeSlot> = Mutex::new(NoticeSlot::new());
     let slot = || SLOT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let show = slot().offer(order, answer);
+    let show = if recheck {
+        slot().offer_recheck(order, answer)
+    } else {
+        slot().offer(order, answer)
+    };
     let Some(notice) = answer.filter(|_| show) else { return };
     let locale = TRAY_DISPLAY.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).menu_locale;
     let (title, message, button) = mac_permission_copy(locale, notice);
@@ -282,7 +302,7 @@ pub(crate) fn show_permission_notice<R: Runtime>(
         .show(move |_| {
             let check_again = slot().close();
             if check_again {
-                crate::notifications::recheck_macos_permission(handle, notice);
+                crate::notifications::recheck_macos_permission(handle);
             }
         });
 }
@@ -1038,7 +1058,7 @@ mod tests {
     fn only_one_permission_dialog_is_open_at_a_time() {
         use MacPermissionNotice::{Allowed, Denied, PromptPending};
 
-        let mut slot = NoticeSlot { shown: None, waiting: None, latest: 0 };
+        let mut slot = NoticeSlot::new();
         assert!(!slot.offer(1, None));
         assert!(slot.offer(2, Some(Denied)));
         // The same answer adds nothing.
@@ -1067,7 +1087,7 @@ mod tests {
     fn a_late_recheck_does_not_replace_a_newer_answer() {
         use MacPermissionNotice::{Allowed, Denied};
 
-        let mut slot = NoticeSlot { shown: None, waiting: None, latest: 0 };
+        let mut slot = NoticeSlot::new();
         assert!(slot.offer(1, Some(Denied)));
         assert!(!slot.offer(2, Some(Allowed)));
         assert!(slot.close());
@@ -1084,6 +1104,46 @@ mod tests {
         assert!(slot.close());
         // The next click still gets its dialog.
         assert!(slot.offer(8, Some(Denied)));
+    }
+
+    #[test]
+    fn a_recheck_speaks_only_when_it_differs_from_what_the_user_read_last() {
+        use MacPermissionNotice::{Allowed, Denied, PromptPending, Unavailable};
+
+        for (closed, waiting) in [
+            (Denied, Allowed),
+            (Allowed, Denied),
+            (PromptPending, Unavailable),
+            (Unavailable, PromptPending),
+        ] {
+            // Undecided and unreadable permissions arrive as `Unavailable`, or as
+            // `PromptPending` while the system prompt is open.
+            for now in [Allowed, Denied, PromptPending, Unavailable] {
+                // Nothing waited, so closing the dialog checks nothing.
+                let mut slot = NoticeSlot::new();
+                assert!(slot.offer(1, Some(closed)));
+                assert!(!slot.close());
+
+                assert!(slot.offer(2, Some(closed)));
+                assert!(!slot.offer(3, Some(waiting)));
+                assert!(slot.close());
+                assert_eq!(slot.offer_recheck(5, Some(now)), now != closed);
+                // Closing the result starts no further check.
+                assert!(!slot.close());
+                // Even a silent recheck is the latest answer.
+                assert!(!slot.offer(4, Some(waiting)), "{closed:?}, {now:?}");
+                assert!(slot.offer(6, Some(closed)));
+            }
+        }
+
+        // The user has read a newer dialog before the recheck gets here.
+        let mut slot = NoticeSlot::new();
+        assert!(slot.offer(1, Some(Denied)));
+        assert!(!slot.offer(2, Some(Allowed)));
+        assert!(slot.close());
+        assert!(slot.offer(3, Some(Allowed)));
+        assert!(!slot.close());
+        assert!(slot.offer_recheck(4, Some(Denied)));
     }
 
     #[test]

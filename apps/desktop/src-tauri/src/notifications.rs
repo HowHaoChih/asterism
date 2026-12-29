@@ -109,7 +109,7 @@ mod macos {
     use tokio::sync::oneshot;
 
     /// The order of the answers, counted from 1, and the status.
-    type Answer = (u64, c_int);
+    pub(super) type Answer = (u64, c_int);
     static ANSWERS: AtomicU64 = AtomicU64::new(0);
 
     extern "C" {
@@ -130,7 +130,7 @@ mod macos {
         );
     }
 
-    extern "C" fn complete(context: *mut c_void, status: c_int) {
+    pub(super) extern "C" fn complete(context: *mut c_void, status: c_int) {
         // SAFETY: the bridge calls this exactly once with the boxed sender passed to it.
         let sender = unsafe { Box::from_raw(context.cast::<oneshot::Sender<Answer>>()) };
         let _ = sender.send((ANSWERS.fetch_add(1, Ordering::SeqCst) + 1, status));
@@ -181,35 +181,25 @@ pub(crate) fn init_macos() {
 
 #[cfg(target_os = "macos")]
 pub(crate) fn request_macos_permission<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
-    answer_permission_menu(app, None);
+    answer_permission_menu(app, false);
 }
 
-/// Reads the permission again, without asking for it, after the `closed` dialog.
+/// Reads the permission again, without asking for it, after a dialog closed.
 #[cfg(target_os = "macos")]
-pub(crate) fn recheck_macos_permission<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
-    closed: MacPermissionNotice,
-) {
-    answer_permission_menu(app, Some(closed));
+pub(crate) fn recheck_macos_permission<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+    answer_permission_menu(app, true);
 }
 
 #[cfg(target_os = "macos")]
-fn answer_permission_menu<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
-    closed: Option<MacPermissionNotice>,
-) {
+fn answer_permission_menu<R: tauri::Runtime>(app: tauri::AppHandle<R>, recheck: bool) {
     use tauri::Emitter;
     tauri::async_runtime::spawn(async move {
-        let (order, result) = macos::menu_permission(closed.is_some()).await;
+        let (order, result) = macos::menu_permission(recheck).await;
         if result == MAC_CLICK_SUPERSEDED {
             return;
         }
         let _ = app.emit("asterism:notification-permission-changed", ());
-        let notice = mac_permission_notice(result);
-        // The user has just read the closed dialog.
-        if closed.is_none() || notice != closed {
-            crate::tray::show_permission_notice(&app, order, notice);
-        }
+        crate::tray::show_permission_notice(&app, recheck, order, mac_permission_notice(result));
     });
 }
 
@@ -362,6 +352,54 @@ mod tests {
         ] {
             assert_eq!(mac_permission_notice(result), notice, "{result}");
         }
+    }
+
+    /// The main queue gives the answers in one order, and the waiting tasks deliver them in
+    /// another. Uses the real completion callback, which numbers the answers.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn answers_delivered_out_of_order_do_not_bring_back_an_older_permission() {
+        use tokio::sync::oneshot;
+        use MacPermissionNotice::{Allowed, Denied};
+
+        let click = || {
+            let (sender, done) = oneshot::channel::<macos::Answer>();
+            (Box::into_raw(Box::new(sender)).cast::<std::ffi::c_void>(), done)
+        };
+        let deliver = |done: oneshot::Receiver<macos::Answer>| {
+            let (order, result) = tauri::async_runtime::block_on(done).unwrap();
+            (order, mac_permission_notice(result))
+        };
+        let mut slot = crate::tray::NoticeSlot::new();
+
+        // Refused, then allowed while that dialog is open.
+        let (first, first_done) = click();
+        macos::complete(first, 2);
+        let (order, answer) = deliver(first_done);
+        assert!(slot.offer(order, answer));
+        let (second, second_done) = click();
+        macos::complete(second, 4);
+        let (order, answer) = deliver(second_done);
+        assert!(!slot.offer(order, answer));
+        // Another click reads "allowed", but its task is held up. The dialog closes, and the
+        // check after it reads "refused" again and is delivered first.
+        let (late, late_done) = click();
+        macos::complete(late, 4);
+        assert!(slot.close());
+        let (check, check_done) = click();
+        macos::complete(check, 2);
+        let (order, answer) = deliver(check_done);
+        assert_eq!(answer, Some(Denied));
+        assert!(!slot.offer_recheck(order, answer), "the user has just read this");
+        let (order, answer) = deliver(late_done);
+        assert_eq!(answer, Some(Allowed));
+        assert!(!slot.offer(order, answer), "an older answer came back");
+        // The next click is answered, also when it repeats the closed dialog.
+        let (next, next_done) = click();
+        macos::complete(next, 2);
+        let (order, answer) = deliver(next_done);
+        assert!(slot.offer(order, answer));
+        assert!(!slot.close());
     }
 
     #[test]

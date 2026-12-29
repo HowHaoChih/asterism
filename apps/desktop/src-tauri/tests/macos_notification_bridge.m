@@ -30,6 +30,8 @@ static int scheduled;
 static FakeAnswer answer;
 // While holding, each settings read keeps the status it saw until deliver() returns it.
 static BOOL holding;
+static BOOL centerMissing;
+static BOOL settingsMissing;
 static NSMutableArray<dispatch_block_t> *reads;
 
 @interface FakeCenter : NSObject
@@ -39,6 +41,7 @@ static NSMutableArray<dispatch_block_t> *reads;
 
 @implementation FakeCenter
 + (FakeCenter *)currentNotificationCenter {
+    if (centerMissing) return nil;
     static FakeCenter *center;
     if (!center) center = [FakeCenter new];
     return center;
@@ -46,6 +49,7 @@ static NSMutableArray<dispatch_block_t> *reads;
 - (void)getNotificationSettingsWithCompletionHandler:(void (^)(FakeSettings *))handler {
     FakeSettings *settings = [FakeSettings new];
     settings.authorizationStatus = current;
+    if (settingsMissing) settings = nil;
     if (holding) {
         [reads addObject:^{ handler(settings); }];
     } else {
@@ -300,6 +304,44 @@ static void test_recheck_after_a_dialog(NSError *refused) {
     holding = NO;
 }
 
+// Neither a click nor a recheck may prompt, or read again, when the permission cannot be read.
+static void test_unreadable_permission(void) {
+    static int result;
+
+    hold(UNAuthorizationStatusNotDetermined);
+    settingsMissing = YES;
+    click(&result);
+    deliver(0);
+    expect("click without settings", result, 3);
+    recheck(&result);
+    deliver(0);
+    expect("recheck without settings", result, 3);
+    settingsMissing = NO;
+
+    centerMissing = YES;
+    click(&result);
+    expect("click without a notification center", result, 3);
+    recheck(&result);
+    expect("recheck without a notification center", result, 3);
+    centerMissing = NO;
+
+    expect("unreadable permission: prompts", prompts, 0);
+    expect("unreadable permission: further reads", (int)reads.count, 0);
+
+    // The recheck reports an open prompt and does not open another.
+    click(&result);
+    deliver(0);
+    expect("click once readable: prompts", prompts, 1);
+    static int checked;
+    recheck(&checked);
+    deliver(0);
+    expect("recheck while the prompt is open", checked, 6);
+    expect("recheck while the prompt is open: prompts", prompts, 1);
+    reply(YES, nil, UNAuthorizationStatusAuthorized);
+    expect("approval after a recheck", result, 5);
+    holding = NO;
+}
+
 static int check(void) {
     static int result;
     result = WAITING;
@@ -363,6 +405,7 @@ int main(void) {
         test_overlapping_clicks(refused);
         test_late_prompt_results(refused);
         test_recheck_after_a_dialog(refused);
+        test_unreadable_permission();
         expect("notifications sent by permission checks", scheduled, 0);
     }
     return failures ? 1 : 0;
