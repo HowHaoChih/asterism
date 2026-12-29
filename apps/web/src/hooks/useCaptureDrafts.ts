@@ -12,26 +12,27 @@ interface CaptureDrafts {
   list: ReadonlyArray<{ id: number; draft: QuickCaptureDraft }>;
   /** What the form shows, or will show when it opens. Not in the list while it is a new one. */
   active: number;
-  /** Never used twice, so that a form is never mistaken for a later one. */
   nextId: number;
+  /** Counts the forms. A draft can be shown again, a form cannot. */
+  form: number;
 }
 
-/** The input of the open form. Its draft is null while there is no text. */
-interface OpenForm {
+/** What the open form holds. Its draft is null while there is no text. */
+interface FormInput {
   id: number;
   draft: QuickCaptureDraft | null;
 }
 
-/** Puts back what the form holds: in its place, at the end when it is new, or nowhere. */
-function withInput(state: CaptureDrafts, form: OpenForm | null): CaptureDrafts {
-  if (!form) return state;
-  const { id, draft } = form;
+/** Ends the form and puts back what it holds: in its place, at the end when it is new, or nowhere. */
+function withInput(state: CaptureDrafts, input: FormInput | null): CaptureDrafts {
+  if (!input) return { ...state, form: state.form + 1 };
+  const { id, draft } = input;
   const list = !draft
     ? state.list.filter((entry) => entry.id !== id)
     : state.list.some((entry) => entry.id === id)
       ? state.list.map((entry) => (entry.id === id ? { id, draft } : entry))
       : [...state.list, { id, draft }];
-  return { ...state, list };
+  return { ...state, list, form: state.form + 1 };
 }
 
 /**
@@ -40,8 +41,11 @@ function withInput(state: CaptureDrafts, form: OpenForm | null): CaptureDrafts {
  * or cancelled; two are never put together. In memory only.
  *
  * They belong to one session of the account. Signing in or out, another token or another profile
- * ends it, whoever it is: a name alone does not tell two accounts apart. The form is remounted by
- * `key`, and callbacks of an earlier form neither save nor close anything.
+ * ends it, whoever it is: a name alone does not tell two accounts apart.
+ *
+ * Each opening is a form of its own, remounted by `key`, also when it shows an earlier draft again.
+ * While mounted it holds `openForm`. Closing it, a share or another draft takes that away at once,
+ * so that its callbacks can neither save nor close anything from then on.
  */
 export function useCaptureDrafts(credential: unknown, owner: string | null) {
   const [state, setState] = useState<CaptureDrafts>({
@@ -51,6 +55,7 @@ export function useCaptureDrafts(credential: unknown, owner: string | null) {
     list: [],
     active: 0,
     nextId: 1,
+    form: 0,
   });
   if (state.credential !== credential || state.owner !== owner) {
     // Loading the saved state is not a change of the account: a text may be shared before it.
@@ -59,7 +64,7 @@ export function useCaptureDrafts(credential: unknown, owner: string | null) {
       ...state,
       credential,
       owner,
-      ...(ended && { session: state.session + 1, list: [], active: state.nextId, nextId: state.nextId + 1 }),
+      ...(ended && { session: state.session + 1, list: [], active: state.nextId, nextId: state.nextId + 1, form: state.form + 1 }),
     });
   }
   const { session, active, list } = state;
@@ -70,22 +75,28 @@ export function useCaptureDrafts(credential: unknown, owner: string | null) {
   }, [session, active]);
   /** Written by the form after every change. */
   const input: RefObject<QuickCaptureDraft | null | undefined> = useRef(undefined);
-  const openForm = (): OpenForm | null =>
-    input.current === undefined ? null : { id: live.current.active, draft: input.current };
+  const openForm = useRef<object | null>(null);
+  const endForm = (): FormInput | null => {
+    const held =
+      openForm.current && input.current !== undefined
+        ? { id: live.current.active, draft: input.current }
+        : null;
+    openForm.current = null;
+    return held;
+  };
 
   return {
-    key: active,
+    key: state.form,
+    openForm,
     input,
     initialDraft: list.find(({ id }) => id === active)?.draft,
     others: list.filter(({ id }) => id !== active).map(({ id, draft }) => ({ id, text: draft.text })),
-    /** False once another draft or account took the place of the form this was given to. */
-    isCurrent: () => live.current.active === active,
     /** False when the text was sent to an earlier account. */
     share: (text: string): boolean => {
       if (live.current.session !== session) return false;
-      const form = openForm();
+      const held = endForm();
       setState((previous) => {
-        const next = withInput(previous, form);
+        const next = withInput(previous, held);
         const same = next.list.find(({ draft }) => draft.text === text);
         if (same) return { ...next, active: same.id };
         const id = next.nextId;
@@ -95,14 +106,15 @@ export function useCaptureDrafts(credential: unknown, owner: string | null) {
     },
     /** Shows another draft in place of the one in the form. */
     open: (id: number): void => {
-      const form = openForm();
+      const held = endForm();
       setState((previous) => {
-        const next = withInput(previous, form);
-        return next.list.some((entry) => entry.id === id) ? { ...next, active: id } : previous;
+        const next = withInput(previous, held);
+        return next.list.some((entry) => entry.id === id) ? { ...next, active: id } : next;
       });
     },
     /** Call when the form closes, with what is to be kept of it. The others stay as they are. */
-    close: (draft: QuickCaptureDraft | null): void =>
+    close: (draft: QuickCaptureDraft | null): void => {
+      endForm();
       setState((previous) => {
         const next = withInput(previous, { id: active, draft });
         if (draft) return next;
@@ -110,6 +122,7 @@ export function useCaptureDrafts(credential: unknown, owner: string | null) {
         return last
           ? { ...next, active: last.id }
           : { ...next, active: next.nextId, nextId: next.nextId + 1 };
-      }),
+      });
+    },
   };
 }

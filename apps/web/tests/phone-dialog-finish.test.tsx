@@ -137,8 +137,8 @@ const type = (value: string) => fireEvent.change(input(), { target: { value } })
 const back = () => act(() => void dispatchBackNavigation());
 const closed = () => expect(screen.queryByTestId("quick-capture")).toBeNull();
 
-async function start() {
-  render(<App />);
+async function start(strict = false) {
+  render(<App />, { reactStrictMode: strict });
   await screen.findAllByTestId("repo-row", {}, { timeout: 10_000 });
   fireEvent.click(screen.getByTestId("nav-library"));
 }
@@ -448,6 +448,104 @@ describe("several drafts of one session", () => {
     expect(input().value).toBe(B);
     expect(others()).toEqual(["acme/typed"]);
     expect(app().state.decisions["acme/typed"]).toBeUndefined();
+  });
+
+  describe.each([["once", false], ["in StrictMode", true]])("an earlier form of the same draft, %s", (_, strict) => {
+    const unwanted = [{ fullName: "acme/unwanted", note: "stale", tags: [] }];
+    /** Every callback of a form that is gone. None may save, close, switch or change a draft. */
+    const callAll = (old: ModalProps) => {
+      const other = old.otherDrafts?.[0]?.id ?? 1;
+      act(() => void old.onAdd("library", unwanted));
+      act(() => void old.onAdd("queue", unwanted));
+      act(() => old.onClose({ text: "acme/stale" }));
+      act(() => old.onClose(null));
+      act(() => old.onOpenDraft?.(other));
+      expect(app().state.decisions["acme/unwanted"]).toBeUndefined();
+      expect(readReadingQueue()).toEqual([]);
+    };
+    const prepare = async () => {
+      await start(strict);
+      await act(async () => void (await signIn(A)));
+      await open();
+      type("acme/typed");
+    };
+    const addNow = async () => {
+      await waitFor(() => expect((screen.getByTestId("quick-capture-add") as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(screen.getByTestId("quick-capture-add"));
+      closed();
+    };
+
+    it("stays dead after another draft was shown in between, and the new one works", async () => {
+      await prepare();
+      const first = modal();
+      share("acme/shared");
+      const second = modal();
+      fireEvent.click(screen.getByTestId("quick-capture-other-draft"));
+      type("acme/typed\nnew text");
+      callAll(first);
+      callAll(second);
+      expect(input().value).toBe("acme/typed\nnew text");
+      expect(others()).toEqual(["acme/shared"]);
+      await addNow();
+      expect(app().state.decisions["acme/typed"]?.decision).toBe("keep");
+      await open();
+      expect(input().value).toBe("acme/shared");
+    });
+
+    it.each([["back", back], ["cancel", cancel]])("stays dead after %s, closed and opened again", async (way, close) => {
+      await prepare();
+      const old = modal();
+      close();
+      closed();
+      callAll(old);
+      closed();
+      await open();
+      const text = way === "back" ? "acme/typed" : "";
+      expect(input().value).toBe(text);
+      callAll(old);
+      expect(input().value).toBe(text);
+      type("acme/typed\nmore");
+      back();
+      await open();
+      expect(input().value).toBe("acme/typed\nmore");
+      await addNow();
+      expect(app().state.decisions["acme/typed"]?.decision).toBe("keep");
+    });
+
+    it("is dead at once, before the next form is shown", async () => {
+      await prepare();
+      const old = modal();
+      act(() => {
+        store.share("acme/shared");
+        old.onAdd("library", unwanted);
+        old.onClose(null);
+      });
+      expect(input().value).toBe("acme/shared");
+      expect(others()).toEqual(["acme/typed"]);
+      const shared = modal();
+      act(() => {
+        shared.onClose(null);
+        shared.onAdd("library", unwanted);
+        // What was cancelled does not come back with the next share.
+        store.share("acme/next");
+      });
+      expect(input().value).toBe("acme/next");
+      expect(others()).toEqual(["acme/typed"]);
+      expect(app().state.decisions["acme/unwanted"]).toBeUndefined();
+    });
+  });
+
+  it("the same text shared again leaves the open form working", async () => {
+    await start();
+    share(B);
+    fireEvent.change(await screen.findByTestId("quick-capture-shared-note"), { target: { value: "kept" } });
+    share(B);
+    expect(note()).toBe("kept");
+    expect(others()).toEqual([]);
+    expect(screen.getByTestId("quick-capture").contains(document.activeElement)).toBe(true);
+    fireEvent.click(screen.getByTestId("quick-capture-add"));
+    closed();
+    expect(app().state.decisions["acme/boat"]?.decision).toBe("keep");
   });
 
   it("clearing one leaves the others", async () => {

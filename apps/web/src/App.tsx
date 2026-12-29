@@ -1861,7 +1861,7 @@ function AppShell() {
                 inputRef={capture.input}
                 otherDrafts={capture.others}
                 onOpenDraft={capture.open}
-                isCurrent={capture.isCurrent}
+                openForm={capture.openForm}
                 locale={locale}
                 state={app.state}
                 queue={readingQueue.items}

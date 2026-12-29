@@ -1,4 +1,4 @@
-import { useMemo, type ComponentProps } from "react";
+import { useLayoutEffect, useMemo, useState, type ComponentProps, type RefObject } from "react";
 import type { AsterismState, SupportedLocale } from "@asterism/core";
 import type { SaveReadingQueue } from "../hooks/useReadingQueue";
 import {
@@ -26,8 +26,8 @@ export interface QuickCaptureHostProps
   state: AsterismState;
   queue: readonly ReadingQueueEntry[];
   onSaveQueue: SaveReadingQueue;
-  /** False once the account or the draft changed: this form is a leftover and must not do anything. */
-  isCurrent: () => boolean;
+  /** Holds the one form that may still do something. A form enters itself when it is mounted. */
+  openForm: RefObject<object | null>;
   /** Saves to the library or to Explore and reports the result. */
   onCapture: (input: QuickCaptureInput) => void;
   onNotify: (message: string) => void;
@@ -69,11 +69,20 @@ export function QuickCaptureHost({
   state,
   queue,
   onSaveQueue,
-  isCurrent,
+  openForm,
   onCapture,
   onNotify,
   onClose,
 }: QuickCaptureHostProps) {
+  const [form] = useState(() => ({}));
+  useLayoutEffect(() => {
+    openForm.current = form;
+    return () => {
+      if (openForm.current === form) openForm.current = null;
+    };
+  }, [form, openForm]);
+  const isCurrent = () => openForm.current === form;
+
   const { repos, events, decisions, config, exploreCaptures } = state;
   const libraryKeys = useMemo(
     () =>
@@ -145,7 +154,9 @@ export function QuickCaptureHost({
       initialDraft={initialDraft}
       inputRef={inputRef}
       otherDrafts={otherDrafts}
-      onOpenDraft={onOpenDraft}
+      onOpenDraft={(id) => {
+        if (isCurrent()) onOpenDraft?.(id);
+      }}
       locale={locale}
       libraryKeys={libraryKeys}
       exploreKeys={exploreKeys}
