@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import {
   buildHeuristicBrief,
   computeConsensus,
@@ -177,7 +177,11 @@ import { setSyncBudgetSource } from "./syncBudgetSource";
 import { useStarManager } from "./useStarManager";
 import { rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
 import { createGithubCredentialStore } from "./githubCredentialStore";
-import { discoverSyncGists, getGistStudioAccess, retireRestoredGistWork, type GistDiscoveryResult } from "./gistStudioAccess";
+import {
+  discoverSyncGists, getGistAuthorizationRevision, getGistStudioAccess, limitToRunningGistPermission,
+  noteWithdrawnGistPermission, restoreAfterImport, retireRestoredGistWork,
+  type GistDiscoveryResult, type PreImportSnapshot,
+} from "./gistStudioAccess";
 import { rememberUncertainGistCreate } from "./gistCreateRecovery";
 import { clearGistSyncJournal } from "./gistSyncJournal";
 import { requireGistReview, removeLegacyGistPushes, withoutGist } from "./gistSyncMeta";
@@ -525,7 +529,13 @@ export function useAsterism() {
   stateRef.current = state;
   const undoStackRef = useRef<DecisionUndoEntry[]>(undoStack);
   undoStackRef.current = undoStack;
-  const preImportSnapshotRef = useRef<AsterismState | null>(null);
+  const preImportSnapshotRef = useRef<PreImportSnapshot | null>(null);
+  const committedConfigRef = useRef(state.config);
+  useLayoutEffect(() => {
+    const before = committedConfigRef.current;
+    committedConfigRef.current = state.config;
+    if (preImportSnapshotRef.current) noteWithdrawnGistPermission(preImportSnapshotRef.current, before, state.config);
+  }, [state.config]);
   const summarizeRunIdRef = useRef(0);
   const generationRef = useRef(0);
   const syncInFlightRef = useRef(false);
@@ -977,6 +987,13 @@ export function useAsterism() {
         rememberGistAutoPending();
         rememberGistAutoHistoryReview();
         if (unlink) clearGistSyncJournal();
+        const snapshot = preImportSnapshotRef.current;
+        if (snapshot) {
+          // Undoing the import must not bring back what only the sign-in before this one allowed.
+          // The import may have changed the profile name, so compare with the one from before it.
+          snapshot.accountChanged ||= unlink || login?.toLowerCase() !== snapshot.state.config.me.trim().toLowerCase();
+          snapshot.authorization = null;
+        }
       }
       liveGithubTokenRef.current = token;
       setGithubTokenState(token);
@@ -2266,12 +2283,20 @@ export function useAsterism() {
         }
       }
 
-      const snapshot = createPreImportSnapshot(curState);
       bumpGeneration();
       clearUndoStack();
       resetFollowSync();
-      preImportSnapshotRef.current = snapshot;
-      setCanRestorePreImport(true);
+      // Not `curState`: the sign-in or a permission may have changed while the file was read.
+      let before = stateRef.current;
+      const keepSnapshot = () => {
+        preImportSnapshotRef.current = {
+          state: createPreImportSnapshot(before),
+          authorization: getGistAuthorizationRevision(),
+          accountChanged: false,
+          autoTurnedOff: false,
+        };
+        setCanRestorePreImport(true);
+      };
 
       if (classified.kind === "backup") {
         const { state: imported } = retireRestoredGistWork(migrateAndNormalizeState(
@@ -2279,10 +2304,16 @@ export function useAsterism() {
           demoTrendingSeed ? { demoTrendingSeed } : undefined,
         ));
         // At once, so that no timer of the automatic sync finds the link and permission from before.
-        flushSync(() => setStateNow(imported));
+        flushSync(() => setStateNow((prev) => {
+          before = prev;
+          return limitToRunningGistPermission(imported, prev, getGistStudioAccess()?.hasAuth === true);
+        }));
+        // Only now, so that what the import itself stops does not count as withdrawn by the reader.
+        keepSnapshot();
         showToast(t(lang, "toast.backupImported"));
         return { ok: true, kind: "backup" };
       }
+      keepSnapshot();
       setStateNow((prev) => applyLegacyFollowImport(prev, classified.parsed));
       showToast(t(lang, "toast.legacyFollowImported"));
       return { ok: true, kind: "legacy" };
@@ -2297,7 +2328,9 @@ export function useAsterism() {
     bumpGeneration();
     clearUndoStack();
     resetFollowSync();
-    setStateNow(restorePreImportSnapshotState(snapshot));
+    const restored = restoreAfterImport(snapshot, stateRef.current, verifiedGithubLoginRef.current);
+    // At once, as for the import.
+    flushSync(() => setStateNow(restorePreImportSnapshotState(restored)));
     preImportSnapshotRef.current = null;
     setCanRestorePreImport(false);
     showToast(formatPreImportRestored(lang));

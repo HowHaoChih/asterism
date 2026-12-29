@@ -226,6 +226,121 @@ test.describe("a backup of a linked device", () => {
   }
 });
 
+test.describe("a backup from when automatic sync was allowed", () => {
+  test.setTimeout(90_000);
+  for (const change of ["automatic sync was turned off", "another account signed in", "GitHub refused the sign-in"]) {
+    test(`sends nothing after ${change}`, async ({ page }) => {
+      const github = account(gist(ONE));
+      github.accounts.gho_other = "other";
+      const state = stateWith({ gistId: ONE, writeVerified: true, lastDirection: "push", lastSyncedAt: T1 });
+      Object.assign(state.config, { autoGistSync: true });
+      await openSettings(page, github, { token: "gho_reader", state });
+      await expect.poll(() => github.calls.length).toBeGreaterThan(0);
+      const downloading = page.waitForEvent("download");
+      await page.getByRole("button", { name: "匯出本機備份" }).click();
+      const backup = await readFile(await (await downloading).path());
+      expect(JSON.parse(backup.toString("utf8")).config).toMatchObject({ autoGistSync: true });
+
+      const auto = page.getByTestId("gist-auto-sync-switch");
+      if (change === "automatic sync was turned off") {
+        await auto.click();
+      } else if (change === "another account signed in") {
+        github.nextToken = "gho_other";
+        const card = page.getByTestId("github-device-login");
+        await card.getByRole("button", { name: "登出" }).click();
+        await card.getByRole("button", { name: "使用 GitHub 登入" }).click();
+        await expect(card.getByRole("button", { name: "登出" })).toBeVisible();
+      } else {
+        github.refuse = () => ({ status: 401, headers: {}, text: "{}" });
+        await openSync(page);
+        await view(page, "failed");
+        await sync(page, "close").click();
+        github.refuse = null;
+      }
+      await page.waitForTimeout(1_000);
+      github.calls = [];
+      const uploads = github.uploads.length;
+      await page.locator('#settings-data-backup input[type="file"]').setInputFiles({
+        name: "asterism-backup.json", mimeType: "application/json", buffer: backup,
+      });
+      await expect(page.locator(".toast-pill")).toContainText("匯入");
+      await page.waitForTimeout(10_000);
+      expect(github.calls).toEqual([]);
+      await expect(linkedId(page)).toContainText(ONE);
+      await page.reload();
+      await page.getByTestId("nav-settings").click();
+      await expect(linkedId(page)).toContainText(ONE);
+      await page.waitForTimeout(3_000);
+      expect([github.calls, github.uploads.length]).toEqual([[], uploads]);
+      if (await auto.count()) await expect(auto).not.toBeChecked();
+    });
+  }
+});
+
+test.describe("undoing an import", () => {
+  test.setTimeout(90_000);
+  for (const change of ["nothing else changed", "another account signed in", "the account signed out", "GitHub refused the sign-in"]) {
+    test(`after ${change}`, async ({ page }) => {
+      const github = account(gist(ONE));
+      github.accounts.gho_other = "other";
+      const state = stateWith({ gistId: ONE, writeVerified: true, lastDirection: "push", lastSyncedAt: T1 });
+      Object.assign(state.config, { autoGistSync: true });
+      await openSettings(page, github, { token: "gho_reader", state });
+      await expect.poll(() => github.calls.length).toBeGreaterThan(0);
+      await page.locator('#settings-data-backup input[type="file"]').setInputFiles({
+        name: "asterism-backup.json", mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify({ version: 2, ...stateWith(), decisions: {} })),
+      });
+      const restore = page.getByRole("button", { name: "還原上一次匯入前的資料" });
+      await expect(restore).toBeVisible();
+
+      const card = page.getByTestId("github-device-login");
+      if (change === "another account signed in") {
+        github.nextToken = "gho_other";
+        await card.getByRole("button", { name: "登出" }).click();
+        await card.getByRole("button", { name: "使用 GitHub 登入" }).click();
+        await expect(card.getByRole("button", { name: "登出" })).toBeVisible();
+      } else if (change === "the account signed out") {
+        await card.getByRole("button", { name: "登出" }).click();
+        await expect(card.getByRole("button", { name: "登出" })).toHaveCount(0);
+      } else if (change === "GitHub refused the sign-in") {
+        github.refuse = () => ({ status: 401, headers: {}, text: "{}" });
+        await openSync(page);
+        await view(page, "failed");
+        await sync(page, "close").click();
+        github.refuse = null;
+      }
+      await page.waitForTimeout(1_000);
+      github.calls = [];
+      const uploads = github.uploads.length;
+      await restore.click();
+      await page.getByRole("button", { name: "確認還原" }).click();
+      await expect(restore).toHaveCount(0);
+
+      if (change === "nothing else changed") {
+        // Automatic sync goes on by itself.
+        await expect.poll(() => github.calls.length, { timeout: 20_000 }).toBeGreaterThan(0);
+        await expect(linkedId(page)).toContainText(ONE);
+        return;
+      }
+      await page.waitForTimeout(10_000);
+      expect(github.calls).toEqual([]);
+      await page.reload();
+      await page.getByTestId("nav-settings").click();
+      await expect(page.getByTestId("gist-studio")).toBeVisible();
+      await page.waitForTimeout(3_000);
+      expect([github.calls, github.uploads.length]).toEqual([[], uploads]);
+      await expect(restore).toHaveCount(0);
+      if (change === "GitHub refused the sign-in") await expect(linkedId(page)).toContainText(ONE);
+      else await expect(linkedId(page)).toHaveCount(0);
+      const kept = await page.evaluate(() => localStorage.getItem("asterism_v2_state_fallback"));
+      if (kept) expect(kept).not.toContain("gho_");
+      await page.getByTestId("nav-library").click();
+      await expect(page.getByText("acme/local").first()).toBeVisible();
+    });
+  }
+});
+
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

@@ -11,10 +11,11 @@ import {
   type DiscoveredPrivateSyncGist,
   type GistSyncHttpPort,
 } from "@asterism/core";
-import { gistAutoPending, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
+import { gistAutoPending, hasVerifiedGistWrite, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
 import { beginGistRecoverySearch, invalidateGistCreateRetry, rememberUncertainGistCreate } from "./gistCreateRecovery";
 import { readGistSyncJournal } from "./gistSyncJournal";
 import { removeLegacyGistPushes, requireGistReview, withoutGist } from "./gistSyncMeta";
+import { isSyncKeepToGithubEnabled, type StarSyncConfig } from "./githubStarSync";
 import type { GistSyncActionResult } from "./useStarManager";
 
 export interface GistStudioAccess {
@@ -126,6 +127,81 @@ export function retireRestoredGistWork(state: AsterismState): {
   if (!retired) return { state, retired, uncertainCreate: false };
   const uncertainCreate = rememberUncertainGistCreate(state);
   return { state: requireGistReview(removeLegacyGistPushes(state)), retired, uncertainCreate };
+}
+
+/**
+ * A backup brings data, never a permission. Its link may be used only as far as `running` allows it
+ * at this moment: the same account and Gist, signed in, and nothing withdrawn. Otherwise it stays
+ * only to be compared.
+ */
+export function limitToRunningGistPermission(imported: AsterismState, running: AsterismState, hasAuth: boolean): AsterismState {
+  const { gistSync: link, me, autoGistSync } = imported.config;
+  if (!link?.gistId) return imported;
+  const here = running.config;
+  const same = hasAuth && here.gistSync?.gistId === link.gistId && here.me.trim().toLowerCase() === me.trim().toLowerCase();
+  if (!same || here.gistSync?.reviewRequired || link.reviewRequired) return requireGistReview(imported);
+  const writeVerified = hasVerifiedGistWrite(here.gistSync) && hasVerifiedGistWrite(link);
+  return {
+    ...imported,
+    config: {
+      ...imported.config,
+      autoGistSync: writeVerified && here.autoGistSync === true && autoGistSync === true,
+      gistSync: { ...link, writeVerified },
+    },
+  };
+}
+
+/** The data from before an import, and what became of the sign-in it was used with. */
+export interface PreImportSnapshot {
+  state: AsterismState;
+  /**
+   * `getGistAuthorizationRevision()` then, or null after a new sign-in or another link. A refusal
+   * by GitHub changes it too.
+   */
+  authorization: number | null;
+  /** Signed out, or a sign-in that is not known to be of the same account. */
+  accountChanged: boolean;
+  /** Automatic sync was turned off after the import. */
+  autoTurnedOff: boolean;
+}
+
+/** Records what was withdrawn after the import, so that undoing it does not allow it again. */
+export function noteWithdrawnGistPermission(
+  snapshot: PreImportSnapshot,
+  before: AsterismState["config"],
+  after: AsterismState["config"],
+): void {
+  if (before.gistSync?.gistId !== after.gistSync?.gistId ||
+      (hasVerifiedGistWrite(before.gistSync) && !hasVerifiedGistWrite(after.gistSync))) snapshot.authorization = null;
+  if (before.autoGistSync !== after.autoGistSync) snapshot.autoTurnedOff = !after.autoGistSync;
+}
+
+/**
+ * What undoing an import may bring back. The data returns as it was, but not what was allowed or
+ * still waiting for a sign-in that has changed since: the running app decides about that.
+ */
+export function restoreAfterImport(
+  { state, authorization, accountChanged, autoTurnedOff }: PreImportSnapshot,
+  running: AsterismState,
+  verifiedLogin: string | undefined,
+): AsterismState {
+  if (accountChanged) {
+    const { syncQueue: _syncQueue, ...rest } = withoutGist(state);
+    const both = (enabled: (config: AsterismState["config"]) => boolean) => enabled(state.config) && enabled(running.config);
+    return {
+      ...rest,
+      config: {
+        ...rest.config,
+        // A demo stays one, so that it is never written to GitHub.
+        ...(verifiedLogin && state.config.mode === "live" && { me: verifiedLogin }),
+        syncKeepToGithub: both(isSyncKeepToGithubEnabled),
+        syncFollowToGithub: both((config) => config.syncFollowToGithub !== false),
+        syncListsToGithub: both((config) => config.syncListsToGithub === true),
+      } as StarSyncConfig,
+    };
+  }
+  if (authorization !== authorizationRevision) return requireGistReview(removeLegacyGistPushes(state));
+  return autoTurnedOff ? { ...state, config: { ...state.config, autoGistSync: false } } : state;
 }
 
 /** An upload that went out may have changed the Gist, unless GitHub clearly refused it. */
