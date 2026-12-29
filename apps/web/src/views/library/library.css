@@ -451,9 +451,10 @@ ul[data-input="keyboard"] .library-popover {
   border-bottom-left-radius: var(--radius-md);
 }
 
-/* J / K scroll clear of everything pinned at the top and of the selection bar */
+/* J / K scroll clear of everything pinned at the top and of the selection bar, however tall it is */
 .library-row {
-  scroll-margin: calc(var(--library-pinned, 96px) + 8px) 0 72px;
+  scroll-margin: calc(var(--library-pinned, 96px) + 8px) 0
+    max(72px, calc(var(--batch-bar-offset, 0px) + 16px));
 }
 
 /*

@@ -82,6 +82,7 @@ import { SMART_COLLECTION_LABELS, type SmartCollectionPanel } from "./smartColle
 import { SmartListRail } from "./SmartListRail";
 import { LIBRARY_SORT_KEYS, type LibrarySortKey } from "./sortStats";
 import { useBottomBarOffset } from "./useBottomBarOffset";
+import { useClearOfBatchBar } from "./useClearOfBatchBar";
 import { useKeyboardList } from "./useKeyboardList";
 
 const PAGE_SIZE = 40;
@@ -326,10 +327,19 @@ export function StarsPanel({
     onQueryChange(view.query);
   };
 
+  const keepClear = useClearOfBatchBar({
+    sectionRef,
+    barRef: selectionRef,
+    shown: picked.length > 0,
+  });
   const toggleSelected = useStableCallback((fullName: string) => {
     const next = new Set(picked);
     if (!next.delete(fullName)) next.add(fullName);
     setSelected(next);
+    const row = Array.from(listRef.current?.children ?? []).find(
+      (el) => (el as HTMLElement).dataset.repo === fullName,
+    );
+    keepClear(row?.querySelector<HTMLElement>(".library-row-check input"));
     return next.size;
   });
 
@@ -1072,7 +1082,7 @@ export function StarsPanel({
                 style={SMALL_TOOL}
               >
                 <FolderSimpleMinus size={14} weight="regular" aria-hidden="true" />
-                <span className="max-sm:hidden">{tr("library.select.removeFromList")}</span>
+                {tr("library.select.removeFromList")}
               </button>
             )}
             <SelectField
@@ -1107,14 +1117,14 @@ export function StarsPanel({
               style={SMALL_TOOL}
             >
               <Tag size={14} weight="regular" aria-hidden="true" />
-              <span className="max-sm:hidden">{tr("library.autotag.instant")}</span>
+              {tr("library.autotag.instant")}
             </button>
             <button
               type="button"
               onClick={exitSelection}
               aria-label={tr("library.select.clear")}
               title={tr("library.select.clear")}
-              className="btn-ghost library-tool library-tool-sm w-7"
+              className="btn-ghost library-tool library-tool-sm library-batch-clear w-7"
               style={{ padding: 0 }}
             >
               <X size={12} weight="bold" />
