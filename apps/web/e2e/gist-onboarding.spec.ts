@@ -1370,7 +1370,7 @@ test.describe("another tab chose after this one was refused", () => {
   };
   const stored = (page: Page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null"), APPEARANCE);
   const sharedBase = (page: Page) => page.evaluate(() =>
-    JSON.parse(localStorage.getItem("test:native-state") ?? "{}").gistSyncMeta?.companions?.preferences);
+    JSON.parse(localStorage.getItem("test:native-state") ?? "{}").state?.gistSyncMeta?.companions?.preferences);
 
   for (const [name, here, there, accent, motion] of [
     ["an edit taken back", ["rose", "ink"], ["rose"], "rose", "system"],
