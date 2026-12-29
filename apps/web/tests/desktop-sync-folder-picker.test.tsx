@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { configureSyncFolder, readSyncFolderView, type SyncFolderStatus } from "../src/lib/desktopSyncFolder";
+import { configureSyncFolder, readSyncFolderView, refreshSyncFolder, type SyncFolderStatus } from "../src/lib/desktopSyncFolder";
 import SyncFolderSection from "../src/views/settings/SyncFolderSection";
 
 const mock = vi.hoisted(() => ({ invoke: vi.fn(), desktop: true }));
@@ -36,6 +36,20 @@ async function openPanel() {
   fireEvent.click(screen.getByRole("button", { name: "Manage folder · Sync Folder" }));
   return screen.findByRole<HTMLInputElement>("textbox", { name: "Folder path" });
 }
+
+it.each([
+  ["en", /Compare the preferences/],
+  ["zh-TW", /比對兩部裝置的偏好/],
+  ["zh-CN", /比对两台设备的偏好/],
+  ["ja", /両方の端末の設定を比較/],
+  ["ko", /두 기기의 설정을 비교/],
+] as const)("announces the preference comparison in %s", async (locale, message) => {
+  mock.invoke.mockResolvedValueOnce({ ...bound, problem: "sync_folder_preferences_review" });
+  await refreshSyncFolder();
+  render(<SyncFolderSection locale={locale} />);
+  fireEvent.click(screen.getByRole("button"));
+  expect((await screen.findByRole("alert")).textContent).toMatch(message);
+});
 
 it("leaves the manual draft and saved sync status untouched on native cancellation", async () => {
   mock.invoke.mockResolvedValueOnce(null);
