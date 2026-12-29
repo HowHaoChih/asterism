@@ -67,6 +67,15 @@ import { CompareDialog } from "../views/library/CompareDialog";
 import { AppErrorBoundary } from "./AppErrorBoundary";
 import { EditorialText } from "./EditorialText";
 import { LicenseBadge } from "./LicenseBadge";
+import {
+  currentNoteDraftSession,
+  readNoteDraft,
+  useNoteDraftSession,
+  writeNoteDraft,
+} from "../store/noteDrafts";
+import { decisionNoteConflicts, type DecisionNoteEdit } from "../store/stateTransitions";
+import { LIBRARY_MOBILE_COPY } from "../views/library/mobileStrings";
+import { NoteConflict } from "./NoteConflict";
 import { NoteTemplateButton } from "./NoteTemplateButton";
 import { ReadmePreview } from "./ReadmePreview";
 import { CuratorPreviewTrigger } from "./CuratorPreviewTrigger";
@@ -141,10 +150,10 @@ interface TriageDrawerProps {
    */
   onNavigate?: (delta: -1 | 1) => void;
   /**
-   * Saves the note and tags of an existing decision (same shape as the store's
-   * `updateDecisionNote`). Without it, note and tags are shown read-only.
+   * Saves the changed fields of an existing decision (the store's `editDecisionNote`). Returns
+   * false when one was changed elsewhere meanwhile. Without it, note and tags are read-only.
    */
-  onUpdateNote?: (repo: string, note: string, tags: string[]) => void;
+  onUpdateNote?: (repo: string, edit: DecisionNoteEdit) => boolean | void;
   /** Followed people: supplies names and avatar addresses for the star sources. */
   tastemakers?: readonly Tastemaker[];
   /** With it, every curator opens a preview card instead of being a plain GitHub link. */
@@ -480,9 +489,16 @@ const TAG_NOTICE: Record<SupportedLocale, { repeated: string; composing: string 
 /** Two taps closer than this are one action. */
 const DOUBLE_TAP_MS = 500;
 
+/** A note that was changed here and elsewhere, left behind by a closed form. */
+function readConflict(session: number, repo: string, saved: string): DecisionNoteEdit["note"] {
+  const note = readNoteDraft(session, repo)?.note;
+  return decisionNoteConflicts({ note }, { note: saved, tags: [] }).note ? note : undefined;
+}
+
 /**
  * Note and tags of a decided repo. The note is saved on blur and on unmount
- * (J / K, Esc), so leaving the drawer never drops typed text.
+ * (J / K, Esc), so leaving the drawer never drops typed text. Only a field that was changed here
+ * is saved, and never over a newer value: then the reader chooses, now or at the next opening.
  */
 function NoteEditor({
   locale,
@@ -493,11 +509,16 @@ function NoteEditor({
 }: {
   locale: SupportedLocale;
   decision: Decision;
-  onSave: (repo: string, note: string, tags: string[]) => void;
+  onSave: (repo: string, edit: DecisionNoteEdit) => boolean | void;
   noteRef: RefObject<HTMLTextAreaElement | null>;
   tagRef: RefObject<HTMLInputElement | null>;
 }) {
-  const [note, setNote] = useState(decision.note ?? "");
+  const saved = decision.note ?? "";
+  const copy = LIBRARY_MOBILE_COPY[locale];
+  const session = useNoteDraftSession();
+  /** The note while it differs from the saved one, with the value it started from. */
+  const [draft, setDraft] = useState(() => readConflict(session, decision.repo, saved));
+  const note = draft?.to ?? saved;
   const [tagDraft, setTagDraft] = useState("");
   const [tagNotice, setTagNotice] = useState<"repeated" | "composing" | null>(null);
   const composingTag = useRef(false);
@@ -508,16 +529,57 @@ function NoteEditor({
   const tags = decision.tags ?? [];
   /** Where to continue typing once a template is in the field. */
   const [caret, setCaret] = useState<number | null>(null);
-  const latest = useRef({ note, tags, saved: decision.note ?? "", onSave });
-  latest.current = { note, tags, saved: decision.note ?? "", onSave };
+  const conflict = decisionNoteConflicts({ note: draft }, { note: saved, tags }).note;
+  /** Set by typing or choosing. A draft that was only found again is not saved by leaving. */
+  const edited = useRef(false);
+  const latest = useRef({ draft, session, onSave });
+  latest.current = { draft, session, onSave };
 
-  const commitNote = () => {
-    const current = latest.current;
-    if (current.note === current.saved) return;
-    current.onSave(decision.repo, current.note, current.tags);
+  const changeNote = (to: string, from = draft?.from ?? saved) => {
+    edited.current = true;
+    setDraft(to === from && from === saved ? undefined : { from, to });
   };
 
-  useEffect(() => commitNote, []);
+  // The data or the account was replaced: what was typed belongs to the one before.
+  const [draftSession, setDraftSession] = useState(session);
+  if (draftSession !== session) {
+    setDraftSession(session);
+    setDraft(undefined);
+    setTagDraft("");
+    setTagNotice(null);
+  }
+
+  /** The conflict this form found is settled. Any other draft of the Library stays. */
+  const found = useRef(draft);
+  const forgetFound = () => {
+    const current = currentNoteDraftSession();
+    const stored = readNoteDraft(current, decision.repo);
+    if (stored?.note && stored.note === found.current) {
+      writeNoteDraft(current, decision.repo, { ...stored, note: undefined });
+    }
+  };
+
+  const commitNote = (closing: boolean) => {
+    const current = latest.current;
+    if (!current.draft || !edited.current || current.session !== currentNoteDraftSession()) return;
+    if (current.onSave(decision.repo, { note: current.draft }) === false) {
+      if (!closing) return;
+      const stored = readNoteDraft(current.session, decision.repo);
+      writeNoteDraft(current.session, decision.repo, { ...stored, note: current.draft });
+      return;
+    }
+    forgetFound();
+    latest.current = { ...current, draft: undefined };
+    edited.current = false;
+    setDraft(undefined);
+  };
+  /**
+   * Leaving the field or the form can be part of a React commit, in which the store cannot answer
+   * and an import has not ended the session of its old data yet. Right after it, both are settled.
+   */
+  const commitSoon = (closing: boolean) => queueMicrotask(() => commitNote(closing));
+
+  useEffect(() => () => commitSoon(true), []);
 
   // Runs after the picker gave the focus back. The caret is set first, so the field scrolls to it.
   useEffect(() => {
@@ -531,9 +593,9 @@ function NoteEditor({
     const tag = tagDraft.trim();
     if (!tag) return;
     if (tags.includes(tag)) return setTagNotice("repeated");
+    if (onSave(decision.repo, { tags: { from: tags, to: [...tags, tag] } }) === false) return;
     setTagDraft("");
     setTagNotice(null);
-    onSave(decision.repo, note, [...tags, tag]);
   };
 
   /**
@@ -560,18 +622,34 @@ function NoteEditor({
         ref={noteRef}
         value={note}
         rows={Math.min(NOTE_MAX_ROWS, Math.max(3, note.split("\n").length))}
-        onChange={(ev) => setNote(ev.target.value)}
-        onBlur={commitNote}
+        onChange={(ev) => changeNote(ev.target.value)}
+        onBlur={() => commitSoon(false)}
         aria-label={t(locale, "drawer.notes.noteAria")}
         aria-keyshortcuts="N"
         placeholder={t(locale, "drawer.notes.placeholder")}
         className="field-input block resize-y text-[13.5px]"
       />
+      {draft && conflict && (
+        <NoteConflict
+          copy={copy}
+          message={copy.noteChanged}
+          saved={saved}
+          onKeepMine={() => {
+            changeNote(note, saved);
+            noteRef.current?.focus();
+          }}
+          onUseNewer={() => {
+            forgetFound();
+            setDraft(undefined);
+            noteRef.current?.focus();
+          }}
+        />
+      )}
       <NoteTemplateButton
         locale={locale}
         note={note}
         onApply={(next, at) => {
-          setNote(next);
+          changeNote(next);
           setCaret(at);
         }}
       />
@@ -582,11 +660,9 @@ function NoteEditor({
               key={tag}
               type="button"
               onClick={() =>
-                onSave(
-                  decision.repo,
-                  note,
-                  tags.filter((other) => other !== tag),
-                )
+                onSave(decision.repo, {
+                  tags: { from: tags, to: tags.filter((other) => other !== tag) },
+                })
               }
               aria-label={t(locale, "drawer.tags.remove", { tag })}
               className="btn-secondary max-w-full px-2 py-0.5 text-[11.5px]"

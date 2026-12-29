@@ -1750,7 +1750,7 @@ function AppShell() {
               onNavigate={listNav ? (delta) => listNav.navigate(delta) : undefined}
               focusReading={focusReading}
               onFocusReadingChange={setFocusReading}
-              onUpdateNote={app.updateDecisionNote}
+              onUpdateNote={app.editDecisionNote}
               starSyncStatus={starSyncStatus}
               onRetryStarSync={stableRetryStarSync}
               repos={app.state.repos}
