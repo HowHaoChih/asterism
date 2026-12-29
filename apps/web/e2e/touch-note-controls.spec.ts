@@ -1,0 +1,219 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { settle } from "./support/settle";
+
+// Route-based network controls must see requests before an offline cache can serve them.
+test.use({ serviceWorkers: "block" });
+
+/** Adding a tag, folding the triage note and the Gist page, with a finger and with the keys. */
+const WORDS = {
+  "zh-TW": { add: "新增標籤", fold: "收合", page: "跨裝置同步", gist: "Gist 同步" },
+  "zh-CN": { add: "添加标签", fold: "收起", page: "跨设备同步", gist: "Gist 同步" },
+  en: { add: "Add tag", fold: "Collapse", page: "Cross-device sync", gist: "Gist sync" },
+  ja: { add: "タグを追加", fold: "閉じる", page: "デバイス間同期", gist: "Gist 同期" },
+  ko: { add: "태그 추가", fold: "접기", page: "기기 간 동기화", gist: "Gist 동기화" },
+} as const;
+const NOTE = "Folded by touch";
+
+async function openApp(page: Page, locale: string) {
+  await page.route("**/*", (route) => {
+    const { hostname, pathname, protocol } = new URL(route.request().url());
+    if (["data:", "blob:"].includes(protocol)) return route.continue();
+    if (hostname !== "127.0.0.1") return route.abort();
+    if (pathname === "/api/local/bootstrap") return route.fulfill({ json: { available: false } });
+    return route.continue();
+  });
+  await page.addInitScript((value) => localStorage.setItem("asterism_ui_language", value), locale);
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("lang", locale);
+  await expect(page.getByTestId("repo-row").first()).toBeVisible();
+}
+
+/** At least 44px each way, nothing on top of it, and nothing wider than the screen. */
+async function expectTarget(page: Page, control: Locator) {
+  await control.scrollIntoViewIfNeeded();
+  await settle(page);
+  const { width, height, misses, overflow } = await control.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    const y = box.top + box.height / 2;
+    return {
+      width: box.width,
+      height: box.height,
+      misses: [[0, 0], [-21, 0], [21, 0], [0, -21], [0, 21]].filter(
+        ([dx, dy]) => !el.contains(document.elementFromPoint(x + dx, y + dy)),
+      ),
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    };
+  });
+  expect(width).toBeGreaterThanOrEqual(44);
+  expect(height).toBeGreaterThanOrEqual(44);
+  expect(misses).toEqual([]);
+  expect(overflow).toBeLessThanOrEqual(1);
+}
+
+const noteButton = (page: Page) =>
+  page.getByTestId("zen-card").locator('button[aria-keyshortcuts="N"]');
+
+/** Keeps the first repo with a note, by touch, and opens it from the Library. */
+async function keepWithNote(page: Page, fold: string) {
+  await page.getByTestId("open-zen-triage").tap();
+  const card = page.getByTestId("zen-card");
+  const repo = (await card.getAttribute("data-repo"))!;
+  await noteButton(page).tap();
+  const field = card.locator("textarea");
+  await expect(field).toBeFocused();
+  await field.fill(NOTE);
+  const folder = card.getByRole("button", { name: fold, exact: true });
+  await expectTarget(page, folder);
+  await folder.tap();
+  await expect(field).toHaveCount(0);
+  await expect(noteButton(page)).toContainText(NOTE);
+  await expect(card).toHaveAttribute("data-repo", repo);
+  await expect(page.getByTestId("zen-handled")).toContainText("0");
+  await expectTarget(page, noteButton(page));
+
+  // Opened again the text is there; folded again the decision takes it along.
+  await noteButton(page).tap();
+  await expect(field).toHaveValue(NOTE);
+  await expect(field).toBeFocused();
+  await folder.tap();
+  const zen = page.getByTestId("zen-triage");
+  await zen.locator('button[aria-keyshortcuts="S"]').tap();
+  await expect(page.getByTestId("zen-handled")).toContainText("1");
+  await expect(card).not.toHaveAttribute("data-repo", repo);
+  await zen.locator('button[aria-keyshortcuts="Escape"]').tap();
+  await expect(zen).toHaveCount(0);
+
+  await page.getByTestId("nav-library-mobile").tap();
+  await page.locator("li[data-repo]", { hasText: NOTE }).locator(".library-row-name").tap();
+  const notes = page.getByTestId("drawer-notes");
+  await expect(notes.locator("textarea")).toHaveValue(NOTE);
+  return notes;
+}
+
+for (const width of [390, 412]) {
+  test.describe(`${width}px with touch`, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true });
+
+    for (const [locale, words] of Object.entries(WORDS)) {
+      test(`note, tags and the Gist page in ${locale}`, async ({ page }) => {
+        await openApp(page, locale);
+        const notes = await keepWithNote(page, words.fold);
+
+        const field = notes.locator('input[aria-keyshortcuts="T"]');
+        const add = notes.getByRole("button", { name: words.add, exact: true });
+        await expectTarget(page, add);
+        const tag = notes.getByRole("button", { name: /by-touch/ });
+        await field.fill("by-touch");
+        await add.tap();
+        await expect(tag).toHaveCount(1);
+        await expect(field).toHaveValue("");
+        await expect(field).toBeFocused();
+        for (const refused of ["by-touch", "x".repeat(49)]) {
+          await field.fill(refused);
+          await add.tap();
+          await expect(notes.getByRole("status")).toBeVisible();
+          await expect(field).toHaveValue(refused);
+          await expectTarget(page, add);
+        }
+        await expect(tag).toHaveCount(1);
+
+        await page.goto("/");
+        await page.getByTestId("nav-settings-mobile").tap();
+        await page.getByTestId("settings-mobile-gist").tap();
+        const section = page.locator('.settings-anchor[data-section="gist"]');
+        await expect(section).toBeVisible();
+        await expect(page.getByText(words.page, { exact: true }).filter({ visible: true })).toHaveCount(1);
+        await expect(page.getByRole("heading", { level: 1, name: words.page })).toBeVisible();
+        await expect(section.getByRole("heading")).toHaveCount(1);
+        await expect(section.getByRole("heading", { level: 2, name: words.gist })).toBeVisible();
+        await section.getByTestId("gist-studio-open").tap();
+        await expect(page.getByRole("dialog", { name: words.gist })).toBeVisible();
+      });
+    }
+  });
+}
+
+test.describe("an input method", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("never sends a word that is still being composed", async ({ page, context }) => {
+    await openApp(page, "zh-TW");
+    const notes = await keepWithNote(page, WORDS["zh-TW"].fold);
+    const field = notes.locator('input[aria-keyshortcuts="T"]');
+    const tags = notes.getByRole("button", { name: /^移除標籤/ });
+    const before = await tags.count();
+    const session = await context.newCDPSession(page);
+    const compose = (text: string) =>
+      session.send("Input.imeSetComposition", {
+        text,
+        selectionStart: text.length,
+        selectionEnd: text.length,
+      });
+
+    await field.tap();
+    await compose("ㄍㄨㄥ");
+    // The Enter that takes a candidate.
+    await field.evaluate((el) =>
+      el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true })),
+    );
+    // A keyboard that leaves the focus, and so the composition, in the field.
+    await notes
+      .getByRole("button", { name: "新增標籤", exact: true })
+      .evaluate((el: HTMLElement) => el.click());
+    await expect(field).toHaveValue("ㄍㄨㄥ");
+    await expect(tags).toHaveCount(before);
+
+    await session.send("Input.insertText", { text: "工具" });
+    await expect(field).toHaveValue("工具");
+    await notes.getByRole("button", { name: "新增標籤", exact: true }).tap();
+    await expect(notes.getByRole("button", { name: "移除標籤 工具" })).toBeVisible();
+    await expect(tags).toHaveCount(before + 1);
+  });
+});
+
+test("1440px keeps the keys, the focus and the headings", async ({ page }) => {
+  await openApp(page, "en");
+  const trigger = page.getByTestId("open-zen-triage");
+  await trigger.focus();
+  await page.keyboard.press("f");
+  const card = page.getByTestId("zen-card");
+  const repo = (await card.getAttribute("data-repo"))!;
+  await page.keyboard.press("n");
+  const note = card.locator("textarea");
+  await expect(note).toBeFocused();
+  await page.keyboard.type("sx note");
+  await expect(card.getByTestId("zen-note-fold")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("zen-triage")).toBeFocused();
+  await expect(note).toHaveValue("sx note");
+  await expect(card).toHaveAttribute("data-repo", repo);
+  await page.keyboard.press("s");
+  await expect(page.getByTestId("zen-handled")).toContainText("1");
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+
+  await page.getByTestId("nav-library").click();
+  await page.locator("li[data-repo]", { hasText: "sx note" }).locator(".library-row-name").click();
+  const notes = page.getByTestId("drawer-notes");
+  await expect(notes.locator("textarea")).toHaveValue("sx note");
+  await page.keyboard.press("t");
+  const field = notes.locator('input[aria-keyshortcuts="T"]');
+  await expect(field).toBeFocused();
+  await expect(notes.getByRole("button", { name: "Add tag", exact: true })).toHaveCount(0);
+  await page.keyboard.type("keys");
+  await page.keyboard.press("Enter");
+  await expect(notes.getByRole("button", { name: "Remove tag keys" })).toBeVisible();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("");
+  await page.keyboard.type("keys");
+  await page.keyboard.press("Enter");
+  await expect(field).toHaveValue("keys");
+  await expect(notes.getByRole("status")).toBeVisible();
+
+  await page.goto("/");
+  await page.getByTestId("nav-settings").click();
+  const section = page.locator('.settings-anchor[data-section="gist"]');
+  await expect(section.getByRole("heading", { level: 2, name: "Cross-device sync" })).toBeVisible();
+  await expect(section.getByRole("heading", { level: 3, name: "Gist sync" })).toBeVisible();
+});
