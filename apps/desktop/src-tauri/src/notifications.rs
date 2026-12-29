@@ -251,6 +251,25 @@ fn show(app: &AppHandle, title: String, body: String) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_bridge_reports_each_permission_path_to_the_menu() {
+        use std::process::Command;
+
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("macos_notification_bridge");
+        let source = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/macos_notification_bridge.m");
+        let compiled = Command::new("xcrun")
+            .args(["--sdk", "macosx", "clang", "-fobjc-arc", "-fobjc-exceptions", "-fblocks"])
+            .args(["-framework", "Foundation", "-framework", "UserNotifications", source, "-o"])
+            .arg(&binary)
+            .output()
+            .unwrap();
+        assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
+        let run = Command::new(&binary).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    }
+
     #[test]
     fn mac_results_distinguish_scheduling_from_each_permission_outcome() {
         for (result, status) in [
