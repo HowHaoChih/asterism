@@ -41,9 +41,13 @@ describe.each([...SUPPORTED_LOCALES])("microcopy in %s", (locale) => {
     for (const key of keys) {
       expect(tr(`settings.gist.error.${key}`), key).not.toMatch(NOTHING_CHANGED[locale]);
     }
-    const { localApplied, compareAgain } = GIST_SYNC_STRINGS[locale];
-    expect(localApplied).not.toMatch(NOTHING_CHANGED[locale]);
-    expect(localApplied.toLowerCase()).toContain(compareAgain.toLowerCase());
+    const { local, compareAgain, uploadUnknownHint } = GIST_SYNC_STRINGS[locale];
+    // Each says how to go on, and does so by the name of the button.
+    for (const text of [...Object.values(local), uploadUnknownHint]) {
+      expect(text).not.toMatch(NOTHING_CHANGED[locale]);
+      expect(text.toLowerCase()).toContain(compareAgain.toLowerCase());
+    }
+    expect(new Set(Object.values(local)).size).toBe(4);
   });
 
   it("names no key or side of the screen where a phone shows the text", () => {

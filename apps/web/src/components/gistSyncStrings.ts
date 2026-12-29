@@ -1,5 +1,5 @@
 import type { GistSyncChange, GistSyncEffect, GistSyncSection, SupportedLocale } from "@asterism/core";
-import type { GistStudioMode } from "../store/gistStudio";
+import type { GistLocalResult, GistStudioMode } from "../store/gistStudio";
 
 /** Copy of the Gist sync dialog. It loads with the dialog; errors shared with Settings live there. */
 export interface GistSyncStrings {
@@ -50,10 +50,16 @@ export interface GistSyncStrings {
   working: string;
   outdated: string;
   notWritable: string;
-  localApplied: string;
+  /** Title of the step after an upload whose result is not known. */
+  uploadUnknown: string;
+  uploadUnknownHint: string;
+  notSent: string;
+  /** What this device kept of a merge; for "all", the upload beside it failed. */
+  local: Record<GistLocalResult, string>;
+  /** Instead of `modes[..].done` when this device did not keep everything. */
+  notKept: Record<"merge" | "pull", string>;
   created: string;
   nextDevice: string;
-  notStored: string;
 }
 
 export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
@@ -142,10 +148,21 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     working: "同步中，請勿關閉…",
     outdated: "Gist 或這台裝置的資料在預覽後有變動，尚未同步任何內容。請看過新的差異再確認。",
     notWritable: "Token 讀得到這個 Gist，但 GitHub 拒絕寫入，Gist 沒有被更新。請確認 Gist 屬於你的帳號，且 Token 具備 Gist 寫入權限（gist scope 或 Gists 讀寫權限），再試一次。",
-    localApplied: "合併結果已存在這台裝置。處理上述問題後，請重新比對，確認 Gist 是否已更新。",
+    uploadUnknown: "無法確認 Gist 是否已更新",
+    uploadUnknownHint: "上傳已送出，但沒有收到 GitHub 的結果，Gist 可能已經更新。不會自動重試；請重新比對，看過差異後再確認一次。",
+    notSent: "這次還沒有上傳任何內容。連線恢復後，可以再確認一次。",
+    local: {
+      all: "合併結果已存在這台裝置。處理上述問題後，請重新比對，確認 Gist 是否已更新。",
+      some: "這台裝置只存下一部分同步內容。請先檢查儲存空間，再重新比對，補上其餘內容。",
+      none: "同步的內容沒有存進這台裝置，重新載入後可能會消失。請先檢查儲存空間，再重新比對。",
+      unknown: "還無法確認同步的內容是否存進這台裝置。請先保持開啟，稍後重新比對。",
+    },
+    notKept: {
+      merge: "Gist 已更新，但這台裝置沒有完整存下",
+      pull: "已讀取 Gist，但這台裝置沒有完整存下",
+    },
     created: "已建立私有 Gist，並綁定這台裝置。",
     nextDevice: "在另一台裝置登入同一個 GitHub 帳號，再開啟 Gist 同步，就會自動找到這份資料。",
-    notStored: "瀏覽器沒有存下部分的研讀清單、智慧清單或介面偏好。請檢查儲存空間後再同步一次。",
   },
   "zh-CN": {
     title: "Gist 同步",
@@ -232,10 +249,21 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     working: "同步中，请勿关闭…",
     outdated: "Gist 或这台设备的数据在预览后有变动，尚未同步任何内容。请看过新的差异再确认。",
     notWritable: "Token 能读取这个 Gist，但 GitHub 拒绝写入，Gist 没有被更新。请确认 Gist 属于你的账号，且 Token 具有 Gist 写入权限（gist scope 或 Gists 读写权限），再试一次。",
-    localApplied: "合并结果已存在这台设备。处理上述问题后，请重新比对，确认 Gist 是否已更新。",
+    uploadUnknown: "无法确认 Gist 是否已更新",
+    uploadUnknownHint: "上传已发出，但没有收到 GitHub 的结果，Gist 可能已经更新。不会自动重试；请重新比对，看过差异后再确认一次。",
+    notSent: "这次还没有上传任何内容。连接恢复后，可以再确认一次。",
+    local: {
+      all: "合并结果已存在这台设备。处理上述问题后，请重新比对，确认 Gist 是否已更新。",
+      some: "这台设备只存下一部分同步内容。请先检查存储空间，再重新比对，补上其余内容。",
+      none: "同步的内容没有存进这台设备，重新加载后可能会消失。请先检查存储空间，再重新比对。",
+      unknown: "还无法确认同步的内容是否存进这台设备。请先保持打开，稍后重新比对。",
+    },
+    notKept: {
+      merge: "Gist 已更新，但这台设备没有完整存下",
+      pull: "已读取 Gist，但这台设备没有完整存下",
+    },
     created: "已创建私有 Gist，并绑定这台设备。",
     nextDevice: "在另一台设备登录同一个 GitHub 账号，再打开 Gist 同步，就会自动找到这份数据。",
-    notStored: "浏览器没有存下部分的研读清单、智能清单或界面偏好。请检查存储空间后再同步一次。",
   },
   en: {
     title: "Gist sync",
@@ -328,11 +356,21 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
       "The Gist or this device changed after the preview, so nothing was synced. Check the new differences, then confirm.",
     notWritable:
       "The token can read this Gist but GitHub refused the write, so the Gist was not updated. Check that the Gist belongs to your account and that the token has Gist write access (gist scope or Gists read and write), then try again.",
-    localApplied: "The merged data is saved on this device. Once the problem above is solved, compare again to see whether the Gist was updated.",
+    uploadUnknown: "It is not known whether the Gist was updated",
+    uploadUnknownHint: "The upload was sent, but GitHub’s answer never arrived. The Gist may already be updated. Nothing is retried automatically: compare again, check the differences, then confirm once more.",
+    notSent: "Nothing was uploaded this time. Once you are back online, you can confirm again.",
+    local: {
+      all: "The merged data is saved on this device. Once the problem above is solved, compare again to see whether the Gist was updated.",
+      some: "This device saved only part of the synced data. Check its storage, then compare again to bring in the rest.",
+      none: "The synced data was not saved on this device and may be gone after a reload. Check its storage, then compare again.",
+      unknown: "It is not known yet whether this device saved the synced data. Keep Asterism open, then compare again in a moment.",
+    },
+    notKept: {
+      merge: "The Gist is updated, but this device did not save everything",
+      pull: "The Gist was read, but this device did not save everything",
+    },
     created: "Private Gist created and linked to this device.",
     nextDevice: "On another device, sign in to the same GitHub account and open Gist sync. It finds this Gist by itself.",
-    notStored:
-      "The browser did not save part of the reading queue, smart collections or preferences. Check its storage, then sync again.",
   },
   ja: {
     title: "Gist 同期",
@@ -421,11 +459,21 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
       "プレビューの後に Gist またはこの端末のデータが変わったため、何も同期していません。新しい差分を確認してください。",
     notWritable:
       "この Gist は読み取れますが、GitHub が書き込みを拒否したため Gist は更新されていません。Gist が自分のアカウントのもので、トークンに Gist の書き込み権限（gist スコープまたは Gists の読み書き）があるか確認して再試行してください。",
-    localApplied: "統合した内容はこの端末に保存済みです。上の問題を解決したら、もう一度比較して Gist が更新されたか確認してください。",
+    uploadUnknown: "Gist が更新されたか確認できません",
+    uploadUnknownHint: "アップロードは送信されましたが、GitHub から結果が届きませんでした。Gist は更新済みの可能性があります。自動では再試行しません。もう一度比較し、差分を確認してからあらためて確定してください。",
+    notSent: "今回はまだ何もアップロードしていません。接続が戻ったら、もう一度確定できます。",
+    local: {
+      all: "統合した内容はこの端末に保存済みです。上の問題を解決したら、もう一度比較して Gist が更新されたか確認してください。",
+      some: "同期した内容の一部だけがこの端末に保存されました。保存容量を確認し、もう一度比較して残りを取り込んでください。",
+      none: "同期した内容はこの端末に保存されておらず、再読み込みすると消える可能性があります。保存容量を確認し、もう一度比較してください。",
+      unknown: "同期した内容がこの端末に保存されたか、まだ確認できません。開いたまま少し待ってから、もう一度比較してください。",
+    },
+    notKept: {
+      merge: "Gist は更新しましたが、この端末にはすべて保存できませんでした",
+      pull: "Gist は読み取りましたが、この端末にはすべて保存できませんでした",
+    },
     created: "非公開 Gist を作成し、この端末とリンクしました。",
     nextDevice: "別の端末で同じ GitHub アカウントにログインして Gist 同期を開くと、この Gist が自動で見つかります。",
-    notStored:
-      "読書キュー、スマートコレクション、表示設定の一部をブラウザに保存できませんでした。保存容量を確認して、もう一度同期してください。",
   },
   ko: {
     title: "Gist 동기화",
@@ -514,10 +562,20 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
       "미리보기 이후 Gist 또는 이 기기의 데이터가 바뀌어 아무것도 동기화하지 않았습니다. 새 차이를 확인하세요.",
     notWritable:
       "이 Gist는 읽을 수 있지만 GitHub가 쓰기를 거부해 Gist가 업데이트되지 않았습니다. Gist가 내 계정의 것이고 토큰에 Gist 쓰기 권한(gist 스코프 또는 Gists 읽기/쓰기)이 있는지 확인한 뒤 다시 시도하세요.",
-    localApplied: "병합한 내용은 이 기기에 저장되었습니다. 위 문제를 해결한 뒤 다시 비교해 Gist가 업데이트되었는지 확인하세요.",
+    uploadUnknown: "Gist가 업데이트되었는지 확인할 수 없습니다",
+    uploadUnknownHint: "업로드를 보냈지만 GitHub의 결과를 받지 못했습니다. Gist가 이미 업데이트되었을 수 있습니다. 자동으로 다시 시도하지 않으니, 다시 비교해 차이를 확인한 뒤 한 번 더 확정하세요.",
+    notSent: "이번에는 아직 아무것도 업로드하지 않았습니다. 연결이 돌아오면 다시 확정할 수 있습니다.",
+    local: {
+      all: "병합한 내용은 이 기기에 저장되었습니다. 위 문제를 해결한 뒤 다시 비교해 Gist가 업데이트되었는지 확인하세요.",
+      some: "동기화한 내용의 일부만 이 기기에 저장되었습니다. 저장 공간을 확인한 뒤 다시 비교해 나머지를 가져오세요.",
+      none: "동기화한 내용이 이 기기에 저장되지 않아 새로 고치면 사라질 수 있습니다. 저장 공간을 확인한 뒤 다시 비교하세요.",
+      unknown: "동기화한 내용이 이 기기에 저장되었는지 아직 확인할 수 없습니다. 열어 둔 채 잠시 후 다시 비교하세요.",
+    },
+    notKept: {
+      merge: "Gist는 업데이트했지만 이 기기에 모두 저장하지 못했습니다",
+      pull: "Gist는 읽었지만 이 기기에 모두 저장하지 못했습니다",
+    },
     created: "비공개 Gist를 만들고 이 기기에 연결했습니다.",
     nextDevice: "다른 기기에서 같은 GitHub 계정으로 로그인하고 Gist 동기화를 열면 이 Gist를 자동으로 찾습니다.",
-    notStored:
-      "독서 큐, 스마트 컬렉션 또는 환경설정의 일부가 브라우저에 저장되지 않았습니다. 저장 공간을 확인한 뒤 다시 동기화하세요.",
   },
 };

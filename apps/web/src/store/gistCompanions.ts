@@ -135,27 +135,30 @@ export function fitMergedLists(
 
 /**
  * Stores both lists and tells the views that already show them: they listen to the event another
- * tab would cause. False when the browser did not keep them.
+ * tab would cause. For each list that had to change: whether the browser kept it.
  */
-export function writeLocalLists({ queue, smartCollections }: LocalLists): boolean {
+export function storeLocalLists({ queue, smartCollections }: LocalLists): boolean[] {
   const before = readLocalLists();
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  let stored = true;
+  const stored: boolean[] = [];
   if (!same(before.queue, queue)) {
     writeReadingQueue(queue);
     // The queue does not report a full or blocked storage, so it is read back.
-    stored = same(
+    stored.push(same(
       readReadingQueue().map((row) => [row.fullName, row.status, row.goalNote]),
       queue.map((row) => [row.fullName, row.status, row.goalNote]),
-    );
+    ));
     window.dispatchEvent(new StorageEvent("storage", { key: READING_QUEUE_STORAGE_KEY }));
   }
   if (!same(before.smartCollections, smartCollections)) {
-    stored = writeSmartCollections(smartCollections) && stored;
+    stored.push(writeSmartCollections(smartCollections));
     window.dispatchEvent(new StorageEvent("storage", { key: SMART_COLLECTIONS_STORAGE_KEY }));
   }
   return stored;
 }
+
+/** False when the browser did not keep one of the lists. */
+export const writeLocalLists = (lists: LocalLists): boolean => storeLocalLists(lists).every(Boolean);
 
 /** The rows of the gist this device now has as well: the common base of the next merge. */
 export function commonRows(

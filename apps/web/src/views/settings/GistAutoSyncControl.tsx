@@ -49,7 +49,7 @@ export function GistAutoSyncControl({
     error === "concurrent_write" ? "settings.gist.autoConcurrent" :
     error === "review" || error === "remote_changed" ? "settings.gist.autoReview" :
     error === "storage" ? "settings.gist.autoStorage" :
-    error === "unknown" || error === "gist_sync.network_error" ? "settings.gist.autoRetryHint" :
+    error === "unknown" || error === "gist_sync.network_error" || error === "gist_sync.upload_unknown" ? "settings.gist.autoRetryHint" :
     error ? GIST_ERROR_KEYS[error] : "settings.gist.autoSyncDesc";
   const time = (date: string) => new Date(date).toLocaleString(locale);
   const testPrefix = inDialog ? "gist-dialog-auto" : "gist-auto";

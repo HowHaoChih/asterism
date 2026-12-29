@@ -221,12 +221,12 @@ describe("the dialog", () => {
     cleanup();
     open({
       linkedId: GIST_ID,
-      onSync: async () => ({ ok: false, code: "gist_sync.not_writable", localApplied: true }),
+      onSync: async () => ({ ok: false, code: "gist_sync.not_writable", local: "all" }),
     });
     await screen.findByTestId("gist-sync-preview");
     click("confirm");
     await waitFor(() => expect(el("problem").textContent).toContain(GIST_SYNC_STRINGS.en.notWritable));
-    expect(el("problem").textContent).toContain(GIST_SYNC_STRINGS.en.localApplied);
+    expect(el("problem").textContent).toContain(GIST_SYNC_STRINGS.en.local.all);
     cleanup();
     open({ ...owner, onPreview: async () => ({ ok: false, code: "gist_sync.missing_scope" }) });
     await check(GIST_ID);
@@ -608,14 +608,109 @@ describe("the dialog", () => {
     });
   });
 
-  it("says when the browser kept only a part", async () => {
-    open({
-      linkedId: GIST_ID,
-      onSync: async () => ({ ...DONE, stored: false }),
+  it.each(["some", "none", "unknown"] as const)("does not call a merge done when the device kept %s of it", async (local) => {
+    const t = GIST_SYNC_STRINGS.en;
+    for (const mode of ["merge", "pull"] as const) {
+      open({ linkedId: GIST_ID, onSync: async () => ({ ...DONE, mode, stored: false, local }) });
+      await screen.findByTestId("gist-sync-preview");
+      click("confirm");
+      expect((await screen.findByTestId("gist-sync-not-stored")).textContent).toBe(t.local[local]);
+      expect(el("done").textContent).toContain(t.notKept[mode]);
+      expect(el("done").textContent).not.toContain(t.modes[mode].done);
+      expect(none("effects")).toBe(true);
+      cleanup();
+    }
+  });
+
+  describe("an upload whose answer got lost", () => {
+    const t = GIST_SYNC_STRINGS.en;
+    const LOST_UPLOAD = { ok: false, code: "gist_sync.upload_unknown" } as const;
+    const overwrite = async () => {
+      await screen.findByTestId("gist-sync-preview");
+      fireEvent.click(el("mode-push").querySelector("input")!);
+      click("acknowledge");
+      click("confirm");
+      await waitFor(() => expect(el("state").dataset.view).toBe("failed"));
+    };
+
+    it.each([
+      ["a lost answer", async () => LOST_UPLOAD],
+      ["an unexpected error", async () => Promise.reject(new Error("raw"))],
+    ])("takes the yes back after %s and only compares again", async (_, answer) => {
+      const onSync = vi.fn<GistSyncDialogProps["onSync"]>(answer);
+      const owner = open({ linkedId: GIST_ID, onSync });
+      await overwrite();
+      expect(el("state").textContent).toContain(t.uploadUnknown);
+      for (const gone of ["preview", "confirm", "acknowledge", "create"]) expect(none(gone)).toBe(true);
+      expect(el("retry").textContent).toBe(t.compareAgain);
+      expect(document.activeElement?.textContent).toBe(t.uploadUnknown);
+
+      click("retry");
+      await screen.findByTestId("gist-sync-preview");
+      expect(owner.onPreview).toHaveBeenCalledTimes(2);
+      expect(onSync).toHaveBeenCalledTimes(1);
+      // The overwrite is neither chosen nor agreed to any more.
+      expect(el("mode-merge").querySelector("input")!.checked).toBe(true);
+      fireEvent.click(el("mode-push").querySelector("input")!);
+      expect(el<HTMLInputElement>("acknowledge").checked).toBe(false);
+      expect(el("confirm").disabled).toBe(true);
     });
-    await screen.findByTestId("gist-sync-preview");
-    click("confirm");
-    await screen.findByTestId("gist-sync-not-stored");
+
+    it("compares the same unlinked gist again, through a new search", async () => {
+      const onFind = vi.fn<GistSyncDialogProps["onFind"]>(async () => found("newer", GIST_ID));
+      const owner = open({ onFind, initialGistId: GIST_ID, onSync: async () => LOST_UPLOAD });
+      await overwrite();
+      click("retry");
+      await screen.findByTestId("gist-sync-preview");
+      expect(onFind).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(owner.onPreview).mock.calls).toEqual([[GIST_ID], [GIST_ID]]);
+      cleanup();
+      const typed = open({ onSync: async () => LOST_UPLOAD });
+      await check(GIST_ID);
+      await overwrite();
+      click("retry");
+      await screen.findByTestId("gist-sync-preview");
+      expect(vi.mocked(typed.onPreview).mock.calls).toEqual([[GIST_ID], [GIST_ID]]);
+    });
+
+    it("says nothing about it to the next account, and does not read the gist for it", async () => {
+      const onFind = vi.fn<GistSyncDialogProps["onFind"]>(async () => found(GIST_ID));
+      const first = new AbortController().signal;
+      const owner = open({ onFind, initialGistId: GIST_ID, session: first, onSync: async () => ({ ...LOST_UPLOAD, local: "some" }) });
+      await overwrite();
+      expect(el("local").textContent).toBe(t.local.some);
+      onFind.mockResolvedValue(found("other"));
+      owner.rerender({ onFind, initialGistId: undefined, session: new AbortController().signal });
+      expect(el("dialog").textContent).not.toContain(t.uploadUnknown);
+      expect(none("local")).toBe(true);
+      click("retry");
+      await waitFor(() => expect(el("state").dataset.view).toBe("one"));
+      expect(owner.onPreview).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends one upload for a double press", async () => {
+      let answer = (_: GistStudioDone) => {};
+      const onSync = vi.fn<GistSyncDialogProps["onSync"]>(() => new Promise((done) => (answer = done)));
+      open({ linkedId: GIST_ID, onSync });
+      await screen.findByTestId("gist-sync-preview");
+      const confirm = el("confirm");
+      // Both arrive before the page is drawn again.
+      act(() => {
+        confirm.click();
+        confirm.click();
+      });
+      expect(onSync).toHaveBeenCalledTimes(1);
+      await act(async () => answer(DONE));
+      expect(el("done")).toBeTruthy();
+    });
+
+    it("keeps the yes when nothing was sent, and says so", async () => {
+      open({ linkedId: GIST_ID, onSync: async () => ({ ok: false, code: "gist_sync.network_error" }) });
+      await screen.findByTestId("gist-sync-preview");
+      click("confirm");
+      await waitFor(() => expect(el("problem").textContent).toContain(t.notSent));
+      expect(el("confirm").disabled).toBe(false);
+    });
   });
 });
 

@@ -41,11 +41,13 @@ import {
   type PreferenceSnapshot,
 } from "@asterism/core";
 import { flushSync } from "react-dom";
+import { flushAutosave } from "./backupRestoreFlow";
 import {
   commonRows,
   companionRows,
   fitMergedLists,
   readLocalLists,
+  storeLocalLists,
   writeLocalLists,
   type FittedLists,
   type LocalLists,
@@ -74,17 +76,22 @@ import type { GistSyncActionErrorCode } from "./useStarManager";
 export type GistStudioMode = "merge" | "push" | "pull";
 export const GIST_STUDIO_MODES: readonly GistStudioMode[] = ["merge", "push", "pull"];
 
-export type GistStudioErrorCode =
-  | GistSyncActionErrorCode
+/** Codes only the studio has; its dialog holds their copy. */
+export type GistStudioOnlyCode =
   /** GitHub lets the token read the gist but not change it. */
   | "gist_sync.not_writable"
-  | "unknown";
+  /** The upload was sent, but its answer got lost: the gist may have changed. */
+  | "gist_sync.upload_unknown";
+export type GistStudioErrorCode = GistSyncActionErrorCode | GistStudioOnlyCode | "unknown";
+
+/** How much of what a sync brought to this device its storage has kept. */
+export type GistLocalResult = "all" | "some" | "none" | "unknown";
 
 export interface GistStudioFailure {
   ok: false;
   code: GistStudioErrorCode;
-  /** The merged data is on this device already; only the upload is missing. */
-  localApplied?: boolean;
+  /** Set when a merge changed this device before its upload failed. */
+  local?: GistLocalResult;
 }
 
 export interface GistStudioOutcome {
@@ -121,8 +128,10 @@ export interface GistStudioDone {
   url?: string;
   device: GistSyncEffect;
   gist: GistSyncEffect;
-  /** False when the browser did not keep the reading queue, smart collections or preferences. */
+  /** False when this device did not keep everything, or not for certain. */
   stored: boolean;
+  /** How much it kept, unless `stored`. */
+  local?: GistLocalResult;
 }
 
 export interface GistPreferenceAccess {
@@ -675,6 +684,8 @@ export function previewGist(
   gistId: string | undefined,
   preferences?: GistPreferenceAccess,
 ): Promise<GistStudioPreview | GistStudioFailure> {
+  // Data an earlier sync could not store gets another try; without any, this does nothing.
+  void flushAutosave().catch(() => false);
   return run("pull", async (access, isStale) => {
     const original = linkedId(access);
     const generation = access.getLinkGeneration?.();
@@ -761,6 +772,27 @@ export interface GistStudioOutdated {
   preview: GistStudioPreview;
 }
 
+/** Previews whose upload may have arrived. The yes given for them is used up. */
+const spentPreviews = new WeakSet<GistStudioPreview>();
+const SAVE_TIMEOUT_MS = 10_000;
+
+/** Whether the main state is stored now; null when the storage does not answer in time. */
+async function saveMainState(): Promise<boolean | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), SAVE_TIMEOUT_MS); });
+  try {
+    return await Promise.race([flushAutosave(true), late]);
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The part of a payload that is kept in the main state. */
+const mainContent = (payload: GistSyncPayload): GistSyncPayload =>
+  ({ ...payload, readingQueue: undefined, smartCollections: undefined, preferences: undefined });
+
 const riskKey = ({ section, key }: GistSyncLostNote) => `${section}\n${key}`;
 
 /** Carries out the choice made for a comparison, and links the gist. */
@@ -769,6 +801,7 @@ export function syncGist(
   preferences?: GistPreferenceAccess,
 ): Promise<GistStudioDone | GistStudioFailure | GistStudioOutdated> {
   const { gistId } = preview;
+  if (spentPreviews.has(preview)) return Promise.resolve(fail("gist_sync.upload_unknown"));
   const result = run<GistStudioDone | GistStudioOutdated>(mode === "pull" ? "pull" : "push", async (access, isStale) => {
     const previewSession = previewSessions.get(preview);
     const original = linkedId(access);
@@ -824,22 +857,29 @@ export function syncGist(
     // Nothing was written so far. An overwrite links the gist after GitHub has taken it.
     if (choice && mode !== "push" && !choice.select(gistId)) return fail("gist_sync.superseded");
     const linkedNow = linkedId(access);
-    let stored = true;
+    let complete = true;
+    let keeping: Promise<GistLocalResult | undefined> | undefined;
     if (linkedNow !== gistId) {
       rememberGistAutoPending();
       rememberGistAutoHistoryReview();
     }
     if (mode !== "push") {
-      stored = writeLocalLists(plan.lists);
+      const kept = storeLocalLists(plan.lists);
+      if (preferences && Object.keys(applied).length > 0) kept.push(preferences.apply(applied));
+      complete = kept.every(Boolean);
       flushSync(() => access.setState((prev) => {
         if (isStale() || prev.config.gistSync?.gistId !== linkedNow) return prev;
         const target = original === gistId ? prev : withoutGist(prev);
         const next = plan.state(resolve.state(forgetOtherGist(target, gistId)));
-        return recordGistSync(settle(next, remote, stored ? plan.lists : null), gistId, "pull", now);
+        return recordGistSync(settle(next, remote, complete ? plan.lists : null), gistId, "pull", now);
       }));
-      if (preferences && Object.keys(applied).length > 0) {
-        stored = preferences.apply(applied) && stored;
-      }
+      const changed = !sameGistSyncContent(mainContent(mine), mainContent(plan.after));
+      keeping = saveMainState().then((saved) => {
+        if (saved === null) return "unknown";
+        if (changed || !saved) kept.push(saved);
+        if (kept.length === 0) return undefined;
+        return kept.every(Boolean) ? "all" : kept.some(Boolean) ? "some" : "none";
+      });
     }
 
     let url: string | undefined;
@@ -862,21 +902,37 @@ export function syncGist(
       if (!revoked && !currentLink()) {
         return fail(mayHaveWrittenGist(pushed) ? "gist_sync.write_unconfirmed" : "gist_sync.superseded");
       }
+      if (pushed.error?.code === GIST_SYNC_ERROR_CODES.networkError) {
+        // It may have arrived. Until the reader has compared again and agreed, nothing is written:
+        // this preview is used up, and automatic sync needs a verified link.
+        spentPreviews.add(preview);
+        flushSync(() => access.setState((prev) => {
+          const { gistSync } = prev.config;
+          if (!gistSync || gistSync !== authorizedLink || isStale()) return prev;
+          const link = { ...gistSync, etag: undefined, writeVerified: false, reviewRequired: true };
+          return { ...prev, config: { ...prev.config, gistSync: link } };
+        }));
+        const local = await keeping;
+        return { ...fail("gist_sync.upload_unknown"), ...(local && { local }) };
+      }
       if (!pushed.ok) {
         const failure = readError(pushed.error);
         // It could be read just now, so it exists: the token may not write to it.
         const code = failure.code === GIST_SYNC_ERROR_CODES.notFound ? "gist_sync.not_writable" : failure.code;
-        return { ...fail(code), localApplied: mode === "merge" };
+        const local = await keeping;
+        return { ...fail(code), ...(local && { local }) };
       }
       url = pushed.url;
       if (choice && mode === "push" && !choice.select(gistId)) return fail("gist_sync.write_unconfirmed");
       const link = access.getState().config.gistSync;
       access.setState((prev) => !isStale() && prev.config.gistSync === link
         ? recordGistSync(
-          settle(forgetOtherGist(removeLegacyGistPushes(prev), gistId), upload, stored ? plan.lists : null),
+          settle(forgetOtherGist(removeLegacyGistPushes(prev), gistId), upload, complete ? plan.lists : null),
           gistId, "push", now,
         ) : prev);
     }
+    const local = await keeping;
+    const stored = local === undefined || local === "all";
     return {
       ok: true,
       mode,
@@ -885,6 +941,7 @@ export function syncGist(
       device: plan.outcome.device,
       gist: plan.outcome.gist,
       stored,
+      ...(!stored && { local }),
     };
   });
   return result.then(recordManualSync);
@@ -893,7 +950,8 @@ export function syncGist(
 /** Logs a manual write. A comparison that changed nothing is not an entry. */
 function recordManualSync<T extends GistStudioDone | GistStudioFailure | GistStudioOutdated>(result: T): T {
   if (result.ok) {
-    const device = total(result.device);
+    // Rows that were not stored are no change to look back on.
+    const device = result.stored ? total(result.device) : 0;
     const gist = total(result.gist);
     // Everything waiting went up with a merge or an overwrite.
     if (result.mode !== "pull") {
@@ -902,9 +960,10 @@ function recordManualSync<T extends GistStudioDone | GistStudioFailure | GistStu
     }
     recordGistSyncEvent({
       trigger: "manual",
-      outcome: gist > 0 ? "pushed" : device > 0 ? "merged" : "unchanged",
+      outcome: gist > 0 ? "pushed" : !result.stored ? "failed" : device > 0 ? "merged" : "unchanged",
       device,
       gist,
+      ...(!result.stored && { reason: "storage" }),
     });
   } else if (result.code !== "outdated" && result.code !== "gist_sync.superseded" &&
     // The log belongs to the sign-in that is active now, not to the one that uploaded.

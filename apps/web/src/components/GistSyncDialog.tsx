@@ -12,6 +12,7 @@ import {
   Check,
   Copy,
   LinkBreak,
+  Warning,
   X,
 } from "@phosphor-icons/react";
 import {
@@ -31,6 +32,7 @@ import type {
   GistStudioErrorCode,
   GistStudioFailure,
   GistStudioMode,
+  GistStudioOnlyCode,
   GistStudioOutdated,
   GistStudioPreview,
   GistSyncRequest,
@@ -59,7 +61,7 @@ export interface GistSyncSharedCopy {
   open: string;
   lastSync: string;
   /** For every code the dialog does not explain itself. */
-  error: (code: Exclude<GistStudioErrorCode, "gist_sync.not_writable">) => string;
+  error: (code: Exclude<GistStudioErrorCode, GistStudioOnlyCode>) => string;
 }
 
 export interface GistSyncDialogProps {
@@ -110,6 +112,14 @@ const COUNTS = {
 } as const satisfies Record<GistSyncChange, keyof GistSyncComparison["totals"]>;
 const MAX_ROWS = 100;
 const SIGN_IN_NEEDED: GistStudioFailure = { ok: false, code: "gist_sync.unauthorized" };
+const mayHaveArrived = ({ code }: { code: string }) => code === "gist_sync.upload_unknown" || code === "unknown";
+/** An upload that may have arrived although the sign-in is still the same. */
+interface UncertainUpload {
+  result: GistStudioFailure;
+  session?: AbortSignal;
+  gistId: string;
+  found?: GistDiscoveryResult;
+}
 
 const BODY =
   "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-4 pt-3 sm:px-6 sm:pt-1";
@@ -160,6 +170,7 @@ export function GistSyncDialog({
   const [asked, setAsked] = useState<{ status: GistCreateStatus; attempt: string | null }>({ status: "clear", attempt: null });
   const [lastFailure, setFailure] = useState<{ result: GistStudioFailure; session?: AbortSignal } | null>(null);
   const failure = lastFailure?.session === session ? (lastFailure?.result ?? null) : null;
+  const [lastUpload, setLastUpload] = useState<UncertainUpload | null>(null);
   const [preview, setPreview] = useState<GistStudioPreview | null>(null);
   const [outdated, setOutdated] = useState(false);
   const [mode, setMode] = useState<GistStudioMode>("merge");
@@ -170,6 +181,7 @@ export function GistSyncDialog({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const mounted = useRef(true);
   const started = useRef(false);
+  const syncing = useRef(false);
 
   // A running write is not left alone: its result would have nowhere to go.
   const writing = busy !== null && busy !== "compare" && busy !== "find";
@@ -210,6 +222,11 @@ export function GistSyncDialog({
       else if (result.code === "outdated") show(result.preview, true);
       else if (result.code === "gist_sync.superseded" || result.code === "gist_sync.write_unconfirmed") {
         // The account or the data was replaced: what is on screen no longer belongs to it.
+        setPreview(null);
+        setSearch(result);
+      }
+      else if (kind === "sync" && mayHaveArrived(result)) {
+        // The comparison, and the yes given for it, are from before the upload.
         setPreview(null);
         setSearch(result);
       }
@@ -268,7 +285,10 @@ export function GistSyncDialog({
     if (hasAuth) void begin(linkedId, initialGistId);
   }, [begin, hasAuth, initialGistId, linkedId]);
 
-  const search = currentSearch(lastSearch);
+  const uploadShown = lastUpload !== null && lastSearch === lastUpload.result;
+  // The next account learns nothing about the upload of the one before.
+  const uncertain = uploadShown && lastUpload.session === session ? lastUpload : null;
+  const search = uploadShown && !uncertain ? SUPERSEDED : currentSearch(lastSearch);
   // While a creation runs its outcome is open anyway; that is no news yet.
   const { status: creation, attempt } = busy === "create" ? asked : { status: creationStatus(), attempt: creationAttempt() };
   const createAnyway = attempt !== null && accepted === attempt;
@@ -326,8 +346,26 @@ export function GistSyncDialog({
     // A yes is good for one try.
     setAccepted(null);
   };
-  const sync = (request: GistSyncRequest) =>
-    void perform("sync", () => onSync(request), (result: GistStudioDone) => setDone(result));
+  const sync = async (request: GistSyncRequest) => {
+    // One yes is one upload, however often it is pressed.
+    if (syncing.current) return;
+    syncing.current = true;
+    await perform(
+      "sync",
+      async () => {
+        const result = await onSync(request).catch((): GistStudioFailure => ({ ok: false, code: "unknown" }));
+        if (!result.ok && result.code !== "outdated" && mayHaveArrived(result)) {
+          setLastUpload({ result, session, gistId: request.preview.gistId, found: request.found });
+        }
+        return result;
+      },
+      (result: GistStudioDone) => setDone(result),
+    );
+    syncing.current = false;
+  };
+  /** Only reads: the same gist is compared again, through a new search when it came from one. */
+  const compareUncertain = ({ gistId, found: batch }: UncertainUpload) =>
+    void (linkedId ? begin(linkedId) : batch ? begin(undefined, gistId) : compare(gistId));
   const unlink = () =>
     void perform("unlink", onUnlink, () => {
       setPreview(null);
@@ -340,13 +378,15 @@ export function GistSyncDialog({
     const kind = gistProblem(code);
     // Advice about tokens is no help to someone who signed in without one.
     const plain = kind === "rateLimit" || kind === "offline" || kind === "account" || (oauth && kind !== "other");
+    if (code === "gist_sync.upload_unknown") return t.uploadUnknownHint;
     return plain ? s.problems[kind] : code === "gist_sync.not_writable" ? t.notWritable : shared.error(code);
   };
   // The state itself says what an unclear creation means.
   const problem = failure && failure.code !== "gist_sync.create_unknown" && (preview || failure !== blocker) && (
     <Notice tone="danger" testId="gist-sync-problem">
       <p className="m-0">{errorText(failure.code)}</p>
-      {failure.localApplied && <p className="m-0 mt-1">{t.localApplied}</p>}
+      {preview && failure.code === "gist_sync.network_error" && <p className="m-0 mt-1">{t.notSent}</p>}
+      {failure.local && <p className="m-0 mt-1">{t.local[failure.local]}</p>}
     </Notice>
   );
   const device = canSignIn && (oauth || !hasAuth);
@@ -381,17 +421,20 @@ export function GistSyncDialog({
   /** Said once by a screen reader when the state of the first step changes. */
   let announced = "";
   if (done) {
-    const { device, gist } = done;
+    const { device, gist, stored, mode: way } = done;
+    const partly = !stored && (way === "merge" || way === "pull") ? way : null;
     body = (
       <div className={BODY} data-testid="gist-sync-done">
         <div className="flex items-start gap-2">
-          <Check size={16} weight="bold" aria-hidden className="mt-0.5 shrink-0 text-[var(--status-ok)]" />
-          {heading(done.mode === "create" ? t.created : t.modes[done.mode].done)}
+          {partly
+            ? <Warning size={16} weight="fill" aria-hidden className="mt-0.5 shrink-0 text-[var(--status-warn)]" />
+            : <Check size={16} weight="bold" aria-hidden className="mt-0.5 shrink-0 text-[var(--status-ok)]" />}
+          {heading(partly ? t.notKept[partly] : way === "create" ? t.created : t.modes[way].done)}
         </div>
-        {done.mode !== "create" && <Effects t={t} device={device} gist={gist} />}
-        {!done.stored && (
+        {way !== "create" && !partly && <Effects t={t} device={device} gist={gist} />}
+        {partly && (
           <Notice tone="danger" testId="gist-sync-not-stored">
-            {t.notStored}
+            {t.local[done.local ?? "unknown"]}
           </Notice>
         )}
         <LinkedGist t={t} shared={shared} gistId={done.gistId} />
@@ -606,7 +649,7 @@ export function GistSyncDialog({
                 type="button"
                 data-testid="gist-sync-confirm"
                 disabled={busy !== null || (atRisk.length > 0 && !acknowledged)}
-                onClick={() => sync({ preview, mode: chosen, acknowledged, choices, found })}
+                onClick={() => void sync({ preview, mode: chosen, acknowledged, choices, found })}
                 className={`btn-primary ${BUTTON}`}
               >
                 {linkOnly ? t.link : t.modes[chosen].confirm}
@@ -626,7 +669,7 @@ export function GistSyncDialog({
         none: [s.noneTitle, s.noneHint],
         unsure: [s.unsureTitle, creation === "locked" ? s.unsureLocked : creation === "unnamed" ? s.unsureUnnamed : s.unsureHint],
         foreign: [s.foreignTitle, s.foreignHint],
-        failed: [linkedId ? s.compareFailed : s.searchFailed, blocker ? errorText(blocker.code) : undefined],
+        failed: [uncertain ? t.uploadUnknown : linkedId ? s.compareFailed : s.searchFailed, blocker ? errorText(blocker.code) : undefined],
       };
       const [title, hint] = titles[view];
       announced = title;
@@ -690,6 +733,11 @@ export function GistSyncDialog({
               </label>
             </Notice>
           )}
+          {uncertain?.result.local && view === "failed" && (
+            <Notice tone={uncertain.result.local === "all" ? "warn" : "danger"} testId="gist-sync-local">
+              {t.local[uncertain.result.local]}
+            </Notice>
+          )}
           {problem}
           {(ready || view === "unsure" || (view === "failed" && !linkedId)) && (
             <GistReferenceForm t={t} s={s} disabled={busy !== null} onCompare={(gistId) => void compare(gistId)} />
@@ -718,7 +766,9 @@ export function GistSyncDialog({
             ? null
             : (access(view === "unsure" && creation === "unnamed" ? SIGN_IN_NEEDED : (blocker ?? failure)) ??
               (view === "failed"
-                ? main("retry", s.retry, () => void begin(linkedId, initialGistId))
+                ? uncertain
+                  ? main("retry", t.compareAgain, () => compareUncertain(uncertain))
+                  : main("retry", s.retry, () => void begin(linkedId, initialGistId))
                 : view === "foreign"
                   ? main("relink", s.foreignAction, unlink)
                   : view === "unsure" || (view === "none" && unsure && !createAnyway)

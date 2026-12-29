@@ -70,6 +70,31 @@ async function openSync(page: Page) {
   await page.getByTestId("gist-studio-open").click();
   await expect(sync(page, "dialog")).toBeVisible();
 }
+const LINKED = { gistId: ONE, writeVerified: true, lastSyncedAt: T1, lastDirection: "push" };
+/** GitHub gets the upload, but its answer is lost; `arrives` says whether the gist has changed. */
+const loseUpload = (github: NativeGithub, arrives = true) => {
+  github.refuse = ({ method, body }) => {
+    if (method !== "PATCH") return null;
+    if (arrives) github.gists[0].content = JSON.parse(body!).files["asterism-sync-v1.json"].content;
+    return "offline";
+  };
+};
+const uploadsOf = (github: NativeGithub) => github.calls.filter((call) => !call.startsWith("GET "));
+/** The browser refuses to store the reading queue, as with a full storage. */
+const failQueue = (page: Page) => page.evaluate(() => {
+  const setItem = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (key, value) {
+    if (key === "asterism:reading-queue") throw new DOMException("full", "QuotaExceededError");
+    setItem.call(this, key, value);
+  };
+});
+const storedQueue = (page: Page) => page.evaluate(() => localStorage.getItem("asterism:reading-queue") ?? "");
+const withQueue = () => gist(ONE, {
+  content: syncContent({
+    decisions: [{ repo: "acme/remote", status: "keep", decidedAt: T1, note: "Remote note", tags: [] }],
+    readingQueue: [{ repo: "acme/queued", status: "queued", goalNote: "Remote goal", addedAt: T1, updatedAt: T1 }],
+  }),
+});
 const linkedId = (page: Page) => page.getByTestId("gist-studio-state");
 
 function account(...gists: FakeGist[]): NativeGithub {
@@ -515,36 +540,25 @@ test.describe("phone", () => {
     await view(page, "one");
   });
 
-  for (const failure of ["the token may not write", "the answer of the upload is lost"]) {
-    test(`a merge says what is known after ${failure}`, async ({ page }) => {
-      const github = account(gist(ONE));
-      github.accounts = { ghp_reader: "reader" };
-      await openSettings(page, github, {
-        token: "ghp_reader",
-        state: stateWith({ gistId: ONE, writeVerified: true, lastSyncedAt: T1, lastDirection: "push" }),
-      });
-      await openSync(page);
-      await expect(sync(page, "preview")).toBeVisible();
-      const lost = failure !== "the token may not write";
-      github.refuse = ({ method, body }) => {
-        if (method !== "PATCH") return null;
-        if (!lost) return { status: 403, headers: {}, text: "{}" };
-        github.gists[0].content = JSON.parse(body!).files["asterism-sync-v1.json"].content;
-        return "offline";
-      };
-      await sync(page, "confirm").click();
-      const problem = sync(page, "problem");
-      await expect(problem).toContainText("合併結果已存在這台裝置");
-      await expect(problem).not.toContainText(/沒有上傳或變更|只差上傳/);
-      await expect(problem).toContainText("重新比對");
-      await expectLayout(page, failure);
-      expect(github.gists[0].content.includes("Local note")).toBe(lost);
-      github.refuse = null;
-      await sync(page, "compare-again").click();
-      await expect(sync(page, "identical")).toHaveCount(lost ? 1 : 0);
-      await expect(problem).toHaveCount(0);
-    });
-  }
+  test("a merge says what is known after a refused upload", async ({ page }) => {
+    const github = account(gist(ONE));
+    github.accounts = { ghp_reader: "reader" };
+    await openSettings(page, github, { token: "ghp_reader", state: stateWith(LINKED) });
+    await openSync(page);
+    await expect(sync(page, "preview")).toBeVisible();
+    github.refuse = ({ method }) => (method === "PATCH" ? { status: 403, headers: {}, text: "{}" } : null);
+    await sync(page, "confirm").click();
+    const problem = sync(page, "problem");
+    await expect(problem).toContainText("合併結果已存在這台裝置");
+    await expect(problem).not.toContainText(/沒有上傳或變更|只差上傳|可能已經更新/);
+    await expect(problem).toContainText("重新比對");
+    await expectLayout(page, "refused upload");
+    expect(github.gists[0].content).not.toContain("Local note");
+    github.refuse = null;
+    await sync(page, "compare-again").click();
+    await expect(problem).toHaveCount(0);
+    await expect(sync(page, "identical")).toHaveCount(0);
+  });
 
   test("a lost answer does not lead to a second gist", async ({ page }) => {
     const github = account();
@@ -1004,5 +1018,187 @@ for (const { name, viewport } of DEVICES.filter(({ touch }) => touch)) {
         });
       });
     }
+  }
+}
+
+for (const { name, viewport, touch } of DEVICES) {
+  test.describe(`${name} upload without an answer`, () => {
+    test.use({ viewport, hasTouch: touch, isMobile: touch });
+    test.setTimeout(90_000);
+
+    for (const arrives of [true, false]) {
+      test(`an overwrite that ${arrives ? "arrived" : "did not arrive"} is compared before another yes`, async ({ page }) => {
+        const github = account(gist(ONE));
+        const state = stateWith(LINKED);
+        Object.assign(state.config, { autoGistSync: true });
+        await openSettings(page, github, { token: "gho_reader", state });
+        await expect(page.getByTestId("gist-auto-status")).toHaveAttribute("data-phase", "synced");
+        // Another device writes after that, so an overwrite needs a yes of its own.
+        github.gists[0].content = syncContent({
+          decisions: [{ repo: "acme/other", status: "keep", decidedAt: "2026-02-01T00:00:00.000Z", note: "Other note", tags: [] }],
+        });
+        await openSync(page);
+        const overwrite = async () => {
+          await sync(page, "mode-push").click();
+          await expect(sync(page, "confirm")).toBeDisabled();
+          await sync(page, "acknowledge").check();
+        };
+        await overwrite();
+        loseUpload(github, arrives);
+        github.calls = [];
+        await sync(page, "confirm").dblclick();
+        await view(page, "failed");
+        // One look at the gist, one upload.
+        expect(github.calls).toEqual([`GET /gists/${ONE}`, `PATCH /gists/${ONE}`]);
+        await expect(sync(page, "state")).toContainText("無法確認 Gist 是否已更新");
+        await expect(sync(page, "state")).toContainText("可能已經更新");
+        await expect(sync(page, "dialog")).not.toContainText("無法連線到 GitHub");
+        await expect(sync(page, "state").locator("h3")).toBeFocused();
+        for (const gone of ["confirm", "acknowledge", "preview"]) await expect(sync(page, gone)).toHaveCount(0);
+        await expect(sync(page, "retry")).toHaveText("重新比對");
+        await expectLayout(page, "lost overwrite");
+
+        // Longer than automatic sync waits after an edit: nothing is sent by itself, open or closed.
+        github.refuse = null;
+        github.calls = [];
+        await page.waitForTimeout(9_500);
+        expect(github.calls).toEqual([]);
+        await sync(page, "close").click();
+        await expect(page.getByTestId("gist-studio-open")).toBeFocused();
+        await openSync(page);
+        await expect(sync(page, "preview")).toBeVisible();
+        await page.reload();
+        await page.locator('[data-testid="nav-settings"]:visible, [data-testid="nav-settings-mobile"]:visible').first().click();
+        if (touch) await page.getByTestId("settings-mobile-gist").click();
+        await openSync(page);
+        await expect(sync(page, "preview")).toBeVisible();
+        expect(uploadsOf(github)).toEqual([]);
+
+        if (arrives) await expect(sync(page, "identical")).toBeVisible();
+        else {
+          await expect(sync(page, "mode-merge").getByRole("radio")).toBeChecked();
+          await overwrite();
+        }
+        await sync(page, "confirm").click();
+        await expect(sync(page, "done")).toBeVisible();
+        expect(uploadsOf(github)).toEqual([`PATCH /gists/${ONE}`]);
+        expect(github.gists[0].content).toContain("Local note");
+        expect(github.gists[0].content).not.toContain("Other note");
+      });
+    }
+
+    test("nothing was sent when the check before the upload fails, and the yes still counts", async ({ page }) => {
+      const github = account(gist(ONE));
+      await openSettings(page, github, { token: "gho_reader", state: stateWith(LINKED) });
+      await openSync(page);
+      await expect(sync(page, "preview")).toBeVisible();
+      github.refuse = () => "offline";
+      await sync(page, "confirm").click();
+      await expect(sync(page, "problem")).toContainText("還沒有上傳任何內容");
+      expect(uploadsOf(github)).toEqual([]);
+      github.refuse = null;
+      await sync(page, "confirm").click();
+      await expect(sync(page, "done")).toBeVisible();
+      expect(uploadsOf(github)).toHaveLength(1);
+    });
+
+    test("a renewed sign-in after a lost answer searches once and writes nothing", async ({ page }) => {
+      const github = account(gist(ONE));
+      github.accounts.gho_renewed = "reader";
+      github.nextToken = "gho_renewed";
+      await openSettings(page, github, { token: "gho_reader", state: stateWith(LINKED) });
+      await openSync(page);
+      await expect(sync(page, "preview")).toBeVisible();
+      loseUpload(github);
+      await sync(page, "confirm").click();
+      await view(page, "failed");
+      github.refuse = () => ({ status: 401, headers: {}, text: "{}" });
+      await sync(page, "retry").click();
+      await expect(sync(page, "state")).toContainText("GitHub 登入已失效（401）");
+      github.refuse = null;
+      github.calls = [];
+      await sync(page, "fix-token").click();
+      await expect(sync(page, "identical")).toBeVisible();
+      expect(github.calls).toEqual(["GET /gists", `GET /gists/${ONE}`]);
+      // This device forgot the link with the old sign-in. The content is the same, so a yes only links.
+      await sync(page, "confirm").click();
+      await expect(sync(page, "done")).toBeVisible();
+      await expect(sync(page, "id")).toHaveText(ONE);
+      expect(uploadsOf(github)).toEqual([]);
+    });
+
+    for (const upload of ["taken", "refused", "lost"] as const) {
+      test(`a reading queue that was not stored is reported and brought back, upload ${upload}`, async ({ page }) => {
+        const github = account(withQueue());
+        await openSettings(page, github, { token: "gho_reader", state: stateWith(LINKED) });
+        await openSync(page);
+        await expect(sync(page, "preview")).toBeVisible();
+        await failQueue(page);
+        if (upload === "lost") loseUpload(github);
+        if (upload === "refused") {
+          github.refuse = ({ method }) => (method === "PATCH" ? { status: 404, headers: {}, text: "{}" } : null);
+        }
+        await sync(page, "confirm").click();
+        const shown = sync(page, { taken: "not-stored", refused: "problem", lost: "local" }[upload]);
+        await expect(shown).toContainText("只存下一部分");
+        await expect(sync(page, "dialog")).not.toContainText(/合併結果已存在|已合併/);
+        await expectLayout(page, `queue not stored, ${upload}`);
+        expect(github.gists[0].content.includes("Local note")).toBe(upload !== "refused");
+
+        // A reload shows what was really kept: the notes, not the queue. It also ends the fault.
+        github.refuse = null;
+        await page.reload();
+        expect(await storedQueue(page)).not.toContain("acme/queued");
+        await page.locator('[data-testid="nav-settings"]:visible, [data-testid="nav-settings-mobile"]:visible').first().click();
+        if (touch) await page.getByTestId("settings-mobile-gist").click();
+        await openSync(page);
+        await expect(sync(page, "table").locator('[data-section="readingQueue"]')).toBeVisible();
+        await sync(page, "confirm").click();
+        await expect(sync(page, "done")).toContainText("已合併");
+        await expect(sync(page, "not-stored")).toHaveCount(0);
+        expect(await storedQueue(page)).toContain("acme/queued");
+        for (const text of ["Local note", "Remote note", "Remote goal"]) expect(github.gists[0].content).toContain(text);
+      });
+    }
+  });
+}
+
+const UNCLEAR = {
+  "zh-TW": ["可能已經更新", "只存下一部分", "沒有存進這台裝置"],
+  "zh-CN": ["可能已经更新", "只存下一部分", "没有存进这台设备"],
+  en: ["may already be updated", "saved only part", "was not saved on this device"],
+  ja: ["更新済みの可能性", "一部だけ", "この端末に保存されておらず"],
+  ko: ["이미 업데이트되었을 수", "일부만", "이 기기에 저장되지 않아"],
+};
+for (const { name, viewport, touch } of DEVICES) {
+  for (const theme of ["light", "dark"]) {
+    test.describe(`${name} ${theme} unclear results`, () => {
+      test.use({ viewport, hasTouch: touch, isMobile: touch });
+      for (const [locale, [arrived, partly, notAtAll]] of Object.entries(UNCLEAR)) {
+        test(`say so in ${locale}`, async ({ page }, testInfo) => {
+          const github = account(withQueue());
+          const state = stateWith(LINKED);
+          state.config.uiLanguage = locale;
+          await openSettings(page, github, { token: "gho_reader", locale, theme, state });
+          await openSync(page);
+          await expect(sync(page, "preview")).toBeVisible();
+          await failQueue(page);
+          loseUpload(github);
+          await sync(page, "confirm").click();
+          await expect(sync(page, "state")).toContainText(arrived);
+          await expect(sync(page, "local")).toContainText(partly);
+          await expectLayout(page, `${locale} lost`);
+          await page.screenshot({ path: testInfo.outputPath("lost.png") });
+
+          github.refuse = null;
+          await sync(page, "retry").click();
+          await sync(page, "confirm").click();
+          // The notes are here since the first try; only the queue was left, and it failed again.
+          await expect(sync(page, "not-stored")).toContainText(notAtAll);
+          await expectLayout(page, `${locale} not stored`);
+          await page.screenshot({ path: testInfo.outputPath("not-stored.png") });
+        });
+      }
+    });
   }
 }
