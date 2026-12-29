@@ -228,12 +228,19 @@ struct NoticeSlot {
     shown: Option<MacPermissionNotice>,
     /// The latest answer that differs from the open dialog.
     waiting: Option<MacPermissionNotice>,
+    /// The order of the latest answer. The tasks that deliver answers can overtake each other.
+    latest: u64,
 }
 
 #[cfg(any(target_os = "macos", test))]
 impl NoticeSlot {
     /// Takes the answer to a click, `None` when it needs no dialog. True when it can be shown now.
-    fn offer(&mut self, answer: Option<MacPermissionNotice>) -> bool {
+    /// An answer that is older than the latest one is dropped.
+    fn offer(&mut self, order: u64, answer: Option<MacPermissionNotice>) -> bool {
+        if order <= self.latest {
+            return false;
+        }
+        self.latest = order;
         if self.shown.is_some() {
             self.waiting = answer.filter(|notice| self.shown != Some(*notice));
             return false;
@@ -242,10 +249,11 @@ impl NoticeSlot {
         answer.is_some()
     }
 
-    /// Frees the slot. Returns the waiting answer, which may be out of date by now.
-    fn close(&mut self) -> Option<MacPermissionNotice> {
+    /// Frees the slot. True when another answer waited. It may be out of date by now, so the
+    /// permission has to be checked again.
+    fn close(&mut self) -> bool {
         self.shown = None;
-        self.waiting.take()
+        self.waiting.take().is_some()
     }
 }
 
@@ -255,13 +263,14 @@ impl NoticeSlot {
 #[cfg(target_os = "macos")]
 pub(crate) fn show_permission_notice<R: Runtime>(
     app: &AppHandle<R>,
+    order: u64,
     answer: Option<MacPermissionNotice>,
 ) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
-    static SLOT: Mutex<NoticeSlot> = Mutex::new(NoticeSlot { shown: None, waiting: None });
+    static SLOT: Mutex<NoticeSlot> = Mutex::new(NoticeSlot { shown: None, waiting: None, latest: 0 });
     let slot = || SLOT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let show = slot().offer(answer);
+    let show = slot().offer(order, answer);
     let Some(notice) = answer.filter(|_| show) else { return };
     let locale = TRAY_DISPLAY.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).menu_locale;
     let (title, message, button) = mac_permission_copy(locale, notice);
@@ -271,9 +280,9 @@ pub(crate) fn show_permission_notice<R: Runtime>(
         .title(title)
         .buttons(MessageDialogButtons::OkCustom(button.to_string()))
         .show(move |_| {
-            let waiting = slot().close();
-            if let Some(waiting) = waiting {
-                crate::notifications::recheck_macos_permission(handle, notice, waiting);
+            let check_again = slot().close();
+            if check_again {
+                crate::notifications::recheck_macos_permission(handle, notice);
             }
         });
 }
@@ -1029,42 +1038,52 @@ mod tests {
     fn only_one_permission_dialog_is_open_at_a_time() {
         use MacPermissionNotice::{Allowed, Denied, PromptPending};
 
-        let mut slot = NoticeSlot { shown: None, waiting: None };
-        assert!(!slot.offer(None));
-        assert!(slot.offer(Some(Denied)));
+        let mut slot = NoticeSlot { shown: None, waiting: None, latest: 0 };
+        assert!(!slot.offer(1, None));
+        assert!(slot.offer(2, Some(Denied)));
         // The same answer adds nothing.
-        assert!(!slot.offer(Some(Denied)));
-        assert_eq!(slot.close(), None);
+        assert!(!slot.offer(3, Some(Denied)));
+        assert!(!slot.close());
 
         // Another answer must not cover the open dialog. The latest one waits.
-        assert!(slot.offer(Some(PromptPending)));
-        assert!(!slot.offer(Some(Denied)));
-        assert!(!slot.offer(Some(Allowed)));
-        assert_eq!(slot.close(), Some(Allowed));
+        assert!(slot.offer(4, Some(PromptPending)));
+        assert!(!slot.offer(5, Some(Denied)));
+        assert!(!slot.offer(6, Some(Allowed)));
+        assert_eq!(slot.waiting, Some(Allowed));
+        assert!(slot.close());
 
         // An answer that no longer applies does not wait: the open dialog says the same again,
         // or the user has just answered the system prompt.
-        for latest in [Some(PromptPending), None] {
-            assert!(slot.offer(Some(PromptPending)));
-            assert!(!slot.offer(Some(Denied)));
-            assert!(!slot.offer(latest));
-            assert_eq!(slot.close(), None);
+        for (order, latest) in [(7, Some(PromptPending)), (10, None)] {
+            assert!(slot.offer(order, Some(PromptPending)));
+            assert!(!slot.offer(order + 1, Some(Denied)));
+            assert!(!slot.offer(order + 2, latest));
+            assert!(!slot.close());
         }
-        assert!(slot.offer(Some(Denied)));
+        assert!(slot.offer(13, Some(Denied)));
     }
 
     #[test]
     fn a_late_recheck_does_not_replace_a_newer_answer() {
         use MacPermissionNotice::{Allowed, Denied};
 
-        let mut slot = NoticeSlot { shown: None, waiting: None };
-        assert!(slot.offer(Some(Denied)));
-        assert!(!slot.offer(Some(Allowed)));
-        assert_eq!(slot.close(), Some(Allowed));
-        // A newer click is answered and its dialog closed before the recheck gets here.
-        assert!(slot.offer(Some(Denied)));
-        assert_eq!(slot.close(), None);
-        assert!(!slot.offer(Some(Allowed)));
+        let mut slot = NoticeSlot { shown: None, waiting: None, latest: 0 };
+        assert!(slot.offer(1, Some(Denied)));
+        assert!(!slot.offer(2, Some(Allowed)));
+        assert!(slot.close());
+        // The recheck gets answer 3, but a newer click is answered and its dialog closed before
+        // the recheck gets here.
+        assert!(slot.offer(4, Some(Denied)));
+        assert!(!slot.close());
+        assert!(!slot.offer(3, Some(Allowed)));
+
+        // Nor does it take the place of an answer that waits for the open dialog.
+        assert!(slot.offer(6, Some(Denied)));
+        assert!(!slot.offer(7, Some(Allowed)));
+        assert!(!slot.offer(5, None));
+        assert!(slot.close());
+        // The next click still gets its dialog.
+        assert!(slot.offer(8, Some(Denied)));
     }
 
     #[test]

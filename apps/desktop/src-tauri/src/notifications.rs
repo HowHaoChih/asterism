@@ -100,33 +100,25 @@ fn mac_permission_notice(result: std::ffi::c_int) -> Option<MacPermissionNotice>
     }
 }
 
-/// What to say once an open dialog is closed, given the `waiting` answer and the permission read
-/// after that. An undecided permission has nothing to add, unless macOS could not ask for it.
-#[cfg(any(target_os = "macos", test))]
-fn mac_notice_after_dialog(
-    waiting: MacPermissionNotice,
-    now: MacNotificationStatus,
-) -> Option<MacPermissionNotice> {
-    match now {
-        MacNotificationStatus::PermissionGranted => Some(MacPermissionNotice::Allowed),
-        MacNotificationStatus::PermissionDenied => Some(MacPermissionNotice::Denied),
-        MacNotificationStatus::PermissionNotDetermined => {
-            (waiting == MacPermissionNotice::Unavailable).then_some(waiting)
-        }
-        _ => Some(MacPermissionNotice::Unavailable),
-    }
-}
-
 #[cfg(target_os = "macos")]
 mod macos {
     use super::{mac_notification_status, MacNotificationStatus};
     use std::ffi::{c_char, c_int, c_void, CString};
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::Duration;
     use tokio::sync::oneshot;
 
+    /// The order of the answers, counted from 1, and the status.
+    type Answer = (u64, c_int);
+    static ANSWERS: AtomicU64 = AtomicU64::new(0);
+
     extern "C" {
         pub(super) fn asterism_macos_init_notifications();
-        pub(super) fn asterism_macos_request_notification_permission(
+        fn asterism_macos_request_notification_permission(
+            context: *mut c_void,
+            completion: extern "C" fn(*mut c_void, c_int),
+        );
+        fn asterism_macos_recheck_notification_permission(
             context: *mut c_void,
             completion: extern "C" fn(*mut c_void, c_int),
         );
@@ -140,15 +132,15 @@ mod macos {
 
     extern "C" fn complete(context: *mut c_void, status: c_int) {
         // SAFETY: the bridge calls this exactly once with the boxed sender passed to it.
-        let sender = unsafe { Box::from_raw(context.cast::<oneshot::Sender<c_int>>()) };
-        let _ = sender.send(status);
+        let sender = unsafe { Box::from_raw(context.cast::<oneshot::Sender<Answer>>()) };
+        let _ = sender.send((ANSWERS.fetch_add(1, Ordering::SeqCst) + 1, status));
     }
 
     pub(super) async fn check_or_schedule(payload: Option<(CString, CString)>) -> MacNotificationStatus {
         let (title, body) = payload.as_ref().map_or((std::ptr::null(), std::ptr::null()), |(title, body)| {
             (title.as_ptr(), body.as_ptr())
         });
-        let (sender, done) = oneshot::channel::<c_int>();
+        let (sender, done) = oneshot::channel::<Answer>();
         // SAFETY: the bridge copies both strings synchronously and returns ownership of the
         // context through complete, regardless of whether the receiver is still waiting.
         unsafe {
@@ -160,22 +152,24 @@ mod macos {
             );
         }
         match tokio::time::timeout(Duration::from_secs(10), done).await {
-            Ok(Ok(status)) => mac_notification_status(status),
+            Ok(Ok((_, status))) => mac_notification_status(status),
             _ => MacNotificationStatus::OutcomeUnknown,
         }
     }
 
-    pub(super) async fn request_permission() -> c_int {
-        let (sender, done) = oneshot::channel::<c_int>();
+    /// Answers a menu click, or rechecks after a dialog without asking for permission. Returns the
+    /// place of the answer in the order in which the main queue gave them, and the result.
+    pub(super) async fn menu_permission(recheck: bool) -> (u64, c_int) {
+        let start = if recheck {
+            asterism_macos_recheck_notification_permission
+        } else {
+            asterism_macos_request_notification_permission
+        };
+        let (sender, done) = oneshot::channel::<Answer>();
         // SAFETY: the bridge passes ownership of the sender back through complete.
-        unsafe {
-            asterism_macos_request_notification_permission(
-                Box::into_raw(Box::new(sender)).cast(),
-                complete,
-            )
-        }
+        unsafe { start(Box::into_raw(Box::new(sender)).cast(), complete) }
         // The user can leave the system prompt open. Wait for an answer before refreshing.
-        done.await.unwrap_or(-1)
+        done.await.unwrap_or((0, -1))
     }
 }
 
@@ -187,15 +181,7 @@ pub(crate) fn init_macos() {
 
 #[cfg(target_os = "macos")]
 pub(crate) fn request_macos_permission<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
-    use tauri::Emitter;
-    tauri::async_runtime::spawn(async move {
-        let result = macos::request_permission().await;
-        if result == MAC_CLICK_SUPERSEDED {
-            return;
-        }
-        let _ = app.emit("asterism:notification-permission-changed", ());
-        crate::tray::show_permission_notice(&app, mac_permission_notice(result));
-    });
+    answer_permission_menu(app, None);
 }
 
 /// Reads the permission again, without asking for it, after the `closed` dialog.
@@ -203,12 +189,26 @@ pub(crate) fn request_macos_permission<R: tauri::Runtime>(app: tauri::AppHandle<
 pub(crate) fn recheck_macos_permission<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     closed: MacPermissionNotice,
-    waiting: MacPermissionNotice,
 ) {
+    answer_permission_menu(app, Some(closed));
+}
+
+#[cfg(target_os = "macos")]
+fn answer_permission_menu<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    closed: Option<MacPermissionNotice>,
+) {
+    use tauri::Emitter;
     tauri::async_runtime::spawn(async move {
-        let notice = mac_notice_after_dialog(waiting, macos::check_or_schedule(None).await);
-        if notice.is_some() && notice != Some(closed) {
-            crate::tray::show_permission_notice(&app, notice);
+        let (order, result) = macos::menu_permission(closed.is_some()).await;
+        if result == MAC_CLICK_SUPERSEDED {
+            return;
+        }
+        let _ = app.emit("asterism:notification-permission-changed", ());
+        let notice = mac_permission_notice(result);
+        // The user has just read the closed dialog.
+        if closed.is_none() || notice != closed {
+            crate::tray::show_permission_notice(&app, order, notice);
         }
     });
 }
@@ -361,24 +361,6 @@ mod tests {
             (-1, Some(MacPermissionNotice::Unavailable)),
         ] {
             assert_eq!(mac_permission_notice(result), notice, "{result}");
-        }
-    }
-
-    #[test]
-    fn the_answer_after_a_dialog_follows_the_current_permission() {
-        use MacNotificationStatus::{
-            OutcomeUnknown, PermissionDenied, PermissionGranted, PermissionNotDetermined,
-        };
-        use MacPermissionNotice::{Allowed, Denied, PromptPending, Unavailable};
-
-        for waiting in [Allowed, Denied, PromptPending, Unavailable] {
-            assert_eq!(mac_notice_after_dialog(waiting, PermissionGranted), Some(Allowed));
-            assert_eq!(mac_notice_after_dialog(waiting, PermissionDenied), Some(Denied));
-            assert_eq!(mac_notice_after_dialog(waiting, OutcomeUnknown), Some(Unavailable));
-            assert_eq!(
-                mac_notice_after_dialog(waiting, PermissionNotDetermined),
-                (waiting == Unavailable).then_some(Unavailable)
-            );
         }
     }
 

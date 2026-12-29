@@ -95,7 +95,7 @@ static void click(int *result) {
 // The check after a dialog closes.
 static void recheck(int *result) {
     *result = WAITING;
-    asterism_macos_schedule_notification(NULL, NULL, result, record);
+    asterism_macos_recheck_notification_permission(result, record);
     settle();
 }
 

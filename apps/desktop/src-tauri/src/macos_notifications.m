@@ -90,6 +90,8 @@ static void open_permission_prompt(UNUserNotificationCenter *center, void *conte
         dispatch_async(dispatch_get_main_queue(), ^{
             promptOpen = NO;
             closedPrompts++;
+            NSUInteger clicksBefore = clickCount;
+            BOOL clickWaiting = unansweredClick != 0;
             if (!error) {
                 completion(context, AsterismPromptAnswered);
                 return;
@@ -99,10 +101,14 @@ static void open_permission_prompt(UNUserNotificationCenter *center, void *conte
             [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     int result = authorization_result(settings);
-                    if (result == AsterismDenied || result == AsterismGranted) {
-                        completion(context, AsterismPromptAnswered);
+                    BOOL answered = result == AsterismDenied || result == AsterismGranted;
+                    // A click that read the permission after the prompt closed knows better than
+                    // this late result. It may have its answer already, or still wait for it.
+                    BOOL overtaken = clickWaiting || clickCount != clicksBefore;
+                    if (overtaken && (!answered || !unansweredClick)) {
+                        completion(context, AsterismSuperseded);
                     } else {
-                        completion(context, unansweredClick ? AsterismSuperseded : AsterismUnavailable);
+                        completion(context, answered ? AsterismPromptAnswered : AsterismUnavailable);
                     }
                 });
             }];
@@ -111,7 +117,7 @@ static void open_permission_prompt(UNUserNotificationCenter *center, void *conte
 }
 
 // Reports the current permission, and prompts only while it is undecided. An undecided read from
-// before a prompt closed is out of date: it is repeated once, without permission to prompt.
+// before a prompt closed is out of date: it is repeated without permission to prompt.
 API_AVAILABLE(macos(10.14))
 static void answer_click(UNUserNotificationCenter *center, NSUInteger click, BOOL mayPrompt,
                          void *context, AsterismNotificationCompletion completion) {
@@ -126,11 +132,11 @@ static void answer_click(UNUserNotificationCenter *center, NSUInteger click, BOO
             if (result == AsterismNotDetermined) {
                 if (promptOpen) {
                     result = AsterismPromptPending;
-                } else if (!mayPrompt) {
-                    result = AsterismUnavailable;
                 } else if (closedBefore != closedPrompts) {
                     answer_click(center, click, NO, context, completion);
                     return;
+                } else if (!mayPrompt) {
+                    result = AsterismUnavailable;
                 } else {
                     unansweredClick = 0;
                     open_permission_prompt(center, context, completion);
@@ -143,23 +149,38 @@ static void answer_click(UNUserNotificationCenter *center, NSUInteger click, BOO
     }];
 }
 
-// Called only from the native menu. Never request permission while scheduling a signal.
+// Called only for the native menu. Never request permission while scheduling a signal.
+// A recheck follows a closed dialog. It counts as the newest click, so that a real click after it
+// overtakes it, but it never prompts and gives way to a click that still waits for its answer.
 API_AVAILABLE(macos(10.14))
-static void request_notification_permission(void *context, AsterismNotificationCompletion completion) {
+static void request_notification_permission(BOOL recheck, void *context,
+                                            AsterismNotificationCompletion completion) {
     dispatch_async(dispatch_get_main_queue(), ^{
         UNUserNotificationCenter *center = asterism_notification_center();
         if (!center) {
             completion(context, AsterismUnavailable);
             return;
         }
+        if (recheck && unansweredClick) {
+            completion(context, AsterismSuperseded);
+            return;
+        }
         unansweredClick = ++clickCount;
-        answer_click(center, unansweredClick, YES, context, completion);
+        answer_click(center, unansweredClick, !recheck, context, completion);
     });
 }
 
 void asterism_macos_request_notification_permission(void *context, AsterismNotificationCompletion completion) {
     if (@available(macOS 10.14, *)) {
-        request_notification_permission(context, completion);
+        request_notification_permission(NO, context, completion);
+    } else {
+        completion(context, AsterismUnavailable);
+    }
+}
+
+void asterism_macos_recheck_notification_permission(void *context, AsterismNotificationCompletion completion) {
+    if (@available(macOS 10.14, *)) {
+        request_notification_permission(YES, context, completion);
     } else {
         completion(context, AsterismUnavailable);
     }
