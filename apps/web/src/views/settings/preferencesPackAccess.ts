@@ -14,7 +14,7 @@ import type { PreferencesPackResult } from "../../components/PreferencesPackModa
 import { readAppearancePreferences, type AppearancePreferences } from "../../lib/appearancePreferences";
 import { readCurationHabitTargets, writeCurationHabitTargets } from "../../lib/curationHabitStorage";
 import { getOnboardingSnapshot, readOnboardingState, updateOnboarding } from "../../lib/onboarding";
-import { observedStorage, wasPreferenceRefused, type PreferenceStore } from "../../lib/preferenceWrites";
+import { noteSyncedPreference, observedStorage, refusedPreference } from "../../lib/preferenceWrites";
 import { readThemePreference } from "../../lib/themePreference";
 import type { GistPreferenceAccess } from "../../store/gistStudio";
 import { readStoredUiLanguage } from "../../store/uiLanguageStorage";
@@ -57,6 +57,7 @@ export function readPreferences(
   return snapshot(locale, appearance, display, getOnboardingSnapshot());
 }
 
+type PreferenceStore = "language" | "theme" | "appearance" | "density" | "goals" | "checklist";
 const storeOf = (key: PreferenceKey): PreferenceStore =>
   key === "general.language" ? "language" : key === "appearance.theme" ? "theme" :
   key === "lists.density" ? "density" : key.startsWith("goals.") ? "goals" :
@@ -138,13 +139,10 @@ export function applyPreferences(
   };
 }
 
-/** What a sync tried to store and the browser refused: on screen it is no edit of the reader. */
-const refusedBySync = new Map<PreferenceKey, unknown>();
-
 /**
  * The preferences as a sync has to see them. A value the browser refused holds on screen until the
- * next start and is then gone, so what counts is the storage; an edit of the reader that was refused
- * still counts as one.
+ * next start and is then gone, so what counts is the storage, also when another tab wrote it; an edit
+ * of the reader that was refused still counts as one until another tab has stored something newer.
  */
 export function syncedPreferences(
   latest: () => PreferenceHandlers & { locale: SupportedLocale; appearance: AppearancePreferences },
@@ -160,11 +158,11 @@ export function syncedPreferences(
       if (unread.has(key)) continue;
       const screen = shown[key];
       const store = storeOf(key);
+      const refused = refusedPreference(key, screen, values[key]);
+      const bySync = refused === "sync";
+      const edited = refused === "edit";
       if (store === "checklist" && !checklistUsed) delete values[key];
       const stored = values[key];
-      const bySync = refusedBySync.has(key) && refusedBySync.get(key) === screen;
-      const edited = !bySync && wasPreferenceRefused(store);
-      if (screen === stored) refusedBySync.delete(key);
       // Never chosen: the app follows its defaults.
       if (screen === stored || (stored === undefined && !bySync && !edited)) {
         local[key] = screen;
@@ -184,9 +182,9 @@ export function syncedPreferences(
       const { local, unsaved } = look();
       const { appearance, ...handlers } = latest();
       const result = applyPreferences(changes, appearance, handlers);
-      for (const key of result.saved) refusedBySync.delete(key);
+      for (const key of result.saved) noteSyncedPreference(key, null);
       for (const key of result.failed) {
-        if (!unsaved.includes(key) || changes[key] !== local[key]) refusedBySync.set(key, changes[key]);
+        if (!unsaved.includes(key) || changes[key] !== local[key]) noteSyncedPreference(key, { value: changes[key] });
       }
       return result;
     },

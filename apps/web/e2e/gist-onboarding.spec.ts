@@ -1326,6 +1326,90 @@ for (const { name, viewport, touch } of DEVICES) {
   });
 }
 
+const APPEARANCE = "asterism:appearance-preferences";
+/** Two real tabs of one browser: the first was refused once, the second stores its choice after that. */
+test.describe("another tab chose after this one was refused", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  test.setTimeout(90_000);
+  const agreed = { "appearance.accent": "ink", "appearance.motion": "system", "goals.newStars": 5 };
+  const pick = async (page: Page, option: string) => {
+    const choice = page.getByTestId("appearance-studio").locator(`[data-option="${option}"]`);
+    await choice.click();
+    await expect(choice).toHaveAttribute("aria-checked", "true");
+  };
+  const stored = (page: Page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null"), APPEARANCE);
+  const sharedBase = (page: Page) => page.evaluate(() =>
+    JSON.parse(localStorage.getItem("test:native-state") ?? "{}").gistSyncMeta?.companions?.preferences);
+
+  for (const [name, here, there, accent, motion] of [
+    ["an edit taken back", ["rose", "ink"], ["rose"], "rose", "system"],
+    ["an edit of the motion", ["reduce"], ["rose"], "rose", "reduce"],
+    ["an edit the other tab went past and back", ["rose"], ["cobalt", "ink"], "ink", "system"],
+  ] as const) {
+    for (const way of ["manual", "automatic"] as const) {
+      test(`${way} sync keeps that choice, after ${name}`, async ({ page, context }) => {
+        const github = account(gist(ONE, {
+          content: syncContent({ preferences: { ...agreed, ...(way === "manual" && { "goals.newStars": 17 }) } }),
+        }));
+        const inGist = () => JSON.parse(github.gists[0].content).preferences;
+        const state = { ...stateWith(LINKED), gistSyncMeta: { companions: { preferences: agreed } } };
+        Object.assign(state.config, { autoGistSync: way === "automatic" });
+        await openSettings(page, github, { token: "gho_reader", state });
+        const status = page.getByTestId("gist-auto-status");
+        if (way === "automatic") await expect(status).toHaveAttribute("data-phase", "synced");
+
+        // The other tab has no connection, so whatever reaches the gist comes from the first one.
+        const offline = account(gist(ONE));
+        offline.refuse = () => "offline";
+        const other = await context.newPage();
+        await openSettings(other, offline, { token: "gho_reader", state });
+
+        await page.bringToFront();
+        github.calls = [];
+        await failStorage(page, APPEARANCE);
+        const before = await stored(page);
+        for (const option of here) await pick(page, option);
+        expect(await stored(page)).toEqual(before);
+        await healStorage(page);
+        await other.bringToFront();
+        for (const option of there) await pick(other, option);
+        const chosen = await stored(other);
+        await page.bringToFront();
+
+        if (way === "manual") {
+          await openSync(page);
+          await expect(sync(page, "table")).toBeVisible();
+          // Comparing writes neither here nor there.
+          expect(uploadsOf(github)).toEqual([]);
+          expect(await stored(page)).toEqual(chosen);
+          await sync(page, "confirm").click();
+          await expect(sync(page, "done")).toBeVisible();
+          await expect(sync(page, "not-stored")).toHaveCount(0);
+        } else {
+          await expect.poll(() => uploadsOf(github).length, { timeout: 25_000 }).toBeGreaterThan(0);
+          await expect(status).toHaveAttribute("data-phase", "synced");
+        }
+        const check = async () => {
+          expect(await stored(page)).toMatchObject({ accent, motion });
+          expect(inGist()).toMatchObject({ "appearance.accent": accent, "appearance.motion": motion });
+          expect(uploadsOf(github)).toHaveLength(1);
+        };
+        await check();
+        await expect.poll(() => sharedBase(page)).toMatchObject({ "appearance.accent": accent, "appearance.motion": motion });
+
+        await other.close();
+        await page.reload();
+        await page.getByTestId("nav-settings").click();
+        if (way === "manual") {
+          await openSync(page);
+          await expect(sync(page, "identical")).toBeVisible();
+        } else await expect(status).toHaveAttribute("data-phase", "synced");
+        await check();
+      });
+    }
+  }
+});
+
 const UNREADABLE = {
   "zh-TW": "讀不到這台裝置的介面偏好",
   "zh-CN": "读不到这台设备的界面偏好",

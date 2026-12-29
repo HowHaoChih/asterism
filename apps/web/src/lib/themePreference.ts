@@ -28,6 +28,8 @@ export function readThemePreference(
   }
 }
 
+const readForSync = (storage?: Pick<Storage, "getItem">) => ({ "appearance.theme": readThemePreference(storage) });
+
 /** Best effort, like the other preferences: a blocked storage keeps the old choice. */
 export function writeThemePreference(
   theme: ThemePreference,
@@ -36,8 +38,8 @@ export function writeThemePreference(
   try {
     if (theme === "system") storage?.removeItem(THEME_STORAGE_KEY);
     else if (theme === "light" || theme === "dark") storage?.setItem(THEME_STORAGE_KEY, theme);
-    notePreferenceWrite("theme", true);
+    notePreferenceWrite(true, { "appearance.theme": theme }, readForSync);
   } catch {
-    notePreferenceWrite("theme", false);
+    notePreferenceWrite(false, { "appearance.theme": theme }, readForSync);
   }
 }

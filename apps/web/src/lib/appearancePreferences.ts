@@ -275,17 +275,28 @@ export function readAppearancePreferences(
   }
 }
 
-/** Best effort: a full or blocked storage keeps the preference for this session only. */
+const forSync = ({ accent, fontScale, motion }: AppearancePreferences) => ({
+  "appearance.accent": accent, "appearance.readingSize": fontScale, "appearance.motion": motion,
+});
+const readForSync = (storage?: Pick<Storage, "getItem">) => forSync(readAppearancePreferences(storage));
+
+/**
+ * Best effort: a full or blocked storage keeps the preference for this session only. `previous` is
+ * what the page had before this change.
+ */
 export function writeAppearancePreferences(
   prefs: AppearancePreferences,
   storage?: Pick<Storage, "setItem"> | null,
+  previous?: AppearancePreferences,
 ): void {
   const target = storage === undefined ? defaultStorage() : storage;
+  const wanted = normalizeAppearancePreferences(prefs);
+  const note = (kept: boolean) => notePreferenceWrite(kept, forSync(wanted), readForSync, previous && forSync(previous));
   try {
-    target?.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(normalizeAppearancePreferences(prefs)));
-    notePreferenceWrite("appearance", true);
+    target?.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(wanted));
+    note(true);
   } catch {
-    notePreferenceWrite("appearance", false);
+    note(false);
   }
 }
 

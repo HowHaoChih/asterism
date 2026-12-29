@@ -54,6 +54,8 @@ export function readListDensity(
   }
 }
 
+const readForSync = (storage?: Pick<Storage, "getItem">) => ({ "lists.density": readListDensity(storage) });
+
 /**
  * Persists the density. Storage failures (quota, private mode) are swallowed so
  * the interface never breaks.
@@ -66,10 +68,10 @@ export function writeListDensity(
   if (!target) return;
   try {
     target.setItem(LIST_DENSITY_STORAGE_KEY, density);
-    notePreferenceWrite("density", true);
+    notePreferenceWrite(true, { "lists.density": density }, readForSync);
   } catch {
     // Persistence is best-effort; only a sync has to know.
-    notePreferenceWrite("density", false);
+    notePreferenceWrite(false, { "lists.density": density }, readForSync);
   }
 }
 

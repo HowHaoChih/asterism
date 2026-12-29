@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import {
   applyAppearancePreferences,
   readAppearancePreferences,
@@ -14,9 +14,11 @@ export function useAppearance(theme: AppearanceTheme) {
   useLayoutEffect(() => {
     applyAppearancePreferences(appearance, undefined, theme);
   }, [appearance, theme]);
+  const shown = useRef(appearance);
   const changeAppearance = useCallback((next: AppearancePreferences) => {
     setAppearance(next);
-    writeAppearancePreferences(next);
+    writeAppearancePreferences(next, undefined, shown.current);
+    shown.current = next;
   }, []);
   return [appearance, changeAppearance] as const;
 }

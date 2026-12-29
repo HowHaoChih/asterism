@@ -13,7 +13,11 @@ import {
 import { createDemoState } from "@asterism/core/demo";
 import { LIST_DENSITY_STORAGE_KEY, readListDensity, writeListDensity } from "../src/components/ListDensityToggle";
 import { createTranslator } from "../src/i18n";
-import { DEFAULT_APPEARANCE_PREFERENCES } from "../src/lib/appearancePreferences";
+import { useAppearance } from "../src/hooks/useAppearance";
+import {
+  APPEARANCE_STORAGE_KEY, DEFAULT_APPEARANCE_PREFERENCES, readAppearancePreferences, writeAppearancePreferences,
+  type AppearancePreferences,
+} from "../src/lib/appearancePreferences";
 import {
   CURATION_HABIT_GOALS_STORAGE_KEY, readCurationHabitTargets, writeCurationHabitTargets,
 } from "../src/lib/curationHabitStorage";
@@ -114,16 +118,19 @@ afterEach(() => {
 });
 
 let dialog: (open: boolean) => void;
+let pickAppearance: (change: Partial<AppearancePreferences>) => void;
 let pickDensity: (next: "comfortable" | "compact") => void;
 /** The app as far as the preferences go: a mount reads them from the storage, as a start does. */
 function App({ auto = false }) {
   const [density, setDensity] = useState(() => readListDensity());
+  const [appearance, changeAppearance] = useAppearance("light");
+  pickAppearance = (change) => changeAppearance({ ...appearance, ...change });
   const [open, setOpen] = useState(!auto);
   dialog = setOpen;
   const onDensityChange = (next: "comfortable" | "compact") => { setDensity(next); writeListDensity(next); };
   pickDensity = onDensityChange;
   const shared = {
-    state, locale: "en" as const, appearance: DEFAULT_APPEARANCE_PREFERENCES, onSetUiLanguage: noop, onAppearanceChange: noop,
+    state, locale: "en" as const, appearance, onSetUiLanguage: noop, onAppearanceChange: changeAppearance,
     display: { theme: "system" as const, onThemeChange: noop, density, onDensityChange },
   };
   return (
@@ -327,13 +334,120 @@ it.each([[DENSITY], [GOALS]])("%s cannot be read back after the write: neither s
   expect([patches(), onDisk()]).toEqual([1, { density: "compact", newStars: 17 }]);
 });
 
+const inOtherTab = (key: string, value: string) => {
+  const oldValue = localStorage.getItem(key);
+  localStorage.setItem(key, value);
+  act(() => void window.dispatchEvent(new StorageEvent("storage", { key, oldValue, newValue: value })));
+};
+const look = (change: Partial<AppearancePreferences>) =>
+  JSON.stringify({ ...DEFAULT_APPEARANCE_PREFERENCES, ...change });
+
+/** This page was refused once; afterwards there is room again and another tab stores a choice. */
+const OVERTAKEN: Array<[string, () => void, () => void, () => void]> = [
+  ["an edit taken back here", () => {
+    refused.add(DENSITY);
+    act(() => pickDensity("compact"));
+    act(() => pickDensity("comfortable"));
+  }, () => inOtherTab(DENSITY, "compact"), () => {
+    expect(onDisk().density).toBe("compact");
+    expect(gistPreferences()["lists.density"]).toBe("compact");
+  }],
+  ["an edit of another preference in the same store", () => {
+    refused.add(APPEARANCE_STORAGE_KEY);
+    act(() => pickAppearance({ motion: "reduce" }));
+  }, () => inOtherTab(APPEARANCE_STORAGE_KEY, look({ accent: "rose" })), () => {
+    // The accent is the other tab's, and the motion picked here is still an edit.
+    expect(readAppearancePreferences()).toMatchObject({ accent: "rose", motion: "reduce" });
+    expect(gistPreferences()).toMatchObject({ "appearance.accent": "rose", "appearance.motion": "reduce" });
+  }],
+  ["an older edit of the same preference", () => {
+    refused.add(APPEARANCE_STORAGE_KEY);
+    act(() => pickAppearance({ accent: "rose" }));
+  }, () => inOtherTab(APPEARANCE_STORAGE_KEY, look({ accent: "cobalt" })), () => {
+    expect(readAppearancePreferences().accent).toBe("cobalt");
+    expect(gistPreferences()["appearance.accent"]).toBe("cobalt");
+  }],
+  ["an older edit, with the other tab back at the first value", () => {
+    refused.add(APPEARANCE_STORAGE_KEY);
+    act(() => pickAppearance({ accent: "rose" }));
+  }, () => {
+    inOtherTab(APPEARANCE_STORAGE_KEY, look({ accent: "cobalt" }));
+    inOtherTab(APPEARANCE_STORAGE_KEY, look({}));
+  }, () => {
+    expect(readAppearancePreferences().accent).toBe(DEFAULT_APPEARANCE_PREFERENCES.accent);
+    expect(gistPreferences()["appearance.accent"]).not.toBe("rose");
+  }],
+  ["another preference, stored before the refusal and not seen here", () => {
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, look({ accent: "rose" }));
+    refused.add(APPEARANCE_STORAGE_KEY);
+    act(() => pickAppearance({ motion: "reduce" }));
+  }, noop, () => {
+    expect(readAppearancePreferences()).toMatchObject({ accent: "rose", motion: "reduce" });
+    expect(gistPreferences()).toMatchObject({ "appearance.accent": "rose", "appearance.motion": "reduce" });
+  }],
+];
+describe("another tab stored a choice after this page was refused", () => {
+  beforeEach(() => {
+    writeAppearancePreferences(DEFAULT_APPEARANCE_PREFERENCES);
+    const { accent, motion } = DEFAULT_APPEARANCE_PREFERENCES;
+    const agreed = { ...BASE, "appearance.accent": accent, "appearance.motion": motion } as PreferenceSnapshot;
+    state = withGistSyncMeta(state, { companions: { preferences: agreed } });
+    changeGist(agreed);
+  });
+
+  it.each(OVERTAKEN)("manual sync: %s does not undo it", async (_, before, other, check) => {
+    // Something to merge, so that there is a yes to give.
+    changeGist({ "goals.newStars": 17 });
+    start();
+    await compared();
+    before();
+    refused.clear();
+    other();
+    await compareAgain();
+    expect(patches()).toBe(0);
+    await confirm("done");
+    expect(screen.queryByTestId("gist-sync-not-stored")).toBeNull();
+    expect(patches()).toBe(1);
+    check();
+    expect(base()).toMatchObject(gistPreferences());
+    reload();
+    await screen.findByTestId("gist-sync-identical");
+    check();
+    expect(patches()).toBe(1);
+  });
+
+  it.each(OVERTAKEN)("automatic sync: %s does not undo it", async (_, before, other, check) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    state = { ...state, config: { ...state.config, autoGistSync: true } as AppConfig };
+    render(<App auto />);
+    await settled("synced");
+    before();
+    refused.clear();
+    other();
+    act(() => writeCurationHabitTargets({ ...readCurationHabitTargets(), newStars: 6 }));
+    act(() => void window.dispatchEvent(new Event("focus")));
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    await settled("synced");
+    check();
+    expect(gistPreferences()["goals.newStars"]).toBe(6);
+    expect(patches()).toBe(1);
+    expect(base()).toMatchObject(gistPreferences());
+    cleanup();
+    render(<App auto />);
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    await settled("synced");
+    check();
+    expect(patches()).toBe(1);
+  });
+});
+
+const settled = async (phase: string) => {
+  for (let i = 0; i < 60 && getGistAutoStatus().phase !== phase; i += 1) {
+    await act(() => vi.advanceTimersByTimeAsync(250));
+  }
+  expect(getGistAutoStatus().phase).toBe(phase);
+};
 describe("automatic sync", () => {
-  const settled = async (phase: string) => {
-    for (let i = 0; i < 60 && getGistAutoStatus().phase !== phase; i += 1) {
-      await act(() => vi.advanceTimersByTimeAsync(250));
-    }
-    expect(getGistAutoStatus().phase).toBe(phase);
-  };
   it.each(SIDES)("a refused %s is no edit to upload, before or after a reload", async (_, key, kept) => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
     state = { ...state, config: { ...state.config, autoGistSync: true } as AppConfig };
