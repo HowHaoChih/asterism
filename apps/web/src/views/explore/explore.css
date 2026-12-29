@@ -655,6 +655,13 @@ ul[data-density="compact"] > [data-testid="repo-row"][data-lead="true"] [data-te
     margin-left: 14px;
   }
 }
+/* A name of one letter reaches about 20px to its left, so while selecting it starts that much
+ * after the 44px of the box. */
+@media (max-width: 47.99rem) and (pointer: coarse) {
+  ul[data-batch="true"] > .explore-swipe-row > .explore-swipe-content {
+    padding-left: 64px;
+  }
+}
 /* The wide rows under a finger, as on a phone on its side: the box gets a column of its own,
  * 8px into the margin of the page, so that a name of one letter still has its 22px to the left. */
 @media (min-width: 48rem) and (pointer: coarse) {

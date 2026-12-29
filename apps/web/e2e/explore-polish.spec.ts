@@ -778,6 +778,8 @@ for (const width of [390, 412]) {
   });
 }
 
+const SELECT_SEVERAL = /選取多個|选择多个|Select several|複数選択|여러 개 선택/;
+
 /** Gives every row a name of this text, as short or as long as GitHub allows. */
 const renameRows = (page: Page, text: string) =>
   page.evaluate((name) => {
@@ -858,6 +860,128 @@ for (const [width, height, locale] of [
       });
     }
   });
+}
+
+// Every size is measured in every language, and really tapped in one of them.
+for (const [width, height, tapped] of [
+  [390, 844, "en"],
+  [412, 915, "ja"],
+  [740, 390, "ko"],
+  [767, 1024, "zh-TW"],
+  [768, 1024, "zh-CN"],
+] as const) {
+  for (const locale of LOCALES) {
+    test.describe(`${width}px ${locale} selecting beside a name of one letter`, () => {
+      test.use({ viewport: { width, height }, hasTouch: true, isMobile: true, locale, reducedMotion: "reduce" });
+
+      for (const density of ["comfortable", "compact"] as const) {
+        test(`the name opens the project, the box selects it, and neither does the other's work (${density})`, async ({ page }) => {
+          const phone = width < 768;
+          const rows = page.getByTestId("repo-row");
+          const drawer = page.getByTestId("triage-drawer");
+          const ticked = page.locator('[data-testid="row-checkbox"][aria-checked="true"]');
+          const list = page.locator("ul[data-batch]").first();
+          const lead = rows.first();
+          const plain = page.locator('[data-testid="repo-row"]:not([data-lead])').first();
+          const center = (row: Locator) =>
+            row.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+
+          /** Both controls of the first rows: 44px of their own around the middle, and no more. */
+          const faults = () =>
+            page.evaluate(async (finger) => {
+              const found: string[] = [];
+              for (const row of [...document.querySelectorAll<HTMLElement>('[data-testid="repo-row"]')].slice(0, 6)) {
+                row.scrollIntoView({ block: "center", behavior: "instant" });
+                await new Promise((done) => requestAnimationFrame(done));
+                const name = row.querySelector<HTMLElement>("[data-row-open]")!;
+                const box = row.querySelector<HTMLElement>('[data-testid="row-checkbox"]');
+                for (const el of box ? [name, box] : [name]) {
+                  const { left, top, width, height } = el.getBoundingClientRect();
+                  for (const [dx, dy] of finger) {
+                    const hit = document.elementFromPoint(left + width / 2 + dx, top + height / 2 + dy);
+                    if (!el.contains(hit)) found.push(`${row.dataset.repo} ${el === box ? "box" : "name"} at ${dx},${dy}`);
+                  }
+                }
+                if (!box) continue;
+                const tick = box.getBoundingClientRect();
+                if (tick.width < 43.99 || tick.height < 43.99) found.push(`${row.dataset.repo} box ${tick.width}x${tick.height}`);
+                const title = name.getBoundingClientRect();
+                const reach = getComputedStyle(name, "::before");
+                const start = title.left + title.width / 2 - parseFloat(reach.width) / 2;
+                if (parseFloat(reach.width) < 44 || parseFloat(reach.height) < 44) found.push(`${row.dataset.repo} name is too small`);
+                if (start < tick.right - 0.01) found.push(`${row.dataset.repo} overlap ${(tick.right - start).toFixed(1)}px`);
+              }
+              return found;
+            }, FINGER);
+
+          /** Taps the name in the middle and to its four sides: always this project, never a tick. */
+          const opensOnly = async (row: Locator, count: number) => {
+            const repo = (await row.getAttribute("data-repo"))!;
+            for (const [dx, dy] of FINGER) {
+              await center(row);
+              const name = (await row.locator("[data-row-open]").boundingBox())!;
+              await page.touchscreen.tap(name.x + name.width / 2 + dx, name.y + name.height / 2 + dy);
+              await expect(drawer, `${dx},${dy}`).toHaveAttribute("data-repo", repo);
+              await page.keyboard.press("Escape");
+              await expect(drawer).toHaveCount(0);
+              await expect(ticked, `${dx},${dy}`).toHaveCount(count);
+            }
+          };
+          /** Taps the box in the middle and to its four sides: always a tick, never a project. */
+          const selectsOnly = async (row: Locator, count: number) => {
+            const box = row.getByTestId("row-checkbox");
+            let on = (await box.getAttribute("aria-checked")) === "true";
+            for (const [dx, dy] of [...FINGER, FINGER[0]]) {
+              await center(row);
+              const at = (await box.boundingBox())!;
+              await page.touchscreen.tap(at.x + at.width / 2 + dx, at.y + at.height / 2 + dy);
+              on = !on;
+              await expect(box, `${dx},${dy}`).toHaveAttribute("aria-checked", String(on));
+              await expect(ticked).toHaveCount(count + (on ? 1 : 0));
+              await expect(drawer).toHaveCount(0);
+            }
+          };
+
+          await page.addInitScript((value) => localStorage.setItem("asterism:list-density", value), density);
+          await page.goto("/");
+          await expect(page.locator(`ul[data-density="${density}"] > [data-testid="repo-row"]`).first()).toBeVisible();
+          await page.evaluate(() => document.fonts.ready);
+          await renameRows(page, "i");
+          await expect(list).toHaveAttribute("data-batch", "false");
+          expect.soft(await faults(), "not selecting").toEqual([]);
+          if (locale === tapped) await opensOnly(lead, 0);
+
+          // A phone asks for the selection in its sheet; a wide row always has its box.
+          if (phone) {
+            await page.getByTestId("explore-more-button").tap();
+            await page.getByRole("button", { name: SELECT_SEVERAL }).tap();
+            await expect(page.getByTestId("explore-more-sheet")).toHaveCount(0);
+          } else {
+            await center(rows.nth(1));
+            await rows.nth(1).getByTestId("row-checkbox").tap();
+          }
+          await expect(list).toHaveAttribute("data-batch", "true");
+          const picked = phone ? 0 : 1;
+          await expect(ticked).toHaveCount(picked);
+          expect.soft(await faults(), "selecting").toEqual([]);
+          for (const row of locale === tapped ? [lead, plain] : []) {
+            await opensOnly(row, picked);
+            await selectsOnly(row, picked);
+          }
+
+          // With one more selected the names still only open, and the list goes back to what it was.
+          await center(lead);
+          await lead.getByTestId("row-checkbox").tap();
+          await expect(ticked).toHaveCount(picked + 1);
+          if (locale === tapped) await opensOnly(lead, picked + 1);
+          await page.getByTestId("batch-action-bar").getByRole("button").last().tap();
+          await expect(list).toHaveAttribute("data-batch", "false");
+          expect.soft(await faults(), "after selecting").toEqual([]);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), "sideways").toBeLessThanOrEqual(0);
+        });
+      }
+    });
+  }
 }
 
 for (const device of Object.keys(MIXED_INPUT) as MixedInput[]) {
