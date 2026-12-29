@@ -302,6 +302,14 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     const removeShared = options.captureStarRemoval?.(repo);
     return async () => {
       if (ours.get(key) === local) ours.delete(key);
+      const prefix = receiptKey(repo, "");
+      for (const [id, receipt] of completedKeeps) {
+        if (id.startsWith(prefix) && receipt.code === "ok") {
+          // A later confirmed absence supersedes the membership observed by a
+          // completed Keep. Its undo may establish membership again.
+          completedKeeps.set(id, { code: "unsent" });
+        }
+      }
       await removeShared?.();
     };
   };

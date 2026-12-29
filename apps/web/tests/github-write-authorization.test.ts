@@ -1211,6 +1211,26 @@ describe("GitHub write authorization", () => {
     },
   );
 
+  it("checks membership again if undoing the replacement confirmed removal of the earlier Keep's star", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    const original = app.result.current.state.decisions[REPO]?.actionId;
+    await waitFor(() => expect(app.result.current.starSyncStatus[REPO]).toBe("synced"));
+    await act(async () => { app.result.current.decide(REPO, "skip"); });
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await act(async () => { expect(await app.result.current.undoLastDecision()).toBe(REPO); });
+    await waitFor(() => expect(signature()).toEqual([["a", "PUT", STAR], ["a", "DELETE", STAR]]));
+    expect(starred.has(`a:${STAR}`)).toBe(false);
+    calls.length = 0;
+    await act(async () => { expect(await app.result.current.undoLastDecision()).toBe(REPO); });
+    expect(app.result.current.state.decisions[REPO]?.actionId).toBe(original);
+    await waitFor(() => expect(starred.has(`a:${STAR}`)).toBe(true));
+    expect(calls.filter(({ path }) => path === STAR).map(({ owner, method }) => [owner, method])).toEqual([["a", "GET"], ["a", "PUT"]]);
+    expect(app.result.current.pendingSyncCount.total).toBe(0);
+  });
+
   it("parks the replacement's unknown Keep job while the intermediate Skip is current", async () => {
     const app = await open();
     await signIn(app, A);
