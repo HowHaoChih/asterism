@@ -479,6 +479,29 @@ for (const viewport of PHONES) {
   }
 }
 
+/**
+ * A real tap, over once the key is back at its own size. `:active` lands some frames after `tap()`
+ * resolves and leaves by a transition, so the press is watched for from before the tap.
+ */
+async function tapAndRelease(key: Locator) {
+  const press = await key.evaluateHandle((el) => {
+    const state = { el, seen: false };
+    const watch = () => {
+      if (el.matches(":active")) state.seen = true;
+      else requestAnimationFrame(watch);
+    };
+    watch();
+    return state;
+  });
+  await key.tap();
+  await key.page().waitForFunction(
+    ({ el, seen }) => seen && !el.matches(":active") && getComputedStyle(el).transform === "none",
+    press,
+    { timeout: 5_000 },
+  );
+  await press.dispose();
+}
+
 for (const viewport of [
   { width: 740, height: 390 },
   { width: 844, height: 390 },
@@ -503,16 +526,17 @@ for (const viewport of [
         keep: bar.locator(".triage-keep-key"),
         close: drawer.getByRole("button", { name: "關閉抽屜" }),
       };
-      const leftmost = async () => {
-        const lefts = await Promise.all(
-          [drawer.getByTestId("drawer-header"), bar].map((part) =>
-            part.locator("button:visible").evaluateAll((all) =>
-              Math.min(...all.map((el) => el.getBoundingClientRect().left)),
-            ),
+      /** Header and footer in one pass, so both are read in the same frame. */
+      const leftmost = () =>
+        drawer.evaluate((el) =>
+          Math.min(
+            ...[...el.querySelectorAll('[data-testid="drawer-header"] button, [data-testid="drawer-footer-bar"] button')]
+              .filter((button) => button.checkVisibility({ visibilityProperty: true }))
+              .map((button) => button.getBoundingClientRect())
+              .filter((box) => box.width > 0 && box.height > 0)
+              .map((box) => box.left),
           ),
         );
-        return Math.min(...lefts);
-      };
       const atRest = await leftmost();
 
       for (const [left, right] of [
@@ -579,9 +603,9 @@ for (const viewport of [
         expect(tops.size, where).toBeLessThanOrEqual(1);
 
         const first = (await drawer.getAttribute("data-repo"))!;
-        await keys.next.tap();
+        await tapAndRelease(keys.next);
         await expect(drawer).not.toHaveAttribute("data-repo", first);
-        await keys.prev.tap();
+        await tapAndRelease(keys.prev);
         await expect(drawer).toHaveAttribute("data-repo", first);
       }
     });
