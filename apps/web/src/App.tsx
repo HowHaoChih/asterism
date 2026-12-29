@@ -1477,7 +1477,7 @@ function AppShell() {
     return <AppShellSkeleton label={t(locale, "app.title")} />;
   }
 
-  const toastLive = toastLiveRegionProps(shownToast?.text ?? "");
+  const toastLive = toastLiveRegionProps(shownToast?.text ?? "", shownToast?.kind === "error");
   const toastIsError = shownToast?.kind === "error" || toastLive.role === "alert";
   const ToastIcon = toastIsError ? WarningCircle : CheckCircle;
   const toastHasPageAction = Boolean(shownToast?.exportUnsaved || shownToast?.reload);

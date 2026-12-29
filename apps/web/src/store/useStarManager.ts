@@ -172,7 +172,7 @@ function emptyListsSummary(): GithubListsSyncSummary {
 }
 
 /** The answer to a sync that never started: no request was sent and nothing changed. */
-function refusedListsSync(state: AsterismState, message: string): GithubListsSyncResult {
+export function refusedListsSync(state: AsterismState, message: string): GithubListsSyncResult {
   return {
     ok: false,
     partial: false,
@@ -247,15 +247,14 @@ export interface StarManagerDeps {
    * Called when a remote write failed for a temporary reason, so it can be scheduled again.
    */
   captureListsWrite?: () => GithubWriteLease | undefined;
-  onListsSyncStarted?: () => void;
   onListsSyncDeferred?: (lease: GithubWriteLease, collections: StarCollection[]) => void;
-  publishListsPlan?: (plan: string) => void;
-  captureListsPlan?: (plan: string) => () => boolean;
+  publishListsPlan?: (plan: string) => Promise<string | undefined>;
+  captureListsPlan?: (plan: string) => Promise<() => boolean>;
 }
 
 export function useStarManager(deps: StarManagerDeps) {
   const { http, storage, stateRef, setState, generationRef } = deps;
-  const { captureListsWrite, onListsSyncStarted, onListsSyncDeferred, publishListsPlan, captureListsPlan } = deps;
+  const { captureListsWrite, onListsSyncDeferred, publishListsPlan, captureListsPlan } = deps;
   const { githubToken, hasInjectedGithubAuth, llmClient } = deps;
   const hasGithubAuth = Boolean(githubToken.trim()) || hasInjectedGithubAuth;
   const { gistCredentialSignal, gistAllowsInjectedAuth = true } = deps;
@@ -650,7 +649,7 @@ export function useStarManager(deps: StarManagerDeps) {
   const syncGithubStarLists = useCallback(
     async (opts: {
       mode?: "bidirectional" | "pull_only";
-      queued?: { lease: GithubWriteLease; collections: StarCollection[]; setRetryPlan: (plan: StarCollection[]) => void };
+      queued?: { lease: GithubWriteLease; collections: StarCollection[]; setRetryPlan: (plan: StarCollection[], intent?: string) => void };
     } = {}): Promise<GithubListsSyncResult> => {
       const mode = opts.mode ?? "bidirectional";
       if (mode !== "pull_only" && stateRef.current.config.syncListsToGithub !== true) {
@@ -668,7 +667,7 @@ export function useStarManager(deps: StarManagerDeps) {
       }
       const snapshot = opts.queued?.collections ?? stateRef.current.starCollections ?? [];
       const plan = listWritePlan(snapshot);
-      const sharedPlanCurrent = lease ? captureListsPlan?.(plan) : undefined;
+      let sharedPlanCurrent: (() => boolean) | undefined;
       const epoch = generationRef.current;
       const controller = new AbortController();
       const linked = linkWriteSignal(controller.signal, lease?.signal);
@@ -697,8 +696,8 @@ export function useStarManager(deps: StarManagerDeps) {
         },
       };
       try {
+        if (lease && captureListsPlan) sharedPlanCurrent = await captureListsPlan(plan);
         if (lease && !stillPlanned()) return refusedListsSync(stateRef.current, "The Star Lists plan changed. Reload before syncing.");
-        if (lease && !opts.queued) onListsSyncStarted?.();
         const token = lease?.token ?? githubToken.trim();
         const result = await syncStarListsBidirectional(
           guardedHttp,
@@ -711,7 +710,7 @@ export function useStarManager(deps: StarManagerDeps) {
           },
         );
         const planStillLocal = !lease || sharedPlanCurrent?.() !== false
-          || captureListsPlan?.(listWritePlan(stateRef.current.starCollections))?.() !== false;
+          || (await captureListsPlan?.(listWritePlan(stateRef.current.starCollections)))?.() !== false;
         if (!mayContinue() || !planStillLocal) {
           // Reset or replaced meanwhile: the result belongs to data that is gone.
           return {
@@ -725,9 +724,10 @@ export function useStarManager(deps: StarManagerDeps) {
         const merged = applyListsSync(stateRef.current, snapshot, result.mergedCollections).starCollections ?? [];
         const failure = result.error?.code;
         const deferred = lease && shouldRetry && (failure === "network_error" || failure === "rate_limit");
-        if (deferred) {
-          opts.queued?.setRetryPlan(merged);
-          if (plan !== listWritePlan(merged)) publishListsPlan?.(listWritePlan(merged));
+        if (lease && shouldRetry && (result.ok || deferred)) {
+          const mergedPlan = listWritePlan(merged);
+          const intent = plan === mergedPlan ? undefined : await publishListsPlan?.(mergedPlan);
+          opts.queued?.setRetryPlan(merged, intent);
         }
         setState((prev) => mayContinue() ? applyListsSync(prev, snapshot, result.mergedCollections) : prev);
         if (lease && deferred && !opts.queued) {
@@ -743,7 +743,7 @@ export function useStarManager(deps: StarManagerDeps) {
       }
     },
     [captureListsWrite, generationRef, githubToken, hasInjectedGithubAuth, http,
-      captureListsPlan, onListsSyncDeferred, onListsSyncStarted, publishListsPlan, setState, stateRef],
+      captureListsPlan, onListsSyncDeferred, publishListsPlan, setState, stateRef],
   );
 
   // Private gist sync ------------------------------------------------------

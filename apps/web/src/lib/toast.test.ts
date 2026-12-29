@@ -28,6 +28,10 @@ describe("toast live region", () => {
     });
   });
 
+  it("announces an explicitly marked error without depending on translated words", () => {
+    expect(toastLiveRegionProps("GitHub への書き込みを停止しました。", true)).toEqual({ role: "alert", ariaLive: "assertive" });
+  });
+
   it("never pairs alert with polite", () => {
     for (const text of ["失敗", "已更新", "error", "ok"]) {
       const props = toastLiveRegionProps(text);

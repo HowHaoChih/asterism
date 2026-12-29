@@ -348,7 +348,7 @@ describe("rapid star toggles", () => {
     expect(gh.writes().filter((w) => w.startsWith("DELETE"))).toEqual([]);
   });
 
-  it("removes a star whose PUT arrived although its answer was lost", async () => {
+  it("leaves a star alone on undo when the PUT reply was lost", async () => {
     const { sync, gh } = starSetup();
     gh.answer = (req) => {
       if (req.method !== "PUT") return undefined;
@@ -358,7 +358,8 @@ describe("rapid star toggles", () => {
     await sync.keep("o/r");
     gh.answer = undefined;
     await sync.undoKeep("o/r");
-    expect(gh.stars.size).toBe(0);
+    expect(gh.stars.has("o/r")).toBe(true);
+    expect(gh.writes()).toEqual(["PUT o/r"]);
   });
 
   it("queues the unstar when an undo fails for a temporary reason", async () => {

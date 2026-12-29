@@ -89,22 +89,32 @@ test("GitHub write switches belong to the verified account and cannot be enabled
   expect((await requests()).filter(({ mutation }) => mutation)).toEqual([]);
 });
 
-for (const stale of [false, true]) {
-  test(stale ? "a stale page leaves another page's pending GitHub write available" : "two browser pages claim a pending GitHub write only once", async ({ context, page: first, baseURL }) => {
+const claimScenarios = {
+  star: "two browser pages claim a pending GitHub write only once",
+  stale: "a stale page leaves another page's pending GitHub write available",
+  lists: "a foreground Lists sync cannot replay a queue retry claimed by another page",
+} as const;
+
+for (const [scenario, title] of Object.entries(claimScenarios)) {
+  const stale = scenario === "stale";
+  const lists = scenario === "lists";
+  test(title, async ({ context, page: first, baseURL }) => {
     await context.route("**/*", (route) => new URL(route.request().url()).origin === baseURL
       ? route.continue() : route.abort());
     const target = "fixture-owner/fixture-repo";
-    const path = `/user/starred/${target}`;
-    const calls: Array<{ method: string; path: string }> = [];
+    const path = lists ? "/graphql" : `/user/starred/${target}`;
+    const calls: Array<{ method: string; path: string; operation?: string }> = [];
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
     await context.exposeBinding("mockQueuedGithubRequest", async ({ page }, req: {
-      method: string; url: string; headers?: Record<string, string>;
+      method: string; url: string; headers?: Record<string, string>; body?: string;
     }) => {
       const url = new URL(req.url);
       if (url.origin !== "https://api.github.com") throw new Error("Unexpected mock destination");
       expect(req.headers?.Authorization).toBe("Bearer fixture-queued-token");
-      calls.push({ method: req.method, path: url.pathname });
+      const operation = lists && url.pathname === path
+        ? (req.body?.includes("createUserList") ? "create" : "query") : undefined;
+      calls.push({ method: req.method, path: url.pathname, ...(operation ? { operation } : {}) });
       if (url.pathname === "/user") {
         return { status: 200, headers: {}, text: '{"id":41,"login":"fixture-account"}' };
       }
@@ -112,20 +122,33 @@ for (const stale of [false, true]) {
         if (page === first) await held;
         return { status: 404, headers: {}, text: "" };
       }
+      if (operation === "query") {
+        return { status: 200, headers: {}, text: JSON.stringify({ data: { viewer: { lists: {
+          nodes: [], totalCount: 0, pageInfo: { endCursor: null, hasNextPage: false },
+        } } } }) };
+      }
+      if (operation === "create") {
+        if (page === first) await held;
+        return { status: 200, headers: {}, text: '{"data":{"createUserList":{"list":{"id":"fixture-list"}}}}' };
+      }
       return { status: req.method === "GET" ? 200 : 204, headers: {}, text: "[]" };
     });
-    await context.addInitScript(({ target }) => {
+    await context.addInitScript(({ target, lists }) => {
       const now = new Date().toISOString();
+      const collections = [{ id: "fixture-local-list", name: "Fixture List", createdAt: now, repoFullNames: [] }];
       if (!localStorage.getItem("test:seeded-write-journal")) {
         localStorage.setItem("test:seeded-write-journal", "1");
-        localStorage.setItem("asterism:github-write-permissions:41", JSON.stringify({ revision: 1, star: true }));
-        localStorage.setItem("asterism:github-write-account:41", JSON.stringify({ jobs: [
-          { id: "shared-fixture", kind: "star_repo", target, enqueuedAt: now, attempts: 0, status: "pending" },
-        ] }));
+        localStorage.setItem("asterism:github-write-permissions:41", JSON.stringify({ revision: 1, star: !lists, lists }));
+        localStorage.setItem("asterism:github-write-account:41", JSON.stringify({
+          collections: lists ? collections : undefined,
+          jobs: [{ id: "shared-fixture", kind: lists ? "sync_lists" : "star_repo", target: lists ? "global" : target,
+            enqueuedAt: now, attempts: 0, status: "pending" }],
+        }));
       }
       const state = {
         __asterismEnvelope: 1, revision: 1, savedAt: Date.now(),
         state: { version: 2, demoSeed: false, config: { mode: "live", me: "fixture-account", uiLanguage: "en" },
+          starCollections: lists ? collections : [],
           decisions: location.search.includes("stale") ? {} : { [target]: { repo: target, decision: "keep", decidedAt: now } } },
       };
       Object.assign(window, {
@@ -143,7 +166,7 @@ for (const stale of [false, true]) {
           },
         },
       });
-    }, { target });
+    }, { target, lists });
     const second = await context.newPage();
     try {
       await first.goto("/#settings-section-github");
@@ -159,6 +182,20 @@ for (const stale of [false, true]) {
         expect(retained).toMatchObject([{ id: "shared-fixture" }]);
       }
       await first.getByTestId("github-sync-queue-retry").click();
+      if (lists) {
+        const expected = [{ method: "POST", path, operation: "query" }, { method: "POST", path, operation: "create" }];
+        await expect.poll(writes).toEqual(expected);
+        const journal = () => second.evaluate(() => JSON.parse(localStorage.getItem("asterism:github-write-account:41")!));
+        expect((await journal()).submitted).toEqual(["shared-fixture"]);
+        await second.getByTestId("github-lists-sync-now").click();
+        await expect(second.getByTestId("github-lists-sync-result")).toBeVisible();
+        expect(writes()).toEqual(expected);
+        expect((await journal()).submitted).toEqual(["shared-fixture"]);
+        release();
+        await expect(first.getByTestId("github-sync-queue-status")).toHaveCount(0);
+        expect(writes()).toEqual(expected);
+        return;
+      }
       await expect.poll(writes).toEqual([{ method: "GET", path }]);
       const alternate = second.getByTestId("github-sync-queue-retry");
       await alternate.click();

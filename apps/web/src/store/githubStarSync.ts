@@ -219,8 +219,8 @@ export interface StarSyncController {
   undoKeep: (repo: string, reconcile?: boolean) => Promise<void>;
   /** Removes the star on explicit request, even one from before this session. */
   unstarExplicitly: (repo: string, reconcile?: boolean) => Promise<StarSyncResult>;
-  /** True when the last explicit unstar failed, so a retry must repeat that. */
-  needsUnstarRetry: (repo: string) => boolean;
+  /** Records a confirmed PUT after an absent-star probe for a queued Keep. */
+  confirmAddedStar: (repo: string) => void;
 }
 
 export function createStarSyncController(options: StarSyncControllerOptions): StarSyncController {
@@ -229,7 +229,6 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
   const wanted = new Map<string, boolean>();
   /** Stars created by this session, with the credentials that created them. */
   const ours = new Map<string, string>();
-  const failedUnstars = new Set<string>();
   // One queue for all repos: GitHub asks for serial mutations, and it keeps a fast
   // keep -> undo -> keep in order.
   let queue: Promise<void> = Promise.resolve();
@@ -250,7 +249,6 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
 
   const keep = (repo: string, reconcile = false): Promise<void> => {
     const key = keyOf(repo);
-    failedUnstars.delete(key);
     if (!canWrite(getContext())) return Promise.resolve();
     options.onIntent?.(repo, "star");
     const current = options.intentGuard?.(repo, "star") ?? (() => true);
@@ -268,12 +266,10 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
       // Credentials or mode changed while probing: the probe no longer says anything.
       if (!canWrite(ctx) || identityOf(ctx) !== identity) return onStatus(repo, null);
 
-      let dispatched = false;
-      const { code, status } = before === true ? { code: "ok" as const, status: 204 }
-        : before === "unknown" && reconcile ? { code: "network_error" as const, status: 0 }
-        : await starRepoOnGithub(guardWriteIntent(http, () => wanted.get(key) === true && current(), () => { dispatched = true; }), repo, ctx);
-      // A lost reply can still mean the PUT arrived. A request stopped before transport cannot.
-      if (before === false && dispatched && (code === "ok" || (code === "network_error" && status === 0))) ours.set(key, identity);
+      const { code } = before === true ? { code: "ok" as const }
+        : before === "unknown" && reconcile ? { code: "network_error" as const }
+        : await starRepoOnGithub(guardWriteIntent(http, () => wanted.get(key) === true && current()), repo, ctx);
+      if (before === false && code === "ok") ours.set(key, identity);
       // Undone while the PUT was in flight: the queued undo takes over from here.
       if (!wanted.get(key) || !current() || code === "aborted") return;
       onStatus(repo, code === "ok" ? "synced" : code);
@@ -284,7 +280,6 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
 
   const undoKeep = (repo: string, reconcile = false): Promise<void> => {
     const key = keyOf(repo);
-    failedUnstars.delete(key);
     wanted.set(key, false);
     onStatus(repo, null);
     options.onIntent?.(repo, "unstar");
@@ -308,7 +303,6 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     const allowed = (ctx: StarSyncContext) => Boolean(ctx.live) && hasCredentials(ctx);
     if (!allowed(getContext())) return { code: "no_token", status: 0 };
     options.onIntent?.(repo, "unstar");
-    failedUnstars.delete(key);
     wanted.set(key, false);
     onStatus(repo, "pending");
     const current = options.intentGuard?.(repo, "unstar") ?? (() => true);
@@ -322,7 +316,6 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
       // Kept again meanwhile: the queued keep reports from here.
       if (wanted.get(key)) return;
       const failed = result.code !== "ok" && result.code !== "no_token";
-      if (failed) failedUnstars.add(key);
       if (result.code !== "no_token") settle(repo, "unstar", result.code);
       onStatus(repo, failed ? "unstar_failed" : null);
     });
@@ -333,16 +326,18 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     keep,
     undoKeep,
     unstarExplicitly,
-    needsUnstarRetry: (repo) => failedUnstars.has(keyOf(repo)),
+    confirmAddedStar: (repo) => {
+      const context = getContext();
+      if (canWrite(context)) ours.set(keyOf(repo), identityOf(context));
+    },
   };
 }
 
-export function guardWriteIntent(http: GithubWriteHttp, current: () => boolean, dispatched?: () => void): HttpPort {
+export function guardWriteIntent(http: GithubWriteHttp, current: () => boolean): HttpPort {
   return {
     request: async (req) => {
       if (!current()) throw new DOMException("GitHub write intent changed", "AbortError");
-      if (!http.notifiesDispatch) dispatched?.();
-      return http.request(req, current, dispatched);
+      return http.request(req, current);
     },
   };
 }

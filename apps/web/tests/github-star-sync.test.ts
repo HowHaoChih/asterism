@@ -410,8 +410,12 @@ describe("explicit unstar", () => {
     await unstar(hook, "Owner/repo");
     expect(hook.result.current.state.events).toHaveLength(3);
     expect(hook.result.current.starSyncStatus["Owner/repo"]).toBe("unstar_failed");
+    // GitHub addresses repositories case-insensitively; the durable queue stores the normalized path.
+    github.starred.delete("Owner/repo");
+    github.starred.add("owner/repo");
     github.override = {};
-    await run(() => hook.result.current.retryStarSync("Owner/repo"));
+    await act(async () => { await hook.result.current.retryStarSync("Owner/repo"); });
+    expect(writes()).toEqual([`DELETE ${STAR}/Owner/repo`, `DELETE ${STAR}/owner/repo`]);
     expect(github.starred.size).toBe(0);
     expect(hook.result.current.state.events).toHaveLength(2);
     expect(hook.result.current.state.decisions["Owner/repo"].decision).toBe("keep");

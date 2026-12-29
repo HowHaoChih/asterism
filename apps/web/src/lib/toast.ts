@@ -21,8 +21,8 @@ export interface ToastLiveRegionProps {
  * Errors must interrupt the screen reader (`alert` / assertive); ordinary messages
  * are announced politely (`status` / polite).
  */
-export function toastLiveRegionProps(text: string): ToastLiveRegionProps {
-  return isErrorToast(text)
+export function toastLiveRegionProps(text: string, explicitError = false): ToastLiveRegionProps {
+  return explicitError || isErrorToast(text)
     ? { role: "alert", ariaLive: "assertive" }
     : { role: "status", ariaLive: "polite" };
 }
