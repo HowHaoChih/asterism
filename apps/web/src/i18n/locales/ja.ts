@@ -483,6 +483,7 @@ export const MESSAGES_JA: MessageDict = {
   "settings.gist.error.createUnknown": "GitHub に Gist が作成された可能性があります。先に探してください。同じアカウントで最後まで探しても見つからず、もう一度確認した場合だけ、再作成します。",
   "settings.gist.error.writeUnconfirmed": "アップロードは送信されましたが、結果が届く前にログインまたはこの端末のデータが変わりました。Gist は更新済みの可能性があり、自動では再試行しません。元のアカウントでログインし、先に Gist の内容を比較してください。",
   "settings.gist.error.accountUnknown": "現在のアカウントを GitHub から確認できないため、何も送信していません。GitHub に再ログインするか、アカウント情報を読み取れるトークンを使って、もう一度作成してください。",
+  "settings.gist.error.wrongOwner": "現在のアカウントがこの Gist を所有していることを確認できませんでした。このアカウントで所有する Gist を検索してください。",
   "settings.gist.error.discoveryFailed": "Gist の検索を完了できませんでした。接続を確認して再試行してください。",
   "settings.gist.error.unknown": "同期に失敗し、何も変更されていません。もう一度お試しください。失敗が続く場合は、接続とトークンの Gist 権限を確認してください。",
 

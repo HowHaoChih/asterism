@@ -13,6 +13,7 @@ import {
   ArrowLeft,
   ArrowRight,
   BookmarkSimple,
+  CaretUp,
   Check,
   GithubLogo,
   NotePencil,
@@ -306,6 +307,8 @@ export function ZenTriageModal({
   /** Decisions made here, newest last. `Z` never reaches further back than this dialog. */
   const [history, setHistory] = useState<string[]>([]);
   const [noteOpen, setNoteOpen] = useState(false);
+  /** Folded by touch. Otherwise a note with text stays on the card. */
+  const [noteFolded, setNoteFolded] = useState(false);
   const [, redraw] = useState(0);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -365,6 +368,7 @@ export function ZenTriageModal({
   const goTo = (next: number, direction: number) => {
     directionRef.current = direction;
     setNoteOpen(false);
+    setNoteFolded(false);
     setIndex(next);
   };
 
@@ -422,6 +426,7 @@ export function ZenTriageModal({
   const openNote = () => {
     if (done) return;
     setNoteOpen(true);
+    setNoteFolded(false);
     noteRef.current?.focus();
   };
 
@@ -481,7 +486,12 @@ export function ZenTriageModal({
 
   useEffect(() => {
     if (!noteOpen) return;
-    noteRef.current?.focus({ preventScroll: true });
+    const field = noteRef.current;
+    // Opened again: go on writing after the text.
+    if (field && field !== document.activeElement) {
+      field.setSelectionRange(field.value.length, field.value.length);
+    }
+    field?.focus({ preventScroll: true });
     // Unlike focus(), this respects the scroll margin that keeps the field clear of the toast.
     noteRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [noteOpen]);
@@ -494,14 +504,19 @@ export function ZenTriageModal({
     }
   }, [repoName, panelRef]);
 
+  /** Back to the card, where the keys decide again. The text stays in the drafts. */
+  const leaveNote = () => {
+    setNoteOpen(false);
+    panelRef.current?.focus({ preventScroll: true });
+  };
+
   const onNoteKeyDown = (ev: ReactKeyboardEvent) => {
     if (ev.key !== "Escape") return;
     // Esc that only dismisses an IME candidate closes neither the note nor the dialog.
     ev.stopPropagation();
     if (ev.nativeEvent.isComposing) return;
     ev.preventDefault();
-    setNoteOpen(false);
-    panelRef.current?.focus({ preventScroll: true });
+    leaveNote();
   };
 
   const iconButton = (
@@ -749,7 +764,7 @@ export function ZenTriageModal({
             </section>
 
             <div className="mt-6 border-0 border-t border-solid border-[var(--divider)] pt-4">
-              {noteOpen || draft ? (
+              {noteOpen || (draft && !noteFolded) ? (
                 <>
                   <textarea
                     ref={noteRef}
@@ -767,12 +782,26 @@ export function ZenTriageModal({
                     placeholder={copy.notePlaceholder}
                     className="field-input block w-full scroll-mb-28 resize-y text-[13.5px]"
                   />
-                  <p
-                    id="zen-note-hint"
-                    className="m-0 mt-1.5 text-[12px] leading-[1.5] text-[var(--ink-muted)]"
-                  >
-                    {copy.noteHint}
-                  </p>
+                  <div className="mt-1.5 flex items-start justify-between gap-3">
+                    <p
+                      id="zen-note-hint"
+                      className="m-0 min-w-0 text-[12px] leading-[1.5] text-[var(--ink-muted)]"
+                    >
+                      {copy.noteHint}
+                    </p>
+                    <button
+                      type="button"
+                      data-testid="zen-note-fold"
+                      onClick={() => {
+                        leaveNote();
+                        setNoteFolded(true);
+                      }}
+                      className="btn-ghost touch-only shrink-0"
+                    >
+                      <CaretUp size={14} aria-hidden="true" />
+                      {t(locale, "settings.fold.collapse")}
+                    </button>
+                  </div>
                 </>
               ) : (
                 <div className="-mx-2 flex flex-wrap items-center gap-1">
@@ -780,11 +809,18 @@ export function ZenTriageModal({
                     type="button"
                     onClick={openNote}
                     aria-keyshortcuts="N"
-                    className="btn-ghost h-9"
+                    className="btn-ghost h-9 max-w-full"
                     style={{ padding: "0 8px", fontSize: 12.5 }}
                   >
-                    <NotePencil size={15} aria-hidden="true" />
-                    {copy.addNote}
+                    <NotePencil size={15} aria-hidden="true" className="shrink-0" />
+                    {draft.trim() ? (
+                      <>
+                        <span className="shrink-0">{copy.noteLabel}</span>{" "}
+                        <span className="min-w-0 truncate text-[var(--ink-muted)]">{draft}</span>
+                      </>
+                    ) : (
+                      copy.addNote
+                    )}
                     <Key>N</Key>
                   </button>
                   <button

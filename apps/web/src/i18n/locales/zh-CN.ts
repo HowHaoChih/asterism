@@ -483,6 +483,7 @@ export const MESSAGES_ZH_CN: MessageDict = {
   "settings.gist.error.createUnknown": "GitHub 可能已创建 Gist，请先重新查找。只有同一个账号完整查找后仍没有结果，并由你再次确认，才会再创建一次。",
   "settings.gist.error.writeUnconfirmed": "上传已发出，但期间登录或本机数据有变更，无法确认结果。Gist 可能已经更新，不会自动重试。请用原来的账号登录，先比对 Gist 的内容。",
   "settings.gist.error.accountUnknown": "GitHub 没有说明当前是哪个账号，因此没有发送任何数据。请重新登录 GitHub，或改用能读取账号信息的 Token，再创建一次。",
+  "settings.gist.error.wrongOwner": "GitHub 未确认此 Gist 属于当前账号。请重新查找此账号拥有的 Gist。",
   "settings.gist.error.discoveryFailed": "未能完成 Gist 搜索。请检查连接后重试。",
   "settings.gist.error.unknown": "同步失败，没有更改任何数据。请再试一次；如果持续失败，请检查网络连接和 Token 的 Gist 权限。",
 

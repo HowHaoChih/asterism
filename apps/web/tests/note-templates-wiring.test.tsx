@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** Note templates: the picker itself, and the note field of the drawer that it fills. */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import {
   applyNoteTemplate,
@@ -73,7 +73,9 @@ function Harness({
       onDecide={noop}
       onUndo={noop}
       onNavigate={() => setCurrent(current === one ? two : one)}
-      onUpdateNote={(name, note, tags) => {
+      onUpdateNote={(name, edit) => {
+        const note = edit.note?.to ?? saved[name] ?? "";
+        const tags = [...(edit.tags?.to ?? ["cli"])];
         onUpdateNote(name, note, tags);
         setSaved((all) => ({ ...all, [name]: note }));
       }}
@@ -103,7 +105,7 @@ beforeAll(async () => {
 afterEach(cleanup);
 
 describe("note templates in the drawer", () => {
-  it("fills an empty note, moves the caret to the first answer and saves on blur", () => {
+  it("fills an empty note, moves the caret to the first answer and saves on blur", async () => {
     const onUpdateNote = setup();
     open();
     expect(screen.queryByTestId("note-template-append")).toBeNull();
@@ -118,14 +120,14 @@ describe("note templates in the drawer", () => {
     expect(field().selectionEnd).toBe(field().selectionStart);
     // The field stores its text the way it always did.
     expect(onUpdateNote).not.toHaveBeenCalled();
-    fireEvent.blur(field());
+    await act(async () => void fireEvent.blur(field()));
     expect(onUpdateNote.mock.calls).toEqual([["acme/one", text, ["cli"]]]);
   });
 
   it.each([
     ["append", "end"],
     ["insert", "start"],
-  ] as const)("keeps an existing note on %s", (action, position) => {
+  ] as const)("keeps an existing note on %s", async (action, position) => {
     const mine = "My own words.\n  second line ";
     const onUpdateNote = setup({ notes: { "acme/one": mine } });
     open();
@@ -134,27 +136,28 @@ describe("note templates in the drawer", () => {
     const expected = applyNoteTemplate(mine, "security-license", { locale: "en", position }).note;
     expect(field().value).toBe(expected);
     expect(expected).toContain(mine);
-    fireEvent.blur(field());
+    await act(async () => void fireEvent.blur(field()));
     expect(onUpdateNote).toHaveBeenCalledWith("acme/one", expected, ["cli"]);
   });
 
-  it("works with what is typed, not with what was saved last", () => {
+  it("works with what is typed, not with what was saved last", async () => {
     const onUpdateNote = setup({ notes: { "acme/one": "old" } });
     fireEvent.change(field(), { target: { value: "typed just now" } });
     open();
     click("note-template-append");
     expect(field().value.startsWith("typed just now\n\n---\n\n## Why I starred this")).toBe(true);
-    fireEvent.blur(field());
+    await act(async () => void fireEvent.blur(field()));
     expect(onUpdateNote.mock.lastCall![1]).toBe(field().value);
   });
 
-  it("saves when the reader moves on without leaving the field first", () => {
+  it("saves when the reader moves on without leaving the field first", async () => {
     const onUpdateNote = setup();
     open();
     click("note-template-insert");
     const text = field().value;
     fireEvent.keyDown(screen.getByTestId("triage-drawer"), { key: "j" });
     expect(screen.getByTestId("triage-drawer").dataset.repo).toBe("acme/two");
+    await Promise.resolve();
     expect(onUpdateNote.mock.calls).toEqual([["acme/one", text, ["cli"]]]);
     expect(field().value).toBe("");
   });
@@ -306,7 +309,7 @@ describe("the short note form of a Library row", () => {
     expect(input.value).toBe(text);
     fireEvent.change(input, { target: { value: `${text}\nmore` } });
     fireEvent.click(screen.getByRole("button", { name: "Save note" }));
-    expect(onUpdateNote).toHaveBeenCalledWith(`${text}\nmore`, []);
+    expect(onUpdateNote).toHaveBeenCalledWith({ note: { from: text, to: `${text}\nmore` } });
   });
 
   it("stays a single line for a short note", () => {

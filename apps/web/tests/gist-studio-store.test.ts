@@ -82,6 +82,7 @@ const remote = () => JSON.parse(gist.content!) as GistSyncPayload;
 const gistResponse = () =>
   reply(200, {
     id: GIST_ID,
+    owner: { id: 1 },
     public: gist.isPublic,
     html_url: `https://gist.github.com/${GIST_ID}`,
     files: { [GIST_SYNC_FILENAME]: { content: gist.content } },
@@ -640,8 +641,8 @@ describe("automatic Gist checks", () => {
       expect(await t.auto({ cache: first.cache })).toMatchObject({ ok: true, cache: { etag }, pushed: false });
       expect(t.app().state).toBe(before);
       expect(requests.at(-1)?.headers?.["if-none-match"]).toBe(etag);
-      expect(await t.auto()).toEqual({ ok: true, cache: { etag }, pushed: false, consumedEdit: false });
-      expect(t.app().state).toBe(before);
+      expect(await t.auto()).toMatchObject({ ok: true, cache: { etag, payload: remote() }, pushed: false, consumedEdit: false });
+      expect(requests.at(-1)?.headers?.["if-none-match"]).toBe('"asterism-fresh"');
 
       act(() => t.app().updateDecisionNote("a/a", "edit on this device", []));
       const changed = remote();
@@ -670,7 +671,7 @@ describe("automatic Gist checks", () => {
       act(() => t.app().updateDecisionNote("a/a", "only on this device", []));
       let read = 0;
       respond = (req) => {
-        if (req.method === "GET" && ++read === 2) gist.isPublic = true;
+        if (req.method === "GET" && req.url.includes("/gists/") && ++read === 2) gist.isPublic = true;
         return fakeGithub(req);
       };
       expect(await t.auto({ cache: first.cache, push: true })).toEqual({ ok: false, code: "gist_sync.public_gist" });
@@ -733,15 +734,16 @@ describe("unlink", () => {
 
   it("is refused while a sync runs", async () => {
     const { a } = await pair(live());
-    let release = () => {};
-    respond = (req) =>
-      new Promise((done) => {
+    let release: (() => void) | undefined;
+    respond = (req) => req.url.includes("/gists/")
+      ? new Promise((done) => {
         release = () => done(fakeGithub(req));
-      });
+      }) : fakeGithub(req);
     await on(a, async (t) => {
       const running = previewGist(undefined);
       expect(await unlinkGist()).toMatchObject({ ok: false, code: "gist_sync.busy" });
-      release();
+      await waitFor(() => expect(release).toBeDefined());
+      release?.();
       await act(async () => {
         await running;
       });
@@ -871,7 +873,7 @@ describe("sync journal", () => {
     a.state = { ...a.state, config: { ...a.state.config, autoGistSync: true, gistSync: {
       ...a.state.config.gistSync!, writeVerified: true,
     } } };
-    respond = (req) => (req.url.includes("/gists") ? reply(401, { message: TOKEN }) : reply(200, []));
+    respond = (req) => (req.url.includes("/gists") ? reply(401, { message: TOKEN }) : fakeGithub(req));
     await on(a, async (t) => {
       expect(await t.auto()).toEqual({ ok: false, code: "gist_sync.unauthorized" });
       expect(readGistSyncJournal().history[0]).toMatchObject({

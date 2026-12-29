@@ -266,12 +266,18 @@ function normalizeGistSync(value: unknown): GistSyncConfig | undefined {
   if (!isPlainRecord(value)) return undefined;
   const out: GistSyncConfig = {};
   if (typeof value.gistId === "string" && GIST_ID_RE.test(value.gistId)) out.gistId = value.gistId;
+  if (out.gistId && typeof value.ownerId === "number" && Number.isSafeInteger(value.ownerId) && value.ownerId > 0) {
+    out.ownerId = value.ownerId;
+  }
   const lastSyncedAt = asIsoDate(value.lastSyncedAt);
   if (lastSyncedAt) out.lastSyncedAt = lastSyncedAt;
   if (value.lastDirection === "push" || value.lastDirection === "pull") {
     out.lastDirection = value.lastDirection;
   }
   if (typeof value.writeVerified === "boolean" && out.gistId) out.writeVerified = value.writeVerified;
+  if (out.writeVerified && typeof value.credentialRevision === "string" && /^[\w-]{1,64}$/.test(value.credentialRevision)) {
+    out.credentialRevision = value.credentialRevision;
+  }
   if (value.reviewRequired === true && out.gistId) out.reviewRequired = true;
   if (out.gistId && lastSyncedAt && isGistSyncETag(value.etag)) out.etag = value.etag;
   return Object.keys(out).length > 0 ? out : undefined;

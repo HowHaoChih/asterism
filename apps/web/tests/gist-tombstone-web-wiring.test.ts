@@ -63,12 +63,13 @@ const remote = () => JSON.parse(gist!) as GistSyncPayload;
 
 function fakeGithub(req: HttpRequest): HttpResponse {
   const reply = (status: number, body: unknown) => ({ status, headers: {}, text: JSON.stringify(body) });
+  if (req.url.endsWith("/user")) return reply(200, { id: 1, login: "me" });
   if (!req.url.startsWith("https://api.github.com/gists")) return reply(200, []);
   if (req.method !== "GET") {
     const body = JSON.parse(req.body!) as { files: Record<string, { content: string }> };
     gist = body.files[GIST_SYNC_FILENAME].content;
   }
-  return reply(200, { id: GIST_ID, public: false, files: { [GIST_SYNC_FILENAME]: { content: gist } } });
+  return reply(200, { id: GIST_ID, owner: { id: 1 }, public: false, files: { [GIST_SYNC_FILENAME]: { content: gist } } });
 }
 
 function live(over: Partial<AsterismState> = {}): AsterismState {
@@ -86,7 +87,7 @@ function live(over: Partial<AsterismState> = {}): AsterismState {
   });
   return {
     ...base,
-    config: { ...base.config, mode: "live", me: "me", gistSync: { gistId: GIST_ID } },
+    config: { ...base.config, mode: "live", me: "me", gistSync: { gistId: GIST_ID, ownerId: 1 } },
     repos: { "a/a": repo("a/a"), "b/b": repo("b/b"), "s/s": repo("s/s") },
     ...over,
   } as AsterismState;

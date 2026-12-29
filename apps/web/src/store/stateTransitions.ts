@@ -420,6 +420,62 @@ export function applyDecisionNote(
   return recordNoteEdit({ ...state, decisions }, existing, now);
 }
 
+/** A change of single note fields: what each showed when it was changed, and what it should be. */
+export interface DecisionNoteEdit {
+  note?: { from: string; to: string };
+  tags?: { from: readonly string[]; to: readonly string[] };
+}
+
+/** As the Library shows them, so that stray spaces are no difference. */
+const noteText = (note: string) => note.trim();
+const tagsText = (tags: readonly string[]) =>
+  [...new Set(tags.map((tag) => tag.trim()))].filter(Boolean).join("\n");
+
+/** The changed fields whose saved value is neither the one they started from nor the new one. */
+export function decisionNoteConflicts(
+  edit: DecisionNoteEdit,
+  saved: { note: string; tags: readonly string[] },
+): { note: boolean; tags: boolean } {
+  const conflict = (from: string, to: string, now: string) => now !== from && now !== to;
+  return {
+    note:
+      edit.note !== undefined &&
+      conflict(noteText(edit.note.from), noteText(edit.note.to), noteText(saved.note)),
+    tags:
+      edit.tags !== undefined &&
+      conflict(tagsText(edit.tags.from), tagsText(edit.tags.to), tagsText(saved.tags)),
+  };
+}
+
+/**
+ * Saves only the changed fields onto the latest note and tags. Returns null, and saves nothing,
+ * when one of them was changed elsewhere in the meantime; the caller has to ask.
+ */
+export function applyDecisionNoteEdit(
+  state: AsterismState,
+  repo: string,
+  edit: DecisionNoteEdit,
+  now?: string,
+): AsterismState | null {
+  const annotations = state.decisionAnnotations ?? {};
+  const key = Object.keys(annotations).find((name) => name.toLowerCase() === repo.toLowerCase());
+  const saved = state.decisions[repo] ?? (key === undefined ? undefined : annotations[key]);
+  const note = saved?.note ?? "";
+  const tags = saved?.tags ?? [];
+  const conflicts = decisionNoteConflicts(edit, { note, tags });
+  if (conflicts.note || conflicts.tags) return null;
+  const newNote = edit.note && noteText(edit.note.to) !== noteText(note);
+  const newTags = edit.tags && tagsText(edit.tags.to) !== tagsText(tags);
+  if (!newNote && !newTags) return state;
+  return applyDecisionNote(
+    state,
+    repo,
+    newNote ? noteText(edit.note!.to) : note,
+    newTags ? [...edit.tags!.to] : tags,
+    now,
+  );
+}
+
 /**
  * Returns a state with the demo snapshot removed row by row if the demo seed is
  * still present. Real rows the user created are always kept.

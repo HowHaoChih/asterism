@@ -1,5 +1,5 @@
 import {
-  GIST_SYNC_ERROR_CODES, pushToPrivateGist, readGistAccount,
+  GIST_SYNC_ERROR_CODES, pushToPrivateGist, readGistAccount, type GistAccountResult,
   type AsterismState, type GistSyncError, type GistSyncHttpPort, type GistSyncPayload, type GistSyncPushResult,
 } from "@asterism/core";
 
@@ -129,14 +129,14 @@ export function invalidateGistCreateRetry(): void {
  * Call before the first GET of a search, and the result once that search was complete and empty.
  * While this device has an unclear creation, only that lets the account of the search create.
  *
- * A refused sign-in throws at once. When the account could not be checked for another reason, the
- * search may still find something, but the callback throws: without the account, empty is no answer.
+ * An account check that failed cannot establish permission to retry a creation.
  *
  * `accepted`: this is the check right before a creation the reader said yes to. The yes stays good
  * if nothing it was about has changed; any other search needs a new one.
  */
 export async function beginGistRecoverySearch(
-  { http, token, signal: session }: { http: GistSyncHttpPort; token: string; signal?: AbortSignal },
+  accountCheck: Promise<GistAccountResult>,
+  session: AbortSignal | undefined,
   isCurrent: () => boolean,
   accepted?: string,
 ): Promise<() => void> {
@@ -151,24 +151,31 @@ export async function beginGistRecoverySearch(
     return nothing;
   }
   if (attempts.size === 0 || attempts.has(UNKNOWN_ACCOUNT)) return nothing;
-  const account = await readGistAccount(http, { token, signal: session });
-  if (!account.ok) {
-    const { error } = account;
-    if (error.status === 401) throw error;
-    return () => {
-      if (!UNNAMED.has(error.code)) throw error;
-      if (searchRevision === revision) unnamed = { session, isCurrent };
-    };
-  }
-  const stored = storedFor(account.id, attempts);
-  if (isCreating(account.id) || (stored.marker && !isSettled(stored.marker))) return nothing;
-  const checked = previous?.id === accepted && holds(previous, attempts, session) && previous.account === account.id;
+  const account = await accountCheck;
+  if (!account.ok) return nothing;
+  const accountId = account.id;
+  const stored = storedFor(accountId, attempts);
+  if (isCreating(accountId) || (stored.marker && !isSettled(stored.marker))) return nothing;
+  const checked = previous?.id === accepted && holds(previous, attempts, session) && previous.account === accountId;
   const id = checked ? previous.id : crypto.randomUUID();
   return () => {
-    if (searchRevision === revision && !isCreating(account.id) && isCurrent()) {
-      grant = { id, account: account.id, ...stored, session, isCurrent };
+    if (searchRevision === revision && !isCreating(accountId) && isCurrent()) {
+      grant = { id, account: accountId, ...stored, session, isCurrent };
     }
   };
+}
+
+/** A failed account check can explain a blocked retry without restoring its consent. */
+export function rememberUnverifiedGistAccount(
+  error: GistSyncError, session: AbortSignal | undefined, isCurrent: () => boolean,
+): void {
+  if (!UNNAMED.has(error.code) || !isCurrent()) return;
+  try {
+    const attempts = readAttempts();
+    if (attempts.size > 0 && !attempts.has(UNKNOWN_ACCOUNT)) unnamed = { session, isCurrent };
+  } catch {
+    // The read failure is reported as locked by getGistCreateStatus.
+  }
 }
 
 /**
@@ -265,7 +272,7 @@ export async function createPrivateGist(
         attempted = true;
         return http.request(request);
       },
-    }, payload, { token });
+    }, payload, { token, ownerId: Number(account) });
     if (!attempted) {
       return result.error?.code === GIST_SYNC_ERROR_CODES.networkError ? blocked : result;
     }

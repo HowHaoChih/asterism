@@ -483,6 +483,7 @@ export const MESSAGES_KO: MessageDict = {
   "settings.gist.error.createUnknown": "GitHub에서 Gist를 만들었을 수 있으니 먼저 찾아보세요. 같은 계정으로 끝까지 찾아도 없고 다시 확인한 경우에만 한 번 더 만듭니다.",
   "settings.gist.error.writeUnconfirmed": "업로드를 보냈지만 결과를 받기 전에 로그인이나 이 기기의 데이터가 바뀌었습니다. Gist가 이미 업데이트되었을 수 있으며 자동으로 다시 시도하지 않습니다. 원래 계정으로 로그인해 먼저 Gist 내용을 비교하세요.",
   "settings.gist.error.accountUnknown": "GitHub에서 현재 계정을 확인할 수 없어 아무것도 보내지 않았습니다. GitHub에 다시 로그인하거나 계정 정보를 읽을 수 있는 토큰을 사용한 뒤 다시 만드세요.",
+  "settings.gist.error.wrongOwner": "현재 로그인한 계정이 이 Gist의 소유자인지 확인할 수 없습니다. 이 계정이 소유한 Gist를 찾으세요.",
   "settings.gist.error.discoveryFailed": "Gist 검색을 완료하지 못했습니다. 연결을 확인하고 다시 시도하세요.",
   "settings.gist.error.unknown": "동기화에 실패했고 아무것도 바뀌지 않았습니다. 다시 시도하세요. 계속 실패하면 연결과 토큰의 Gist 권한을 확인하세요.",
 

@@ -23,6 +23,7 @@ import {
   applyConfigUpdate,
   applyDecision,
   applyDecisionNote,
+  applyDecisionNoteEdit,
   applyFollowConfig,
   applyLegacyFollowImport,
   applyLocalLlmProfile,
@@ -265,6 +266,24 @@ describe("decision and sync transitions", () => {
     expect(kept.decisionAnnotations).toBeUndefined();
 
     expect(applyDecisionNote(s1, repo, " ", []).decisionAnnotations).toBeUndefined();
+  });
+
+  it("saves only the changed note fields of an annotation, and refuses one changed meanwhile", () => {
+    const base = demo();
+    const repo = Object.keys(base.repos).find((name) => !base.decisions[name])!;
+    const state = {
+      ...base,
+      decisionAnnotations: { [repo.toUpperCase()]: { note: "synced", tags: ["a"] } },
+    };
+    const tags = { from: ["a"], to: ["a", "b"] };
+    expect(applyDecisionNoteEdit(state, repo, { tags })!.decisionAnnotations).toEqual({
+      [repo]: { note: "synced", tags: ["a", "b"] },
+    });
+    const note = { from: "old", to: "mine" };
+    expect(applyDecisionNoteEdit(state, repo, { note, tags })).toBeNull();
+    // Nothing to do: the same text was saved elsewhere, or only spaces differ.
+    expect(applyDecisionNoteEdit(state, repo, { note: { from: "old", to: "synced " } })).toBe(state);
+    expect(applyDecisionNoteEdit(state, repo, {})).toBe(state);
   });
 
   it("merges sync results into live mode with new events, repos, orgs and timestamp", () => {

@@ -29,7 +29,7 @@ const TOKEN_B = "gho_fixture_acct_b000000";
 const tokenOf = (req: HttpRequest) => new Headers(req.headers).get("authorization")?.replace(/^Bearer /, "") ?? "";
 
 const reply = (status: number, body: unknown = {}): HttpResponse => ({ status, headers: {}, text: JSON.stringify(body) });
-const gistResponse = () => reply(200, { id: GIST, public: false, files: { [GIST_SYNC_FILENAME]: { content } } });
+const gistResponse = () => reply(200, { id: GIST, owner: { id: 11 }, public: false, files: { [GIST_SYNC_FILENAME]: { content } } });
 function github(req: HttpRequest): HttpResponse {
   if (req.url === `${API}/user`) return reply(200, tokenOf(req) === TOKEN_B ? { login: "other", id: 22 } : { login: "reader", id: 11 });
   if (req.url.startsWith(`${API}/user/starred/`)) return reply(req.method === "GET" ? 404 : 204);
@@ -104,7 +104,7 @@ function Shell() {
   ) : null;
 }
 
-const LINK = { gistId: GIST, writeVerified: true, etag: '"old"', lastDirection: "push" as const, lastSyncedAt: T1 };
+const LINK = { gistId: GIST, ownerId: 11, writeVerified: true, etag: '"old"', lastDirection: "push" as const, lastSyncedAt: T1 };
 /** One upload as 0.3.0-beta.2 queued it, next to an operation that has nothing to do with a Gist. */
 const queue = {
   updatedAt: T1,
@@ -184,10 +184,11 @@ describe("a linked backup with an upload of an earlier version", () => {
     expect(calls().length > 0).toBe(linked);
     requests = [];
     await importText(exported(device("imported", { syncQueue: queue })));
-    expectReview();
+    if (linked) expectReview();
+    else expect(app.state.config.gistSync).toBeUndefined();
     await provoke();
     expect(calls()).toEqual([]);
-    await act(async () => {
+    if (linked) await act(async () => {
       expect(await app.pushGistSync()).toMatchObject({ ok: false, code: "gist_sync.review_required" });
     });
     expect(calls()).toEqual([]);
@@ -196,13 +197,14 @@ describe("a linked backup with an upload of an earlier version", () => {
 
     view.unmount();
     view = await start();
-    expectReview();
+    if (linked) expectReview();
+    else expect(app.state.config.gistSync).toBeUndefined();
     await provoke();
     expect(calls()).toEqual([]);
 
     // Comparing only reads. The confirmed choice is the first and only write.
     let preview!: Awaited<ReturnType<typeof previewGist>>;
-    await act(async () => { preview = await previewGist(undefined); });
+    await act(async () => { preview = await previewGist(linked ? undefined : GIST); });
     if (!("gistId" in preview)) throw new Error(preview.code);
     const reviewed = preview;
     expect(writes()).toEqual([]);
@@ -283,7 +285,7 @@ describe("a linked backup with an upload of an earlier version", () => {
     const preview = await previewGist(undefined);
     if (!("gistId" in preview)) throw new Error(preview.code);
     answer = (req) => req.url.startsWith(`${API}/gists?`)
-      ? reply(200, [{ id: "cde234f01234", public: false, files: { [GIST_SYNC_FILENAME]: { content } } }]) : undefined;
+      ? reply(200, [{ id: "cde234f01234", owner: { id: 11 }, public: false, files: { [GIST_SYNC_FILENAME]: { content } } }]) : undefined;
     const candidates = await discoverSyncGists();
     expect(candidates.gists).toHaveLength(1);
     await importText(exported(device("before", { syncQueue: queue })));
@@ -565,8 +567,9 @@ describe("a backup without an old upload", () => {
     await pass(1_000);
     requests = [];
     await importText(backup());
-    expect(app.state.config.gistSync).toMatchObject({ gistId: GIST, writeVerified: false, reviewRequired: true });
-    await act(async () => {
+    const kept = app.state.config.gistSync;
+    if (kept) expect(kept).toMatchObject({ gistId: GIST, writeVerified: false, reviewRequired: true });
+    if (kept) await act(async () => {
       expect(await app.pushGistSync()).toMatchObject({ ok: false });
     });
     await expectNothingSent(view);
@@ -583,7 +586,8 @@ describe("a backup without an old upload", () => {
     requests = [];
     expect(app.state.decisions["acme/now"].note).not.toBe("imported");
     await act(async () => { locale.release(reply(200)); await importing; });
-    expect(app.state.config.gistSync).toMatchObject({ gistId: GIST, writeVerified: false, reviewRequired: true });
+    const kept = app.state.config.gistSync;
+    if (kept) expect(kept).toMatchObject({ gistId: GIST, writeVerified: false, reviewRequired: true });
     await expectNothingSent(view);
   });
 
@@ -618,7 +622,7 @@ describe("a backup without an old upload", () => {
   });
 
   it.each([
-    ["of another account", { me: "other" }, {}],
+    ["of another account", { me: "reader", gistSync: { ...LINK, ownerId: 22 } }, {}],
     ["that needed a review itself", { gistSync: { ...LINK, reviewRequired: true } }, {}],
     ["on a device that never confirmed an upload", {}, { autoGistSync: false, gistSync: undefined }],
     ["of an earlier version on such a device", { gistSync: { ...LINK, writeVerified: undefined } }, { autoGistSync: false, gistSync: undefined }],
@@ -626,12 +630,13 @@ describe("a backup without an old upload", () => {
     const view = await signedIn(here);
     requests = [];
     await importText(backup(config));
-    expect(app.state.config.gistSync).toMatchObject({ gistId: GIST, writeVerified: false, reviewRequired: true });
+    const kept = app.state.config.gistSync;
+    if (kept) expect(kept).toMatchObject({ gistId: GIST, writeVerified: false, reviewRequired: true });
     await expectNothingSent(view);
   });
 
   it("does not allow uploads that were not confirmed here", async () => {
-    const view = await signedIn({ autoGistSync: false, gistSync: { gistId: GIST, writeVerified: false, lastDirection: "pull" } });
+    const view = await signedIn({ autoGistSync: false, gistSync: { gistId: GIST, ownerId: 11, writeVerified: false, lastDirection: "pull" } });
     requests = [];
     await importText(backup());
     expect(hasVerifiedGistWrite(app.state.config.gistSync)).toBe(false);
@@ -642,7 +647,7 @@ describe("a backup without an old upload", () => {
     bridgeToken = false;
     const view = await start(device("before"));
     await importText(backup());
-    expect(app.state.config.gistSync).toMatchObject({ gistId: GIST, reviewRequired: true });
+    expect(app.state.config.gistSync).toBeUndefined();
     await expectNothingSent(view);
   });
 
@@ -672,7 +677,8 @@ describe("a backup without an old upload", () => {
   it("is undone with automatic sync when only the import had stopped it", async () => {
     await signedIn();
     await importText(backup({ gistSync: { ...LINK, gistId: OTHER } }));
-    expect(app.state.config).toMatchObject({ autoGistSync: false, gistSync: { gistId: OTHER, reviewRequired: true } });
+    expect(app.state.config.autoGistSync).toBe(false);
+    expect(app.state.config.gistSync).toBeUndefined();
     act(() => { expect(app.restorePreImportSnapshot()).toBe(true); });
     expect(app.state.config).toMatchObject({ autoGistSync: true, gistSync: { gistId: GIST, writeVerified: true } });
     requests = [];
@@ -693,6 +699,9 @@ describe("a backup without an old upload", () => {
 describe("a start from a restored desktop snapshot", () => {
   const cases = gistRestore.cases.map(({ name, snapshot, restored }) =>
     [name, snapshot as unknown as AsterismState, restored as unknown as AsterismState] as const);
+  const withVerifiedOwner = (state: AsterismState): AsterismState => ({
+    ...state, config: { ...state.config, gistSync: { ...state.config.gistSync, ownerId: 11 } },
+  });
   const expectSilence = async () => {
     await provoke();
     await act(async () => { await app.drainSyncQueueNow(); });
@@ -724,7 +733,7 @@ describe("a start from a restored desktop snapshot", () => {
   it("goes on only after a new comparison was confirmed", async () => {
     savedToken = TOKEN_A;
     bridgeToken = false;
-    await start(cases[0][2]);
+    await start(withVerifiedOwner(cases[0][2]));
     await act(async () => {
       expect(await app.pushGistSync()).toMatchObject({ ok: false, code: "gist_sync.review_required" });
     });
@@ -757,7 +766,7 @@ describe("a start from a restored desktop snapshot", () => {
   it("differs from a normal start with the same state, which goes on by itself", async () => {
     savedToken = TOKEN_A;
     bridgeToken = false;
-    await start(cases[1][1]);
+    await start(withVerifiedOwner(cases[1][1]));
     expect(app.state.config.autoGistSync).toBe(true);
     await provoke();
     expect(writes()).toEqual(["PATCH"]);

@@ -253,6 +253,7 @@ describe("measuring", () => {
     ["asterism:palette-history", "settings"],
     ["asterism:gist-auto-pending", "settings"],
     ["asterism:gist-auto-review-history", "settings"],
+    ["asterism:gist-credential-changed", "settings"],
     ["asterism:gist-sync-queue", "settings"],
     ["asterism:gist-create-pending:11", "settings"],
     ["asterism:gist-create-recovered:11", "settings"],
