@@ -11,9 +11,11 @@ import {
   type DiscoveredPrivateSyncGist,
   type GistSyncHttpPort,
 } from "@asterism/core";
-import { rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
-import { beginGistRecoverySearch, invalidateGistCreateRetry } from "./gistCreateRecovery";
+import { gistAutoPending, hasVerifiedGistWrite, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
+import { beginGistRecoverySearch, invalidateGistCreateRetry, rememberUncertainGistCreate } from "./gistCreateRecovery";
+import { readGistSyncJournal } from "./gistSyncJournal";
 import { removeLegacyGistPushes, requireGistReview, withoutGist } from "./gistSyncMeta";
+import { isSyncKeepToGithubEnabled, type StarSyncConfig } from "./githubStarSync";
 import type { GistSyncActionResult } from "./useStarManager";
 
 export interface GistStudioAccess {
@@ -108,6 +110,104 @@ function revokeGistWrite(
   return true;
 }
 
+/**
+ * For a saved state or a backup, before the app uses it. Waiting Gist work does not prove which
+ * credential authorized it, so it is dropped, and a linked Gist stays only to be compared: nothing
+ * is written and no automatic sync runs until the reader confirms a new preview.
+ */
+export function retireRestoredGistWork(state: AsterismState): {
+  state: AsterismState;
+  retired: boolean;
+  /** An old upload may have created a Gist that is not linked. */
+  uncertainCreate: boolean;
+} {
+  const gistId = state.config.gistSync?.gistId;
+  const retired = state.syncQueue?.items.some((item) => item.kind === "push_gist") ||
+    readGistSyncJournal().queue !== null || Boolean(gistId && gistAutoPending(gistId));
+  if (!retired) return { state, retired, uncertainCreate: false };
+  const uncertainCreate = rememberUncertainGistCreate(state);
+  return { state: requireGistReview(removeLegacyGistPushes(state)), retired, uncertainCreate };
+}
+
+/**
+ * A backup brings data, never a permission. Its link may be used only as far as `running` allows it
+ * at this moment: the same account and Gist, signed in, and nothing withdrawn. Otherwise it stays
+ * only to be compared.
+ */
+export function limitToRunningGistPermission(imported: AsterismState, running: AsterismState, hasAuth: boolean): AsterismState {
+  const { gistSync: link, me, autoGistSync } = imported.config;
+  if (!link?.gistId) return imported;
+  const here = running.config;
+  const same = hasAuth && here.gistSync?.gistId === link.gistId && here.me.trim().toLowerCase() === me.trim().toLowerCase();
+  if (!same || here.gistSync?.reviewRequired || link.reviewRequired) return requireGistReview(imported);
+  const writeVerified = hasVerifiedGistWrite(here.gistSync) && hasVerifiedGistWrite(link);
+  return {
+    ...imported,
+    config: {
+      ...imported.config,
+      autoGistSync: writeVerified && here.autoGistSync === true && autoGistSync === true,
+      gistSync: { ...link, writeVerified },
+    },
+  };
+}
+
+/** The data from before an import, and what became of the sign-in it was used with. */
+export interface PreImportSnapshot {
+  state: AsterismState;
+  /**
+   * `getGistAuthorizationRevision()` then, or null after a new sign-in or another link. A refusal
+   * by GitHub changes it too.
+   */
+  authorization: number | null;
+  /** Signed out, or a sign-in that is not known to be of the same account. */
+  accountChanged: boolean;
+  /** Automatic sync was turned off after the import. */
+  autoTurnedOff: boolean;
+}
+
+/** Records what was withdrawn after the import, so that undoing it does not allow it again. */
+export function noteWithdrawnGistPermission(
+  snapshot: PreImportSnapshot,
+  before: AsterismState["config"],
+  after: AsterismState["config"],
+): void {
+  if (before.gistSync?.gistId !== after.gistSync?.gistId ||
+      (hasVerifiedGistWrite(before.gistSync) && !hasVerifiedGistWrite(after.gistSync))) snapshot.authorization = null;
+  if (before.autoGistSync !== after.autoGistSync) snapshot.autoTurnedOff = !after.autoGistSync;
+}
+
+/**
+ * What undoing an import may bring back. The data returns as it was, but not what was allowed or
+ * still waiting for a sign-in that has changed since: the running app decides about that.
+ */
+export function restoreAfterImport(
+  { state, authorization, accountChanged, autoTurnedOff }: PreImportSnapshot,
+  running: AsterismState,
+  verifiedLogin: string | undefined,
+): AsterismState {
+  if (accountChanged) {
+    const { syncQueue: _syncQueue, ...rest } = withoutGist(state);
+    const both = (enabled: (config: AsterismState["config"]) => boolean) => enabled(state.config) && enabled(running.config);
+    return {
+      ...rest,
+      config: {
+        ...rest.config,
+        // A demo stays one, so that it is never written to GitHub.
+        ...(verifiedLogin && state.config.mode === "live" && { me: verifiedLogin }),
+        syncKeepToGithub: both(isSyncKeepToGithubEnabled),
+        syncFollowToGithub: both((config) => config.syncFollowToGithub !== false),
+        syncListsToGithub: both((config) => config.syncListsToGithub === true),
+      } as StarSyncConfig,
+    };
+  }
+  if (authorization !== authorizationRevision) return requireGistReview(removeLegacyGistPushes(state));
+  return autoTurnedOff ? { ...state, config: { ...state.config, autoGistSync: false } } : state;
+}
+
+/** An upload that went out may have changed the Gist, unless GitHub clearly refused it. */
+export const mayHaveWrittenGist = ({ ok, error }: { ok: boolean; error?: { code: string } }): boolean =>
+  ok || error?.code === GIST_SYNC_ERROR_CODES.networkError || error?.code === GIST_SYNC_ERROR_CODES.publicGist;
+
 /** Link identity and credential generation outlive mutable ETags and auto-sync preferences. */
 export function captureGistWriteAuthorization(
   access: Pick<GistStudioAccess, "getState" | "setState" | "getGeneration" | "getLinkGeneration" | "credentialSignal">,
@@ -131,10 +231,13 @@ export function captureGistWriteAuthorization(
   };
 }
 
-/** Returns candidates with a selection bound to the account and local data used for the search. */
+/**
+ * Returns candidates with a selection bound to the account and local data used for the search.
+ * `accepted`: the yes this search checks right before the creation.
+ */
 export async function discoverSyncGists(
   source?: DiscoveryAccess,
-  options: { onlyUnlinked?: boolean } = {},
+  options: { onlyUnlinked?: boolean; accepted?: string } = {},
 ): Promise<GistDiscoveryResult> {
   const registered = source ? null : getGistStudioAccess();
   const current: DiscoveryAccess | null = source ?? registered;
@@ -151,9 +254,10 @@ export async function discoverSyncGists(
   const isCurrent = () => writeAuthorization.isCurrent() && current.getState().config.gistSync === original;
   if (options.onlyUnlinked && original?.gistId) return { gists: [], isCurrent, select: () => false };
 
-  const completeEmptySearch = beginGistRecoverySearch(signal, isCurrent);
+  let completeEmptySearch: () => void;
   let gists: DiscoveredPrivateSyncGist[];
   try {
+    completeEmptySearch = await beginGistRecoverySearch({ http: current.http, token: current.token, signal }, isCurrent, options.accepted);
     gists = await discoverPrivateSyncGists({ token: current.token, http: current.http, signal });
   } catch (error) {
     if (!writeAuthorization.isCurrent()) throw { code: "gist_sync.superseded" };

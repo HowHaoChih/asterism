@@ -10,6 +10,7 @@ import {
 } from "@asterism/core";
 import { createDemoState } from "@asterism/core/demo";
 import { Window as HappyWindow } from "happy-dom";
+import gistRestore from "../../../../shared/gist-restore-cases.json";
 
 const { invokeMock, listenMock } = vi.hoisted(() => ({ invokeMock: vi.fn(), listenMock: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
@@ -519,6 +520,48 @@ describe("TauriStoragePort", () => {
     await new TauriStoragePort(fn, webview).loadState();
     expect(received).toHaveLength(1);
     expect(received[0]?.expectedRevision).toBe(5);
+  });
+
+  describe.each(gistRestore.cases)("the Gist permission of a state: $name", ({ snapshot, restored }) => {
+    const stored = snapshot as unknown as AsterismState;
+    const webviewOf = (revision: number) => ({
+      loadState: async () => structuredClone(stored),
+      loadStateEnvelope: async () => ({ state: structuredClone(stored), revision, savedAt: revision, enveloped: true }),
+      saveState: async () => undefined,
+      getCache: async () => null,
+      setCache: async () => undefined,
+    }) as unknown as StoragePort;
+    const envelope = (state: unknown, revision: number) =>
+      ({ __asterismEnvelope: 1, revision, savedAt: revision, state });
+
+    it("does not come back from the webview's copy when the native one is lost", async () => {
+      const written: unknown[] = [];
+      const { fn } = fakeInvoke({
+        storage_load_state: () => null,
+        storage_save_state: (a) => void written.push((a?.value as { state: unknown }).state),
+      });
+      expect(await new TauriStoragePort(fn, webviewOf(3)).loadState()).toEqual(restored);
+      // Also not on the disk.
+      expect(written).toEqual([restored]);
+    });
+
+    it("stays in a normal start, also after a native save that failed", async () => {
+      for (const [native, webview] of [[3, 3], [4, 3], [3, 4]]) {
+        const { fn } = fakeInvoke({
+          storage_load_state: () => envelope(stored, native),
+          storage_save_state: () => undefined,
+        });
+        expect(await new TauriStoragePort(fn, webviewOf(webview)).loadState()).toEqual(stored);
+      }
+    });
+  });
+
+  it("takes over a damaged webview copy without failing on its Gist data", async () => {
+    for (const state of [{ version: 2 }, { config: null, syncQueue: [] }, { config: { gistSync: "x" }, syncQueue: { items: [null, 1] } }]) {
+      const { fn } = fakeInvoke({ storage_load_state: () => null, storage_save_state: () => undefined });
+      const webview = { loadState: async () => state } as unknown as StoragePort;
+      expect(await new TauriStoragePort(fn, webview).loadState()).toEqual(state);
+    }
   });
 
   it("falls back to webview storage when native commands fail", async () => {

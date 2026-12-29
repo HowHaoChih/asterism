@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import {
   buildHeuristicBrief,
   computeConsensus,
@@ -175,11 +175,15 @@ import { isBlankRepo } from "./quickCapture";
 import { reposToHydrate } from "./starManager";
 import { setSyncBudgetSource } from "./syncBudgetSource";
 import { useStarManager } from "./useStarManager";
-import { gistAutoPending, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
+import { rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
 import { createGithubCredentialStore } from "./githubCredentialStore";
-import { discoverSyncGists, getGistStudioAccess, type GistDiscoveryResult } from "./gistStudioAccess";
+import {
+  discoverSyncGists, getGistAuthorizationRevision, getGistStudioAccess, limitToRunningGistPermission,
+  noteWithdrawnGistPermission, restoreAfterImport, retireRestoredGistWork,
+  type GistDiscoveryResult, type PreImportSnapshot,
+} from "./gistStudioAccess";
 import { rememberUncertainGistCreate } from "./gistCreateRecovery";
-import { clearGistSyncJournal, readGistSyncJournal } from "./gistSyncJournal";
+import { clearGistSyncJournal } from "./gistSyncJournal";
 import { requireGistReview, removeLegacyGistPushes, withoutGist } from "./gistSyncMeta";
 
 export interface ToastMessage {
@@ -525,7 +529,13 @@ export function useAsterism() {
   stateRef.current = state;
   const undoStackRef = useRef<DecisionUndoEntry[]>(undoStack);
   undoStackRef.current = undoStack;
-  const preImportSnapshotRef = useRef<AsterismState | null>(null);
+  const preImportSnapshotRef = useRef<PreImportSnapshot | null>(null);
+  const committedConfigRef = useRef(state.config);
+  useLayoutEffect(() => {
+    const before = committedConfigRef.current;
+    committedConfigRef.current = state.config;
+    if (preImportSnapshotRef.current) noteWithdrawnGistPermission(preImportSnapshotRef.current, before, state.config);
+  }, [state.config]);
   const summarizeRunIdRef = useRef(0);
   const generationRef = useRef(0);
   const syncInFlightRef = useRef(false);
@@ -862,22 +872,15 @@ export function useAsterism() {
         }
       }
 
-      const linkedGist = nextState.config.gistSync?.gistId;
-      const legacyGistPush = nextState.syncQueue?.items.some((item) => item.kind === "push_gist");
-      const restoredGistWork = legacyGistPush || readGistSyncJournal().queue !== null ||
-        (linkedGist && gistAutoPending(linkedGist));
-      if (restoredGistWork) {
-        if (legacyGistPush && !linkedGist) {
-          rememberUncertainGistCreate();
-          showToast(t(normalizeLocale(nextState.config.uiLanguage, "zh-TW"), "settings.gist.error.createUnknown"));
-        }
-        // Restored jobs do not prove which credential authorized the write.
-        nextState = requireGistReview(removeLegacyGistPushes(nextState));
+      const restored = retireRestoredGistWork(nextState);
+      nextState = restored.state;
+      if (restored.uncertainCreate) {
+        showToast(t(normalizeLocale(nextState.config.uiLanguage, "zh-TW"), "settings.gist.error.createUnknown"));
       }
 
       // Skip writing normal defaults after hydration. Persist the safety migration for
       // unproven Gist work, or the first-run demo. The storage revision check still applies.
-      hydratedStateRef.current = saved && !restoredGistWork ? nextState : null;
+      hydratedStateRef.current = saved && !restored.retired ? nextState : null;
       storage.acknowledgeHydratedState?.(nextState);
       if (credentialAttemptRef.current === credentialAttempt) {
         liveGithubTokenRef.current = ghTok ?? "";
@@ -974,10 +977,7 @@ export function useAsterism() {
       const unlink = login ? !sameLogin || unverifiedReplacement : changed;
       verifiedGithubLoginRef.current = login;
       if (changed || login) {
-        const before = stateRef.current;
-        if (!before.config.gistSync?.gistId && before.syncQueue?.items.some((item) => item.kind === "push_gist")) {
-          rememberUncertainGistCreate();
-        }
+        rememberUncertainGistCreate(stateRef.current);
         bumpGeneration();
         liveGistCredentialRef.current.controller.abort();
         const session = { controller: new AbortController(), allowInjected: Boolean(token) };
@@ -987,6 +987,13 @@ export function useAsterism() {
         rememberGistAutoPending();
         rememberGistAutoHistoryReview();
         if (unlink) clearGistSyncJournal();
+        const snapshot = preImportSnapshotRef.current;
+        if (snapshot) {
+          // Undoing the import must not bring back what only the sign-in before this one allowed.
+          // The import may have changed the profile name, so compare with the one from before it.
+          snapshot.accountChanged ||= unlink || login?.toLowerCase() !== snapshot.state.config.me.trim().toLowerCase();
+          snapshot.authorization = null;
+        }
       }
       liveGithubTokenRef.current = token;
       setGithubTokenState(token);
@@ -1713,9 +1720,7 @@ export function useAsterism() {
         },
       });
       if (generationRef.current !== epoch) return null;
-      const legacy = queue.items.some((item) => item.kind === "push_gist");
-      if (legacy && !stateRef.current.config.gistSync?.gistId) {
-        rememberUncertainGistCreate();
+      if (rememberUncertainGistCreate({ config: stateRef.current.config, syncQueue: queue })) {
         const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
         showToast(t(lang, "settings.gist.error.createUnknown"));
       }
@@ -2278,23 +2283,37 @@ export function useAsterism() {
         }
       }
 
-      const snapshot = createPreImportSnapshot(curState);
       bumpGeneration();
       clearUndoStack();
       resetFollowSync();
-      preImportSnapshotRef.current = snapshot;
-      setCanRestorePreImport(true);
+      // Not `curState`: the sign-in or a permission may have changed while the file was read.
+      let before = stateRef.current;
+      const keepSnapshot = () => {
+        preImportSnapshotRef.current = {
+          state: createPreImportSnapshot(before),
+          authorization: getGistAuthorizationRevision(),
+          accountChanged: false,
+          autoTurnedOff: false,
+        };
+        setCanRestorePreImport(true);
+      };
 
       if (classified.kind === "backup") {
-        setStateNow(
-          migrateAndNormalizeState(
-            classified.state,
-            demoTrendingSeed ? { demoTrendingSeed } : undefined,
-          ),
-        );
+        const { state: imported } = retireRestoredGistWork(migrateAndNormalizeState(
+          classified.state,
+          demoTrendingSeed ? { demoTrendingSeed } : undefined,
+        ));
+        // At once, so that no timer of the automatic sync finds the link and permission from before.
+        flushSync(() => setStateNow((prev) => {
+          before = prev;
+          return limitToRunningGistPermission(imported, prev, getGistStudioAccess()?.hasAuth === true);
+        }));
+        // Only now, so that what the import itself stops does not count as withdrawn by the reader.
+        keepSnapshot();
         showToast(t(lang, "toast.backupImported"));
         return { ok: true, kind: "backup" };
       }
+      keepSnapshot();
       setStateNow((prev) => applyLegacyFollowImport(prev, classified.parsed));
       showToast(t(lang, "toast.legacyFollowImported"));
       return { ok: true, kind: "legacy" };
@@ -2309,7 +2328,9 @@ export function useAsterism() {
     bumpGeneration();
     clearUndoStack();
     resetFollowSync();
-    setStateNow(restorePreImportSnapshotState(snapshot));
+    const restored = restoreAfterImport(snapshot, stateRef.current, verifiedGithubLoginRef.current);
+    // At once, as for the import.
+    flushSync(() => setStateNow(restorePreImportSnapshotState(restored)));
     preImportSnapshotRef.current = null;
     setCanRestorePreImport(false);
     showToast(formatPreImportRestored(lang));

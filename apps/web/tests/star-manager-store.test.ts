@@ -275,22 +275,23 @@ describe("release scan", () => {
 describe("gist sync", () => {
   it("creates a private gist, then updates the same one", async () => {
     const { result } = await mount();
-    respond = () => reply(201, { id: GIST_ID, html_url: `https://gist.github.com/me/${GIST_ID}` });
+    respond = (req) => req.method === "GET" ? reply(200, { login: "me", id: 1 }) : reply(201, { id: GIST_ID, html_url: `https://gist.github.com/me/${GIST_ID}` });
     await act(async () => {
       const [a, b] = await Promise.all([result.current.pushGistSync(), result.current.pushGistSync()]);
       expect(a).toMatchObject({ ok: true, direction: "push", gistId: GIST_ID });
       expect(b).toMatchObject({ ok: false, code: "gist_sync.busy" });
     });
     expect(result.current.state.config.gistSync).toMatchObject({ gistId: GIST_ID, lastDirection: "push" });
-    const { content } = JSON.parse(requests[0].body!).files[GIST_SYNC_FILENAME];
+    const { content } = JSON.parse(requests[1].body!).files[GIST_SYNC_FILENAME];
     respond = () => reply(200, { id: GIST_ID, public: false, files: { [GIST_SYNC_FILENAME]: { content } } });
     await act(async () => void (await result.current.pushGistSync()));
     expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+      "GET https://api.github.com/user",
       "POST https://api.github.com/gists",
       `GET https://api.github.com/gists/${GIST_ID}`,
       `PATCH https://api.github.com/gists/${GIST_ID}`,
     ]);
-    expect(JSON.parse(requests[0].body!)).toMatchObject({ public: false });
+    expect(JSON.parse(requests[1].body!)).toMatchObject({ public: false });
   });
 
   it("maps errors to codes and leaves the config alone", async () => {
@@ -302,11 +303,21 @@ describe("gist sync", () => {
       });
       return res;
     };
-    respond = () => reply(404, { message: "Not Found" });
+    respond = (req) => req.method === "GET" ? reply(200, { login: "me", id: 1 }) : reply(404, { message: "Not Found" });
     expect(await push()).toMatchObject({ ok: false, code: "gist_sync.missing_scope", status: 404 });
+    // Nothing is created for a sign-in GitHub names no account for.
+    requests.length = 0;
+    respond = () => reply(404, { message: "Not Found" });
+    expect(await push()).toMatchObject({ ok: false, code: "gist_sync.account_unknown" });
+    expect(requests.map((r) => r.method)).toEqual(["GET"]);
     respond = () => reply(401, {});
     expect(await push()).toMatchObject({ ok: false, code: "gist_sync.unauthorized" });
+    // Without a connection the account cannot be checked, so no creation goes out.
     respond = () => Promise.reject(new Error("offline"));
+    requests.length = 0;
+    expect(await push()).toMatchObject({ ok: false, code: "gist_sync.network_error" });
+    expect(requests.map((r) => r.method)).toEqual(["GET"]);
+    respond = (req) => req.method === "POST" ? Promise.reject(new Error("lost")) : reply(200, { login: "me", id: 1 });
     expect(await push()).toMatchObject({ ok: false, code: "gist_sync.create_unknown" });
     expect(result.current.state.config.gistSync).toBeUndefined();
   });

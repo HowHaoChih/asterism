@@ -433,6 +433,43 @@ fn with_version(mut doc: Value, version: Version) -> Result<Value, BackupError> 
     Ok(doc)
 }
 
+/// The Gist IDs the webview accepts (`GIST_ID_RE`); it drops any other link.
+fn is_gist_id(id: &str) -> bool {
+    (6..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// Takes the permission to write to a Gist out of a state from a snapshot. It may have been
+/// withdrawn since, and nothing here can tell whose sign-in it was for. The link and what was last
+/// seen stay, so that the webview can compare again and ask. Mirrors `revokeStoredGistPermission`
+/// in `apps/web/src/store/gistSyncMeta.ts`; both are tested with `shared/gist-restore-cases.json`.
+fn revoke_gist_permission(state: &mut Value) {
+    let mut linked = false;
+    if let Some(config) = state.get_mut("config").and_then(Value::as_object_mut) {
+        if let Some(auto) = config.get_mut("autoGistSync") {
+            *auto = false.into();
+        }
+        if let Some(link) = config.get_mut("gistSync").and_then(Value::as_object_mut) {
+            linked = link.get("gistId").and_then(Value::as_str).is_some_and(is_gist_id);
+            link.remove("etag");
+            link.insert("writeVerified".to_string(), false.into());
+            link.insert("reviewRequired".to_string(), true.into());
+        }
+    }
+    let items = state.pointer_mut("/syncQueue/items").and_then(Value::as_array_mut);
+    let Some(items) = items else { return };
+    let is_upload = |item: &Value| item.get("kind").and_then(Value::as_str) == Some("push_gist");
+    if linked {
+        items.retain(|item| !is_upload(item));
+        return;
+    }
+    // Without a link the upload may have created a Gist. The webview has to see that to guard
+    // against a second one, so it stays as a given-up operation, which is never sent.
+    for item in items.iter_mut().filter(|item| is_upload(item)).filter_map(Value::as_object_mut) {
+        item.insert("status".to_string(), "dead_letter".into());
+        item.remove("nextRetryAt");
+    }
+}
+
 /// Reads a stored document, accepting both the revision envelope and legacy raw state.
 pub fn unwrap_state(doc: &Value) -> Option<StoredState> {
     let obj = doc.as_object()?;
@@ -668,6 +705,7 @@ impl JsonStore {
     /// restored state gets a higher revision and a later save time than any state seen before:
     /// the revision makes saves based on older data conflict, and the save time makes the next
     /// load prefer it to the webview's mirror. Any error leaves a readable state as it was.
+    /// The snapshot keeps its Gist permission, but the restored state does not get it.
     pub fn restore_backup(&self, id: &str) -> Result<RestoredState, BackupError> {
         backup::validate_backup_id(id)?;
         let mut inner = self.lock();
@@ -682,7 +720,11 @@ impl JsonStore {
                 // The webview could not count on from here, which would disable its checks.
                 return Err(BackupError::UnsupportedState);
             }
-            serde_json::to_vec(&with_version(doc, version)?).map_err(|_| BackupError::InvalidJson)
+            let mut doc = with_version(doc, version)?;
+            if let Some(state) = doc.get_mut("state") {
+                revoke_gist_permission(state);
+            }
+            serde_json::to_vec(&doc).map_err(|_| BackupError::InvalidJson)
         };
         let state_file = self.root.join(STATE_FILE);
         let undo = backup::restore_backup_with(&self.backup_dir(), &state_file, id, now, prepare)?;
@@ -1530,6 +1572,104 @@ mod tests {
         let restarted = store_in(&dir);
         assert_eq!(restarted.restore_backup(&undo.id).unwrap().revision, 4);
         assert_eq!(stored(&restarted).state["me"], "bad");
+    }
+
+    /// `shared/gist-restore-cases.json`; the web tests start the app from the same results.
+    fn gist_cases() -> Vec<(String, Value, Value)> {
+        let doc: Value = serde_json::from_str(include_str!("../../../../shared/gist-restore-cases.json")).unwrap();
+        let case = |c: &Value| (c["name"].as_str().unwrap().to_string(), c["snapshot"].clone(), c["restored"].clone());
+        doc["cases"].as_array().unwrap().iter().map(case).collect()
+    }
+
+    #[test]
+    fn a_restore_writes_no_gist_permission() {
+        for (name, snapshot, expected) in gist_cases() {
+            for enveloped in [true, false] {
+                let dir = tempfile::tempdir().unwrap();
+                let store = store_in(&dir);
+                store.save_state(&versioned("current", 5)).unwrap();
+                let doc = if enveloped { state_envelope(&snapshot, 3, 30) } else { snapshot.clone() };
+                let id = plant_backup(dir.path(), &doc, 1000);
+                let backup_file = dir.path().join(BACKUP_DIR).join(&id);
+                let original = fs::read(&backup_file).unwrap();
+
+                store.restore_backup(&id).unwrap();
+                // The file itself, before any webview has read it.
+                let on_disk: Value = serde_json::from_slice(&fs::read(dir.path().join(STATE_FILE)).unwrap()).unwrap();
+                assert_eq!(on_disk["state"], expected, "{name}, enveloped: {enveloped}");
+                assert_eq!(on_disk["revision"], 6);
+                assert_eq!(fs::read(&backup_file).unwrap(), original, "{name}");
+                assert_eq!(stored(&store_in(&dir)).state, expected, "{name}, after a restart");
+            }
+        }
+    }
+
+    #[test]
+    fn undoing_a_restore_brings_no_gist_permission_back_either() {
+        for (name, current, expected) in gist_cases() {
+            let dir = tempfile::tempdir().unwrap();
+            let store = store_in(&dir);
+            store.save_state(&state_envelope(&current, 5, 50)).unwrap();
+            let id = plant_backup(dir.path(), &versioned("snapshot", 3), 1000);
+            let undo = store.restore_backup(&id).unwrap().undo.unwrap();
+            // The protective snapshot is a true copy.
+            assert_eq!(backup_doc(dir.path(), &undo.id), state_envelope(&current, 5, 50), "{name}");
+            store.restore_backup(&undo.id).unwrap();
+            assert_eq!(stored(&store).state, expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn saving_and_loading_keep_the_gist_permission() {
+        for (name, state, _) in gist_cases() {
+            let dir = tempfile::tempdir().unwrap();
+            store_in(&dir).save_state_checked(&state_envelope(&state, 1, 10), Some(0)).unwrap();
+            assert_eq!(stored(&store_in(&dir)).state, state, "{name}");
+            // Nor does making a snapshot change anything.
+            let entry = store_in(&dir).create_backup().unwrap();
+            assert_eq!(backup_doc(dir.path(), &entry.id)["state"], state, "{name}");
+            assert_eq!(stored(&store_in(&dir)).state, state, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_failed_restore_leaves_the_gist_permission_of_the_saved_state() {
+        let (_, state, _) = gist_cases().remove(0);
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        store.save_state(&state_envelope(&state, 5, 50)).unwrap();
+        let before = fs::read(dir.path().join(STATE_FILE)).unwrap();
+        let id = plant_backup(dir.path(), &state_envelope(&state, MAX_REVISION, 10), 1000);
+        assert_eq!(store.restore_backup(&id), Err(BackupError::UnsupportedState));
+        assert_eq!(fs::read(dir.path().join(STATE_FILE)).unwrap(), before);
+    }
+
+    #[test]
+    fn unusual_gist_data_is_restored_without_permission() {
+        let upload = json!({ "id": "x", "kind": "push_gist", "status": "pending" });
+        for (state, expected) in [
+            (json!({ "version": 2 }), json!({ "version": 2 })),
+            (json!({ "config": null, "syncQueue": [] }), json!({ "config": null, "syncQueue": [] })),
+            (
+                json!({ "config": { "gistSync": "x", "autoGistSync": true }, "syncQueue": { "items": [null, 1, "push_gist"] } }),
+                json!({ "config": { "gistSync": "x", "autoGistSync": false }, "syncQueue": { "items": [null, 1, "push_gist"] } }),
+            ),
+            // The webview drops a link with such an ID, so the upload must stay visible to it.
+            (
+                json!({ "config": { "gistSync": { "gistId": "../x" } }, "syncQueue": { "items": [upload] } }),
+                json!({
+                    "config": {
+                        "gistSync": { "gistId": "../x", "writeVerified": false, "reviewRequired": true },
+                    },
+                    "syncQueue": { "items": [{ "id": "x", "kind": "push_gist", "status": "dead_letter" }] },
+                }),
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let id = plant_backup(dir.path(), &state, 1000);
+            store_in(&dir).restore_backup(&id).unwrap();
+            assert_eq!(stored(&store_in(&dir)).state, expected);
+        }
     }
 
     #[test]

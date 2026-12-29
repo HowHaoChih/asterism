@@ -250,6 +250,8 @@ describe("measuring", () => {
     ["asterism:gist-auto-pending", "settings"],
     ["asterism:gist-auto-review-history", "settings"],
     ["asterism:gist-sync-queue", "settings"],
+    ["asterism:gist-create-pending:11", "settings"],
+    ["asterism:gist-create-recovered:11", "settings"],
     ["asterism:gist-sync-history", "settings"],
     ["asterism_theme", "settings"],
     ["asterism_ui_language", "settings"],

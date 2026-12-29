@@ -1,7 +1,8 @@
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { ArrowsLeftRight } from "@phosphor-icons/react";
 import type { AppConfig, AsterismState, SupportedLocale } from "@asterism/core";
 import { AppErrorBoundary } from "../../components/AppErrorBoundary";
+import { registerGistStudioOpener, signInForGist } from "../../components/gistOnboarding";
 import type { AppearancePreferences } from "../../lib/appearancePreferences";
 import { lazyView } from "../../lib/lazyView";
 import { SettingsGroup, SettingsRow } from "./controls";
@@ -11,7 +12,6 @@ import { GistSyncHealth } from "./GistSyncHealth";
 import type { PreferenceHandlers } from "./preferencesPackAccess";
 import { sectionAnchorId } from "./SettingsNav";
 import type { Translator } from "./types";
-import { GistDiscovery } from "../../components/GistDiscovery";
 
 const GistSyncHost = lazyView(() => import("./GistSyncHost").then((m) => m.GistSyncHost));
 
@@ -76,20 +76,55 @@ export interface GistStudioSectionProps extends PreferenceHandlers {
   onUpdateConfig: (updater: (config: AppConfig) => AppConfig) => void;
 }
 
+/** On a phone each section is a page of its own, which the settings shell opens by its fragment. */
+function openSettingsPage(id: string): void {
+  const { href } = window.location;
+  window.history.replaceState(window.history.state, "", `#${sectionAnchorId(id)}`);
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+  // Read by now. Left in place, the fragment would open this page again after a reload.
+  window.history.replaceState(window.history.state, "", href);
+}
+
 /** Exposes the background setting and loads the manual studio on demand. */
 export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
   const { state, locale } = props;
   const copy = GIST_STUDIO_SECTION_COPY[locale];
   const [open, setOpen] = useState<false | "compare" | "history">(false);
-  const close = () => setOpen(false);
+  const [previewId, setPreviewId] = useState<string>();
+  /** Linked when the sign-in expired. Compared again only if the next account lists it. */
+  const interrupted = useRef<string>(undefined);
+  const close = () => {
+    setOpen(false);
+    setPreviewId(undefined);
+  };
+  // The sign-in card and the quick sync section lead here too.
+  useEffect(
+    () =>
+      registerGistStudioOpener((id) => {
+        setPreviewId(id ?? interrupted.current);
+        interrupted.current = undefined;
+        setOpen("compare");
+      }),
+    [],
+  );
   const openGithub = () => {
     close();
     // After the dialog has given the focus back.
     window.setTimeout(() => {
       const section = document.getElementById(sectionAnchorId("github"));
-      section?.focus({ preventScroll: true });
-      section?.scrollIntoView({ block: "start" });
+      // Missing on the first page of the phone settings, where no section is open.
+      if (!section) {
+        openSettingsPage("github");
+        return;
+      }
+      section.focus({ preventScroll: true });
+      section.scrollIntoView({ block: "start" });
     });
+  };
+  const signIn = () => {
+    interrupted.current = state.config.gistSync?.gistId;
+    openGithub();
+    signInForGist();
   };
   const autoSync = {
     tr, config: state.config, locale, hasAuth: props.hasAuth, onUpdateConfig: props.onUpdateConfig,
@@ -131,7 +166,6 @@ export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
             <ArrowsLeftRight size={14} weight="regular" aria-hidden />
             {gistId ? copy.open : copy.setUp}
           </button>
-          <GistDiscovery locale={locale} />
         </div>
         {open && (
           <AppErrorBoundary locale={locale} onClose={close}>
@@ -148,6 +182,8 @@ export function GistStudioSection({ tr, ...props }: GistStudioSectionProps) {
                 }}
                 autoSync={autoSync}
                 onOpenGithubSettings={openGithub}
+                onSignIn={signIn}
+                initialGistId={previewId}
                 onClose={close}
                 showHistory={open === "history"}
               />

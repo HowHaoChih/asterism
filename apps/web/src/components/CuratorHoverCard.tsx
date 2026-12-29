@@ -52,6 +52,8 @@ export interface CuratorHoverCardProps {
   pager?: ReactNode;
   /** Hover-intent delay before the card expands. Defaults to 180ms. */
   hoverDelayMs?: number;
+  /** Ignore mouse entry when a surface moves under a stationary pointer. */
+  requirePointerMovement?: boolean;
   /** Grace period before the card collapses. Defaults to 140ms. */
   closeDelayMs?: number;
   onFilterByCurator?: (login: string) => void;
@@ -888,6 +890,7 @@ export function CuratorHoverCard({
   curator,
   locale,
   hoverDelayMs = DEFAULT_CURATOR_HOVER_DELAY_MS,
+  requirePointerMovement = false,
   closeDelayMs = DEFAULT_CURATOR_CLOSE_DELAY_MS,
   onFilterByCurator,
   tabIndex = 0,
@@ -1017,7 +1020,7 @@ export function CuratorHoverCard({
         aria-expanded={open}
         // The native tooltip would lie on top of the card.
         title={open ? undefined : t("card.triggerTitle")}
-        onMouseEnter={handlePointer}
+        onMouseEnter={requirePointerMovement ? undefined : handlePointer}
         onMouseMove={handlePointer}
         onMouseLeave={() => {
           if (window.matchMedia(PHONE).matches) return;
