@@ -1284,7 +1284,7 @@ describe("GitHub write authorization", () => {
       } else if (change === "revoked") {
         intercept = ({ path }) => path === FOLLOW ? Promise.resolve(reply(401)) : undefined;
         await act(async () => { expect(app.result.current.addTastemaker(LOGIN)).toBe(true); });
-        await waitFor(() => expect(app.result.current.state.config.syncKeepToGithub).toBe(false));
+        await waitFor(() => expect(app.result.current.syncKeepToGithub).toBe(false));
       } else if (change === "decision") {
         await act(async () => { app.result.current.decide(REPO, "skip"); });
       } else {
