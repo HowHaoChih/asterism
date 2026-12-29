@@ -17,7 +17,7 @@ import { MESSAGES, type MessageKey } from "../src/i18n/messages";
 const LOCALES = [...SUPPORTED_LOCALES] as SupportedLocale[];
 /** The canonical dictionary every other locale is compared against. */
 const REFERENCE: SupportedLocale = "zh-TW";
-const EXPECTED_KEYS_PER_LOCALE = 1093;
+const EXPECTED_KEYS_PER_LOCALE = 1096;
 const EXPECTED_TOTAL_STRINGS = EXPECTED_KEYS_PER_LOCALE * LOCALES.length;
 
 /** Locale file names, used for the source-level duplicate key check. */
