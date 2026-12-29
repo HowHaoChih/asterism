@@ -26,6 +26,7 @@ import {
   type OnboardingStepId,
 } from "../lib/onboarding";
 import { useBackLayer } from "../hooks/useBackNavigation";
+import { TOUCH_INPUT, useMediaQuery } from "../hooks/useMediaQuery";
 import type { TopicFilter } from "../lib/topicFilter";
 import { useProgressiveWindow } from "../lib/useProgressiveWindow";
 import { BatchActionBar } from "./explore/BatchActionBar";
@@ -184,6 +185,7 @@ export function ExploreView({
   const [curator, setCurator] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const phone = usePhoneLayout();
+  const touch = useMediaQuery(TOUCH_INPUT);
   /** The bottom sheet of the phone layout. */
   const [sheet, setSheet] = useState<"filters" | "more" | null>(null);
   /** Phone: the cards show their check boxes, also before the first one is ticked. */
@@ -1204,6 +1206,7 @@ export function ExploreView({
                     isChecked={checked.has(row.repoFullName)}
                     onToggleChecked={!phone || showBatch ? handleToggleChecked : undefined}
                     phone={phone}
+                    touch={touch}
                     avatarUrls={avatarUrls}
                     getCuratorPreview={getCuratorPreview}
                     onFilterByCurator={filterByCurator}

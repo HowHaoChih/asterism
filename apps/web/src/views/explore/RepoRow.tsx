@@ -1,4 +1,4 @@
-import { memo, useId, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   ArrowUpRight,
   BookmarkSimple,
@@ -68,6 +68,8 @@ interface RepoRowProps {
   onRetryStarSync?: (repo: string) => void;
   /** Phone card: the name, one summary and the reason, with both decisions in reach. */
   phone?: boolean;
+  /** A finger is the main pointer: only what has room for it on the line of the actions reacts. */
+  touch?: boolean;
 }
 
 /**
@@ -75,7 +77,7 @@ interface RepoRowProps {
  * anything. `row-reveal` lets explore.css hide them again while the keyboard drives the list.
  */
 const REVEAL_CLASS =
-  "row-reveal opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 group-data-[selected=true]:opacity-100 [@media(hover:none)]:opacity-100";
+  "row-reveal opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 group-data-[selected=true]:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100";
 const ICON_ACTION_STYLE = { padding: 0, width: 26 } as const;
 const ACTION_STYLE = { padding: "0 7px", fontSize: 12.5, gap: 4 } as const;
 
@@ -153,7 +155,10 @@ function RepoRowImpl({
   starSync,
   onRetryStarSync,
   phone = false,
+  touch = false,
 }: RepoRowProps) {
+  /** A finger went down on an action that waits for the mouse: the tap shows it and does no more. */
+  const unseenRef = useRef(false);
   const swipe = useSwipeTriage((kind) => onDecide(row.repoFullName, kind, false));
   const swipeKind = swipe.offset === 0 ? undefined : swipe.offset > 0 ? "keep" : "skip";
   const [showWhy, setShowWhy] = useState(false);
@@ -281,9 +286,61 @@ function RepoRowImpl({
     );
   }
 
+  const githubLink = !phone && (
+    <a
+      href={row.repo.htmlUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      tabIndex={tabIndex}
+      className={
+        touch
+          ? "btn-ghost"
+          : `inline-flex shrink-0 items-center text-[var(--ink-muted)] hover:text-[var(--ink)] ${REVEAL_CLASS}`
+      }
+      style={touch ? ICON_ACTION_STYLE : undefined}
+      title={t(locale, "explore.openGithubTitle")}
+      aria-label={t(locale, "explore.openRepoAria", {
+        repo: row.repoFullName,
+      })}
+    >
+      <ArrowUpRight size={touch ? 15 : 13} weight="regular" />
+    </a>
+  );
+  const people = (
+    <AvatarStack
+      items={starrers}
+      size={18}
+      tooltip={!getCuratorPreview}
+      className="[--avatar-cut:var(--surface-canvas)]"
+    />
+  );
+  const consensusBadge = (
+    <span
+      className={consensusCount >= 3 ? "badge-starlight" : "badge-subtle"}
+      title={getCuratorPreview && !touch ? undefined : handleTitle}
+    >
+      {t(locale, "explore.consensusCount", {
+        count: consensusCount,
+      })}
+    </span>
+  );
+
   return (
     <li
       {...swipe.handlers}
+      onPointerDownCapture={(ev) => {
+        // Before the tap counts as hovering, so this is what the finger aimed at.
+        const waiting = ev.pointerType === "mouse" ? null : (ev.target as Element).closest(".row-reveal");
+        unseenRef.current = waiting !== null && getComputedStyle(waiting).opacity === "0";
+      }}
+      onClickCapture={(ev) => {
+        // A click by the keyboard has no pointer behind it (detail 0).
+        if (unseenRef.current && ev.detail > 0) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        unseenRef.current = false;
+      }}
       ref={(el) => registerRow(index, el)}
       onMouseMove={(ev) => onPointerMove(index, ev.clientX, ev.clientY)}
       aria-current={isSelected ? "true" : undefined}
@@ -368,7 +425,7 @@ function RepoRowImpl({
               tabIndex={tabIndex}
               title={row.repoFullName}
               aria-label={isLead ? row.repoFullName : undefined}
-              className={`min-w-0 cursor-pointer truncate border-0 bg-transparent p-0 text-left hover:underline ${
+              className={`explore-row-name min-w-0 cursor-pointer whitespace-nowrap border-0 bg-transparent p-0 text-left hover:underline ${
                 phone && !isLead ? "explore-card-name" : ""
               } ${
                 isLead
@@ -377,33 +434,33 @@ function RepoRowImpl({
               }`}
               style={{ color: "var(--ink)" }}
             >
-              {isLead ? (
-                name
-              ) : (
-                <>
-                  <span className="font-normal" style={{ color: "var(--ink-muted)" }}>
-                    {owner}/
-                  </span>
-                  <span className="font-semibold">{name}</span>
-                </>
-              )}
+              {/* The text is cut here and not by the button, whose target reaches past its box */}
+              <span className={phone && !isLead ? "contents" : "block truncate"}>
+                {isLead ? (
+                  name
+                ) : (
+                  <>
+                    <span className="font-normal" style={{ color: "var(--ink-muted)" }}>
+                      {owner}/
+                    </span>
+                    <span className="font-semibold">{name}</span>
+                  </>
+                )}
+              </span>
             </button>
 
             {newBadge}
 
-            {!phone && consensusCount >= 2 && (
-              // For the pointer only: the pictures below open the same card from the keyboard.
-              <CuratorPreviewTrigger {...curatorCard} tabIndex={-1}>
-                <span
-                  className={consensusCount >= 3 ? "badge-starlight" : "badge-subtle"}
-                  title={getCuratorPreview ? undefined : handleTitle}
-                >
-                  {t(locale, "explore.consensusCount", {
-                    count: consensusCount,
-                  })}
-                </span>
-              </CuratorPreviewTrigger>
-            )}
+            {!phone &&
+              consensusCount >= 2 &&
+              (touch ? (
+                consensusBadge
+              ) : (
+                // For the pointer only: the pictures below open the same card from the keyboard.
+                <CuratorPreviewTrigger {...curatorCard} tabIndex={-1}>
+                  {consensusBadge}
+                </CuratorPreviewTrigger>
+              ))}
 
             {row.repo.archived && (
               <span className="badge-subtle">
@@ -434,19 +491,7 @@ function RepoRowImpl({
               </span>
             )}
 
-            {!phone && <a
-              href={row.repo.htmlUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              tabIndex={tabIndex}
-              className={`inline-flex shrink-0 items-center text-[var(--ink-muted)] hover:text-[var(--ink)] ${REVEAL_CLASS}`}
-              title={t(locale, "explore.openGithubTitle")}
-              aria-label={t(locale, "explore.openRepoAria", {
-                repo: row.repoFullName,
-              })}
-            >
-              <ArrowUpRight size={13} weight="regular" />
-            </a>}
+            {!touch && githubLink}
           </div>
 
           {!phone && <div
@@ -481,7 +526,7 @@ function RepoRowImpl({
         {/* Line 2: why it is useful, who vouches for it, and what to do with it. Below 1024px the
             summary gets this line to itself, and the rest moves to a third one. */}
         <div
-          className={`mt-1 flex gap-x-4 max-lg:flex-wrap ${
+          className={`explore-row-body mt-1 flex gap-x-4 max-lg:flex-wrap ${
             isLead ? "items-end justify-between" : "items-center lg:h-[26px]"
           }`}
         >
@@ -500,9 +545,10 @@ function RepoRowImpl({
             </EditorialText>
           </p>
 
-          {!phone && <div className="flex h-[26px] shrink-0 items-center gap-3 max-lg:w-full max-lg:justify-between">
+          {!phone && <div className="explore-row-actions flex h-[26px] shrink-0 items-center gap-3 max-lg:w-full max-lg:justify-between">
             <div className="relative -mr-[7px] flex shrink-0 items-center gap-0.5 max-lg:order-last">
               <div className="row-secondary-actions flex items-center gap-0.5">
+                {touch && githubLink}
                 <button
                   type="button"
                   onClick={() => setShowWhy((open) => !open)}
@@ -572,12 +618,11 @@ function RepoRowImpl({
               >
                 {/* The stack names every login, in its title and to assistive tech */}
                 <CuratorPreviewTrigger {...curatorCard} tabIndex={tabIndex}>
-                  <AvatarStack
-                    items={starrers}
-                    size={18}
-                    tooltip={!getCuratorPreview}
-                    className="[--avatar-cut:var(--surface-canvas)]"
-                  />
+                  {touch ? (
+                    <span className="inline-flex min-h-11 min-w-11 items-center">{people}</span>
+                  ) : (
+                    people
+                  )}
                 </CuratorPreviewTrigger>
                 {latestStarredAt && (
                   <span className="tabular" title={latestStarredAt.slice(0, 10)}>
