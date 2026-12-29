@@ -15,7 +15,8 @@ export function ExploreDemoBanner({
 }: ExploreDemoBannerProps) {
   return (
     <div
-      className="border-b"
+      data-testid="explore-demo-banner"
+      className="explore-demo-banner border-b"
       style={{ background: "var(--bg-subtle)", borderColor: "var(--border-subtle)" }}
     >
       <div className="page-shell flex min-h-8 items-center justify-between gap-x-4 text-[12px] max-sm:flex-wrap max-sm:py-1 leading-[1.4]">
@@ -25,6 +26,7 @@ export function ExploreDemoBanner({
         <div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:justify-between">
           <button
             type="button"
+            data-testid="explore-demo-connect"
             onClick={onGoSettings}
             className="btn-press inline-flex cursor-pointer items-center gap-1 whitespace-nowrap border-0 bg-transparent p-0 text-[12px] font-medium hover:underline"
             style={{ color: "var(--signal-accent)" }}
