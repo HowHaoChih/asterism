@@ -464,7 +464,7 @@ export async function syncGistAutomatically(
         autoGistSync === true && hasVerifiedGistWrite(gistSync) && getGistStudioAccess() === access;
     };
     if (!current()) return fail("gist_sync.superseded");
-    const account = await verifyGistAccount(access, access.credentialSignal);
+    const account = await verifyGistAccount(access, access.credentialSignal, current);
     if (!current()) return fail("gist_sync.superseded");
     if (!account.ok) {
       if (!authorization.revokeIfRefused(account.error)) authorization.invalidatePreview();
@@ -679,7 +679,7 @@ export function previewGist(
     if (!id) return fail("gist_sync.not_configured");
     if (!GIST_ID_RE.test(id)) return fail("gist_sync.invalid_gist_id");
     const authorization = captureGistWriteAuthorization(access, () => !isStale());
-    const account = await verifyGistAccount(access, access.credentialSignal, gistId !== undefined);
+    const account = await verifyGistAccount(access, access.credentialSignal, authorization.isCurrent, gistId !== undefined);
     if (!authorization.isCurrent()) return fail("gist_sync.superseded");
     if (!account.ok) {
       if (!authorization.revokeIfRefused(account.error)) authorization.invalidatePreview();
@@ -787,7 +787,7 @@ export function syncGist(
     // Linked to another gist in the meantime.
     if ((linkedId(access) ?? gistId) !== gistId) return fail("gist_sync.superseded");
     const authorization = captureGistWriteAuthorization(access, () => !isStale());
-    const account = await verifyGistAccount(access, access.credentialSignal, true);
+    const account = await verifyGistAccount(access, access.credentialSignal, authorization.isCurrent, true);
     if (!authorization.isCurrent()) return fail("gist_sync.superseded");
     if (!account.ok) {
       if (!authorization.revokeIfRefused(account.error)) authorization.invalidatePreview();

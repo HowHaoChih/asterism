@@ -775,9 +775,9 @@ export function useStarManager(deps: StarManagerDeps) {
     getLinkGeneration: () => gistLinkRef.current.generation,
   }, gistSessionIsCurrent), [generationRef, gistCredentialSignal, gistSessionIsCurrent, setState, stateRef]);
 
-  const verifyAccount = useCallback(() => verifyGistAccount({
+  const verifyAccount = useCallback((isCurrent: () => boolean) => verifyGistAccount({
     http: gistHttp, token: githubToken, getState: () => stateRef.current,
-  }, gistCredentialSignal), [gistCredentialSignal, gistHttp, githubToken, stateRef]);
+  }, gistCredentialSignal, isCurrent), [gistCredentialSignal, gistHttp, githubToken, stateRef]);
 
   /**
    * Uploads to the private gist. An existing gist is first downloaded and merged into the local
@@ -822,7 +822,7 @@ export function useStarManager(deps: StarManagerDeps) {
         let diff: GistSyncDiff | undefined;
         let ownerId: number | undefined;
         if (storedId) {
-          const account = await verifyAccount();
+          const account = await verifyAccount(current);
           if (!current()) return GIST_SUPERSEDED;
           if (!account.ok) {
             if (!authorization.revokeIfRefused(account.error)) authorization.invalidatePreview();
@@ -887,7 +887,7 @@ export function useStarManager(deps: StarManagerDeps) {
         if (!hasGistAuth) {
           return { ok: false, code: GIST_SYNC_ERROR_CODES.unauthorized, message: "A GitHub credential is required." };
         }
-        const account = await verifyAccount();
+        const account = await verifyAccount(current);
         if (!current()) return GIST_SUPERSEDED;
         if (!account.ok) {
           if (!authorization.revokeIfRefused(account.error)) authorization.invalidatePreview();

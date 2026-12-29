@@ -10,10 +10,11 @@ import {
   readGistAccount,
   type AsterismState,
   type DiscoveredPrivateSyncGist,
+  type GistSyncError,
   type GistSyncHttpPort,
 } from "@asterism/core";
 import { gistAutoPending, hasVerifiedGistWrite, rememberGistAutoHistoryReview, rememberGistAutoPending } from "./gistAutoStatus";
-import { beginGistRecoverySearch, invalidateGistCreateRetry, rememberUncertainGistCreate } from "./gistCreateRecovery";
+import { beginGistRecoverySearch, invalidateGistCreateRetry, rememberUncertainGistCreate, rememberUnverifiedGistAccount } from "./gistCreateRecovery";
 import { clearGistSyncJournal, readGistSyncJournal } from "./gistSyncJournal";
 import { removeLegacyGistPushes, requireGistReview, withoutGist } from "./gistSyncMeta";
 import { isSyncKeepToGithubEnabled, type StarSyncConfig } from "./githubStarSync";
@@ -88,25 +89,48 @@ type DiscoveryAccess = Pick<GistStudioAccess, "http" | "token" | "getState" | "s
   signal?: AbortSignal;
 };
 
-/** A fresh identity check also covers credentials managed outside this window. */
-export async function verifyGistAccount(
-  access: Pick<DiscoveryAccess, "http" | "token" | "getState">,
-  signal?: AbortSignal,
-  allowUnbound = false,
+// A preview can exist before there is a link to supply the expected owner.
+const observedOwners = new WeakMap<object, number>();
+
+function observeGistOwner(
+  access: Pick<DiscoveryAccess, "http" | "getState">,
+  signal: AbortSignal | undefined,
+  ownerId: number,
+  allowUnbound: boolean,
 ) {
-  const result = await readGistAccount(access.http, { token: access.token, signal });
-  if (!result.ok) return result.error.code === GIST_SYNC_ERROR_CODES.invalidPayload
-    ? { ok: false as const, error: { ...result.error, code: GIST_SYNC_ERROR_CODES.wrongOwner } }
-    : result;
-  const ownerId = Number(result.id);
+  const key = signal ?? access.http;
+  const previous = observedOwners.get(key);
   const link = access.getState().config.gistSync;
-  if (link?.gistId && link.ownerId !== ownerId && (!allowUnbound || link.ownerId !== undefined)) {
+  if ((previous !== undefined && ownerId !== previous) ||
+    (link?.gistId && link.ownerId !== ownerId && (!allowUnbound || link.ownerId !== undefined))) {
+    observedOwners.delete(key);
     return {
       ok: false as const,
       error: { code: GIST_SYNC_ERROR_CODES.wrongOwner, message: "Find a Gist owned by this GitHub account." },
     };
   }
+  observedOwners.set(key, ownerId);
   return { ok: true as const, ownerId };
+}
+
+/** A fresh identity check also covers credentials managed outside this window. */
+export async function verifyGistAccount(
+  access: Pick<DiscoveryAccess, "http" | "token" | "getState">,
+  signal: AbortSignal | undefined,
+  isCurrent: () => boolean,
+  allowUnbound = false,
+) {
+  const result = await readGistAccount(access.http, { token: access.token, signal });
+  if (!isCurrent()) {
+    return {
+      ok: false as const,
+      error: { code: GIST_SYNC_ERROR_CODES.networkError, message: "The Gist request was superseded." },
+    };
+  }
+  if (!result.ok) return result.error.code === GIST_SYNC_ERROR_CODES.invalidPayload
+    ? { ok: false as const, error: { ...result.error, code: GIST_SYNC_ERROR_CODES.wrongOwner } }
+    : result;
+  return observeGistOwner(access, signal, Number(result.id), allowUnbound);
 }
 
 /** Revoke only the authorization and link that produced the refusal. */
@@ -283,8 +307,9 @@ export async function discoverSyncGists(
   const generation = current.getGeneration();
   const authorization = authorizationRevision;
   const original = current.getState().config.gistSync;
-  const sameSession = () => current.getGeneration() === generation && authorizationRevision === authorization &&
+  const sessionIsActive = () => current.getGeneration() === generation &&
     !signal?.aborted && (!registered || (getGistStudioAccess() === registered && registered.hasAuth));
+  const sameSession = () => sessionIsActive() && authorizationRevision === authorization;
   const writeAuthorization = captureGistWriteAuthorization({ ...current, credentialSignal: signal }, sameSession);
   const isCurrent = () => writeAuthorization.isCurrent() && current.getState().config.gistSync === original;
   if (options.onlyUnlinked && original?.gistId) return { gists: [], isCurrent, select: () => false };
@@ -292,21 +317,30 @@ export async function discoverSyncGists(
   let completeEmptySearch: () => void;
   let ownerId: number;
   let gists: DiscoveredPrivateSyncGist[];
+  let accountFailure: GistSyncError | undefined;
   try {
     const accountCheck = readGistAccount(current.http, { token: current.token, signal });
     completeEmptySearch = await beginGistRecoverySearch(accountCheck, signal, isCurrent, options.accepted);
     const account = await accountCheck;
     if (!isCurrent()) throw { code: "gist_sync.superseded" };
     if (!account.ok) {
-      completeEmptySearch();
+      accountFailure = account.error;
       throw account.error;
     }
     ownerId = Number(account.id);
+    const observed = observeGistOwner(current, signal, ownerId, true);
+    if (!observed.ok) throw observed.error;
     gists = await discoverPrivateSyncGists({ token: current.token, http: current.http, signal, ownerId });
   } catch (error) {
     if (!writeAuthorization.isCurrent()) throw { code: "gist_sync.superseded" };
     const refusal = error as { code?: string; status?: number } | null;
-    if (refusal?.status === 401) writeAuthorization.revokeIfRefused(refusal);
+    if (!writeAuthorization.revokeIfRefused(refusal)) writeAuthorization.invalidatePreview();
+    if (accountFailure) {
+      const revision = authorizationRevision;
+      const link = current.getState().config.gistSync;
+      rememberUnverifiedGistAccount(accountFailure, signal, () => sessionIsActive() &&
+        authorizationRevision === revision && current.getState().config.gistSync === link);
+    }
     throw error;
   }
   if (!isCurrent()) throw { code: "gist_sync.superseded" };

@@ -361,3 +361,130 @@ it("revokes the mounted preview when credential verification reports expiry", as
   expect(app.state.config.gistSync?.reviewRequired).toBe(true);
   expect(gistCalls()).toEqual([]);
 });
+
+const USER = `${API}/user`;
+const LIST = `${API}/gists?per_page=100`;
+const ownedList = reply(200, [{ id: GIST, owner: { id: 11 }, public: false, files: { [GIST_SYNC_FILENAME]: {} } }]);
+const searchRequests = () => requests.map(({ method, url }) => [method, url]);
+
+it.each(["user refusal", "list refusal", "same-name account change"] as const)(
+  "retires the mounted preview, earlier search and approval after %s",
+  async (reason) => {
+    const view = await prepare();
+    answer = (req) => req.url === LIST ? ownedList : resultFor(req);
+    const candidates = await discoverSyncGists();
+    expect(candidates.isCurrent()).toBe(true);
+    const approved = await reviewPayload();
+    view.rerender(<Shell showDialog />);
+    await pass(1_000);
+    expect(screen.queryByTestId("gist-sync-confirm")).not.toBeNull();
+
+    const late = deferred();
+    answer = (req) => req.url === LIST ? late.response : resultFor(req);
+    const delayed = discoverSyncGists().catch((error: unknown) => error);
+    await pass(0);
+    requests = [];
+    answer = (req) => {
+      if (reason === "user refusal" && req.url === USER) return reply(403);
+      if (reason === "list refusal" && req.url === LIST) return reply(403);
+      if (reason === "same-name account change" && req.url === USER) return reply(200, { login: "reader", id: 22 });
+      return req.url === LIST ? reply(200, []) : resultFor(req);
+    };
+    await act(async () => { await discoverSyncGists().catch(() => undefined); });
+    const refusalRequests = searchRequests();
+    const oldCandidateStillCurrent = candidates.isCurrent();
+    const oldConfirmStillVisible = screen.queryByTestId("gist-sync-confirm") !== null;
+    const oldPreviewStillVisible = screen.queryByTestId("gist-sync-preview") !== null;
+    late.release(ownedList);
+    const lateResult = await delayed;
+
+    answer = (req) => resultFor(req);
+    requests = [];
+    let staleResult: unknown;
+    await act(async () => { staleResult = await syncGist({ preview: approved, mode: "push", acknowledged: true }); });
+    expect(searchRequests()).toEqual([]);
+    expect(staleResult).toMatchObject({ ok: false, code: "gist_sync.superseded" });
+    expect([oldCandidateStillCurrent, oldPreviewStillVisible, oldConfirmStillVisible]).toEqual([false, false, false]);
+    expect(lateResult).toMatchObject({ code: "gist_sync.superseded" });
+    expect(refusalRequests).toEqual([["GET", USER], ...(reason === "list refusal" ? [["GET", LIST]] : [])]);
+    expect(app.state.config.autoGistSync).toBe(false);
+
+    const reviewed = await reviewPayloadFor(GIST);
+    await act(async () => {
+      expect(await syncGist({ preview: reviewed, mode: "push", acknowledged: true })).toMatchObject({ ok: true });
+    });
+    expect(searchRequests()).toEqual([
+      ["GET", USER], ["GET", `${API}/gists/${GIST}`],
+      ["GET", USER], ["GET", `${API}/gists/${GIST}`], ["PATCH", `${API}/gists/${GIST}`],
+    ]);
+  },
+);
+
+async function reviewPayloadFor(gistId: string) {
+  const preview = await previewGist(gistId);
+  if (!("gistId" in preview)) throw new Error(preview.code);
+  return preview;
+}
+
+it("preserves the recoverable link across an unavailable account check on startup", async () => {
+  savedToken = TOKEN_A;
+  requests = [];
+  let accountChecks = 0;
+  answer = (req) => req.url === USER && ++accountChecks === 1 ? reply(503) : resultFor(req);
+  const view = await start(device("Keep this local note"));
+  await provoke();
+  expect(searchRequests()).toEqual([["GET", USER]]);
+  expect(app.state.config.gistSync).toMatchObject({ gistId: GIST, ownerId: 11, reviewRequired: true, writeVerified: false });
+  expect(app.state.config.autoGistSync).toBe(false);
+  expect(persisted.current?.config.gistSync?.gistId).toBe(GIST);
+  view.unmount();
+  requests = [];
+  await start();
+  expect(searchRequests()).toEqual([["GET", USER]]);
+  expect(app.state.config.gistSync?.gistId).toBe(GIST);
+  expect(app.state.config.autoGistSync).toBe(false);
+});
+
+it("fences an unlinked candidate and an in-flight preview after the observed account changes", async () => {
+  savedToken = TOKEN_A;
+  await start(device("Local note", {}, { gistSync: undefined, autoGistSync: false }));
+  answer = (req) => req.url === LIST ? ownedList : resultFor(req);
+  const candidates = await discoverSyncGists();
+  const preview = await reviewPayloadFor(GIST);
+  const late = deferred();
+  answer = (req) => req.url === `${API}/gists/${GIST}` ? late.response : resultFor(req);
+  requests = [];
+  const pending = previewGist(GIST);
+  await pass(0);
+  expect(searchRequests()).toEqual([["GET", USER], ["GET", `${API}/gists/${GIST}`]]);
+
+  answer = (req) => req.url === USER ? reply(200, { login: "reader", id: 22 }) : resultFor(req);
+  await act(async () => {
+    await expect(discoverSyncGists()).rejects.toMatchObject({ code: "gist_sync.wrong_owner" });
+  });
+  late.release(gistResponse());
+  expect(await pending).toMatchObject({ ok: false, code: "gist_sync.superseded" });
+  expect(candidates.select(GIST)).toBe(false);
+  answer = (req) => resultFor(req);
+  expect(await syncGist({ preview, mode: "push", acknowledged: true })).toMatchObject({ code: "gist_sync.superseded" });
+  expect(searchRequests()).toEqual([["GET", USER], ["GET", `${API}/gists/${GIST}`], ["GET", USER]]);
+});
+
+it.each([
+  [403, { status: 403, text: "{}", headers: { "x-ratelimit-remaining": "0" } }, "gist_sync.rate_limit"],
+  [503, reply(503), "gist_sync.network_error"],
+] as const)("keeps link authorization but discards old candidates after a temporary HTTP %i", async (_status, response, code) => {
+  await prepare();
+  answer = (req) => req.url === LIST ? ownedList : resultFor(req);
+  const candidates = await discoverSyncGists();
+  const preview = await reviewPayload();
+  const link = app.state.config.gistSync;
+  requests = [];
+  answer = (req) => req.url === LIST ? response : resultFor(req);
+  await act(async () => { await expect(discoverSyncGists()).rejects.toMatchObject({ code }); });
+  expect(candidates.isCurrent()).toBe(false);
+  expect(await syncGist({ preview, mode: "push", acknowledged: true })).toMatchObject({ code: "gist_sync.superseded" });
+  expect(app.state.config.gistSync).toBe(link);
+  expect(app.state.config.autoGistSync).toBe(true);
+  expect(searchRequests()).toEqual([["GET", USER], ["GET", LIST]]);
+});

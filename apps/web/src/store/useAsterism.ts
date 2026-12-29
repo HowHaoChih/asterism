@@ -10,6 +10,7 @@ import {
   fetchTrendingDiscovery,
   getLocaleOption,
   GITHUB_ERROR_CODES,
+  GIST_SYNC_ERROR_CODES,
   GitHubApiError,
   GitHubClient,
   isCuratedListRepo,
@@ -896,12 +897,16 @@ export function useAsterism() {
         setHydrated(true);
         return;
       }
-      const mismatch = Boolean(savedLink?.gistId && (!account?.ok || Number(account.id) !== savedLink.ownerId));
+      const unavailable = account?.ok === false &&
+        (account.error.code === GIST_SYNC_ERROR_CODES.networkError || account.error.code === GIST_SYNC_ERROR_CODES.rateLimit);
+      const mismatch = Boolean(savedLink?.gistId && !unavailable && (!account?.ok || Number(account.id) !== savedLink.ownerId));
       const restored = retireRestoredGistWork(nextState);
       nextState = restored.state;
       if (mismatch) {
         clearGistSyncJournal();
         nextState = withoutGist(nextState);
+      } else if (unavailable) {
+        nextState = requireGistReview(nextState);
       }
       if (restored.uncertainCreate) {
         showToast(t(normalizeLocale(nextState.config.uiLanguage, "zh-TW"), "settings.gist.error.createUnknown"));
@@ -909,7 +914,7 @@ export function useAsterism() {
 
       // Skip writing normal defaults after hydration. Persist the safety migration for
       // unproven Gist work, or the first-run demo. The storage revision check still applies.
-      hydratedStateRef.current = saved && !restored.retired && !mismatch ? nextState : null;
+      hydratedStateRef.current = saved && !restored.retired && !mismatch && !unavailable ? nextState : null;
       storage.acknowledgeHydratedState?.(nextState);
       if (credentialAttemptRef.current === credentialAttempt) {
         liveGithubTokenRef.current = ghTok ?? "";

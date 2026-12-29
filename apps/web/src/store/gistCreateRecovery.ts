@@ -129,8 +129,7 @@ export function invalidateGistCreateRetry(): void {
  * Call before the first GET of a search, and the result once that search was complete and empty.
  * While this device has an unclear creation, only that lets the account of the search create.
  *
- * A refused sign-in throws at once. When the account could not be checked for another reason, the
- * search may still find something, but the callback throws: without the account, empty is no answer.
+ * An account check that failed cannot establish permission to retry a creation.
  *
  * `accepted`: this is the check right before a creation the reader said yes to. The yes stays good
  * if nothing it was about has changed; any other search needs a new one.
@@ -153,14 +152,7 @@ export async function beginGistRecoverySearch(
   }
   if (attempts.size === 0 || attempts.has(UNKNOWN_ACCOUNT)) return nothing;
   const account = await accountCheck;
-  if (!account.ok) {
-    const { error } = account;
-    if (error.status === 401) throw error;
-    return () => {
-      if (!UNNAMED.has(error.code)) throw error;
-      if (searchRevision === revision) unnamed = { session, isCurrent };
-    };
-  }
+  if (!account.ok) return nothing;
   const accountId = account.id;
   const stored = storedFor(accountId, attempts);
   if (isCreating(accountId) || (stored.marker && !isSettled(stored.marker))) return nothing;
@@ -171,6 +163,19 @@ export async function beginGistRecoverySearch(
       grant = { id, account: accountId, ...stored, session, isCurrent };
     }
   };
+}
+
+/** A failed account check can explain a blocked retry without restoring its consent. */
+export function rememberUnverifiedGistAccount(
+  error: GistSyncError, session: AbortSignal | undefined, isCurrent: () => boolean,
+): void {
+  if (!UNNAMED.has(error.code) || !isCurrent()) return;
+  try {
+    const attempts = readAttempts();
+    if (attempts.size > 0 && !attempts.has(UNKNOWN_ACCOUNT)) unnamed = { session, isCurrent };
+  } catch {
+    // The read failure is reported as locked by getGistCreateStatus.
+  }
 }
 
 /**
