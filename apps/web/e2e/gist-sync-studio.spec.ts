@@ -369,12 +369,15 @@ for (const device of [
         const conflicts = sync(page, "conflicts").getByTestId("gist-conflict");
         await expect(conflicts).toHaveCount(3);
         const notes = conflicts.and(page.locator('[data-section="notes"]')).filter({ hasText: "acme/engine" });
-        const [here, there] = await Promise.all(
-          ["local", "remote"].map((side) => notes.locator(`[data-side="${side}"]`).boundingBox()),
-        );
+        // The dialog may still be sliding in, so both sides are measured in one frame after that.
+        await settle(page);
+        const [here, there] = await notes.evaluate((card) => ["local", "remote"].map((side) => {
+          const { y, height } = card.querySelector(`[data-side="${side}"]`)!.getBoundingClientRect();
+          return { y, height };
+        }));
         // Side by side on a desktop, one above the other on a phone.
-        if (device.touch) expect(there!.y).toBeGreaterThanOrEqual(here!.y + here!.height);
-        else expect(Math.abs(there!.y - here!.y)).toBeLessThanOrEqual(1);
+        if (device.touch) expect(there.y).toBeGreaterThanOrEqual(here.y + here.height);
+        else expect(Math.abs(there.y - here.y)).toBeLessThanOrEqual(1);
         await expectFits(page, `conflicts ${theme}`);
         await page.getByTestId("gist-conflict-all-remote").click();
         await expect(sync(page, "chosen")).toContainText("3");
