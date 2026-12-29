@@ -3,6 +3,8 @@ import type { DistributionEntry, Repo, StarEvent, SupportedLocale, Tastemaker } 
 import { buildTasteConstellation, TASTE_MAP_HEIGHT, TASTE_MAP_WIDTH, type TasteMapNode } from "../views/people/tasteConstellationLayout";
 import { starsNear, ZOOM_LEVELS, zoomViewBox } from "../views/people/tasteMapTouch";
 import { useMediaQuery } from "../views/people/useMediaQuery";
+import { ASCENT, chartScale, DESCENT, placePlate, useChartSize } from "../views/people/chartNames";
+import type { ViewBox } from "../views/people/constellationGeometry";
 import "./tasteConstellationMap.css";
 
 const COPY: Record<SupportedLocale, {
@@ -33,6 +35,28 @@ function kindName(node: TasteMapNode, copy: (typeof COPY)[SupportedLocale]): str
   return node.kind === "language" ? copy.languages : node.kind === "topic" ? copy.topics : copy.curators;
 }
 
+/**
+ * The chosen star's whole name on a plate of its own, drawn after every star so that none covers
+ * it, and placed so that it covers none. `lift` prefers the place above the star, where a finger
+ * does not hide it.
+ */
+function ChosenName({ node, nodes, box, size, lift }: { node: TasteMapNode; nodes: readonly TasteMapNode[]; box: ViewBox; size: number; lift: boolean }) {
+  const { x: left, y: top, width: across, height: down } = box;
+  const { lines, x, y, width, height, leader } = useMemo(
+    () => placePlate({ ...node, name: node.label }, nodes.filter((other) => other !== node), { view: { x: left, y: top, width: across, height: down }, size, lift }),
+    [node, nodes, left, top, across, down, size, lift],
+  );
+  return (
+    <g aria-hidden="true" className="taste-map__chosen" data-testid="taste-map-chosen">
+      {leader && <line x1={leader.from.x} y1={leader.from.y} x2={leader.to.x} y2={leader.to.y} />}
+      <rect x={x} y={y} width={width} height={height} rx={size * 0.3} />
+      <text textAnchor="middle" style={{ fontSize: size }}>
+        {lines.map((line, index) => <tspan key={index} x={x + width / 2} y={y + (index * (ASCENT + DESCENT) + ASCENT) * size}>{line}</tspan>)}
+      </text>
+    </g>
+  );
+}
+
 export function TasteConstellationMap({ locale, languages, topics, tastemakers, events, repos, totalProjects, onSelectTopic }: TasteConstellationMapProps) {
   const copy = COPY[locale] ?? COPY.en;
   const graph = useMemo(() => buildTasteConstellation({ languages, topics, tastemakers, events, repos }), [languages, topics, tastemakers, events, repos]);
@@ -40,11 +64,15 @@ export function TasteConstellationMap({ locale, languages, topics, tastemakers, 
   const refs = useRef(new Map<string, SVGGElement>());
   const active = graph.nodes.find((node) => node.id === activeId) ?? graph.nodes[0];
   const touchScreen = useMediaQuery("(hover: none)");
+  const compact = useMediaQuery("(hover: none), (max-width: 639.98px)");
+  const svgRef = useRef<SVGSVGElement>(null);
+  const chartSize = useChartSize(svgRef, graph.nodes.length > 0);
   const pointer = useRef("");
   const [nearbyIds, setNearbyIds] = useState<string[]>([]);
   const [zoom, setZoom] = useState(0);
   const [asList, setAsList] = useState(false);
   const box = zoomViewBox(ZOOM_LEVELS[zoom]!, zoom > 0 ? active : undefined);
+  const chosenSize = (chartSize?.fontScale ?? 1) * (compact ? 13 / (chartSize ? chartScale(chartSize, box) : 1) : 10);
   const nearby = graph.nodes.filter((node) => nearbyIds.includes(node.id));
   /** A finger (or a pen) only previews; leaving the page takes the button in the detail. */
   const byTouch = () => (pointer.current ? pointer.current !== "mouse" : touchScreen);
@@ -103,7 +131,7 @@ export function TasteConstellationMap({ locale, languages, topics, tastemakers, 
               ))}
             </ul>
           )}
-          <svg className={`taste-map__svg${zoom > 0 ? " is-zoomed" : ""}${asList ? " is-behind-list" : ""}`} viewBox={`${box.x} ${box.y} ${box.width} ${box.height}`} onPointerDown={(event: PointerEvent) => { pointer.current = event.pointerType; }} onClick={pick} onKeyDownCapture={() => { pointer.current = ""; }} role="group" aria-label={copy.chart} aria-describedby="taste-map-help taste-map-summary">
+          <svg ref={svgRef} className={`taste-map__svg${zoom > 0 ? " is-zoomed" : ""}${asList ? " is-behind-list" : ""}`} viewBox={`${box.x} ${box.y} ${box.width} ${box.height}`} onPointerDown={(event: PointerEvent) => { pointer.current = event.pointerType; }} onClick={pick} onKeyDownCapture={() => { pointer.current = ""; }} role="group" aria-label={copy.chart} aria-describedby="taste-map-help taste-map-summary">
             <title>{copy.chart}</title>
             <desc id="taste-map-summary">{copy.summary(graph.total)}</desc>
             <circle className="taste-map__orbit" cx={TASTE_MAP_WIDTH / 2} cy={TASTE_MAP_HEIGHT / 2} r="82" />
@@ -134,10 +162,11 @@ export function TasteConstellationMap({ locale, languages, topics, tastemakers, 
                   {node.heat > 0 && <circle className="taste-map__heat" cx={node.x} cy={node.y} r={node.radius + 5 + node.heat * 5} />}
                   <circle className="taste-map__halo" cx={node.x} cy={node.y} r={node.radius + 4} />
                   <circle className="taste-map__point" cx={node.x} cy={node.y} r={node.radius} />
-                  <text x={node.x} y={node.y + node.radius + 15} textAnchor="middle" className="taste-map__label">{node.label.length > 18 ? `${node.label.slice(0, 17)}…` : node.label}</text>
+                  {!selected && <text x={node.x} y={node.y + node.radius + 15} textAnchor="middle" className="taste-map__label">{node.label.length > 18 ? `${node.label.slice(0, 17)}…` : node.label}</text>}
                 </g>
               );
             })}
+            {active && <ChosenName node={active} nodes={graph.nodes} box={box} size={chosenSize} lift={compact} />}
           </svg>
           <p className="taste-map__help" id="taste-map-help">{copy.help}</p>
           {!asList && <p className="taste-map__tap">{copy.tap}</p>}
