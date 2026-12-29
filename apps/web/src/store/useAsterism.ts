@@ -497,6 +497,10 @@ export function useAsterism() {
   const credentialAttemptRef = useRef(0);
   const liveGithubTokenRef = useRef("");
   const verifiedGithubLoginRef = useRef<string | undefined>(undefined);
+  /** The numeric id GitHub gave during a device sign-in, for that attempt only. */
+  const signInAccountRef = useRef<{ attempt: number; id: number } | null>(null);
+  /** The same id once its token is the current one. Every other change of the token clears it. */
+  const verifiedGithubIdRef = useRef<number | undefined>(undefined);
   const [gistCredential, setGistCredential] = useState(() => ({
     controller: new AbortController(),
     allowInjected: false,
@@ -981,8 +985,15 @@ export function useAsterism() {
       // The editable profile name is not proof of the old token's identity.
       const unverifiedReplacement = changed && !previousVerified && Boolean(liveGithubTokenRef.current);
       const unlink = login ? !sameLogin || unverifiedReplacement : changed;
-      // A profile name proves nothing: only GitHub's word for the same account keeps unsaved notes.
-      if (changed && !(login && previousVerified && sameLogin)) endNoteDraftSession();
+      // Names prove nothing, they can change hands. Unsaved notes stay only when GitHub gave the
+      // same account id for the token before and for this one.
+      const signedIn = signInAccountRef.current;
+      signInAccountRef.current = null;
+      const accountId =
+        login && signedIn?.attempt === credentialAttemptRef.current ? signedIn.id : undefined;
+      const sameAccount = accountId !== undefined && accountId === verifiedGithubIdRef.current;
+      if ((changed || login) && !sameAccount) endNoteDraftSession();
+      verifiedGithubIdRef.current = accountId;
       verifiedGithubLoginRef.current = login;
       if (changed || login) {
         rememberUncertainGistCreate(stateRef.current);
@@ -1070,12 +1081,16 @@ export function useAsterism() {
     check();
     if (!token) throw new Error("GitHub account verification failed.");
     const client = new GitHubClient({ http, token });
-    const { data } = await client.getJson<{ login?: string }>("https://api.github.com/user", undefined, {
+    const { data } = await client.getJson<{ login?: string; id?: number }>("https://api.github.com/user", undefined, {
       signal,
       retryNetwork: false,
     });
     check();
     const login = data?.login;
+    // Without a valid id the sign-in goes on; it only cannot vouch for unsaved notes.
+    const id = data?.id;
+    signInAccountRef.current =
+      typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? { attempt, id } : null;
     if (typeof login !== "string" || !/^[a-z0-9-]{1,39}$/i.test(login)) {
       throw new Error("GitHub account verification failed.");
     }

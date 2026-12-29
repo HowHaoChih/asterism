@@ -11,7 +11,13 @@ import { t } from "../src/i18n";
 import { LIBRARY_MOBILE_COPY } from "../src/views/library/mobileStrings";
 
 type Store = ReturnType<typeof import("../src/store/useAsterism").useAsterism>;
-const mock = vi.hoisted(() => ({ state: null as unknown, app: null as unknown, secrets: new Map<string, string>() }));
+const mock = vi.hoisted(() => ({
+  state: null as unknown,
+  app: null as unknown,
+  secrets: new Map<string, string>(),
+  /** Answers of GitHub that wait for the test, by a part of their token. */
+  slow: new Map<string, Promise<void>>(),
+}));
 const app = () => mock.app as Store;
 
 vi.mock("../src/store/useAsterism", async (load) => {
@@ -33,12 +39,14 @@ vi.mock("../src/adapters", () => ({
     },
     http: {
       setBridgeState: () => {},
-      // "fixture-<login>-…" signs that login in; everything else is offline.
+      // "fixture-<login>-<id as JSON>-…" signs that account in; everything else is offline.
       request: async (req: { url: string; headers?: Record<string, string> }) => {
-        const login = /fixture-([a-z]+)/.exec(JSON.stringify(req.headers ?? {}))?.[1];
-        return req.url.endsWith("/user") && login
-          ? { status: 200, headers: {}, text: JSON.stringify({ login, id: login.length }) }
-          : { status: 500, headers: {}, text: "" };
+        const token = Object.values(req.headers ?? {}).join(" ");
+        const [, login, id] = /fixture-([a-z]+)-([^- ]+)/.exec(token) ?? [];
+        if (!req.url.endsWith("/user") || !login) return { status: 500, headers: {}, text: "" };
+        for (const [part, answer] of mock.slow) if (token.includes(part)) await answer;
+        const account = id === "none" ? { login } : { login, id: JSON.parse(id) };
+        return { status: 200, headers: {}, text: JSON.stringify(account) };
       },
     },
     bootstrap: async () => ({
@@ -108,6 +116,7 @@ async function start(state = seed()): Promise<void> {
 beforeEach(() => {
   localStorage.clear();
   mock.secrets.clear();
+  mock.slow.clear();
   // happy-dom has neither; the reset downloads a backup first.
   URL.createObjectURL = vi.fn(() => "blob:fixture");
   URL.revokeObjectURL = vi.fn();
@@ -160,7 +169,7 @@ describe("an unsaved note ends with the account it was written for", () => {
 
   it("signing out ends it, and so does signing in as somebody else and back", async () => {
     await start();
-    await signIn("fixture-alice-a");
+    await signIn("fixture-alice-4242-a");
     await edit();
     type("Private");
     go("people");
@@ -168,12 +177,12 @@ describe("an unsaved note ends with the account it was written for", () => {
     await edit();
     expect(field()!.value).toBe("Saved");
 
-    await signIn("fixture-alice-a");
+    await signIn("fixture-alice-4242-a");
     await edit();
     type("Private");
     go("people");
-    await signIn("fixture-bob-a");
-    await signIn("fixture-alice-a");
+    await signIn("fixture-bob-101-a");
+    await signIn("fixture-alice-4242-a");
     await edit();
     expect(field()!.value).toBe("Saved");
   });
@@ -192,11 +201,85 @@ describe("an unsaved note ends with the account it was written for", () => {
 
   it("stays when GitHub confirms the same account for a new token", async () => {
     await start();
-    await signIn("fixture-alice-a");
+    await signIn("fixture-alice-4242-a");
     await edit();
     type("Mine");
-    await signIn("fixture-alice-b");
+    await signIn("fixture-alice-4242-b");
     expect(field()!.value).toBe("Mine");
+    go("people");
+    await signIn("fixture-alice-4242-c");
+    await edit();
+    expect(field()!.value).toBe("Mine");
+    save();
+    expect(saved().note).toBe("Mine");
+  });
+
+  // The login alone is no proof: a name can be given up and taken by somebody else.
+  const otherAccounts: Array<[string, string, string]> = [
+    ["another id", "4242", "101"],
+    ["no id before", "none", "4242"],
+    ["no id after", "4242", "none"],
+    ["no id at all", "none", "none"],
+    ["an id that is no number", '"4242"', '"4242"'],
+    ["an id that is no account", "0", "0"],
+  ];
+  it.each(otherAccounts)("the same login with %s ends it", async (_, before, after) => {
+    await start();
+    await signIn(`fixture-alice-${before}-a`);
+    await edit();
+    type("Private");
+    const form = field()!.closest("form")!;
+    await signIn(`fixture-alice-${after}-b`);
+    // The sign-in itself works as before.
+    expect(app().githubToken).toBe(`fixture-alice-${after}-b`);
+    expect(app().state.config.me).toBe("alice");
+    expect(field()).toBeNull();
+    fireEvent.submit(form);
+    expect(saved().note).toBe("Saved");
+    await edit();
+    expect(field()!.value).toBe("Saved");
+
+    type("Private");
+    go("people");
+    await signIn(`fixture-alice-${before}-c`);
+    await edit();
+    expect(field()!.value).toBe("Saved");
+  });
+
+  it("a token pasted in between breaks the proof, also for the same account", async () => {
+    await start();
+    await signIn("fixture-alice-4242-a");
+    await act(() => app().setGithubToken("fixture-alice-4242-pasted"));
+    await edit();
+    type("Private");
+    go("people");
+    await signIn("fixture-alice-4242-b");
+    await edit();
+    expect(field()!.value).toBe("Saved");
+  });
+
+  it("an answer that comes too late proves nothing and changes nothing", async () => {
+    await start();
+    await signIn("fixture-alice-4242-a");
+    let answer = () => {};
+    mock.slow.set("-late", new Promise((resolve) => (answer = resolve)));
+    const late = app()
+      .githubDeviceLogin.connect("fixture-alice-4242-late", new AbortController().signal)
+      .then(() => "signed in", () => "refused");
+    await signIn("fixture-alice-101-a");
+    await edit();
+    type("Of 101");
+    await act(async () => {
+      answer();
+      expect(await late).toBe("refused");
+    });
+    expect(app().githubToken).toBe("fixture-alice-101-a");
+    expect(field()!.value).toBe("Of 101");
+    // The late id was not taken for the one of the current token.
+    await signIn("fixture-alice-4242-b");
+    expect(field()).toBeNull();
+    await edit();
+    expect(field()!.value).toBe("Saved");
   });
 });
 
