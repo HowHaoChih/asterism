@@ -1075,6 +1075,47 @@ describe("GitHub write authorization", () => {
     expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);
   });
 
+  it.each(["restored first", "failed replacement"] as const)("requires a manual retry for a %s Keep after same-account credential rotation", async (scenario) => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const fail = () => holdRequest(({ path, method }) => path === STAR && method === "PUT");
+    const methods = () => calls.filter(({ path }) => path === STAR).map(({ owner, method }) => [owner, method]);
+    if (scenario === "failed replacement") {
+      failWrites = true;
+      await act(async () => { app.result.current.decide(REPO, "keep"); });
+      await waitFor(() => expect(pending(app)).toBe(1));
+    }
+    calls.length = 0;
+    const finish = fail();
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(methods()).toEqual([["a", "GET"], ["a", "PUT"]]));
+    try {
+      if (scenario === "restored first") {
+        await act(async () => { app.result.current.decide(REPO, "skip"); });
+        await act(async () => { expect(await app.result.current.undoLastDecision()).toBe(REPO); });
+      }
+    } finally {
+      await act(async () => { finish(reply(503)); });
+      intercept = () => undefined;
+      failWrites = false;
+    }
+    await waitFor(() => expect(pending(app)).toBe(1));
+    const action = app.result.current.state.decisions[REPO]!.actionId;
+    const id = JSON.parse(localStorage.getItem(JOURNAL)!).jobs[0].id;
+    await signIn(app, A2);
+    enable(app);
+    await drain(app);
+    expect(methods()).toEqual([["a", "GET"], ["a", "PUT"]]);
+    expect(app.result.current.pendingSyncCount.deadLetter).toBe(1);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toMatchObject([{ id }]);
+    await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+    expect(methods()).toEqual([["a", "GET"], ["a", "PUT"], ["a", "GET"], ["a", "PUT"]]);
+    expect(app.result.current.state.decisions[REPO]?.actionId).toBe(action);
+    expect(app.result.current.starSyncStatus[REPO]).toBe("synced");
+    expect(starred.has(`a:${STAR}`)).toBe(true);
+  });
+
   it("keeps the original job when a replacement parks an in-flight queue probe", async () => {
     const app = await open();
     await signIn(app, A);

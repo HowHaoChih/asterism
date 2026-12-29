@@ -780,6 +780,10 @@ export function createGithubWriteAuthorization(
     if (stamp && intent.retained === stamp) return "replacement";
   }
 
+  function exactKeepDecision(journal: AccountJournal, job: GithubWriteJob, raw: string, intent: IntentDetails) {
+    return job.kind === "star_repo" && raw === journal.intents[job.id] && !!(intent.undo || intent.retained);
+  }
+
   function restorableKeep(journal: AccountJournal, lease: GithubWriteLease, target: string, intent: IntentDetails) {
     const key = target.trim().toLowerCase();
     return journal.jobs.find((job) => {
@@ -1076,9 +1080,10 @@ export function createGithubWriteAuthorization(
           const raw = readIntent(job.kind, job.target);
           const intent = details(raw);
           const continuation = keepContinuation(journal, job, intent);
-          if (continuation || ((intent.undo || intent.retained) && raw === journal.intents[job.id])) {
+          const exactDecision = exactKeepDecision(journal, job, raw, intent);
+          if (continuation || exactDecision) {
             if (journal.restAttempts[restKey("star", job.target)]) return { ...job, status: "dead_letter", lastError: "write_unconfirmed" };
-            if (intent.restoredKeep || continuation === "replacement") {
+            if (intent.restoredKeep || continuation === "replacement" || exactDecision) {
               const lease = capture("star");
               if (!lease || !sameGrant(journal.context[job.id], lease)) {
                 return { ...job, status: "dead_letter", ...(!lease ? { lastError: "missing_scope" } : {}) };
@@ -1269,7 +1274,7 @@ export function createGithubWriteAuthorization(
           basis = latest.basis;
           reviewKeep = wasUnconfirmed || unresolvedStar;
         }
-        if ((latest.undo || latest.retained) && raw === initialJournal?.intents[job.id]) {
+        if (initialJournal && exactKeepDecision(initialJournal, job, raw, latest)) {
           reviewKeep = wasUnconfirmed || unresolvedStar;
         }
       } catch { failStorage(); }
@@ -1290,7 +1295,11 @@ export function createGithubWriteAuthorization(
           return !intent || latest.suspended || continuation
             ? "unknown" : "withdrawn";
         }
-        if (original === intent && (!intent || intent.startsWith(job.kind + ":"))) return faultMatches ? "current" : "unknown";
+        if (original === intent && (!intent || intent.startsWith(job.kind + ":"))) {
+          const needsGrant = exactKeepDecision(journal, job, intent, latest);
+          const authorized = faultMatches && (!needsGrant || sameGrant(context, lease) || reauthorizeKeep);
+          return authorized ? "current" : "unknown";
+        }
         if (!intent || latest.suspended === stamp) return "unknown";
         if (continuation) {
           const renewed = reauthorizeKeep && (latest.restoredKeep || continuation === "replacement") && faultMatches;
