@@ -108,6 +108,7 @@ import {
 import {
   createGithubWriteAuthorization,
   githubAccountId,
+  type GithubCredentialProof,
   githubWriteKind,
   githubWriteSwitches,
   listWritePlan,
@@ -497,6 +498,13 @@ const README_PREVIEW_CHARS = 40_001;
 /** The newest 1,000 public stars of somebody else; one request per 100. */
 const PUBLIC_STARS_MAX_PAGES = 10;
 const isOnline = () => navigator.onLine !== false;
+
+function credentialProof(account: Awaited<ReturnType<typeof readGistAccount>> | undefined): GithubCredentialProof | undefined {
+  if (!account) return;
+  return account.ok
+    ? { accountId: githubAccountId(Number(account.id)) }
+    : { revoked: account.error.status === 401, retryAfterReconnect: isOnline() };
+}
 
 function clearWriteReceipts(state: AsterismState): AsterismState {
   if (!("starSyncStatus" in state)) return state;
@@ -937,7 +945,7 @@ export function useAsterism() {
     session.controller.signal.addEventListener("abort", cancelBootCheck, { once: true });
     const credentialIsCurrent = () => !session.controller.signal.aborted && session.revision === readGistCredentialRevision();
     (async () => {
-      const [saved, { credential: ghTok, revision: writeCredentialRevision }, llmKey, bridge] = await Promise.all([
+      const [saved, { credential: ghTok, revision: writeCredentialRevision, waited }, llmKey, bridge] = await Promise.all([
         storage.loadState(),
         githubWrites.loadCredential(githubCredentials.load),
         secrets.getSecret("llm_api_key").catch(() => ""),
@@ -1088,16 +1096,16 @@ export function useAsterism() {
         return;
       }
       const superseded = staleCredential || !credentialIsCurrent();
-      if (!superseded && credentialAttemptRef.current === credentialAttempt) {
+      if ((!superseded || waited) && credentialAttemptRef.current === credentialAttempt) {
         // Both scopes can use the same verified id for the exact loaded token.
-        const proof = ghTok && account ? (account.ok
-          ? { accountId: githubAccountId(Number(account.id)) }
-          : { revoked: account.error.status === 401, retryAfterReconnect: navigator.onLine !== false }) : undefined;
+        // A fresh read after waiting for a save can adopt the write credential
+        // without reviving the Gist consent of the superseded boot snapshot.
+        const proof = ghTok && !superseded ? credentialProof(account) : undefined;
         const adopted = githubWrites.restoreCredential(ghTok ?? "", writeCredentialRevision, proof);
         liveGithubTokenRef.current = adopted ? (ghTok ?? "") : "";
         if (!proof) void githubWrites.verify();
         setGithubTokenState(liveGithubTokenRef.current);
-        const session = { ...liveGistCredentialRef.current, allowInjected: adopted && ghTok !== null && !pendingCredential };
+        const session = { ...liveGistCredentialRef.current, allowInjected: adopted && ghTok !== null && !pendingCredential && !superseded };
         liveGistCredentialRef.current = session;
         setGistCredential(session);
       }
@@ -1223,7 +1231,6 @@ export function useAsterism() {
         }
       }
       liveGithubTokenRef.current = token;
-      void githubWrites.verify();
       setGithubTokenState(token);
       flushSync(() => setStateNow((prev) => {
         const next = unlink ? withoutGist(prev)
@@ -1235,7 +1242,7 @@ export function useAsterism() {
         };
       }));
     },
-    [bumpGeneration, githubWrites, setStateNow],
+    [bumpGeneration, setStateNow],
   );
 
   const persistGithubCredential = useCallback(async (
@@ -1252,19 +1259,20 @@ export function useAsterism() {
       const account = !identity && rotateGist && token && stateRef.current.config.gistSync?.ownerId
         ? await readGistAccount(http, { token }) : undefined;
       check();
-      const verifiedAccountId = identity?.accountId ?? (account?.ok ? githubAccountId(Number(account.id)) : undefined);
+      const proof = identity ? { accountId: identity.accountId, retryAfterReconnect: !identity.accountId } : credentialProof(account);
       const gistRevision = rotateGist ? crypto.randomUUID() : undefined;
       const pendingGist = gistRevision ? `pending:${gistRevision}` : previousGistRevision;
       await githubCredentials.save(token, source, check, () => {
         if (readGistCredentialRevision() !== pendingGist) throw new Error("Credential change superseded.");
-        githubWrites.commitCredential(writeRevision, token, verifiedAccountId);
+        githubWrites.commitCredential(writeRevision, token, proof);
         if (gistRevision) {
           try { localStorage.setItem(GIST_CREDENTIAL_CHANGED_KEY, gistRevision); }
           catch (error) { githubWrites.replace(""); throw error; }
         }
         commitGithubCredential({
-          token, login: identity?.login, deviceAccountId: identity?.accountId, verifiedAccountId, gistRevision,
+          token, login: identity?.login, deviceAccountId: identity?.accountId, verifiedAccountId: proof?.accountId, gistRevision,
         });
+        if (!proof) void githubWrites.verify();
       }, () => {
         if (readGistCredentialRevision() !== previousGistRevision) throw new Error("Credential change superseded.");
         if (!gistRevision) return;

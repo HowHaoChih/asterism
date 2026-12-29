@@ -249,6 +249,12 @@ export interface GithubWriteLease {
   http: GithubWriteHttp;
 }
 
+export interface GithubCredentialProof {
+  accountId?: number;
+  revoked?: boolean;
+  retryAfterReconnect?: boolean;
+}
+
 /** Owns non-Gist authority. App state and backups never supply identity, consent or replayable jobs. */
 export function createGithubWriteAuthorization(
   http: HttpPort,
@@ -342,8 +348,7 @@ export function createGithubWriteAuthorization(
   };
 
   const restoreCredential = (
-    credential: string, revision: string | undefined,
-    proof?: { accountId?: number; revoked?: boolean; retryAfterReconnect?: boolean },
+    credential: string, revision: string | undefined, proof?: GithubCredentialProof,
   ) => {
     if (revision === undefined || revision.startsWith("pending:") || revision !== readCredentialRevision()) {
       replace("");
@@ -365,24 +370,24 @@ export function createGithubWriteAuthorization(
 
   async function loadCredential(load: () => Promise<string | null>) {
     let revision = readCredentialRevision();
-    const read = async () => ({ credential: await load(), revision });
+    const read = async (waited = false) => ({ credential: await load(), revision, waited });
     try {
       if (revision === undefined) throw new Error("GitHub credential revision unavailable");
       if (!revision.startsWith("pending:")) return await read();
       if (!navigator.locks) {
         failStorage(false, "locks");
-        return { credential: null, revision: undefined };
+        return { credential: null, revision: undefined, waited: false };
       }
       return await navigator.locks.request(CREDENTIAL_REVISION, async () => {
         revision = readCredentialRevision();
         if (revision === undefined) throw new Error("GitHub credential revision unavailable");
         if (revision.startsWith("pending:")) finishInterruptedCredential(revision);
         revision = readCredentialRevision();
-        return read();
+        return read(true);
       });
     } catch {
       failStorage(false);
-      return { credential: null, revision: undefined };
+      return { credential: null, revision: undefined, waited: false };
     }
   }
 
@@ -402,13 +407,15 @@ export function createGithubWriteAuthorization(
     else await reserve();
   };
 
-  const commitCredential = (pending: string, credential: string, verifiedId?: number) => {
+  const commitCredential = (pending: string, credential: string, proof?: GithubCredentialProof) => {
     const revision = pending.slice("pending:".length);
     if (readCredentialRevision() !== pending) throw new Error("GitHub credential changed");
     try { localStorage.setItem(CREDENTIAL_REVISION, revision); } catch (error) { failStorage(false); throw error; }
     storageFault = null;
     reportStorageFault(null);
-    replace(credential, verifiedId, revision);
+    replace(credential, proof?.accountId, revision);
+    revokedToken = proof?.revoked ?? false;
+    verificationNeedsReconnect = proof?.retryAfterReconnect ?? false;
   };
 
   const verify = async (explicit = false): Promise<void> => {
