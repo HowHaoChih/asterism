@@ -624,7 +624,8 @@ test.describe("phone", () => {
     await expect(sync(page, "preview")).toBeVisible();
     github.refuse = ({ method }) => (method === "PATCH" ? { status: 403, headers: {}, text: "{}" } : null);
     await sync(page, "confirm").click();
-    const problem = sync(page, "problem");
+    await view(page, "failed");
+    const problem = sync(page, "local");
     await expect(problem).toContainText("合併結果已存在這台裝置");
     await expect(problem).not.toContainText(/沒有上傳或變更|只差上傳|可能已經更新/);
     await expect(problem).toContainText("重新比對");
@@ -1090,8 +1091,8 @@ for (const { name, viewport } of DEVICES.filter(({ touch }) => touch)) {
           await view(page, "none");
           github.refuseAccount = () => ({ status: 403, headers: {}, text: "{}" });
           await sync(page, "create").click();
-          await expect(sync(page, "problem")).toBeVisible();
-          await sync(page, "problem").scrollIntoViewIfNeeded();
+          await view(page, "failed");
+          await sync(page, "state").scrollIntoViewIfNeeded();
           await shot("not-sent");
           expect(github.calls.every((call) => call === "GET /gists")).toBe(true);
         });

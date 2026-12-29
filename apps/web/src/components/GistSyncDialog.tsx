@@ -777,7 +777,7 @@ export function GistSyncDialog({
           {label}
         </button>
       );
-      footer =
+      const action =
         view === "signIn"
           ? main("open-github", device ? s.signInAction : t.openGithub, device ? onSignIn : onOpenGithubSettings)
           : view === "searching" || view === "comparing"
@@ -794,6 +794,23 @@ export function GistSyncDialog({
                     : view === "none"
                       ? main("create", busy === "create" ? t.creating : t.create, () => void create())
                       : main("preview-gist", s.preview, () => void compare(chosenGist.id, search?.ok ? search : undefined))));
+      footer = action && (
+        <>
+          {/* Its text sends the reader here, and reading needs no permission to write. */}
+          {view === "failed" && linkedId && kept && access(blocker) && (
+            <button
+              type="button"
+              data-testid="gist-sync-compare-again"
+              disabled={busy !== null}
+              onClick={() => void begin(linkedId)}
+              className={`btn-secondary ${BUTTON}`}
+            >
+              {t.compareAgain}
+            </button>
+          )}
+          {action}
+        </>
+      );
     }
   }
 

@@ -160,7 +160,8 @@ const compared = () => screen.findByTestId("gist-sync-confirm");
 async function compareAgain(differs = true) {
   const before = [patches(), writes.length];
   const reads = calls.length;
-  const retry = screen.queryByTestId("gist-sync-retry");
+  const retry = screen.queryByTestId("gist-sync-retry") ??
+    (screen.queryByTestId("gist-sync-local") && screen.getByTestId("gist-sync-compare-again"));
   if (retry) fireEvent.click(retry);
   else {
     act(() => dialog(false));
