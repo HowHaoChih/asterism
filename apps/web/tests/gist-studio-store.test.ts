@@ -3,7 +3,8 @@
  * The Gist sync studio against the real store hook, a real localStorage and one fake GitHub. Two
  * devices take turns; everything that would reach the network is recorded.
  */
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, render, renderHook, waitFor } from "@testing-library/react";
+import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   GIST_SYNC_FILENAME,
@@ -61,9 +62,11 @@ const { createGist, previewGist, syncGist, unlinkGist, withoutGist } = await imp
 const { syncGistAutomatically } = await import("../src/store/gistStudio");
 const { flushAutosave } = await import("../src/store/backupRestoreFlow");
 const { readCurationHabitTargets, writeCurationHabitTargets } = await import("../src/lib/curationHabitStorage");
-const { writeAsSync } = await import("../src/lib/preferenceWrites");
+const { readPreferenceChoices, writeAsSync } = await import("../src/lib/preferenceWrites");
+const { readAppearancePreferences } = await import("../src/lib/appearancePreferences");
+const { GistAutoSyncRuntime } = await import("../src/store/GistAutoSyncRuntime");
 const {
-  gistAutoNeedsHistoryReview, gistAutoPending, rememberGistAutoHistoryReview, rememberGistAutoPending,
+  GIST_AUTO_CHECK, getGistAutoStatus, gistAutoNeedsHistoryReview, gistAutoPending, rememberGistAutoHistoryReview, rememberGistAutoPending,
 } = await import("../src/store/gistAutoStatus");
 const { readReadingQueue, writeReadingQueue, MAX_READING_QUEUE_ITEMS } = await import(
   "../src/lib/readingQueue"
@@ -607,6 +610,76 @@ describe("secrets and paths", () => {
 });
 
 describe("automatic Gist checks", () => {
+  it.each([true, false])("takes the next remote preference after a confirmed upload (ETag: %s)", async (etags) => {
+    const { a } = await pair(live(), { preferences: { "goals.newStars": 5 } });
+    let revision = 1;
+    let notModified = 0;
+    respond = (req) => {
+      if (req.method === "PATCH") revision += 1;
+      const etag = `"revision-${revision}"`;
+      if (etags && req.method === "GET" && req.headers?.["if-none-match"] === etag) {
+        notModified += 1;
+        return { status: 304, headers: {}, text: "" };
+      }
+      const result = fakeGithub(req);
+      return etags ? { ...result, headers: { ...result.headers, etag } } : result;
+    };
+    a.state = { ...a.state, config: { ...a.state.config, autoGistSync: true } };
+    await on(a, async (t) => {
+      const noop = () => {};
+      const view = render(createElement(GistAutoSyncRuntime, {
+        gistId: GIST_ID, state: t.app().state, locale: "en", appearance: readAppearancePreferences(),
+        onSetUiLanguage: noop, onAppearanceChange: noop,
+        display: { theme: "system", onThemeChange: noop, density: "comfortable", onDensityChange: noop },
+      }));
+      try {
+        await waitFor(() => expect(getGistAutoStatus().phase).toBe("synced"));
+        act(() => { writeCurationHabitTargets({ newStars: 9 }); });
+        await waitFor(() => {
+          expect(remote().preferences?.["goals.newStars"]).toBe(9);
+          expect(getGistAutoStatus().phase).toBe("synced");
+        }, { timeout: 12_000 });
+        expect([readCurationHabitTargets().newStars, readPreferenceChoices("gist")]).toEqual([9, []]);
+        gist.content = JSON.stringify({ ...remote(), preferences: { ...remote().preferences, "goals.newStars": 20 } });
+        revision += 1;
+        act(() => { window.dispatchEvent(new Event(GIST_AUTO_CHECK)); });
+        await waitFor(() => {
+          expect([readCurationHabitTargets().newStars, remote().preferences?.["goals.newStars"], getGistAutoStatus().phase])
+            .toEqual([20, 20, "synced"]);
+        });
+        expect([gistCalls(), notModified]).toEqual([["GET", "GET", "GET", "PATCH", "GET"], etags ? 2 : 0]);
+      } finally {
+        view.unmount();
+      }
+    });
+  }, 16_000);
+
+  it.each([200, 403, 502])("keeps choices made during a PATCH that returns %s", async (status) => {
+    const { a } = await pair(live(), { preferences: { "goals.newStars": 5, "goals.queueReviews": 5 } });
+    a.state = { ...a.state, config: { ...a.state.config, autoGistSync: true } };
+    const prefs = {
+      read: () => {
+        const { newStars, queueReviews } = readCurationHabitTargets();
+        return { "goals.newStars": newStars, "goals.queueReviews": queueReviews };
+      },
+      apply: (changes: PreferenceSnapshot) => ({ saved: keysOf(changes), failed: [] }),
+    };
+    await on(a, async (t) => {
+      writeAsSync(() => writeCurationHabitTargets({ newStars: 5, queueReviews: 5 }));
+      writeCurationHabitTargets({ newStars: 9, queueReviews: 9 });
+      respond = (req) => {
+        if (req.method !== "PATCH") return fakeGithub(req);
+        // A second page writes an unrelated preference and selects the same goal again.
+        writeCurationHabitTargets({ newStars: 5, queueReviews: 9, notesWritten: 7 });
+        writeCurationHabitTargets({ newStars: 9, queueReviews: 9, notesWritten: 7 });
+        return status === 200 ? fakeGithub(req) : reply(status, {});
+      };
+      expect((await t.auto({ push: true }, prefs)).ok).toBe(status === 200);
+      expect(readPreferenceChoices("gist")).toEqual(expect.arrayContaining(["goals.newStars", "goals.notesWritten"]));
+      expect(readPreferenceChoices("gist").includes("goals.queueReviews")).toBe(status !== 200);
+      expect(gistCalls()).toEqual(["GET", "GET", "PATCH"]);
+    });
+  });
   it.each([[false, false], [false, true], [true, false]] as const)(
     "keeps a choice after reopening (main state saved: %s, queued upload: %s)", async (saved, push) => {
       const goal = () => readCurationHabitTargets().newStars;

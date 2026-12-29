@@ -53,7 +53,7 @@ import {
   type LocalLists,
   type StoredLists,
 } from "./gistCompanions";
-import { clearPreferenceChoices, readPreferenceChoices, readPreferenceChoiceState } from "../lib/preferenceWrites";
+import { acknowledgePreferenceChoices, readPreferenceChoices, readPreferenceChoiceState } from "../lib/preferenceWrites";
 import { applyConflictChoices } from "./gistConflicts";
 import { createPrivateGist } from "./gistCreateRecovery";
 import { captureGistWriteAuthorization, getGistAuthorizationRevision, getGistStudioAccess, mayHaveWrittenGist, verifyGistAccount, type GistDiscoveryResult, type GistStudioAccess } from "./gistStudioAccess";
@@ -195,6 +195,21 @@ export function readForSync(
     behind: Object.fromEntries(edits.map((key) => [key, stored[key]])) as PreferenceSnapshot,
     unread: unread.length > 0,
   };
+}
+
+function acknowledgeGistPreferences(
+  access: GistPreferenceAccess | undefined,
+  choices: ReturnType<typeof readPreferenceChoiceState>,
+  compared: PreferenceSnapshot | undefined,
+  confirmed: PreferenceSnapshot | undefined,
+  superseded: PreferenceSnapshot = {},
+) {
+  if (!access) return;
+  const latest = readForSync(access, confirmed);
+  if (latest.unread) return;
+  acknowledgePreferenceChoices("gist", choices, (key) => (key in superseded && superseded[key] === latest.preferences?.[key]) ||
+    (!latest.differ.includes(key) && compared?.[key] !== undefined &&
+      compared[key] === confirmed?.[key] && compared[key] === latest.preferences?.[key]));
 }
 
 /** The payload this device would upload on its own. */
@@ -549,13 +564,14 @@ export async function syncGistAutomatically(
 
     const now = new Date().toISOString();
     // The commit below asks for the very state that was planned from.
-    flushSync(() => access.setState((prev) => withPreferenceChoices(prev)));
+    flushSync(() => access.setState((prev) => withPreferenceChoices(prev, "gist")));
     let side = sideOf(access, gistId, preferences);
+    let choices = readPreferenceChoiceState("gist");
     const planFor = () => planSync(side, remote, "merge", now, { base: previous });
     let plan = planFor();
     const needsUpload = () => plan.upload !== null && !sameGistSyncContent(remote, plan.upload);
     const preferenceBlocker = () => {
-      const { keys, unread } = readPreferenceChoiceState();
+      const { keys, unread } = choices;
       if (side.unread || unread) return "storage";
       // A choice can equal the old base if the new preference outlived the main state.
       if (keys.some((key) => key in plan.preferences)) return "review";
@@ -576,8 +592,9 @@ export async function syncGistAutomatically(
       }
       checkedVersion = verified.version ?? checkedVersion;
       push = request.canPush();
-      flushSync(() => access.setState((prev) => withPreferenceChoices(prev)));
+      flushSync(() => access.setState((prev) => withPreferenceChoices(prev, "gist")));
       side = sideOf(access, gistId, preferences);
+      choices = readPreferenceChoiceState("gist");
       plan = planFor();
       if (pulled.notModified && !push) return done(false, false);
       const afterCheck = preferenceBlocker();
@@ -617,15 +634,18 @@ export async function syncGistAutomatically(
       if (!stored) {
         flushSync(() => access.setState((prev) => current() && prev.config.gistSync?.gistId === gistId
           ? settle(prev, remote, plan.lists, unstored) : prev));
-        clearPreferenceChoices();
+        if (current()) acknowledgeGistPreferences(preferences, choices, plan.local.preferences, remote.preferences);
         return { ok: false, code: "storage" };
       }
       flushSync(() => access.setState((prev) => current() && prev.config.gistSync?.gistId === gistId
         ? recordGistSync(settle(prev, remote, plan.lists, unstored), gistId, "pull", now, cache.etag, ownerId) : prev));
-      clearPreferenceChoices();
     }
 
-    if (!upload || !current()) return done(false, push && !upload);
+    if (!current()) return fail("gist_sync.superseded");
+    if (!upload) {
+      acknowledgeGistPreferences(preferences, choices, plan.local.preferences, remote.preferences);
+      return done(false, push);
+    }
     request.onSync();
     const pushed = await pushToPrivateGist(access.http, upload, { gistId, token: access.token, knownPrivate: true, ownerId });
     if (authorization.revokeIfRefused(pushed.error)) return readError(pushed.error);
@@ -649,8 +669,9 @@ export async function syncGistAutomatically(
       return { ok: false, code: "concurrent_write" };
     }
     changes.gist = total(summarizeGistSyncEffect(remote, upload));
-    access.setState((prev) => current() && prev.config.gistSync?.gistId === gistId
-      ? recordGistSync(settle(prev, upload, plan.lists), gistId, "push", now, undefined, ownerId, access.credentialRevision) : prev);
+    flushSync(() => access.setState((prev) => current() && prev.config.gistSync?.gistId === gistId
+      ? recordGistSync(settle(prev, upload, plan.lists), gistId, "push", now, undefined, ownerId, access.credentialRevision) : prev));
+    if (current()) acknowledgeGistPreferences(preferences, choices, plan.local.preferences, upload.preferences);
     // The GET validator described the representation before the write.
     return done(true, true, { payload: upload });
   });
@@ -679,7 +700,7 @@ function buildPreview(side: LocalSide, remote: GistSyncPayload, gistId: string, 
   for (const mode of GIST_STUDIO_MODES) outcomes[mode] = planSync(side, remote, mode, now).outcome;
   const unchanged = sinceLastSync(side.state, local, remote);
   const { after, preferences } = planSync(side, remote, "merge", now);
-  const chosen = readPreferenceChoices();
+  const chosen = readPreferenceChoices("gist");
   const unchangedForReview: IsUnchangedSinceSync = (which, section, key) =>
     section === "preferences" && key in preferences && chosen.includes(key as PreferenceKey)
       ? false : unchanged(which, section, key);
@@ -711,7 +732,7 @@ export function describeLocalContent(state: AsterismState, preferences?: Prefere
 function sideOf(
   access: GistStudioAccess, gistId: string, preferences?: GistPreferenceAccess, remote?: GistSyncPayload,
 ): LocalSide & ReturnType<typeof readForSync> {
-  const state = withPreferenceChoices(forgetOtherGist(access.getState(), gistId));
+  const state = withPreferenceChoices(forgetOtherGist(access.getState(), gistId), "gist");
   return {
     state,
     lists: readLocalLists(),
@@ -817,7 +838,7 @@ function settle(
   lists: FittedLists,
   { lists: stored = {}, preferences: failed = [], refused, behind }: Unstored = {},
 ): AsterismState {
-  const next = rememberGistContent(withPreferenceChoices(state), shared);
+  const next = rememberGistContent(state, shared);
   const before = getGistSyncMeta(next).companions;
   const { readingQueue, smartCollections, preferences } = commonRows(shared, lists);
   const queue = stored.queue === false ? before?.readingQueue : readingQueue;
@@ -989,6 +1010,7 @@ export function syncGist(
     // Nothing was written so far. An overwrite links the gist after GitHub has taken it.
     if (choice && mode !== "push" && !choice.select(gistId)) return fail("gist_sync.superseded");
     const linkedNow = linkedId(access);
+    const comparedChoices = readPreferenceChoiceState("gist");
     const unstored: Unstored = {};
     let keeping: Promise<GistLocalResult | undefined> | undefined;
     if (linkedNow !== gistId) {
@@ -1008,9 +1030,8 @@ export function syncGist(
         if (isStale() || prev.config.gistSync?.gistId !== linkedNow) return prev;
         const target = original === gistId ? prev : withoutGist(prev);
         const next = plan.state(resolve.state(forgetOtherGist(target, gistId)));
-        return recordGistSync(settle(next, remote, plan.lists, unstored), gistId, "pull", now, undefined, ownerId);
+        return recordGistSync(settle(withPreferenceChoices(next, "gist"), remote, plan.lists, unstored), gistId, "pull", now, undefined, ownerId);
       }));
-      clearPreferenceChoices();
       const changed = !sameGistSyncContent(mainContent(mine), mainContent(plan.after));
       keeping = saveMainState().then((saved) => {
         if (changed || !saved) kept.push(saved);
@@ -1073,6 +1094,14 @@ export function syncGist(
         ) : prev);
     }
     const local = await keeping;
+    if (!isStale() && linkedId(access) === gistId) {
+      // A manual confirmation can explicitly replace an earlier choice, even if storage refused
+      // that replacement. That older choice is not an answer to the new refusal.
+      const replaced = pickPreferences(current.preferences,
+        (unstored.preferences ?? []).filter((key) => key in plan.preferences || key in chosenPreferences));
+      acknowledgeGistPreferences(preferences, comparedChoices, plan.after.preferences,
+        (plan.upload ?? remote).preferences, replaced);
+    }
     const stored = local === undefined || local === "all";
     return {
       ok: true,

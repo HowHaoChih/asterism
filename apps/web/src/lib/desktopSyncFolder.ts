@@ -9,7 +9,7 @@ import { flushAutosave } from "../store/backupRestoreFlow";
 import { getGistStudioAccess } from "../store/gistStudioAccess";
 import type { GistPreferenceAccess } from "../store/gistStudio";
 import { getGistSyncMeta, withGistSyncMeta, withPreferenceChoices, type GistSyncMeta } from "../store/gistSyncMeta";
-import { clearPreferenceChoices, readPreferenceChoiceState } from "./preferenceWrites";
+import { acknowledgePreferenceChoices, readPreferenceChoiceState } from "./preferenceWrites";
 
 export interface SyncFolderStatus {
   path: string | null;
@@ -93,7 +93,7 @@ function run(task: () => Promise<void>): Promise<void> {
 function rememberFolderPreferences(folderPreferences: GistSyncMeta["folderPreferences"]): void {
   const store = getGistStudioAccess();
   if (!store || (!folderPreferences && !getGistSyncMeta(store.getState()).folderPreferences)) return;
-  flushSync(() => store.setState((prev) => withGistSyncMeta(withPreferenceChoices(prev), { folderPreferences })));
+  flushSync(() => store.setState((prev) => withGistSyncMeta(prev, { folderPreferences })));
 }
 
 export function refreshSyncFolder(): Promise<void> {
@@ -134,13 +134,13 @@ export function syncFolder(automatic = false): Promise<void> {
     const main = snapshot.main === null ? undefined : validate(JSON.parse(snapshot.main));
     const copies = snapshot.conflicts.map((content) => validate(JSON.parse(content)));
     const common = snapshot.base == null ? undefined : validate(snapshot.base);
-    const history = getGistSyncMeta(withPreferenceChoices(access.getState())).folderPreferences;
+    const history = getGistSyncMeta(withPreferenceChoices(access.getState(), "folder")).folderPreferences;
     const seen = snapshot.baseRevision && history?.baseRevision === snapshot.baseRevision ? history.seen : undefined;
     const base = common && seen ? { ...common, preferences: { ...common.preferences, ...seen } } : common;
     const files = main ? [main, ...copies] : copies;
     const state = access.getState();
     const { preferences: local, differ, unread } = readForSync(prefs, base?.preferences);
-    const choices = readPreferenceChoiceState();
+    const choices = readPreferenceChoiceState("folder");
     // Its defaults would look like edits.
     if (unread || choices.unread) throw new Error("sync_folder_io");
     const plan = planSyncFolder(state, files, base, local ?? {}, automatic, new Date().toISOString());
@@ -164,11 +164,6 @@ export function syncFolder(automatic = false): Promise<void> {
       ({ failed, refused = {} } = prefs.apply(changes));
       stored = failed.length === 0 && stored;
     });
-    const comparedChoices = JSON.stringify([choices.keys, prefs.read()]);
-    const clearComparedChoices = () => {
-      const latest = readPreferenceChoiceState();
-      if (!latest.unread && comparedChoices === JSON.stringify([latest.keys, prefs.read()])) clearPreferenceChoices();
-    };
     // The file and its base stay as they are when something below fails, but these are stored already.
     const agreed = Object.entries(plan.upload.preferences ?? {}).filter(([name, value]) => {
       const key = name as PreferenceKey;
@@ -179,7 +174,6 @@ export function syncFolder(automatic = false): Promise<void> {
       rememberFolderPreferences({
         baseRevision: snapshot.baseRevision, seen: { ...seen, ...Object.fromEntries(agreed) }, refused,
       });
-      clearComparedChoices();
     };
     if (!stored) {
       remember();
@@ -200,7 +194,10 @@ export function syncFolder(automatic = false): Promise<void> {
     });
     if (current()) {
       rememberFolderPreferences(undefined);
-      clearComparedChoices();
+      const latest = readForSync(prefs, plan.upload.preferences);
+      if (!latest.unread) acknowledgePreferenceChoices("folder", choices, (key) =>
+        !latest.differ.includes(key) && local?.[key] !== undefined &&
+        local[key] === plan.upload.preferences?.[key] && local[key] === latest.preferences?.[key]);
     }
     publish({ status, synced: copies.length });
   });

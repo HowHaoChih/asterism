@@ -22,7 +22,7 @@ import {
 import {
   CURATION_HABIT_GOALS_STORAGE_KEY, readCurationHabitTargets, writeCurationHabitTargets,
 } from "../src/lib/curationHabitStorage";
-import { PREFERENCE_CHOICES_KEY } from "../src/lib/preferenceWrites";
+import { PREFERENCE_CHOICES_KEY, readPreferenceChoices } from "../src/lib/preferenceWrites";
 import { registerAutosave } from "../src/store/backupRestoreFlow";
 import { registerGistStudio } from "../src/store/gistStudioAccess";
 import { getGistSyncMeta, normalizeGistSyncMeta, withGistSyncMeta } from "../src/store/gistSyncMeta";
@@ -698,7 +698,7 @@ it("a choice from before a refusal does not answer the refused value", async () 
   expect(localStorage.getItem(PREFERENCE_CHOICES_KEY)).toContain("lists.density");
   refused.add(DENSITY);
   await confirm("done");
-  expect(localStorage.getItem(PREFERENCE_CHOICES_KEY)).toBeNull();
+  expect(readPreferenceChoices("gist")).not.toContain("lists.density");
   refused.clear();
   reload();
   await confirm("done");
