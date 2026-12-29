@@ -19,7 +19,7 @@ vi.mock("../src/adapters", () => ({
       getCache: async () => null,
       setCache: async () => {},
     },
-    secrets: { getSecret: async () => shell.apiKey, setSecret: async () => {} },
+    secrets: { getSecret: async (key: string) => key === "llm_api_key" ? shell.apiKey : "", setSecret: async () => {} },
     http: {
       setBridgeState: () => {},
       request: async (req: HttpRequest) => {

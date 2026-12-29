@@ -93,6 +93,10 @@ function outbox(http: HttpPort) {
     add: (kind: "star" | "follow", action: "star" | "unstar" | "follow" | "unfollow", target: string, code: string) => {
       if (isTransientSyncFailure(kind, code)) state = enqueueSyncOpInState(state, syncOpKindFor(action), target);
     },
+    replaceIntent: (target: string) => {
+      const queue = currentSyncQueue(state);
+      state = { ...state, syncQueue: { ...queue, items: queue.items.filter((item) => item.target !== target.toLowerCase()) } };
+    },
     items: () => currentSyncQueue(state).items.map((i) => `${i.kind} ${i.target}`),
     drain: async () => {
       const result = await runSyncQueueDrain(currentSyncQueue(state), { http, token: "t" });
@@ -124,6 +128,7 @@ function followSetup(over: Partial<FollowSyncContext> = {}) {
     getContext: () => ({ ...ctx }),
     onEntry,
     onFailure,
+    onIntent: queue.replaceIntent,
     batchDelayMs: 0,
   });
   return { gh, queue, ctx, entries, onEntry, onFailure, sync };
@@ -144,6 +149,7 @@ function starSetup(over: Partial<StarSyncContext> = {}) {
       status[repo] = next;
     },
     onFailure,
+    onIntent: queue.replaceIntent,
   });
   return { gh, queue, ctx, status, onFailure, sync };
 }
@@ -239,13 +245,14 @@ describe("rapid follow toggles", () => {
     expect(gh.following.has("antfu")).toBe(true);
   });
 
-  it("replaces the outdated outbox entry even when the newer write is refused for good", async () => {
+  it("discards the outdated outbox entry even when the newer write is refused for good", async () => {
     const { sync, gh, queue } = followSetup();
     gh.answer = () => response(503);
     await sync.request("antfu", "follow");
     gh.answer = () => response(403);
     await sync.request("antfu", "unfollow");
-    expect(queue.items()).toEqual(["unfollow_user antfu"]);
+    expect(queue.items()).toEqual([]);
+    expect(gh.writes()).toEqual(["PUT antfu", "DELETE antfu"]);
   });
 
   it("does not report a success when nothing opposite was queued", async () => {
@@ -319,7 +326,7 @@ describe("rapid star toggles", () => {
     expect(gh.stars.size).toBe(0);
   });
 
-  it("replaces an offline keep once an undo finds the star absent", async () => {
+  it("cancels an offline keep when it is undone", async () => {
     const { sync, gh, queue } = starSetup();
     gh.answer = () => OFFLINE;
     await sync.keep("o/r");
@@ -341,7 +348,7 @@ describe("rapid star toggles", () => {
     expect(gh.writes().filter((w) => w.startsWith("DELETE"))).toEqual([]);
   });
 
-  it("removes a star whose PUT arrived although its answer was lost", async () => {
+  it("leaves a star alone on undo when the PUT reply was lost", async () => {
     const { sync, gh } = starSetup();
     gh.answer = (req) => {
       if (req.method !== "PUT") return undefined;
@@ -351,7 +358,8 @@ describe("rapid star toggles", () => {
     await sync.keep("o/r");
     gh.answer = undefined;
     await sync.undoKeep("o/r");
-    expect(gh.stars.size).toBe(0);
+    expect(gh.stars.has("o/r")).toBe(true);
+    expect(gh.writes()).toEqual(["PUT o/r"]);
   });
 
   it("queues the unstar when an undo fails for a temporary reason", async () => {
@@ -607,6 +615,7 @@ function renderLists(config: Partial<AppConfig> = {}) {
   const requests: HttpRequest[] = [];
   const onTransientFailure = vi.fn();
   const generation = { current: 0 };
+  const signal = new AbortController().signal;
   const port = {
     /** Remote lists as name to members. */
     lists: {} as Record<string, string[]>,
@@ -620,7 +629,10 @@ function renderLists(config: Partial<AppConfig> = {}) {
       if (forced) return forced;
       const body = String(req.body);
       if (body.includes("createUserList")) return graphql({ createUserList: { list: { id: "UL_new" } } });
-      if (body.includes("updateUserListsForItem")) return graphql({ updateUserListsForItem: { lists: [] } });
+      if (body.includes("updateUserListsForItem")) {
+        const { variables: { input } } = JSON.parse(body) as { variables: { input: { listIds: string[] } } };
+        return graphql({ updateUserListsForItem: { lists: input.listIds.map((id) => ({ id })) } });
+      }
       if (body.includes("repository(")) return graphql({ r0: { id: "R_0" } });
       const page = { hasNextPage: false, endCursor: null };
       const nodes = Object.entries(port.lists).map(([name, repos]) => ({
@@ -654,7 +666,8 @@ function renderLists(config: Partial<AppConfig> = {}) {
       githubToken: "token",
       hasInjectedGithubAuth: false,
       llmClient: { enabled: false } as unknown as LlmClient,
-      onTransientFailure,
+      captureListsWrite: () => ({ accountId: 1, token: "token", signal, grant: "test", session: "test", isCurrent: () => true, http }),
+      onListsSyncDeferred: onTransientFailure,
     });
     return { state, setState, manager };
   });
@@ -735,7 +748,10 @@ describe("Star Lists sync", () => {
     store.port.answer = () => answer;
     const before = store.lists();
     expect((await store.finish(store.start())).ok).toBe(false);
-    expect(store.onTransientFailure.mock.calls).toEqual([["sync_lists", "global"]]);
+    expect(store.onTransientFailure).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: 1 }),
+      [expect.objectContaining({ id: "c1", name: "Weekend" })],
+    );
     expect(store.lists()).toBe(before);
   });
 

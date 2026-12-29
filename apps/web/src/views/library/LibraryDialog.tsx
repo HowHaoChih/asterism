@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "@phosphor-icons/react";
 import { useDialogFocus } from "../../hooks/useDialogFocus";
@@ -8,7 +8,10 @@ interface LibraryDialogProps {
   tr: Translate;
   title: string;
   testId: string;
-  maxWidth: number;
+  /** In px, or a CSS length. */
+  maxWidth: number | string;
+  /** The shape on a phone, see mobile.css; without it a sheet. */
+  mobile?: "page";
   onClose: () => void;
   footer?: ReactNode;
   children: ReactNode;
@@ -20,6 +23,7 @@ export function LibraryDialog({
   title,
   testId,
   maxWidth,
+  mobile,
   onClose,
   footer,
   children,
@@ -37,8 +41,18 @@ export function LibraryDialog({
         aria-label={title}
         data-testid={testId}
         tabIndex={-1}
-        className="dialog-surface flex max-h-[calc(100dvh-32px)] w-full flex-col overflow-hidden"
-        style={{ maxWidth }}
+        data-mobile={mobile}
+        className={`dialog-surface flex max-h-[calc(100dvh-32px)] w-full flex-col overflow-hidden ${
+          mobile ? "md:max-w-[var(--dialog-max-width)]" : ""
+        }`}
+        // An inline width would also hold on a phone, where a page is as wide as the screen.
+        style={
+          mobile
+            ? ({
+                "--dialog-max-width": typeof maxWidth === "number" ? `${maxWidth}px` : maxWidth,
+              } as CSSProperties)
+            : { maxWidth }
+        }
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-0 border-b border-solid border-[var(--divider)] py-2.5 pl-5 pr-3">

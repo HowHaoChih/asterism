@@ -33,7 +33,7 @@
  */
 import { GitHubApiError, GitHubClient } from "./github.ts";
 import { GRAPHQL_BATCH_SIZE, parseRepoFullName, type GraphqlResponse } from "./graphql.ts";
-import type { HttpPort } from "./ports.ts";
+import type { HttpPort, HttpRequest, HttpResponse } from "./ports.ts";
 import type { StarCollection } from "./smartLists.ts";
 
 /** Lists requested per page. */
@@ -219,12 +219,56 @@ function limit(value: number | undefined, fallback: number): number {
 
 /* ---------------------------------- requests ---------------------------------- */
 
-type Failure = { cancelled: true } | { cancelled: false; error: GithubListsError };
+type Failure = { cancelled: true } | { cancelled: false; error: GithubListsError; rejected?: boolean };
+type ListsMutationField = "createUserList" | "updateUserListsForItem";
 
 interface Answer {
   data: Record<string, unknown> | null;
   /** The most serious GraphQL error of the answer; `data` may still be usable. */
   error?: GithubListsError;
+  rejected?: boolean;
+}
+
+function validNodeId(value: unknown): value is string {
+  return typeof value === "string" && /^\S+$/.test(value);
+}
+
+function confirmsListsMutation(field: ListsMutationField, payload: Record<string, unknown> | null, input: Record<string, unknown>): boolean {
+  if (field === "createUserList") return validNodeId(asRecord(payload?.list)?.id);
+  if (!Array.isArray(payload?.lists) || !Array.isArray(input.listIds)) return false;
+  const ids = payload.lists.map((list) => asRecord(list)?.id);
+  return ids.every(validNodeId) && input.listIds.every((id) => validNodeId(id) && ids.includes(id));
+}
+
+function explicitlyRejected(response: GraphqlResponse): boolean {
+  return Array.isArray(response.errors) && response.errors.some((error) => {
+    const row = asRecord(error);
+    const type = asText(row?.type ?? asRecord(row?.extensions)?.code).toUpperCase();
+    return /^(?:FORBIDDEN|UNAUTHENTICATED|INSUFFICIENT_SCOPES|RATE_LIMIT(?:ED)?|NOT_FOUND|UNPROCESSABLE|VALIDATION_FAILED|BAD_USER_INPUT)$/.test(type)
+      || classifyGraphqlError(row).code === "not_supported";
+  });
+}
+
+function rejectedHttpStatus(status: number): boolean {
+  return [400, 401, 403, 404, 405, 422, 429].includes(status);
+}
+
+/** A transport response can settle a Lists mutation only with a usable receipt or explicit refusal. */
+export function githubListsMutationReceipt(req: HttpRequest, res: HttpResponse): "confirmed" | "rejected" | "unknown" {
+  if (rejectedHttpStatus(res.status)) return "rejected";
+  if (res.status < 200 || res.status >= 300) return "unknown";
+  try {
+    const request = asRecord(JSON.parse(req.body ?? ""));
+    const query = asText(request?.query);
+    const field = query.match(/(?:^|\s)(createUserList|updateUserListsForItem)\(/)?.[1] as ListsMutationField | undefined;
+    const input = asRecord(asRecord(request?.variables)?.input);
+    const response = asRecord(JSON.parse(res.text)) as GraphqlResponse | null;
+    if (!field || !input || !response) return "unknown";
+    if (confirmsListsMutation(field, asRecord(asRecord(response.data)?.[field]), input)) return "confirmed";
+    return explicitlyRejected(response) ? "rejected" : "unknown";
+  } catch {
+    return "unknown";
+  }
 }
 
 const SEVERITY: GithubListsErrorCode[] = [
@@ -278,7 +322,9 @@ async function ask(
   try {
     response = await client.graphql(query, variables, { signal });
   } catch (err) {
-    return signal?.aborted ? { cancelled: true } : { cancelled: false, error: classifyThrown(err) };
+    return signal?.aborted ? { cancelled: true } : {
+      cancelled: false, error: classifyThrown(err), rejected: err instanceof GitHubApiError && rejectedHttpStatus(err.status),
+    };
   }
   const errors = Array.isArray(response.errors) ? response.errors.map(classifyGraphqlError) : [];
   errors.sort((a, b) => SEVERITY.indexOf(a.code) - SEVERITY.indexOf(b.code));
@@ -287,9 +333,10 @@ async function ask(
     return {
       cancelled: false,
       error: errors[0] ?? { code: "graphql_error", message: "GitHub GraphQL returned no data." },
+      rejected: explicitlyRejected(response),
     };
   }
-  return { data, error: errors[0] };
+  return { data, error: errors[0], rejected: explicitlyRejected(response) };
 }
 
 function isFailure(value: Answer | Failure): value is Failure {
@@ -751,15 +798,19 @@ export async function syncStarListsBidirectional(
   const mutate = async (
     query: string,
     input: Record<string, unknown>,
-    field: string,
+    field: ListsMutationField,
   ): Promise<{ payload: Record<string, unknown> } | { rejected: string } | { stopped: Failure }> => {
     const answer = await ask(client, query, { input }, opts.signal);
     const error = isFailure(answer) ? (answer.cancelled ? undefined : answer.error) : answer.error;
-    if (error?.code === "graphql_error") return { rejected: error.message };
+    if (error?.code === "graphql_error" && "rejected" in answer && answer.rejected) return { rejected: error.message };
+    if (error?.code === "graphql_error") {
+      return { stopped: { cancelled: false, error: { code: "network_error", message: "GitHub did not confirm the Lists change." } } };
+    }
     if (isFailure(answer)) return { stopped: answer };
     if (error) return { stopped: { cancelled: false, error } };
     const payload = asRecord(answer.data?.[field]);
-    return payload ? { payload } : { rejected: "GitHub returned no result for the change." };
+    return payload && confirmsListsMutation(field, payload, input) ? { payload }
+      : { stopped: { cancelled: false, error: { code: "network_error", message: "GitHub did not confirm the Lists change." } } };
   };
 
   const createdIds = new Map<string, string>();

@@ -582,6 +582,7 @@ function PeopleViewInner({
     setFollowingSyncNotice(null);
     try {
       const result = await onSyncAllFollowingToGithub();
+      if (result.stopped === "aborted") return;
       setFollowingSyncNotice(
         result.ok
           ? tr("people.syncFollowingDone", {

@@ -146,6 +146,34 @@ describe("decision toast", () => {
     expect(rowNames().slice(0, 3)).toEqual([a, b, c]);
   });
 
+  it("keeps the decision pill accurate while two undo clicks wait for a lock", async () => {
+    await openApp();
+    const [a, b, c] = rowNames();
+    press("s");
+    press("s");
+    press("s");
+    const merged = pill();
+    const key = `asterism:github-write-intent:star:${c.toLowerCase()}`;
+    localStorage.setItem(key, "");
+    let unlock!: () => void;
+    await new Promise<void>((held) => {
+      void navigator.locks.request(key, () => new Promise<void>((resolve) => { unlock = resolve; held(); }));
+    });
+    try {
+      const button = within(pill()!).getByRole("button", { name: /復原/ });
+      fireEvent.click(button);
+      fireEvent.click(button);
+      expect(pill()!.textContent).toContain("已收錄 3 個專案");
+      expect(rowNames()).not.toContain(c);
+    } finally {
+      await act(async () => { unlock(); });
+    }
+    await waitFor(() => expect(pill()!.textContent).toContain(`已收錄 ${a}`));
+    expect(pill()).toBe(merged);
+    expect(rowNames().slice(0, 2)).toEqual([b, c]);
+    expect(rowNames()).not.toContain(a);
+  });
+
   it("counts every repository of a batch decision", async () => {
     await openApp();
     press("v");

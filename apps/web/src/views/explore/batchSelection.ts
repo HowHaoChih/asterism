@@ -31,8 +31,10 @@ export function runBatchDecision(
   visible: readonly string[],
   kind: DecisionKind,
   onDecide: (repo: string, kind: DecisionKind) => void,
+  onBatchDecide?: (repos: readonly string[], kind: DecisionKind) => void,
 ): number {
   const targets = visible.filter((repo) => selection.has(repo));
-  for (const repo of targets) onDecide(repo, kind);
+  if (onBatchDecide && targets.length) onBatchDecide(targets, kind);
+  else for (const repo of targets) onDecide(repo, kind);
   return targets.length;
 }

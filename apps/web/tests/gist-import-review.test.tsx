@@ -32,6 +32,7 @@ const reply = (status: number, body: unknown = {}): HttpResponse => ({ status, h
 const gistResponse = () => reply(200, { id: GIST, owner: { id: 11 }, public: false, files: { [GIST_SYNC_FILENAME]: { content } } });
 function github(req: HttpRequest): HttpResponse {
   if (req.url === `${API}/user`) return reply(200, tokenOf(req) === TOKEN_B ? { login: "other", id: 22 } : { login: "reader", id: 11 });
+  if (req.url.startsWith(`${API}/user/starred/`)) return reply(req.method === "GET" ? 404 : 204);
   if (!req.url.startsWith(`${API}/gists`)) return reply(200, []);
   if (req.url === `${API}/gists?per_page=100`) return reply(200, []);
   if (req.method !== "GET") content = JSON.parse(req.body!).files[GIST_SYNC_FILENAME].content;
@@ -313,15 +314,20 @@ describe("undoing an import", () => {
   const signIn = (token: string) => act(async () => {
     await app.githubDeviceLogin.connect(token, new AbortController().signal);
   });
-  /** Account A with a verified link, a waiting star and its switches on, and then an import. */
-  const startAsA = async (over: object = {}) => {
+  /** Account A with a verified link and explicit non-Gist permissions. */
+  const startAsA = async (
+    over: { syncKeepToGithub?: boolean; syncFollowToGithub?: boolean; syncListsToGithub?: boolean } = {},
+    legacyJobs = false,
+  ) => {
     savedToken = TOKEN_A;
     bridgeToken = false;
-    const view = await start(device("mine", {}, { syncListsToGithub: true, ...over }));
+    const view = await start(device("mine", legacyJobs ? { syncQueue: { ...queue, items: [queue.items[1]] } } : {}));
     // The sign-in of this session names the account.
     await signIn(TOKEN_A);
     await act(async () => app.updateConfig((config) => ({
-      ...config, autoGistSync: true, gistSync: { ...config.gistSync!, writeVerified: true, reviewRequired: false },
+      ...config,
+      syncKeepToGithub: true, syncFollowToGithub: true, syncListsToGithub: true, ...over,
+      autoGistSync: true, gistSync: { ...config.gistSync!, writeVerified: true, reviewRequired: false },
     })));
     await pass(20_000);
     expect(calls().length).toBeGreaterThan(0);
@@ -350,25 +356,24 @@ describe("undoing an import", () => {
   };
 
   it.each([
-    ["another account signed in", () => signIn(TOKEN_B), "other"],
-    ["another token was entered", () => act(async () => { await app.setGithubToken(TOKEN_B); }), "reader"],
-    ["the account signed out", () => act(async () => { await app.setGithubToken(""); }), "reader"],
+    ["another account signed in", () => signIn(TOKEN_B), "other", false],
+    ["another token was entered", () => act(async () => { await app.setGithubToken(TOKEN_B); }), "reader", false],
+    ["the account signed out", () => act(async () => { await app.setGithubToken(""); }), "reader", false],
     ["the account signed out and in again", async () => {
       await act(async () => { await app.setGithubToken(""); });
       await signIn(TOKEN_A2);
-    }, "reader"],
+    }, "reader", true],
     ["another account signed in and out again", async () => {
       await signIn(TOKEN_B);
       await signIn(TOKEN_A);
-    }, "reader"],
-  ])("brings back the data but no link, waiting work or permission after %s", async (_name, change, me) => {
-    const view = await startAsA();
+    }, "reader", true],
+  ])("brings back the data but no Gist link or inherited work after %s", async (_name, change, me, ownConsent) => {
+    const view = await startAsA({ syncKeepToGithub: false }, true);
     const { note } = app.state.decisions["acme/now"];
-    // GitHub does not answer, so the star waits in the outbox of the first account.
-    answer = (req) => req.method === "PUT" ? reply(503) : undefined;
     act(() => app.decide("acme/star", "keep"));
     await pass(60_000);
     expect(app.state.syncQueue?.items.map(({ kind }) => kind)).toEqual(["star_repo"]);
+    expect(app.pendingSyncCount.total).toBe(0);
     await importOther();
     await change();
     await pass(1_000);
@@ -380,8 +385,7 @@ describe("undoing an import", () => {
     const { config, syncQueue } = app.state;
     expect(config.gistSync).toBeUndefined();
     expect(config.me).toBe(me);
-    // What the first account allowed; the import had left it off.
-    expect(config.syncListsToGithub).toBe(false);
+    expect(config.syncListsToGithub).toBe(ownConsent);
     expect(syncQueue?.items ?? []).toEqual([]);
     expect(JSON.stringify(app.state)).not.toMatch(/gho_/);
     expect(app.state).not.toHaveProperty("gistSyncMeta.seenRows");
@@ -457,16 +461,46 @@ describe("undoing an import", () => {
     answer = (req) => req.method === "PUT" ? reply(503) : undefined;
     act(() => app.decide("acme/star", "keep"));
     await pass(60_000);
-    const before = app.state;
+    expect(app.pendingSyncCount.pending).toBe(1);
+    const { starSyncStatus: _beforeReceipt, ...before } = app.state as AsterismState & { starSyncStatus?: unknown };
     await importOther();
+    expect(app.state.decisions["acme/star"]).toBeUndefined();
     answer = () => undefined;
+    requests = [];
+    await act(async () => { await app.drainSyncQueueNow(); });
+    expect(outside()).not.toContain(`PUT ${API}/user/starred/acme/star`);
     undo();
     expect(app.state).toEqual(before);
+    expect(app.state.decisions["acme/star"]?.decision).toBe("keep");
+    await pass(0);
+    expect(app.pendingSyncCount.pending).toBe(1);
     requests = [];
     await provoke();
     expect(writes()).toEqual(["PATCH"]);
     await act(async () => { await app.drainSyncQueueNow(); });
     expect(outside()).toContain(`PUT ${API}/user/starred/acme/star`);
+  });
+
+  it("undoes a Skip pulled from Gist without a GitHub star write", async () => {
+    await startAsA();
+    act(() => app.updateConfig((config) => ({ ...config, autoGistSync: false })));
+    await act(async () => { app.decide("acme/star", "keep"); });
+    await pass(0);
+    await act(async () => { app.undoDecision("acme/star"); });
+    await pass(0);
+    expect(app.state.decisions["acme/star"]).toBeUndefined();
+    content = JSON.stringify(buildGistSyncPayload(device("remote", {
+      decisions: { "acme/star": { repo: "acme/star", decision: "skip", decidedAt: "2026-03-02T00:00:00.000Z" } },
+    }), { now: "2026-03-02T00:00:00.000Z" }));
+    const preview = await previewGist(undefined);
+    if (!("gistId" in preview)) throw new Error(preview.code);
+    await act(async () => { expect(await syncGist({ preview, mode: "pull", acknowledged: true })).toMatchObject({ ok: true }); });
+    expect(app.state.decisions["acme/star"]?.decision).toBe("skip");
+    requests = [];
+    await act(async () => { app.undoDecision("acme/star"); });
+    await pass(0);
+    expect(app.state.decisions["acme/star"]).toBeUndefined();
+    expect(requests.filter((req) => req.url === `${API}/user/starred/acme/star`)).toEqual([]);
   });
 
   it("uses the state at the import, not the one before a sign-in that came while it was read", async () => {

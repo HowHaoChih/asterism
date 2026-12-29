@@ -80,6 +80,8 @@ export interface SettingsViewProps {
   drainingSyncQueue?: boolean;
   /** Puts the writes that gave up back in the queue and delivers them. */
   onRetryDeadLetterSyncOps?: () => Promise<unknown>;
+  onReviewUncertainLists?: () => Promise<unknown>;
+  onAbandonUncertainLists?: () => Promise<unknown>;
   /** True while the data from before the last import can still be brought back. */
   canRestorePreImport?: boolean;
   onRestorePreImport?: () => void;

@@ -88,7 +88,7 @@ function Harness({ names = ["a/one", "a/two", "a/three"], locale = "en", briefs 
       const repo = stack.current.pop();
       if (!repo) return false;
       setDecisions(({ [repo]: _undone, ...rest }) => rest);
-      return true;
+      return Promise.resolve(repo);
     },
     onOpenDrawer: () => {},
     onSummarizeVisible: () => {},
@@ -194,7 +194,7 @@ describe("Zen Focus Triage", () => {
     press("x");
     expect(card()).toBe("a/three");
     press("z");
-    expect(card()).toBe("a/two");
+    await waitFor(() => expect(card()).toBe("a/two"));
     expect(screen.getByTestId("zen-handled").textContent).toBe("0 done");
     press("z");
     press("Escape");
