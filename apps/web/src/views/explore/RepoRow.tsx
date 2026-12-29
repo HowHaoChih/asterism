@@ -1,4 +1,4 @@
-import { memo, useId, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   ArrowUpRight,
   BookmarkSimple,
@@ -77,7 +77,7 @@ interface RepoRowProps {
  * anything. `row-reveal` lets explore.css hide them again while the keyboard drives the list.
  */
 const REVEAL_CLASS =
-  "row-reveal opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 group-data-[selected=true]:opacity-100 [@media(hover:none)]:opacity-100";
+  "row-reveal opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 group-data-[selected=true]:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100";
 const ICON_ACTION_STYLE = { padding: 0, width: 26 } as const;
 const ACTION_STYLE = { padding: "0 7px", fontSize: 12.5, gap: 4 } as const;
 
@@ -157,6 +157,8 @@ function RepoRowImpl({
   phone = false,
   touch = false,
 }: RepoRowProps) {
+  /** A finger went down on an action that waits for the mouse: the tap shows it and does no more. */
+  const unseenRef = useRef(false);
   const swipe = useSwipeTriage((kind) => onDecide(row.repoFullName, kind, false));
   const swipeKind = swipe.offset === 0 ? undefined : swipe.offset > 0 ? "keep" : "skip";
   const [showWhy, setShowWhy] = useState(false);
@@ -326,6 +328,19 @@ function RepoRowImpl({
   return (
     <li
       {...swipe.handlers}
+      onPointerDownCapture={(ev) => {
+        // Before the tap counts as hovering, so this is what the finger aimed at.
+        const waiting = ev.pointerType === "mouse" ? null : (ev.target as Element).closest(".row-reveal");
+        unseenRef.current = waiting !== null && getComputedStyle(waiting).opacity === "0";
+      }}
+      onClickCapture={(ev) => {
+        // A click by the keyboard has no pointer behind it (detail 0).
+        if (unseenRef.current && ev.detail > 0) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        unseenRef.current = false;
+      }}
       ref={(el) => registerRow(index, el)}
       onMouseMove={(ev) => onPointerMove(index, ev.clientX, ev.clientY)}
       aria-current={isSelected ? "true" : undefined}
@@ -511,7 +526,7 @@ function RepoRowImpl({
         {/* Line 2: why it is useful, who vouches for it, and what to do with it. Below 1024px the
             summary gets this line to itself, and the rest moves to a third one. */}
         <div
-          className={`mt-1 flex gap-x-4 max-lg:flex-wrap ${
+          className={`explore-row-body mt-1 flex gap-x-4 max-lg:flex-wrap ${
             isLead ? "items-end justify-between" : "items-center lg:h-[26px]"
           }`}
         >

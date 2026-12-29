@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { MIXED_INPUT, openMixed, type MixedInput } from "./support/mixedInput";
 
 const markers = (page: Page) =>
   page.evaluate(() => (history.state as { asterismBack?: number } | null)?.asterismBack ?? 0);
@@ -197,6 +198,106 @@ test.describe("844px touch, on its side", () => {
     await expect.poll(() => markers(page)).toBe(1);
   });
 });
+
+/**
+ * A card opened by a finger is a layer of its own, wherever the focus went inside it: back closes
+ * it alone and leads to what opened it, first in the list and then over the reader.
+ */
+async function expectBackClosesCard(page: Page, tap: (target: Locator) => Promise<void>) {
+  const row = page.getByTestId("repo-row").nth(1);
+  const card = page.getByTestId("curator-card");
+  const reader = page.getByTestId("triage-drawer");
+  const inRow = row.locator('[aria-haspopup="dialog"]').last();
+  await expect(row).toBeVisible();
+  await row.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  for (const back of [() => page.goBack(), () => page.evaluate(() => window.asterismDispatchBack!())]) {
+    for (const paged of [false, true]) {
+      await tap(inRow);
+      await expect(card).toBeVisible();
+      await expect.poll(() => markers(page)).toBe(1);
+      if (paged) {
+        const pager = card.getByTestId("curator-pager");
+        const next = pager.getByRole("button").last();
+        const before = await pager.innerText();
+        await tap(next);
+        await expect(pager).not.toHaveText(before);
+        await expect(next).toBeFocused();
+      }
+      await back();
+      await expect(card).toHaveCount(0);
+      await expect(inRow).toBeFocused();
+      await expect(reader).toHaveCount(0);
+      await expect.poll(() => markers(page)).toBe(0);
+    }
+  }
+
+  await tap(row.locator("[data-row-open]"));
+  await expect(reader).toBeVisible();
+  const person = reader.getByTestId("drawer-starred-by").locator('[aria-haspopup="dialog"]').first();
+  await person.scrollIntoViewIfNeeded();
+  await tap(person);
+  await expect(card).toBeVisible();
+  await expect.poll(() => markers(page)).toBe(2);
+  await card.locator("button, a[href]").first().focus();
+  await page.goBack();
+  await expect(card).toHaveCount(0);
+  await expect(reader).toBeVisible();
+  await expect(person).toBeFocused();
+  await expect.poll(() => markers(page)).toBe(1);
+  await page.goBack();
+  await expect(reader).toHaveCount(0);
+  await expect.poll(() => markers(page)).toBe(0);
+  await expect(row).toBeVisible();
+}
+
+for (const [width, height] of [[844, 390], [1024, 768]] as const) {
+  test.describe(`${width}px touch only`, () => {
+    test.use({ viewport: { width, height }, isMobile: true, hasTouch: true });
+
+    test("back closes a curator card from its paging keys and returns to the pictures", async ({ page }) => {
+      await page.goto("/");
+      await expectBackClosesCard(page, (target) => target.tap());
+    });
+  });
+}
+
+for (const device of Object.keys(MIXED_INPUT) as MixedInput[]) {
+  for (const width of [844, 1024]) {
+    test(`${device} at ${width}px: back closes what a finger opened, not what the mouse passes`, async ({
+      playwright,
+      baseURL,
+    }) => {
+      const { browser, page, tap } = await openMixed(playwright, device, { baseURL: baseURL!, width });
+      try {
+        await page.goto("/");
+        await expectBackClosesCard(page, async (target) => {
+          await expect(target).toBeVisible();
+          const box = (await target.boundingBox())!;
+          await tap(box.x + box.width / 2, box.y + box.height / 2);
+        });
+
+        // The mouse and the keyboard open the same card without a step in the history.
+        const trigger = page.getByTestId("repo-row").nth(1).locator('[aria-haspopup="dialog"]').last();
+        const card = page.getByTestId("curator-card");
+        await page.mouse.move(5, 5);
+        await trigger.click();
+        await expect(card).toBeVisible();
+        expect(await markers(page)).toBe(0);
+        await page.keyboard.press("Escape");
+        await expect(card).toHaveCount(0);
+        // A finger that went on to scroll leaves its press behind, but no tap.
+        await trigger.dispatchEvent("pointerdown", { pointerType: "touch" });
+        await trigger.press("Enter");
+        await expect(card).toBeVisible();
+        expect(await markers(page)).toBe(0);
+        await page.keyboard.press("Escape");
+        await expect(card).toHaveCount(0);
+      } finally {
+        await browser.close();
+      }
+    });
+  }
+}
 
 for (const width of [1440, 2560]) {
   test(`a curator card under the mouse is no step in the history at ${width}px`, async ({ page }) => {

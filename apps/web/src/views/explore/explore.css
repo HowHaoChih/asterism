@@ -192,9 +192,10 @@
 /*
  * Narrow desktop page with a mouse (below 1024px the summary has its own line): the secondary
  * actions lie over the end of the summary instead of keeping 137px free beside it, and the text
- * fades out under them while they show.
+ * fades out under them while they show. Not on a device that also has a touch screen: a finger
+ * aims at the summary without hovering first, so there the actions keep their own place.
  */
-@media (hover: hover) and (min-width: 64rem) and (max-width: 1199.98px) {
+@media (hover: hover) and (min-width: 64rem) and (max-width: 1199.98px) and (not (any-pointer: coarse)) {
   .row-secondary-actions {
     position: absolute;
     right: 100%;
@@ -649,15 +650,19 @@ ul[data-density="compact"] > [data-testid="repo-row"][data-lead="true"] [data-te
     height: 44px;
     transform: translate(-50%, -50%);
   }
+  /* A key right after the shortest name stays out of its reach. */
+  .explore-row-name + button {
+    margin-left: 14px;
+  }
 }
-/* The wide rows under a finger, as on a phone on its side: the box gets a column of its own, or it
- * would take the start of the name. */
+/* The wide rows under a finger, as on a phone on its side: the box gets a column of its own,
+ * 8px into the margin of the page, so that a name of one letter still has its 22px to the left. */
 @media (min-width: 48rem) and (pointer: coarse) {
   .explore-swipe-row > .explore-swipe-content {
-    padding-left: 48px;
+    padding-left: 56px;
   }
   :root .explore-swipe-row [data-testid="row-checkbox"] {
-    left: 0;
+    left: -8px;
     width: 44px;
     height: 44px;
     margin-top: -10px;
@@ -665,8 +670,20 @@ ul[data-density="compact"] > [data-testid="repo-row"][data-lead="true"] [data-te
   :root .explore-swipe-row [data-testid="row-checkbox"]::before {
     content: none;
   }
+  /* The line of the actions is as high as they are, so none of them lies over the summary. Its free
+   * space above and below the pictures replaces the row's own. */
+  .explore-row-actions {
+    height: 44px;
+  }
+  .explore-swipe-row > .explore-swipe-content {
+    padding-bottom: 3px;
+  }
+  .explore-swipe-row[data-lead="true"] > .explore-swipe-content {
+    padding-bottom: 9px;
+  }
+  /* The name of the next row reaches 5px up. */
   ul[data-density="compact"] > [data-testid="repo-row"] > .explore-swipe-content {
-    padding-bottom: 14px;
+    padding-bottom: 5px;
   }
 
   /*
@@ -705,22 +722,15 @@ ul[data-density="compact"] > [data-testid="repo-row"][data-lead="true"] [data-te
     background-clip: padding-box;
   }
 }
-/* Below 1024px a row has a line for its actions alone. It is as high as they are, so none of them
- * lies over the summary; its free space above and below the pictures replaces the row's own. */
+/* From 1024px on the actions share the line of the summary, right below the name: a long name
+ * reaches over them, so the line starts where its target ends. */
+@media (min-width: 64rem) and (pointer: coarse) {
+  .explore-row-body {
+    height: auto;
+    margin-top: 11px;
+  }
+}
 @media (min-width: 48rem) and (max-width: 63.98rem) and (pointer: coarse) {
-  .explore-row-actions {
-    height: 44px;
-  }
-  .explore-swipe-row > .explore-swipe-content {
-    padding-bottom: 3px;
-  }
-  .explore-swipe-row[data-lead="true"] > .explore-swipe-content {
-    padding-bottom: 9px;
-  }
-  /* The name of the next row reaches 5px up. */
-  ul[data-density="compact"] > [data-testid="repo-row"] > .explore-swipe-content {
-    padding-bottom: 5px;
-  }
   /* The button after the search and the gap before it: 44px and 8px */
   .explore-toolbar .explore-search-slot {
     flex-basis: calc(100% - 52px);
