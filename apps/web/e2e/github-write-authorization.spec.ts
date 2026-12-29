@@ -506,8 +506,12 @@ for (const scenario of [
           const sent = ["original:GET", "original:PUT", ...replacement];
           const actionId = uncertainReplacement ? first : saved.actionId;
           if (scenario === "uncertain-renewed-permission") {
+            const manage = page.getByTestId("settings-github-form-toggle");
             const star = page.getByTestId("github-star-sync-switch");
             const retry = page.getByTestId("github-sync-queue-retry-failed");
+            await expect(manage).toBeVisible();
+            if (await manage.getAttribute("aria-expanded") === "false") await manage.click();
+            await expect(star).toBeVisible();
             await expect(star).toBeChecked();
             await star.click();
             await expect(star).not.toBeChecked();
