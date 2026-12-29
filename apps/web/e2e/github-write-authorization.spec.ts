@@ -187,7 +187,11 @@ for (const [scenario, title] of Object.entries(claimScenarios)) {
         await expect.poll(writes).toEqual(expected);
         const journal = () => second.evaluate(() => JSON.parse(localStorage.getItem("asterism:github-write-account:41")!));
         expect((await journal()).submitted).toEqual(["shared-fixture"]);
-        await second.getByTestId("github-lists-sync-now").click();
+        const manage = second.getByTestId("settings-github-form-toggle");
+        if (await manage.getAttribute("aria-expanded") === "false") await manage.click();
+        const foreground = second.getByTestId("github-lists-sync-now");
+        await expect(foreground).toBeEnabled();
+        await foreground.click();
         await expect(second.getByTestId("github-lists-sync-result")).toBeVisible();
         expect(writes()).toEqual(expected);
         expect((await journal()).submitted).toEqual(["shared-fixture"]);
