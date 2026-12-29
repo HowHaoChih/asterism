@@ -24,10 +24,13 @@ export function GistNextStep({ tr, locale, linkedGistId }: {
     };
   }, []);
 
+  /** Only the latest search may show its result. An earlier one can still answer after it. */
+  const latest = useRef(0);
   const search = useCallback(async () => {
+    const id = ++latest.current;
     setResult(null);
     const next = await searchSyncGists();
-    if (mounted.current) setResult(next);
+    if (mounted.current && id === latest.current) setResult(next);
   }, []);
   /** Only leads on. The dialog searches for itself, compares, and links after a yes. */
   const open = (gistId?: string) => {
@@ -38,8 +41,10 @@ export function GistNextStep({ tr, locale, linkedGistId }: {
   /** Strict mode runs the effect twice in development; one search is enough. */
   const started = useRef(false);
   useEffect(() => {
-    if (linked) started.current = false;
-    else if (!started.current) {
+    if (linked) {
+      started.current = false;
+      latest.current++;
+    } else if (!started.current) {
       started.current = true;
       void search();
     }
