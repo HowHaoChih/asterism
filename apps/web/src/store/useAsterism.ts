@@ -748,9 +748,11 @@ export function useAsterism() {
       if (githubWrites.observesJournal(event.key)) noticeWriteQueue();
     };
     window.addEventListener("online", verify);
+    window.addEventListener("offline", githubWrites.noteOffline);
     window.addEventListener("storage", observe);
     return () => {
       window.removeEventListener("online", verify);
+      window.removeEventListener("offline", githubWrites.noteOffline);
       window.removeEventListener("storage", observe);
     };
   }, [githubWrites, noticeWriteQueue]);
@@ -1087,9 +1089,13 @@ export function useAsterism() {
       }
       const superseded = staleCredential || !credentialIsCurrent();
       if (!superseded && credentialAttemptRef.current === credentialAttempt) {
-        const adopted = githubWrites.restoreCredential(ghTok ?? "", writeCredentialRevision);
+        // Both scopes can use the same verified id for the exact loaded token.
+        const proof = ghTok && account ? (account.ok
+          ? { accountId: githubAccountId(Number(account.id)) }
+          : { revoked: account.error.status === 401, retryAfterReconnect: navigator.onLine !== false }) : undefined;
+        const adopted = githubWrites.restoreCredential(ghTok ?? "", writeCredentialRevision, proof);
         liveGithubTokenRef.current = adopted ? (ghTok ?? "") : "";
-        void githubWrites.verify();
+        if (!proof) void githubWrites.verify();
         setGithubTokenState(liveGithubTokenRef.current);
         const session = { ...liveGistCredentialRef.current, allowInjected: adopted && ghTok !== null && !pendingCredential };
         liveGistCredentialRef.current = session;

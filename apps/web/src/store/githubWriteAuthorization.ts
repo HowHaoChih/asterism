@@ -265,6 +265,7 @@ export function createGithubWriteAuthorization(
   let verification: Promise<void> | undefined;
   let blocked: Permissions = { ...off };
   let revokedToken = false;
+  let verificationNeedsReconnect = false;
   let storageFault: WriteStorageIssue | null = null;
   let intentWrites = 0;
   let pruningScheduled = false;
@@ -332,6 +333,7 @@ export function createGithubWriteAuthorization(
     proof = new AbortController();
     verification = undefined;
     revokedToken = false;
+    verificationNeedsReconnect = false;
     blocked = { ...off };
     credentialRevision = revision;
     token = credential.trim();
@@ -339,12 +341,17 @@ export function createGithubWriteAuthorization(
     changed();
   };
 
-  const restoreCredential = (credential: string, revision: string | undefined) => {
+  const restoreCredential = (
+    credential: string, revision: string | undefined,
+    proof?: { accountId?: number; revoked?: boolean; retryAfterReconnect?: boolean },
+  ) => {
     if (revision === undefined || revision.startsWith("pending:") || revision !== readCredentialRevision()) {
       replace("");
       return false;
     }
-    replace(credential, undefined, revision);
+    replace(credential, proof?.accountId, revision);
+    revokedToken = proof?.revoked ?? false;
+    verificationNeedsReconnect = proof?.retryAfterReconnect ?? false;
     if (revision.startsWith("storage:")) failStorage(false);
     return true;
   };
@@ -405,7 +412,8 @@ export function createGithubWriteAuthorization(
   };
 
   const verify = async (explicit = false): Promise<void> => {
-    if (!token || accountId || !ownsCredentialSession() || (!explicit && revokedToken) || navigator.onLine === false) return;
+    if (!token || accountId || !ownsCredentialSession() ||
+        (!explicit && (revokedToken || verificationNeedsReconnect)) || navigator.onLine === false) return;
     if (verification) return verification;
     const signal = proof.signal;
     verification = (async () => {
@@ -1475,6 +1483,7 @@ export function createGithubWriteAuthorization(
 
   return {
     replace, restoreCredential, loadCredential, withCredentialChange, commitCredential, verify, invalidate,
+    noteOffline() { verificationNeedsReconnect = false; },
     setPermissions, capture, foregroundHttp, recordIntent, recordStarDecision, recordExplicitUnstar, undoStarDecision,
     hasSharedStarDecision, waitForStarIntents, captureUndoSession,
     reconcileRestoredKeep, intentGuard, listsPlanGuard, publishListsPlan, discard, enqueue, jobs, runJob, openJob, runListsForeground,
