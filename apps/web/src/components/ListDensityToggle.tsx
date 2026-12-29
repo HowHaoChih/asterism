@@ -1,4 +1,5 @@
 import { useMemo, useRef, type ReactNode } from "react";
+import { notePreferenceWrite } from "../lib/preferenceWrites";
 
 /* ============================================================================
  * ListDensityToggle — 列表閱讀密度切換器
@@ -65,8 +66,10 @@ export function writeListDensity(
   if (!target) return;
   try {
     target.setItem(LIST_DENSITY_STORAGE_KEY, density);
+    notePreferenceWrite("density", true);
   } catch {
-    // Intentionally ignored: persistence is best-effort.
+    // Persistence is best-effort; only a sync has to know.
+    notePreferenceWrite("density", false);
   }
 }
 

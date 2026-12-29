@@ -82,7 +82,9 @@ export type GistStudioOnlyCode =
   /** GitHub lets the token read the gist but not change it. */
   | "gist_sync.not_writable"
   /** The upload was sent, but its answer got lost: the gist may have changed. */
-  | "gist_sync.upload_unknown";
+  | "gist_sync.upload_unknown"
+  /** The browser does not let us read the preferences; nothing was compared or sent. */
+  | "gist_sync.storage_unreadable";
 export type GistStudioErrorCode = GistSyncActionErrorCode | GistStudioOnlyCode | "unknown";
 
 /** How much of what a sync brought to this device its storage has kept. */
@@ -137,8 +139,23 @@ export interface GistStudioDone {
 
 export interface GistPreferenceAccess {
   read: () => PreferenceSnapshot;
-  /** Applies the given preferences, and says which of them the browser kept. */
-  apply: (changes: PreferenceSnapshot) => { saved: readonly PreferenceKey[]; failed: readonly PreferenceKey[] };
+  /**
+   * Applies the given preferences, and says which of them the browser kept. `unread` are those of
+   * `failed` that could not be read back.
+   */
+  apply: (changes: PreferenceSnapshot) => {
+    saved: readonly PreferenceKey[]; failed: readonly PreferenceKey[]; unread?: readonly PreferenceKey[];
+  };
+  /** Where screen and storage are not the same. Without it, they always are. */
+  unsettled?: () => {
+    stored: PreferenceSnapshot;
+    /** The screen shows something else than the storage holds. */
+    differ: readonly PreferenceKey[];
+    /** Those of `differ` that are edits of the reader; `read` answers with the edit. */
+    unsaved: readonly PreferenceKey[];
+    /** The storage could not be read, so `read` leaves them out. */
+    unread: readonly PreferenceKey[];
+  };
 }
 
 const NO_EFFECT: GistSyncEffect = { added: 0, updated: 0, removed: 0 };
@@ -152,6 +169,27 @@ interface LocalSide {
   state: AsterismState;
   lists: LocalLists;
   preferences: PreferenceSnapshot | undefined;
+}
+
+export const pickPreferences = (from: PreferenceSnapshot | undefined, keys: readonly PreferenceKey[]): PreferenceSnapshot =>
+  Object.fromEntries(keys.flatMap((key) => (from?.[key] === undefined ? [] : [[key, from[key]]])));
+
+/** The preferences of this device for a comparison, and what is left to store of them. */
+export function readForSync(
+  access: GistPreferenceAccess | undefined, base: PreferenceSnapshot | undefined, remote?: PreferenceSnapshot,
+) {
+  const { stored = {}, differ = [], unsaved = [], unread = [] } = access?.unsettled?.() ?? {};
+  // An edit the gist has already is only missing in the storage, like anything else it brings.
+  const edits = unsaved.filter((key) => !remote || remote[key] !== access?.read()[key]);
+  const known = pickPreferences(stored, differ.filter((key) => !edits.includes(key)));
+  const preferences = access && { ...pickPreferences(base, differ), ...access.read(), ...known };
+  return {
+    preferences,
+    differ,
+    /** The stored values behind the edits: what the next start of the app compares with. */
+    behind: Object.fromEntries(edits.map((key) => [key, stored[key]])) as PreferenceSnapshot,
+    unread: unread.length > 0,
+  };
 }
 
 /** The payload this device would upload on its own. */
@@ -445,7 +483,11 @@ export function readGistAutoContent(
   preferences: GistPreferenceAccess,
 ): GistSyncPayload {
   return localPayload(
-    { state, lists: readLocalLists(), preferences: preferences.read() },
+    {
+      state,
+      lists: readLocalLists(),
+      preferences: readForSync(preferences, getGistSyncMeta(state).companions?.preferences).preferences,
+    },
     "1970-01-01T00:00:00.000Z",
   );
 }
@@ -535,9 +577,12 @@ export async function syncGistAutomatically(
     )) return { ok: false, code: "review" };
 
     if (losesPrivateNotes(side.state, plan)) return { ok: false, code: "review" };
+    // Defaults in the place of what cannot be read are no edits.
+    if (side.unread) return { ok: false, code: "storage" };
+    const applied = { ...pickPreferences(side.preferences, side.differ), ...plan.preferences };
 
     const upload = push && needsUpload() ? plan.upload : null;
-    if (!pulled.notModified || !sameGistSyncContent(plan.local, plan.after)) {
+    if (!pulled.notModified || side.differ.length > 0 || !sameGistSyncContent(plan.local, plan.after)) {
       request.onSync();
       let stored = false;
       const next = plan.next;
@@ -547,9 +592,10 @@ export async function syncGistAutomatically(
       if (access.getState() !== next) return fail("gist_sync.busy");
       flushSync(() => {
         stored = writeLocalLists(plan.lists);
-        if (Object.keys(plan.preferences).length > 0) stored = preferences.apply(plan.preferences).failed.length === 0 && stored;
+        if (Object.keys(applied).length > 0) stored = preferences.apply(applied).failed.length === 0 && stored;
       });
-      request.onApply(plan.after);
+      // What was refused is no edit later on.
+      request.onApply(stored ? plan.after : readGistAutoContent(access.getState(), preferences));
       changes.device = total(summarizeGistSyncEffect(plan.local, plan.after));
       if (!stored) return { ok: false, code: "storage" };
       access.setState((prev) => current() && prev.config.gistSync?.gistId === gistId
@@ -627,11 +673,14 @@ export function describeLocalContent(state: AsterismState, preferences?: Prefere
  * Actions
  * ------------------------------------------------------------------ */
 
-function sideOf(access: GistStudioAccess, gistId: string, preferences?: GistPreferenceAccess): LocalSide {
+function sideOf(
+  access: GistStudioAccess, gistId: string, preferences?: GistPreferenceAccess, remote?: GistSyncPayload,
+): LocalSide & ReturnType<typeof readForSync> {
+  const state = forgetOtherGist(access.getState(), gistId);
   return {
-    state: forgetOtherGist(access.getState(), gistId),
+    state,
     lists: readLocalLists(),
-    preferences: preferences?.read(),
+    ...readForSync(preferences, getGistSyncMeta(state).companions?.preferences, remote?.preferences),
   };
 }
 
@@ -700,7 +749,9 @@ export function previewGist(
       return fail("gist_sync.superseded");
     }
     if (!pulled.ok || !pulled.payload) return readError(pulled.error);
-    return buildSessionPreview(access, sideOf(access, id, preferences), pulled.payload, id);
+    const side = sideOf(access, id, preferences, pulled.payload);
+    if (side.unread) return fail("gist_sync.storage_unreadable");
+    return buildSessionPreview(access, side, pulled.payload, id);
   });
 }
 
@@ -709,9 +760,15 @@ function settle(
   state: AsterismState,
   shared: GistSyncPayload,
   lists: FittedLists | null,
+  /** Preferences the storage does not have yet, with what it has instead. */
+  behind: PreferenceSnapshot = {},
 ): AsterismState {
   const next = rememberGistContent(state, shared);
-  return lists ? withGistSyncMeta(next, { companions: commonRows(shared, lists) }) : next;
+  if (!lists) return next;
+  const companions = commonRows(shared, lists);
+  return withGistSyncMeta(next, {
+    companions: { ...companions, ...(companions.preferences && { preferences: { ...companions.preferences, ...behind } }) },
+  });
 }
 
 /**
@@ -725,6 +782,7 @@ export function createGist(
     if (linkedId(access)) return fail("gist_sync.superseded");
     const now = new Date().toISOString();
     const side = sideOf(access, "", preferences);
+    if (side.unread) return fail("gist_sync.storage_unreadable");
     const upload = localPayload(side, now);
     const linkGeneration = access.getLinkGeneration?.();
     const current = () => !isStale() && !linkedId(access) && access.getLinkGeneration?.() === linkGeneration;
@@ -740,7 +798,7 @@ export function createGist(
     const { gistId, url } = pushed;
     const lists = fitMergedLists(side.lists, upload, upload);
     access.setState((prev) => prev.config.gistSync?.gistId || isStale() ? prev :
-      recordGistSync(settle(forgetOtherGist(prev, gistId), upload, lists), gistId, "push", now),
+      recordGistSync(settle(forgetOtherGist(prev, gistId), upload, lists, side.behind), gistId, "push", now),
     );
     return {
       ok: true,
@@ -825,7 +883,8 @@ export function syncGist(
     if (!pulled.ok || !pulled.payload) return readError(pulled.error);
     const remote = pulled.payload;
     const now = new Date().toISOString();
-    const current = sideOf(access, gistId, preferences);
+    const current = sideOf(access, gistId, preferences, remote);
+    if (current.unread) return fail("gist_sync.storage_unreadable");
     const picked = mode === "merge"
       ? preview.conflicts.filter((row) => (choices[gistConflictId(row)] ?? "both") !== "both")
       : [];
@@ -845,7 +904,8 @@ export function syncGist(
         ([key, value]) => current.preferences?.[key as keyof PreferenceSnapshot] !== value,
       ),
     );
-    const applied = { ...plan.preferences, ...chosenPreferences };
+    // Also what already looks merged on screen, but is not in the storage.
+    const applied = { ...pickPreferences(side.preferences, current.differ), ...plan.preferences, ...chosenPreferences };
     const agreed = new Set(acknowledged ? preview.outcomes[mode].atRisk.map(riskKey) : []);
     if (
       JSON.stringify(remote) !== preview.remoteText ||
@@ -865,10 +925,10 @@ export function syncGist(
       rememberGistAutoHistoryReview();
     }
     if (mode !== "push") {
-      const kept = storeLocalLists(plan.lists);
+      const kept: Array<boolean | null> = storeLocalLists(plan.lists);
       if (preferences && Object.keys(applied).length > 0) {
-        const { saved, failed } = preferences.apply(applied);
-        kept.push(...saved.map(() => true), ...failed.map(() => false));
+        const { saved, failed, unread } = flushSync(() => preferences.apply(applied));
+        kept.push(...saved.map(() => true), ...failed.map((key) => (unread?.includes(key) ? null : false)));
       }
       complete = kept.every(Boolean);
       flushSync(() => access.setState((prev) => {
@@ -879,10 +939,11 @@ export function syncGist(
       }));
       const changed = !sameGistSyncContent(mainContent(mine), mainContent(plan.after));
       keeping = saveMainState().then((saved) => {
-        if (saved === null) return "unknown";
         if (changed || !saved) kept.push(saved);
         if (kept.length === 0) return undefined;
-        return kept.every(Boolean) ? "all" : kept.some(Boolean) ? "some" : "none";
+        if (kept.every(Boolean)) return "all";
+        if (kept.includes(true) && kept.includes(false)) return "some";
+        return kept.includes(null) ? "unknown" : "none";
       });
     }
 
@@ -931,7 +992,8 @@ export function syncGist(
       const link = access.getState().config.gistSync;
       access.setState((prev) => !isStale() && prev.config.gistSync === link
         ? recordGistSync(
-          settle(forgetOtherGist(removeLegacyGistPushes(prev), gistId), upload, complete ? plan.lists : null),
+          settle(forgetOtherGist(removeLegacyGistPushes(prev), gistId), upload, complete ? plan.lists : null,
+            mode === "push" ? current.behind : {}),
           gistId, "push", now,
         ) : prev);
     }

@@ -87,7 +87,10 @@ const failStorage = (page: Page, ...keys: string[]) => page.evaluate((refused) =
     if (refused.includes(key)) throw new DOMException("full", "QuotaExceededError");
     setItem.call(this, key, value);
   };
+  addEventListener("storage-works-again", () => { Storage.prototype.setItem = setItem; });
 }, keys);
+/** There is room again, without a reload. */
+const healStorage = (page: Page) => page.evaluate(() => void dispatchEvent(new Event("storage-works-again")));
 const failQueue = (page: Page) => failStorage(page, "asterism:reading-queue");
 const DENSITY = "asterism:list-density";
 const GOALS = "asterism:curation-habit-goals";
@@ -1220,7 +1223,106 @@ for (const { name, viewport, touch } of DEVICES) {
         expect(github.gists[0].content).toContain("Local note");
       });
     }
+
+    for (const [name, refused, kept] of [
+      ["density", DENSITY, { density: "comfortable", newStars: 17 }],
+      ["weekly goal", GOALS, { density: "compact", newStars: 5 }],
+    ] as const) {
+      for (const upload of ["taken", "refused", "lost"] as const) {
+        test(`the ${name} refused, compared again on the same page, upload ${upload}`, async ({ page }) => {
+          const before = { "lists.density": "comfortable", "goals.newStars": 5 };
+          const wanted = { "lists.density": "compact", "goals.newStars": 17 };
+          const github = account(gist(ONE, { content: syncContent({ preferences: wanted }) }));
+          const inGist = () => JSON.parse(github.gists[0].content).preferences;
+          await openSettings(page, github, {
+            token: "gho_reader", state: { ...stateWith(LINKED), gistSyncMeta: { companions: { preferences: before } } },
+          });
+          await openSync(page);
+          await expect(sync(page, "preview")).toBeVisible();
+          await failStorage(page, refused);
+          if (upload === "lost") loseUpload(github);
+          if (upload === "refused") {
+            github.refuse = ({ method }) => (method === "PATCH" ? { status: 403, headers: {}, text: "{}" } : null);
+          }
+          await sync(page, "confirm").click();
+          await expect(sync(page, { taken: "not-stored", refused: "problem", lost: "local" }[upload])).toContainText("只存下一部分");
+          expect(await storedPreferences(page)).toEqual(kept);
+          github.refuse = null;
+
+          const again = async () => {
+            const sent = uploadsOf(github).length;
+            await page.keyboard.press("Escape");
+            await expect(sync(page, "dialog")).toHaveCount(0);
+            await openSync(page);
+            await expect(sync(page, "table").locator('[data-section="preferences"]')).toBeVisible();
+            expect(uploadsOf(github)).toHaveLength(sent);
+            await sync(page, "confirm").click();
+            await expect(sync(page, "done")).toBeVisible();
+            expect(uploadsOf(github)).toHaveLength(sent + 1);
+          };
+          // Still full: the screen shows the merged value, which is no reason to call it stored.
+          await again();
+          await expect(sync(page, "not-stored")).toBeVisible();
+          await expect(sync(page, "done")).not.toContainText("已合併");
+          await expectLayout(page, `${name} refused twice, ${upload}`);
+          expect(await storedPreferences(page)).toEqual(kept);
+
+          await healStorage(page);
+          await again();
+          await expect(sync(page, "done")).toContainText("已合併");
+          await expect(sync(page, "not-stored")).toHaveCount(0);
+          expect(await storedPreferences(page)).toEqual({ density: "compact", newStars: 17 });
+          expect(uploadsOf(github)).toHaveLength(3);
+
+          await page.reload();
+          await page.locator('[data-testid="nav-settings"]:visible, [data-testid="nav-settings-mobile"]:visible').first().click();
+          if (touch) await page.getByTestId("settings-mobile-gist").click();
+          await openSync(page);
+          await expect(sync(page, "identical")).toBeVisible();
+          expect(await storedPreferences(page)).toEqual({ density: "compact", newStars: 17 });
+          expect(inGist()).toMatchObject(wanted);
+          expect(uploadsOf(github)).toHaveLength(3);
+        });
+      }
+    }
   });
+}
+
+const UNREADABLE = {
+  "zh-TW": "讀不到這台裝置的介面偏好",
+  "zh-CN": "读不到这台设备的界面偏好",
+  en: "could not read the preferences",
+  ja: "この端末の表示設定を読み取れない",
+  ko: "이 기기의 환경설정을 읽지 못해",
+};
+for (const { name, viewport, touch } of DEVICES) {
+  for (const theme of ["light", "dark"]) {
+    test.describe(`${name} ${theme} unreadable preferences`, () => {
+      test.use({ viewport, hasTouch: touch, isMobile: touch });
+      for (const [locale, text] of Object.entries(UNREADABLE)) {
+        test(`stop the comparison in ${locale}`, async ({ page }) => {
+          const github = account(withQueue());
+          const state = stateWith(LINKED);
+          state.config.uiLanguage = locale;
+          await openSettings(page, github, { token: "gho_reader", locale, theme, state });
+          await page.evaluate((key) => {
+            const getItem = Storage.prototype.getItem;
+            Storage.prototype.getItem = function (name) {
+              if (name === key) throw new DOMException("blocked", "SecurityError");
+              return getItem.call(this, name);
+            };
+          }, DENSITY);
+          await openSync(page);
+          await view(page, "failed");
+          await expect(sync(page, "state")).toContainText(text);
+          await expect(sync(page, "retry")).toBeVisible();
+          await expect(sync(page, "confirm")).toHaveCount(0);
+          await expectLayout(page, `${locale} unreadable`);
+          expect(uploadsOf(github)).toEqual([]);
+        });
+      }
+    });
+  }
 }
 
 const UNCLEAR = {

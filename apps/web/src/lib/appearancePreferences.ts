@@ -7,6 +7,7 @@
  */
 
 import type { SupportedLocale } from "@asterism/core";
+import { notePreferenceWrite } from "./preferenceWrites";
 
 export type AccentPaletteId = "ink" | "amber" | "cobalt" | "emerald" | "rose";
 export type FontScalePreset = "compact" | "default" | "comfortable" | "large";
@@ -282,8 +283,9 @@ export function writeAppearancePreferences(
   const target = storage === undefined ? defaultStorage() : storage;
   try {
     target?.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(normalizeAppearancePreferences(prefs)));
+    notePreferenceWrite("appearance", true);
   } catch {
-    // Intentionally ignored.
+    notePreferenceWrite("appearance", false);
   }
 }
 

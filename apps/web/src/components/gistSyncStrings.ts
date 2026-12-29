@@ -54,6 +54,7 @@ export interface GistSyncStrings {
   uploadUnknown: string;
   uploadUnknownHint: string;
   notSent: string;
+  storageUnreadable: string;
   /** What this device kept of a merge; for "all", the upload beside it failed. */
   local: Record<GistLocalResult, string>;
   /** Instead of `modes[..].done` when this device did not keep everything. */
@@ -151,6 +152,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     uploadUnknown: "無法確認 Gist 是否已更新",
     uploadUnknownHint: "上傳已送出，但沒有收到 GitHub 的結果，Gist 可能已經更新。不會自動重試；請重新比對，看過差異後再確認一次。",
     notSent: "這次還沒有上傳任何內容。連線恢復後，可以再確認一次。",
+    storageUnreadable: "瀏覽器讀不到這台裝置的介面偏好，因此沒有比對，也沒有變更或上傳任何內容。請檢查瀏覽器的儲存權限，再重新比對。",
     local: {
       all: "合併結果已存在這台裝置。處理上述問題後，請重新比對，確認 Gist 是否已更新。",
       some: "這台裝置只存下一部分同步內容。請先檢查儲存空間，再重新比對，補上其餘內容。",
@@ -252,6 +254,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     uploadUnknown: "无法确认 Gist 是否已更新",
     uploadUnknownHint: "上传已发出，但没有收到 GitHub 的结果，Gist 可能已经更新。不会自动重试；请重新比对，看过差异后再确认一次。",
     notSent: "这次还没有上传任何内容。连接恢复后，可以再确认一次。",
+    storageUnreadable: "浏览器读不到这台设备的界面偏好，因此没有比对，也没有更改或上传任何内容。请检查浏览器的存储权限，再重新比对。",
     local: {
       all: "合并结果已存在这台设备。处理上述问题后，请重新比对，确认 Gist 是否已更新。",
       some: "这台设备只存下一部分同步内容。请先检查存储空间，再重新比对，补上其余内容。",
@@ -359,6 +362,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     uploadUnknown: "It is not known whether the Gist was updated",
     uploadUnknownHint: "The upload was sent, but GitHub’s answer never arrived. The Gist may already be updated. Nothing is retried automatically: compare again, check the differences, then confirm once more.",
     notSent: "Nothing was uploaded this time. Once you are back online, you can confirm again.",
+    storageUnreadable: "The browser could not read the preferences of this device, so nothing was compared, changed or uploaded. Check its storage permission, then compare again.",
     local: {
       all: "The merged data is saved on this device. Once the problem above is solved, compare again to see whether the Gist was updated.",
       some: "This device saved only part of the synced data. Check its storage, then compare again to bring in the rest.",
@@ -462,6 +466,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     uploadUnknown: "Gist が更新されたか確認できません",
     uploadUnknownHint: "アップロードは送信されましたが、GitHub から結果が届きませんでした。Gist は更新済みの可能性があります。自動では再試行しません。もう一度比較し、差分を確認してからあらためて確定してください。",
     notSent: "今回はまだ何もアップロードしていません。接続が戻ったら、もう一度確定できます。",
+    storageUnreadable: "ブラウザがこの端末の表示設定を読み取れないため、比較も、変更やアップロードも行っていません。ブラウザの保存権限を確認し、もう一度比較してください。",
     local: {
       all: "統合した内容はこの端末に保存済みです。上の問題を解決したら、もう一度比較して Gist が更新されたか確認してください。",
       some: "同期した内容の一部だけがこの端末に保存されました。保存容量を確認し、もう一度比較して残りを取り込んでください。",
@@ -565,6 +570,7 @@ export const GIST_SYNC_STRINGS: Record<SupportedLocale, GistSyncStrings> = {
     uploadUnknown: "Gist가 업데이트되었는지 확인할 수 없습니다",
     uploadUnknownHint: "업로드를 보냈지만 GitHub의 결과를 받지 못했습니다. Gist가 이미 업데이트되었을 수 있습니다. 자동으로 다시 시도하지 않으니, 다시 비교해 차이를 확인한 뒤 한 번 더 확정하세요.",
     notSent: "이번에는 아직 아무것도 업로드하지 않았습니다. 연결이 돌아오면 다시 확정할 수 있습니다.",
+    storageUnreadable: "브라우저가 이 기기의 환경설정을 읽지 못해 비교하지 않았고, 변경하거나 업로드한 내용도 없습니다. 브라우저의 저장 권한을 확인한 뒤 다시 비교하세요.",
     local: {
       all: "병합한 내용은 이 기기에 저장되었습니다. 위 문제를 해결한 뒤 다시 비교해 Gist가 업데이트되었는지 확인하세요.",
       some: "동기화한 내용의 일부만 이 기기에 저장되었습니다. 저장 공간을 확인한 뒤 다시 비교해 나머지를 가져오세요.",

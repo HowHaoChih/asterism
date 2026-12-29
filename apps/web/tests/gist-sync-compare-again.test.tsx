@@ -1,0 +1,361 @@
+// @vitest-environment happy-dom
+/**
+ * A preference the browser refused to store, compared again on the same page: what the dialog says,
+ * what is written where, and what the next start of the app makes of it. The preferences go through
+ * their real storage and the gist through a fake GitHub that keeps what it is sent.
+ */
+import { useState } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  buildGistSyncPayload, GIST_SYNC_FILENAME, type AppConfig, type AsterismState, type PreferenceSnapshot,
+} from "@asterism/core";
+import { createDemoState } from "@asterism/core/demo";
+import { LIST_DENSITY_STORAGE_KEY, readListDensity, writeListDensity } from "../src/components/ListDensityToggle";
+import { createTranslator } from "../src/i18n";
+import { DEFAULT_APPEARANCE_PREFERENCES } from "../src/lib/appearancePreferences";
+import {
+  CURATION_HABIT_GOALS_STORAGE_KEY, readCurationHabitTargets, writeCurationHabitTargets,
+} from "../src/lib/curationHabitStorage";
+import { registerAutosave } from "../src/store/backupRestoreFlow";
+import { registerGistStudio } from "../src/store/gistStudioAccess";
+import { getGistSyncMeta, withGistSyncMeta } from "../src/store/gistSyncMeta";
+import { getGistAutoStatus, GIST_AUTO_RETRY } from "../src/store/gistAutoStatus";
+import { GistAutoSyncRuntime } from "../src/store/GistAutoSyncRuntime";
+import { GistSyncHost } from "../src/views/settings/GistSyncHost";
+
+const GIST = "a".repeat(32);
+const now = "2026-12-25T00:00:00.000Z";
+const DENSITY = LIST_DENSITY_STORAGE_KEY;
+const GOALS = CURATION_HABIT_GOALS_STORAGE_KEY;
+const BASE: PreferenceSnapshot = { "lists.density": "comfortable", "goals.newStars": 5 };
+const REMOTE: PreferenceSnapshot = { "lists.density": "compact", "goals.newStars": 17 };
+const noop = () => {};
+
+let state: AsterismState;
+let gist: { files: Record<string, { content: string }> } & Record<string, unknown>;
+let answer: "taken" | 403 | "lost";
+let calls: string[];
+let refused: Set<string>;
+let unreadable: Set<string>;
+let writes: string[];
+let onWrite: (key: string) => void;
+let cleanups: Array<() => void> = [];
+
+const gistPreferences = () => JSON.parse(gist.files[GIST_SYNC_FILENAME].content).preferences as PreferenceSnapshot;
+const changeGist = (preferences: PreferenceSnapshot) => {
+  const payload = JSON.parse(gist.files[GIST_SYNC_FILENAME].content);
+  payload.preferences = { ...payload.preferences, ...preferences };
+  gist = { ...gist, files: { [GIST_SYNC_FILENAME]: { content: JSON.stringify(payload) } } };
+};
+const base = () => getGistSyncMeta(state).companions?.preferences;
+const onDisk = () => ({ density: readListDensity(), newStars: readCurationHabitTargets().newStars });
+const patches = () => calls.filter((method) => method === "PATCH").length;
+
+beforeEach(() => {
+  localStorage.clear();
+  [calls, writes, answer] = [[], [], "taken"];
+  onWrite = noop;
+  [refused, unreadable] = [new Set(), new Set()];
+  const demo = createDemoState();
+  state = withGistSyncMeta(
+    { ...demo, config: { ...demo.config, mode: "live", autoGistSync: false,
+      gistSync: { gistId: GIST, writeVerified: true } } as AppConfig },
+    { companions: { preferences: BASE } },
+  );
+  gist = {
+    id: GIST, public: false, description: "", created_at: now, updated_at: now,
+    files: { [GIST_SYNC_FILENAME]: { content: JSON.stringify({ ...buildGistSyncPayload({}, { now }), preferences: REMOTE }) } },
+  };
+  const real = localStorage;
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => {
+      if (unreadable.has(key)) throw new DOMException("blocked", "SecurityError");
+      return real.getItem(key);
+    },
+    removeItem: (key: string) => real.removeItem(key),
+    setItem: (key: string, value: string) => {
+      if (key === DENSITY || key === GOALS) writes.push(key);
+      if (refused.has(key)) throw new DOMException("full", "QuotaExceededError");
+      real.setItem(key, value);
+      onWrite(key);
+    },
+    clear: () => real.clear(),
+  });
+  cleanups = [
+    registerAutosave({ flush: async () => true, stop: noop }),
+    registerGistStudio({
+      http: {
+        request: async ({ url, method = "GET", body }) => {
+          const { pathname } = new URL(url);
+          if (pathname === "/user") return { status: 200, headers: {}, text: JSON.stringify({ login: "reader", id: 1 }) };
+          calls.push(method);
+          if (pathname === "/gists") return { status: 200, headers: {}, text: JSON.stringify([gist]) };
+          if (method === "PATCH") {
+            if (answer === 403) return { status: 403, headers: {}, text: "{}" };
+            gist = { ...gist, files: JSON.parse(body!).files };
+            if (answer === "lost") throw new Error("connection reset");
+          }
+          return { status: 200, headers: {}, text: JSON.stringify(gist) };
+        },
+      },
+      token: "gho_reader", hasAuth: true, getState: () => state, getGeneration: () => 0,
+      setState: (update) => { state = typeof update === "function" ? update(state) : update; },
+      runExclusive: async (_direction, task) => task(0),
+    }),
+  ];
+});
+afterEach(() => {
+  vi.useRealTimers();
+  cleanup();
+  vi.unstubAllGlobals();
+  cleanups.splice(0).forEach((undo) => undo());
+  localStorage.clear();
+});
+
+let dialog: (open: boolean) => void;
+let pickDensity: (next: "comfortable" | "compact") => void;
+/** The app as far as the preferences go: a mount reads them from the storage, as a start does. */
+function App({ auto = false }) {
+  const [density, setDensity] = useState(() => readListDensity());
+  const [open, setOpen] = useState(!auto);
+  dialog = setOpen;
+  const onDensityChange = (next: "comfortable" | "compact") => { setDensity(next); writeListDensity(next); };
+  pickDensity = onDensityChange;
+  const shared = {
+    state, locale: "en" as const, appearance: DEFAULT_APPEARANCE_PREFERENCES, onSetUiLanguage: noop, onAppearanceChange: noop,
+    display: { theme: "system" as const, onThemeChange: noop, density, onDensityChange },
+  };
+  return (
+    <>
+      <output data-testid="screen">{density}</output>
+      {auto && <GistAutoSyncRuntime {...shared} gistId={GIST} />}
+      {open && (
+        <GistSyncHost
+          {...shared}
+          shared={{ safety: "", visibility: "", open: "", lastSync: "", error: (code) => code }}
+          autoSync={{ tr: createTranslator("en"), config: state.config, locale: "en", hasAuth: true, onUpdateConfig: noop, onOpenGithubSettings: noop }}
+          onOpenGithubSettings={noop} onSignIn={noop} onClose={noop}
+        />
+      )}
+    </>
+  );
+}
+const start = () => void render(<App />);
+/** The page is gone, and the faults of its storage with it. */
+const reload = () => { cleanup(); refused.clear(); unreadable.clear(); start(); };
+const compared = () => screen.findByTestId("gist-sync-confirm");
+/** Compares again on the same page, without a write of any kind. */
+async function compareAgain(differs = true) {
+  const before = [patches(), writes.length];
+  const reads = calls.length;
+  const retry = screen.queryByTestId("gist-sync-retry");
+  if (retry) fireEvent.click(retry);
+  else {
+    act(() => dialog(false));
+    act(() => dialog(true));
+  }
+  await waitFor(() => expect(calls.length).toBeGreaterThan(reads));
+  if (differs) await compared();
+  else await screen.findByTestId("gist-sync-identical");
+  expect([patches(), writes.length]).toEqual(before);
+}
+async function confirm(view: "done" | "local" | "problem") {
+  fireEvent.click(await compared());
+  return screen.findByTestId(`gist-sync-${view}`);
+}
+const VIEW = { taken: "done", 403: "problem", lost: "local" } as const;
+
+const SIDES = [
+  ["density", DENSITY, { density: "comfortable", newStars: 17 }],
+  ["weekly goal", GOALS, { density: "compact", newStars: 5 }],
+] as const;
+describe.each(SIDES)("the %s was refused", (_, key, kept) => {
+  it.each(["taken", 403, "lost"] as const)("upload %s: still refused, then stored", async (upload) => {
+    start();
+    await compared();
+    expect(writes).toEqual([]);
+    refused.add(key);
+    answer = upload;
+    expect((await confirm(VIEW[upload])).textContent).toContain("saved only part");
+    expect([calls, onDisk()]).toEqual([["GET", "GET", "PATCH"], kept]);
+    expect(base()).toMatchObject(BASE);
+
+    // The same page, and the storage still refuses: nothing of it may count as merged.
+    answer = "taken";
+    await compareAgain();
+    const sent = patches();
+    expect((await confirm("done")).textContent).toContain("was not saved on this device");
+    expect(screen.getByTestId("gist-sync-not-stored")).toBeTruthy();
+    expect(onDisk()).toEqual(kept);
+    expect(base()).toMatchObject(BASE);
+    // One upload for one yes.
+    expect(patches() - sent).toBe(1);
+    expect(gistPreferences()).toMatchObject(REMOTE);
+
+    // The storage works again: the way the dialog names brings the rest.
+    refused.clear();
+    await compareAgain();
+    await confirm("done");
+    expect(screen.queryByTestId("gist-sync-not-stored")).toBeNull();
+    expect(onDisk()).toEqual({ density: "compact", newStars: 17 });
+    expect(base()).toMatchObject(REMOTE);
+    const total = patches();
+
+    expect(total).toBe(3);
+
+    reload();
+    await screen.findByTestId("gist-sync-identical");
+    expect([patches(), onDisk()]).toEqual([total, { density: "compact", newStars: 17 }]);
+    expect(gistPreferences()).toMatchObject(REMOTE);
+  });
+
+  it("a reload after the second refusal takes the stored value for no edit", async () => {
+    start();
+    await compared();
+    refused.add(key);
+    await confirm("done");
+    await compareAgain();
+    await confirm("done");
+    expect(patches()).toBe(2);
+    reload();
+    await compared();
+    expect(onDisk()).toEqual(kept);
+    await confirm("done");
+    expect([patches(), onDisk()]).toEqual([3, { density: "compact", newStars: 17 }]);
+    expect(gistPreferences()).toMatchObject(REMOTE);
+  });
+});
+
+it("a value taken back in the gist is not uploaded again from the screen", async () => {
+  start();
+  await compared();
+  refused.add(DENSITY);
+  await confirm("done");
+  expect(screen.getByTestId("screen").textContent).toBe("compact");
+  changeGist({ "lists.density": "comfortable" });
+  // The storage has that value already; what the screen still shows was never an edit.
+  await compareAgain(false);
+  expect(gistPreferences()["lists.density"]).toBe("comfortable");
+  expect(patches()).toBe(1);
+});
+
+it("a new edit after the refusal is kept, stored and uploaded", async () => {
+  start();
+  await compared();
+  refused.add(DENSITY);
+  await confirm("done");
+  writeCurationHabitTargets({ ...readCurationHabitTargets(), newStars: 20 });
+  refused.clear();
+  await compareAgain();
+  await confirm("done");
+  expect(onDisk()).toEqual({ density: "compact", newStars: 20 });
+  expect(gistPreferences()).toMatchObject({ "lists.density": "compact", "goals.newStars": 20 });
+});
+
+it("an edit the browser refused stays an edit, and is stored once it can be", async () => {
+  changeGist(BASE);
+  start();
+  await compared();
+  refused.add(DENSITY);
+  act(() => pickDensity("compact"));
+  await compareAgain();
+  expect((await confirm("done")).textContent).toContain("was not saved on this device");
+  expect(gistPreferences()["lists.density"]).toBe("compact");
+  expect(base()).toMatchObject(BASE);
+  // Not the reader's old value, and not one of the gist: the edit is still there to be stored.
+  refused.clear();
+  await compareAgain();
+  await confirm("done");
+  expect(onDisk().density).toBe("compact");
+  expect(base()).toMatchObject({ "lists.density": "compact" });
+});
+
+it("a choice made in another tab is read from the storage, not undone from this screen", async () => {
+  changeGist(BASE);
+  start();
+  await compared();
+  localStorage.setItem(DENSITY, "compact");
+  await compareAgain();
+  await confirm("done");
+  expect(onDisk().density).toBe("compact");
+  expect(gistPreferences()["lists.density"]).toBe("compact");
+});
+
+describe.each(SIDES)("the stored %s cannot be read", (_, key) => {
+  beforeEach(() => {
+    localStorage.setItem(DENSITY, "compact");
+    writeCurationHabitTargets({ newStars: 17 });
+    state = withGistSyncMeta(state, { companions: { preferences: REMOTE } });
+  });
+  afterEach(() => {
+    expect([patches(), base()]).toEqual([0, REMOTE]);
+    expect(gistPreferences()).toMatchObject(REMOTE);
+    unreadable.clear();
+    expect(onDisk()).toEqual({ density: "compact", newStars: 17 });
+  });
+
+  it("before a comparison: says so instead of comparing the defaults", async () => {
+    unreadable.add(key);
+    start();
+    await waitFor(() => expect(document.body.textContent).toContain("could not read the preferences"));
+    expect(screen.queryByTestId("gist-sync-confirm")).toBeNull();
+  });
+
+  it("after a comparison: the yes changes nothing", async () => {
+    changeGist({ "goals.queueReviews": 9 });
+    start();
+    await compared();
+    unreadable.add(key);
+    const before = writes.length;
+    expect((await confirm("problem")).textContent).toContain("could not read the preferences");
+    expect(writes.length).toBe(before);
+  });
+});
+
+it.each([[DENSITY], [GOALS]])("%s cannot be read back after the write: neither stored nor refused", async (key) => {
+  start();
+  await compared();
+  onWrite = (written) => { if (written === key) unreadable.add(key); };
+  expect((await confirm("done")).textContent).toContain("not known yet");
+  expect(base()).toMatchObject(BASE);
+  // It was stored after all, which the next comparison can tell.
+  unreadable.clear();
+  onWrite = noop;
+  await compareAgain(false);
+  expect(screen.getByTestId("gist-sync-identical")).toBeTruthy();
+  expect([patches(), onDisk()]).toEqual([1, { density: "compact", newStars: 17 }]);
+});
+
+describe("automatic sync", () => {
+  const settled = async (phase: string) => {
+    for (let i = 0; i < 60 && getGistAutoStatus().phase !== phase; i += 1) {
+      await act(() => vi.advanceTimersByTimeAsync(250));
+    }
+    expect(getGistAutoStatus().phase).toBe(phase);
+  };
+  it.each(SIDES)("a refused %s is no edit to upload, before or after a reload", async (_, key, kept) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    state = { ...state, config: { ...state.config, autoGistSync: true } as AppConfig };
+    refused.add(key);
+    render(<App auto />);
+    await settled("paused_attention");
+    expect(getGistAutoStatus().error).toBe("storage");
+    expect(onDisk()).toEqual(kept);
+    // Asked to try again on the same page, with the storage still full, and well past the edit delay.
+    act(() => void window.dispatchEvent(new Event(GIST_AUTO_RETRY)));
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    await settled("paused_attention");
+    expect([patches(), onDisk()]).toEqual([0, kept]);
+    expect(base()).toMatchObject(BASE);
+
+    cleanup();
+    refused.clear();
+    render(<App auto />);
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    await settled("synced");
+    expect(onDisk()).toEqual({ density: "compact", newStars: 17 });
+    expect(gistPreferences()).toMatchObject(REMOTE);
+    expect(base()).toMatchObject(REMOTE);
+  });
+});

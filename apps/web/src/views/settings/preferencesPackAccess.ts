@@ -5,6 +5,7 @@
 import {
   normalizePreferenceSnapshot,
   PREFERENCE_KEYS,
+  type PreferenceKey,
   type PreferenceSnapshot,
   type SupportedLocale,
 } from "@asterism/core";
@@ -13,7 +14,9 @@ import type { PreferencesPackResult } from "../../components/PreferencesPackModa
 import { readAppearancePreferences, type AppearancePreferences } from "../../lib/appearancePreferences";
 import { readCurationHabitTargets, writeCurationHabitTargets } from "../../lib/curationHabitStorage";
 import { getOnboardingSnapshot, readOnboardingState, updateOnboarding } from "../../lib/onboarding";
+import { observedStorage, wasPreferenceRefused, type PreferenceStore } from "../../lib/preferenceWrites";
 import { readThemePreference } from "../../lib/themePreference";
+import type { GistPreferenceAccess } from "../../store/gistStudio";
 import { readStoredUiLanguage } from "../../store/uiLanguageStorage";
 import type { DisplayPreferences } from "./types";
 
@@ -28,8 +31,8 @@ function snapshot(
   appearance: AppearancePreferences,
   { theme, density }: Pick<DisplayPreferences, "theme" | "density">,
   checklist: { collapsed: boolean; dismissed: boolean } | null,
+  goals = readCurationHabitTargets(),
 ): PreferenceSnapshot {
-  const goals = readCurationHabitTargets();
   return normalizePreferenceSnapshot({
     "general.language": locale,
     "appearance.theme": theme,
@@ -54,6 +57,29 @@ export function readPreferences(
   return snapshot(locale, appearance, display, getOnboardingSnapshot());
 }
 
+const storeOf = (key: PreferenceKey): PreferenceStore =>
+  key === "general.language" ? "language" : key === "appearance.theme" ? "theme" :
+  key === "lists.density" ? "density" : key.startsWith("goals.") ? "goals" :
+  key.startsWith("checklist.") ? "checklist" : "appearance";
+
+/** What the storage holds, and what it did not let us read: the helpers answer with a default then. */
+function readStored(): { values: PreferenceSnapshot; unread: Set<PreferenceKey>; checklistUsed: boolean } {
+  const blocked = new Set<PreferenceStore>();
+  let checklistUsed = false;
+  const from = (store: PreferenceStore) => observedStorage((raw) => {
+    if (raw === undefined) blocked.add(store);
+    else if (store === "checklist") checklistUsed = raw !== null;
+  });
+  const values = snapshot(
+    readStoredUiLanguage(from("language")),
+    readAppearancePreferences(from("appearance")),
+    { theme: readThemePreference(from("theme")), density: readListDensity(from("density")) },
+    readOnboardingState(from("checklist")),
+    readCurationHabitTargets(from("goals")),
+  );
+  return { values, unread: new Set(PREFERENCE_KEYS.filter((key) => blocked.has(storeOf(key)))), checklistUsed };
+}
+
 /**
  * Applies the given preferences, on screen at once and in the storage, then reads the storage back:
  * the helpers do not report a failure.
@@ -73,7 +99,12 @@ export function applyPreferences(
   const accent = next["appearance.accent"] ?? appearance.accent;
   const fontScale = next["appearance.readingSize"] ?? appearance.fontScale;
   const motion = next["appearance.motion"] ?? appearance.motion;
-  if (accent !== appearance.accent || fontScale !== appearance.fontScale || motion !== appearance.motion) {
+  const kept = readAppearancePreferences();
+  // Also when the screen shows it already, but the storage refused it before.
+  const again = (next["appearance.accent"] ?? kept.accent) !== kept.accent ||
+    (next["appearance.readingSize"] ?? kept.fontScale) !== kept.fontScale ||
+    (next["appearance.motion"] ?? kept.motion) !== kept.motion;
+  if (again || accent !== appearance.accent || fontScale !== appearance.fontScale || motion !== appearance.motion) {
     onAppearanceChange({ accent, fontScale, motion });
   }
   const density = next["lists.density"];
@@ -97,12 +128,67 @@ export function applyPreferences(
   const language = next["general.language"];
   if (language !== undefined) onSetUiLanguage(language);
 
-  const stored = snapshot(
-    readStoredUiLanguage(),
-    readAppearancePreferences(),
-    { theme: readThemePreference(), density: readListDensity() },
-    readOnboardingState(),
-  );
-  const saved = wanted.filter((key) => stored[key] === next[key]);
-  return { saved, failed: wanted.filter((key) => !saved.includes(key)) };
+  const stored = readStored();
+  const saved = wanted.filter((key) => !stored.unread.has(key) && stored.values[key] === next[key]);
+  const unread = wanted.filter((key) => stored.unread.has(key));
+  return {
+    saved,
+    failed: wanted.filter((key) => !saved.includes(key)),
+    ...(unread.length > 0 && { unread }),
+  };
+}
+
+/** What a sync tried to store and the browser refused: on screen it is no edit of the reader. */
+const refusedBySync = new Map<PreferenceKey, unknown>();
+
+/**
+ * The preferences as a sync has to see them. A value the browser refused holds on screen until the
+ * next start and is then gone, so what counts is the storage; an edit of the reader that was refused
+ * still counts as one.
+ */
+export function syncedPreferences(
+  latest: () => PreferenceHandlers & { locale: SupportedLocale; appearance: AppearancePreferences },
+): GistPreferenceAccess {
+  const look = () => {
+    const { locale, appearance, display } = latest();
+    const shown = readPreferences(locale, appearance, display);
+    const { values, unread, checklistUsed } = readStored();
+    const local: Record<string, unknown> = {};
+    const differ: PreferenceKey[] = [];
+    const unsaved: PreferenceKey[] = [];
+    for (const key of PREFERENCE_KEYS) {
+      if (unread.has(key)) continue;
+      const screen = shown[key];
+      const store = storeOf(key);
+      if (store === "checklist" && !checklistUsed) delete values[key];
+      const stored = values[key];
+      const bySync = refusedBySync.has(key) && refusedBySync.get(key) === screen;
+      const edited = !bySync && wasPreferenceRefused(store);
+      if (screen === stored) refusedBySync.delete(key);
+      // Never chosen: the app follows its defaults.
+      if (screen === stored || (stored === undefined && !bySync && !edited)) {
+        local[key] = screen;
+        continue;
+      }
+      local[key] = edited ? screen : stored;
+      // A new language is stored first and shown when its dictionary is there.
+      if (store !== "language" || edited || bySync) differ.push(key);
+      if (edited) unsaved.push(key);
+    }
+    return { local: normalizePreferenceSnapshot(local), stored: values, differ, unsaved, unread: [...unread] };
+  };
+  return {
+    read: () => look().local,
+    unsettled: look,
+    apply: (changes) => {
+      const { local, unsaved } = look();
+      const { appearance, ...handlers } = latest();
+      const result = applyPreferences(changes, appearance, handlers);
+      for (const key of result.saved) refusedBySync.delete(key);
+      for (const key of result.failed) {
+        if (!unsaved.includes(key) || changes[key] !== local[key]) refusedBySync.set(key, changes[key]);
+      }
+      return result;
+    },
+  };
 }

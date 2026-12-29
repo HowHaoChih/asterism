@@ -110,8 +110,8 @@ export function syncFolder(automatic = false): Promise<void> {
     if (!access || !prefs || !view.status?.path) throw new Error("sync_folder_missing");
     const generation = access.getGeneration();
     const current = () => access === getGistStudioAccess() && generation === access.getGeneration() && prefs === preferences;
-    const [invoke, { planSyncFolder }, { writeLocalLists }] = await Promise.all([
-      loadTauriInvoke(), import("./syncFolderMerge"), import("../store/gistCompanions"),
+    const [invoke, { planSyncFolder }, { writeLocalLists }, { pickPreferences, readForSync }] = await Promise.all([
+      loadTauriInvoke(), import("./syncFolderMerge"), import("../store/gistCompanions"), import("../store/gistStudio"),
     ]);
     const snapshot = await invoke<Snapshot>("read_sync_folder", { includeConflicts: true });
     if (!current()) return;
@@ -120,7 +120,10 @@ export function syncFolder(automatic = false): Promise<void> {
     const base = snapshot.base == null ? undefined : validate(snapshot.base);
     const files = main ? [main, ...copies] : copies;
     const state = access.getState();
-    const plan = planSyncFolder(state, files, base, prefs.read(), automatic, new Date().toISOString());
+    const { preferences: local, differ, unread } = readForSync(prefs, base?.preferences);
+    // Its defaults would look like edits.
+    if (unread) throw new Error("sync_folder_io");
+    const plan = planSyncFolder(state, files, base, local ?? {}, automatic, new Date().toISOString());
     if (!plan) throw new Error("sync_folder_review");
     if (scanForSecrets(plan.upload).length > 0) throw new Error("sync_folder_sensitive");
     // Store the merge locally first, so a failed/stale file write cannot take away imported edits.
@@ -131,7 +134,8 @@ export function syncFolder(automatic = false): Promise<void> {
     let stored = true;
     flushSync(() => {
       stored = writeLocalLists(plan.lists);
-      if (Object.keys(plan.preferences).length > 0) stored = prefs.apply(plan.preferences).failed.length === 0 && stored;
+      const changes = { ...pickPreferences(local, differ), ...plan.preferences };
+      if (Object.keys(changes).length > 0) stored = prefs.apply(changes).failed.length === 0 && stored;
     });
     if (!stored) throw new Error("sync_folder_io");
     if (!await flushAutosave(true)) throw new Error("sync_folder_io");

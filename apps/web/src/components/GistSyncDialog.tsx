@@ -379,6 +379,7 @@ export function GistSyncDialog({
     // Advice about tokens is no help to someone who signed in without one.
     const plain = kind === "rateLimit" || kind === "offline" || kind === "account" || (oauth && kind !== "other");
     if (code === "gist_sync.upload_unknown") return t.uploadUnknownHint;
+    if (code === "gist_sync.storage_unreadable") return t.storageUnreadable;
     return plain ? s.problems[kind] : code === "gist_sync.not_writable" ? t.notWritable : shared.error(code);
   };
   // The state itself says what an unclear creation means.

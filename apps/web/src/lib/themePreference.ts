@@ -1,3 +1,5 @@
+import { notePreferenceWrite } from "./preferenceWrites";
+
 /**
  * The stored theme choice. The app shell reads it at start, as does the script in index.html before
  * the first paint; a change has to go through the shell to show at once.
@@ -34,7 +36,8 @@ export function writeThemePreference(
   try {
     if (theme === "system") storage?.removeItem(THEME_STORAGE_KEY);
     else if (theme === "light" || theme === "dark") storage?.setItem(THEME_STORAGE_KEY, theme);
+    notePreferenceWrite("theme", true);
   } catch {
-    // Intentionally ignored.
+    notePreferenceWrite("theme", false);
   }
 }

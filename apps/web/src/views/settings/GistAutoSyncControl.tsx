@@ -48,7 +48,7 @@ export function GistAutoSyncControl({
     error === "gist_sync.public_gist" ? "settings.gist.autoPublic" :
     error === "concurrent_write" ? "settings.gist.autoConcurrent" :
     error === "review" || error === "remote_changed" ? "settings.gist.autoReview" :
-    error === "storage" ? "settings.gist.autoStorage" :
+    error === "storage" || error === "gist_sync.storage_unreadable" ? "settings.gist.autoStorage" :
     error === "unknown" || error === "gist_sync.network_error" || error === "gist_sync.upload_unknown" ? "settings.gist.autoRetryHint" :
     error ? GIST_ERROR_KEYS[error] : "settings.gist.autoSyncDesc";
   const time = (date: string) => new Date(date).toLocaleString(locale);

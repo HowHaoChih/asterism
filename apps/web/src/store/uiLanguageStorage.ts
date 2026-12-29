@@ -1,4 +1,5 @@
 import { SUPPORTED_LOCALES, type SupportedLocale } from "@asterism/core";
+import { notePreferenceWrite } from "../lib/preferenceWrites";
 
 /**
  * the UI language is also written synchronously to
@@ -46,7 +47,9 @@ export function writeStoredUiLanguage(
   if (!storage) return;
   try {
     storage.setItem(UI_LANGUAGE_STORAGE_KEY, locale);
+    notePreferenceWrite("language", true);
   } catch {
+    notePreferenceWrite("language", false);
     // storage may be unavailable or full; the state save still persists it later
   }
 }

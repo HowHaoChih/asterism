@@ -2,6 +2,7 @@
  * Progress of the five-step checklist, saved in this browser. Kept apart from the card, so the app
  * can record a step without loading the card and its copy.
  */
+import { notePreferenceWrite } from "./preferenceWrites";
 
 export type OnboardingStepId =
   | "connect_github"
@@ -128,7 +129,9 @@ export function writeOnboardingState(
   if (!target) return;
   try {
     target.setItem(ONBOARDING_STORAGE_KEY, JSON.stringify(sanitizeState(state)));
+    notePreferenceWrite("checklist", true);
   } catch {
+    notePreferenceWrite("checklist", false);
     // Persistence is best-effort; the UI keeps working without it.
   }
 }
