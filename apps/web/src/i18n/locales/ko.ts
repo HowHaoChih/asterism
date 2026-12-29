@@ -1027,6 +1027,8 @@ export const MESSAGES_KO: MessageDict = {
   "settings.github.syncGroup.title": "GitHub 계정 양방향 동기화",
   "settings.github.syncGroup.desc": "GitHub 계정을 확인한 후 반영할 변경 사항을 선택하세요. 백업으로는 쓰기가 켜지지 않습니다.",
   "settings.github.writeAuthorization": "쓰기를 켜려면 로그인하거나 GitHub 계정을 확인할 수 있는 토큰을 저장하세요.",
+  "settings.github.writeStorage": "GitHub 쓰기가 일시 중지되었습니다. 사이트 저장소를 복구하고 새로고침한 뒤 다시 로그인하고 재시도하세요.",
+  "settings.github.writePermission": "필요한 GitHub 권한이 있는 토큰을 저장하고 설정에서 확인한 다음 이 동기화 옵션을 다시 켜세요.",
   "settings.github.followSyncLabel": "추적한 사람을 GitHub Following과 양방향으로 동기화",
   "settings.github.followSyncDesc": "변경은 즉시 동기화되며, 실패하면 오프라인 대기열에 남습니다.",
   "settings.github.listsSyncLabel": "사용자 목록과 GitHub 기본 Star Lists를 양방향으로 동기화",

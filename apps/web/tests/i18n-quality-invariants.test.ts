@@ -18,7 +18,7 @@ import { MESSAGES, type MessageKey } from "../src/i18n/messages";
 const LOCALES = [...SUPPORTED_LOCALES] as SupportedLocale[];
 /** The canonical dictionary every other locale is compared against. */
 const REFERENCE: SupportedLocale = "zh-TW";
-const EXPECTED_KEYS_PER_LOCALE = 1082;
+const EXPECTED_KEYS_PER_LOCALE = 1084;
 const EXPECTED_TOTAL_STRINGS = EXPECTED_KEYS_PER_LOCALE * LOCALES.length;
 
 /** Locale file names, used for the source-level duplicate key check. */
@@ -188,7 +188,7 @@ const DEV_CODE_PATTERNS = [
 const BRAND_NAMES = ["Asterism", "GitHub", "Obsidian", "OPML", "Gist", "Markdown"];
 
 describe("i18n quality invariants", () => {
-  it("ships 1,082 keys per locale and 5,410 strings in total", () => {
+  it("ships 1,084 keys per locale and 5,420 strings in total", () => {
     for (const locale of LOCALES) {
       expect(Object.keys(MESSAGES[locale]).length, `${locale} key count`).toBe(
         EXPECTED_KEYS_PER_LOCALE,

@@ -486,6 +486,12 @@ function clearWriteReceipts(state: AsterismState): AsterismState {
   return data;
 }
 
+function keptRepoKeys(state: AsterismState): Set<string> {
+  return new Set(Object.values(state.decisions)
+    .filter(({ decision }) => decision === "keep")
+    .map(({ repo }) => repo.trim().toLowerCase()));
+}
+
 function applyWriteSettings(state: AsterismState, settings: StarSyncConfig): AsterismState {
   const clean = clearWriteReceipts(state);
   const previous = clean.config as StarSyncConfig;
@@ -573,6 +579,10 @@ export function useAsterism() {
   const [recoveryBackups, setRecoveryBackups] = useState<RecoveryBackupInfo[]>([]);
   const hydratedRef = useRef(hydrated);
   hydratedRef.current = hydrated;
+  const [githubWriteStorageFailed, setGithubWriteStorageFailed] = useState(false);
+  const [githubWriteRefusal, setGithubWriteRefusal] = useState<{
+    kind: "star" | "follow" | "lists"; reason: "unauthorized" | "missing_scope";
+  } | null>(null);
   const [githubWrites] = useState(() => {
     const authority = createGithubWriteAuthorization(
       http,
@@ -582,30 +592,43 @@ export function useAsterism() {
         setFollowSyncStatus({});
         setState((prev) => applyWriteSettings(prev, authority.project(prev.config)));
       },
+      (blocked) => { if (!unmountedRef.current) setGithubWriteStorageFailed(blocked); },
+      (kind, reason, url) => {
+        if (unmountedRef.current) return;
+        if (kind === "star" && reason === "missing_scope") {
+          const repo = new URL(url).pathname.match(/^\/user\/starred\/([^/]+\/[^/]+)$/)?.[1];
+          if (repo) setState((prev) => applyStarSyncStatus(prev, repo, "missing_scope"));
+        }
+        setGithubWriteRefusal({ kind, reason });
+      },
     );
     return authority;
   });
   const [, refreshWriteQueue] = useState(0);
   const noticeWriteQueue = useCallback(() => refreshWriteQueue((version) => version + 1), []);
   const previousIntentState = useRef<AsterismState | undefined>(undefined);
+  const publishedWriteIntents = useRef(new Map<string, GithubWriteOp>());
   useLayoutEffect(() => {
     if (!hydrated) return;
     const previous = previousIntentState.current;
     previousIntentState.current = state;
     if (!previous) return;
+    const published = publishedWriteIntents.current;
+    publishedWriteIntents.current = new Map();
+    const record = (kind: Exclude<GithubWriteOp, "sync_lists">, target: string) => {
+      if (published.get(`${githubWriteKind(kind)}:${target}`) !== kind) githubWrites.recordIntent(kind, target);
+    };
     if (previous.config.tastemakers !== state.config.tastemakers) {
       const before = new Set(previous.config.tastemakers.map(({ login }) => followSyncKey(login)));
       const after = new Set(state.config.tastemakers.map(({ login }) => followSyncKey(login)));
-      for (const login of before) if (!after.has(login)) githubWrites.recordIntent("unfollow_user", login);
-      for (const login of after) if (!before.has(login)) githubWrites.recordIntent("follow_user", login);
+      for (const login of before) if (!after.has(login)) record("unfollow_user", login);
+      for (const login of after) if (!before.has(login)) record("follow_user", login);
     }
     if (previous.decisions !== state.decisions) {
-      for (const repo of new Set([...Object.keys(previous.decisions), ...Object.keys(state.decisions)])) {
-        const kept = state.decisions[repo]?.decision === "keep";
-        if (kept !== (previous.decisions[repo]?.decision === "keep")) {
-          githubWrites.recordIntent(kept ? "star_repo" : "unstar_repo", repo);
-        }
-      }
+      const before = keptRepoKeys(previous);
+      const after = keptRepoKeys(state);
+      for (const repo of before) if (!after.has(repo)) record("unstar_repo", repo);
+      for (const repo of after) if (!before.has(repo)) record("star_repo", repo);
     }
   }, [githubWrites, hydrated, state]);
   const persistTimerRef = useRef<number | null>(null);
@@ -712,6 +735,20 @@ export function useAsterism() {
     },
     [showToast],
   );
+  useEffect(() => {
+    if (githubWriteStorageFailed) showErrorToast(t(uiLanguage, "settings.github.writeStorage"));
+  }, [githubWriteStorageFailed, showErrorToast, uiLanguage]);
+  useEffect(() => {
+    if (!githubWriteRefusal) return;
+    const { kind, reason } = githubWriteRefusal;
+    const nextStep = t(uiLanguage, reason === "missing_scope"
+      ? "settings.github.writePermission" : "settings.github.writeAuthorization");
+    const explanation = reason !== "missing_scope" ? ""
+      : kind === "star" ? formatStarScopeHint(uiLanguage)
+      : kind === "lists" ? t(uiLanguage, "settings.github.listsSyncMissingScope") : "";
+    showErrorToast(explanation ? `${explanation} ${nextStep}` : nextStep);
+    setGithubWriteRefusal(null);
+  }, [githubWriteRefusal, showErrorToast, uiLanguage]);
 
   const dismissToast = useCallback(() => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
@@ -1039,7 +1076,7 @@ export function useAsterism() {
   }, [hydrated, flushPersist, saveBeforeLeaving]);
 
   const commitGithubCredential = useCallback(
-    (token: string, login?: string, accountId?: number) => {
+    (token: string, revision: string, login?: string, accountId?: number) => {
       const changed = token !== liveGithubTokenRef.current;
       const previousVerified = verifiedGithubLoginRef.current;
       const previousLogin = previousVerified ?? stateRef.current.config.me.trim();
@@ -1068,7 +1105,7 @@ export function useAsterism() {
         }
       }
       liveGithubTokenRef.current = token;
-      githubWrites.commitCredential(token, accountId);
+      githubWrites.commitCredential(revision, token, accountId);
       void githubWrites.verify();
       setGithubTokenState(token);
       flushSync(() => setStateNow((prev) => {
@@ -1094,7 +1131,8 @@ export function useAsterism() {
       const source = deviceLogin ? "device" : "manual";
       githubWrites.replace("");
       try {
-        await githubCredentials.save(token, source, check, () => commitGithubCredential(token));
+        await githubWrites.withCredentialChange((revision) =>
+          githubCredentials.save(token, source, check, () => commitGithubCredential(token, revision)));
       } catch (error) {
         // Manual saves are fire-and-forget from Settings.
         if (deviceLogin) throw error;
@@ -1117,8 +1155,12 @@ export function useAsterism() {
     const candidate = updater(current);
     if (current.mode !== candidate.mode) githubWrites.invalidate();
     if (!githubWrites.setPermissions(githubWriteSwitches(current), githubWriteSwitches(candidate))) {
-      void githubWrites.verify();
-      showToast(t(normalizeLocale(current.uiLanguage, "zh-TW"), "settings.github.writeAuthorization"));
+      const locale = normalizeLocale(current.uiLanguage, "zh-TW");
+      if (githubWrites.hasStorageFault) showErrorToast(t(locale, "settings.github.writeStorage"));
+      else {
+        void githubWrites.verify(true);
+        showToast(t(locale, "settings.github.writeAuthorization"));
+      }
     }
     setStateNow((prev) => {
       const next = applyConfigUpdate(prev, (config) => githubWrites.project(updater(config)));
@@ -1129,7 +1171,7 @@ export function useAsterism() {
         ...detached, config: { ...detached.config, gistSync: { gistId: id } },
       }) : detached;
     });
-  }, [githubWrites, setStateNow, showToast]);
+  }, [githubWrites, setStateNow, showErrorToast, showToast]);
 
   const connectGitHubDevice = async (rawToken: string, signal: AbortSignal): Promise<string> => {
     const token = rawToken.trim();
@@ -1154,7 +1196,8 @@ export function useAsterism() {
     if (typeof login !== "string" || !/^[a-z0-9-]{1,39}$/i.test(login)) {
       throw new Error("GitHub account verification failed.");
     }
-    await githubCredentials.save(token, "device", check, () => commitGithubCredential(token, login, githubAccountId(data?.id)));
+    await githubWrites.withCredentialChange((revision) =>
+      githubCredentials.save(token, "device", check, () => commitGithubCredential(token, revision, login, githubAccountId(data?.id))));
     return login;
   };
 
@@ -1201,14 +1244,15 @@ export function useAsterism() {
    * never loses a keep, a follow or a list change.
    */
   const enqueueSync = useCallback((lease: GithubWriteLease, kind: GithubWriteOp, target: string, collections?: StarCollection[]) => {
-    githubWrites.enqueue(lease, kind, target, collections);
-    noticeWriteQueue();
+    void githubWrites.enqueue(lease, kind, target, collections).then(noticeWriteQueue);
   }, [githubWrites, noticeWriteQueue]);
   const discardSync = useCallback((kind: GithubWriteOp, target: string) => {
-    if (githubWrites.discard(kind, target)) noticeWriteQueue();
+    void githubWrites.discard(kind, target).then((discarded) => { if (discarded) noticeWriteQueue(); });
   }, [githubWrites, noticeWriteQueue]);
-  const recordWriteIntent = useCallback((kind: Exclude<GithubWriteOp, "sync_lists">, target: string) => {
+  const recordWriteIntent = useCallback((kind: Exclude<GithubWriteOp, "sync_lists">, target: string, changesLocalState = false) => {
     githubWrites.recordIntent(kind, target);
+    // The same transition observed at render must not supersede an intervening edit in another tab.
+    if (changesLocalState) publishedWriteIntents.current.set(`${githubWriteKind(kind)}:${target.trim().toLowerCase()}`, kind);
     discardSync(kind, target);
   }, [discardSync, githubWrites]);
 
@@ -1219,6 +1263,7 @@ export function useAsterism() {
     if (starSyncRef.current?.lease.signal === lease.signal) return starSyncRef.current;
     const controller = createStarSyncController({
       http: lease.http,
+      intentGuard: (repo, action) => githubWrites.intentGuard(action === "star" ? "star_repo" : "unstar_repo", repo),
       getContext: () => ({ enabled: lease.isCurrent(), live: lease.isCurrent(), token: lease.token }),
       onStatus: (repo, status) => setState((prev) => lease.isCurrent() ? applyStarSyncStatus(prev, repo, status) : prev),
       onKeepSettled: (repo, code) => { if (lease.isCurrent()) onKeepSettled(repo, code); },
@@ -1264,6 +1309,7 @@ export function useAsterism() {
     if (followSyncRef.current?.lease.signal === lease.signal) return followSyncRef.current.controller;
     const controller = createFollowSyncController({
       http: lease.http,
+      intentGuard: (login, action) => githubWrites.intentGuard(action === "follow" ? "follow_user" : "unfollow_user", login),
       getContext: () => ({ live: lease.isCurrent(), syncEnabled: lease.isCurrent(), token: lease.token }),
       onEntry: (key, entry) => setFollowSyncStatus((prev) => {
         if (!lease.isCurrent()) return prev;
@@ -1296,7 +1342,7 @@ export function useAsterism() {
   const mirrorFollow = useCallback(
     (login: string, action: FollowSyncAction) => {
       if (isMe(login)) return;
-      recordWriteIntent(action === "follow" ? "follow_user" : "unfollow_user", login);
+      recordWriteIntent(action === "follow" ? "follow_user" : "unfollow_user", login, true);
       void getFollowSync()?.request(login, action);
     },
     [getFollowSync, isMe, recordWriteIntent],
@@ -1372,7 +1418,7 @@ export function useAsterism() {
         repo,
       );
       if (decision === "keep" || existingDecision?.decision === "keep") {
-        recordWriteIntent(decision === "keep" ? "star_repo" : "unstar_repo", repo);
+        recordWriteIntent(decision === "keep" ? "star_repo" : "unstar_repo", repo, true);
       }
       if (decision === "keep") void getStarSync()?.controller.keep(repo);
     },
@@ -1387,7 +1433,7 @@ export function useAsterism() {
       undoStackRef.current = nextStack;
       setUndoStack(nextStack);
       setStateNow((prev) => applyUndoDecision(prev, repo));
-      recordWriteIntent("unstar_repo", repo);
+      recordWriteIntent("unstar_repo", repo, true);
       void getStarSync()?.controller.undoKeep(repo);
       showToast(t(lang, "toast.restoredRepo", { repo }));
     },
@@ -1408,7 +1454,7 @@ export function useAsterism() {
     setStateNow((prev) => applyRestoreDecision(prev, entry.repo, entry.previous));
     // Undoing a re-keep or a later skip lands on Keep again: the star stays.
     if (entry.previous?.decision !== "keep") {
-      recordWriteIntent("unstar_repo", entry.repo);
+      recordWriteIntent("unstar_repo", entry.repo, true);
       void getStarSync()?.controller.undoKeep(entry.repo);
     }
     const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
@@ -1839,35 +1885,43 @@ export function useAsterism() {
         if (item.status === "dead_letter" && !retryFailed) continue;
         const lease = githubWrites.capture(githubWriteKind(item.kind));
         if (!lease || lease.signal !== signal) continue;
-        const attempt = githubWrites.openJob(lease, item, () => stateRef.current.starCollections, () => {
-          const state = stateRef.current;
-          if (item.kind === "star_repo") return state.decisions[item.target]?.decision === "keep";
-          if (item.kind === "follow_user" || item.kind === "unfollow_user") {
-            const tracked = state.config.tastemakers.some(({ login }) => followSyncKey(login) === item.target);
-            return tracked === (item.kind === "follow_user");
+        const outcome = await githubWrites.runJob(lease, item, retryFailed, async (job) => {
+          const attempt = githubWrites.openJob(lease, job, () => stateRef.current.starCollections, () => {
+            const state = stateRef.current;
+            if (job.kind === "star_repo") {
+              return state.decisions[job.target]?.decision === "keep" || Object.values(state.decisions).some(
+                ({ repo, decision }) => decision === "keep" && repo.trim().toLowerCase() === job.target,
+              );
+            }
+            if (job.kind === "follow_user" || job.kind === "unfollow_user") {
+              const tracked = state.config.tastemakers.some(({ login }) => followSyncKey(login) === job.target);
+              return tracked === (job.kind === "follow_user");
+            }
+            return true;
+          });
+          if (!attempt.isCurrent()) {
+            await attempt.settle(undefined);
+            return;
           }
-          return true;
+          const revived = job.status === "dead_letter"
+            ? { ...job, status: "pending" as const, attempts: 0, nextRetryAt: undefined } : job;
+          const pass = await runSyncQueueDrain({ items: [revived], updatedAt: "" }, {
+            http: attempt.lease.http,
+            token: lease.token,
+            reconcile: true,
+            runListsSync: async () => {
+              if (!attempt.collections) return { ok: false, error: "lists_unsupported" };
+              const lists = await starManager.syncGithubStarLists({ queued: {
+                lease: attempt.lease, collections: attempt.collections, setRetryPlan: attempt.setRetryPlan,
+              } });
+              return { ok: lists.ok, rateLimited: lists.error?.code === "rate_limit", error: lists.error?.code };
+            },
+          }, { signal });
+          await attempt.settle(pass.state.items[0]);
+          return pass;
         });
-        if (!attempt.isCurrent()) {
-          attempt.settle(undefined);
-          continue;
-        }
-        const revived = item.status === "dead_letter"
-          ? { ...item, status: "pending" as const, attempts: 0, nextRetryAt: undefined } : item;
-        const outcome = await runSyncQueueDrain({ items: [revived], updatedAt: "" }, {
-          http: attempt.lease.http,
-          token: lease.token,
-          reconcile: true,
-          runListsSync: async () => {
-            if (!attempt.collections) return { ok: false, error: "lists_unsupported" };
-            const lists = await starManager.syncGithubStarLists({ queued: {
-              lease: attempt.lease, collections: attempt.collections,
-            } });
-            return { ok: lists.ok, rateLimited: lists.error?.code === "rate_limit", error: lists.error?.code };
-          },
-        }, { signal });
-        attempt.settle(outcome.state.items[0]);
         if (signal.aborted) break;
+        if (!outcome) continue;
         result.succeeded.push(...outcome.succeeded);
         result.deadLettered.push(...outcome.deadLettered);
         if (outcome.stoppedByRateLimit) {
@@ -2504,7 +2558,7 @@ export function useAsterism() {
           // People already tracked may still be missing on GitHub; excluded ones stay out.
           const logins = [...plan.added.map((tm) => tm.login), ...plan.skippedExisting];
           const targets = logins.filter((login) => !isMe(login));
-          for (const login of targets) recordWriteIntent("follow_user", login);
+          for (const login of targets) recordWriteIntent("follow_user", login, true);
           void getFollowSync()?.followAll(targets);
         }
         const title = getStarterPackText(pack, "title", applyLang);

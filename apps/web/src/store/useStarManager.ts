@@ -58,7 +58,7 @@ import {
   type CollectionImportEntry,
 } from "./bookmarkImport";
 import { isDemoSession } from "./demoCleanup";
-import type { GithubWriteLease } from "./githubWriteAuthorization";
+import { isGithubMutation, linkWriteSignal, listWritePlan, type GithubWriteLease } from "./githubWriteAuthorization";
 import { applyQuickCapture, blankRepo, isBlankRepo, type QuickCaptureInput } from "./quickCapture";
 import { captureGistWriteAuthorization, mayHaveWrittenGist, registerGistStudio } from "./gistStudioAccess";
 import { createPrivateGist, GIST_ACCOUNT_UNKNOWN, GIST_CREATE_UNKNOWN, GIST_REVIEW_REQUIRED } from "./gistCreateRecovery";
@@ -648,7 +648,7 @@ export function useStarManager(deps: StarManagerDeps) {
   const syncGithubStarLists = useCallback(
     async (opts: {
       mode?: "bidirectional" | "pull_only";
-      queued?: { lease: GithubWriteLease; collections: StarCollection[] };
+      queued?: { lease: GithubWriteLease; collections: StarCollection[]; setRetryPlan: (plan: StarCollection[]) => void };
     } = {}): Promise<GithubListsSyncResult> => {
       const mode = opts.mode ?? "bidirectional";
       if (mode !== "pull_only" && stateRef.current.config.syncListsToGithub !== true) {
@@ -666,9 +666,14 @@ export function useStarManager(deps: StarManagerDeps) {
       }
       const epoch = generationRef.current;
       const controller = new AbortController();
-      const signal = lease ? AbortSignal.any([lease.signal, controller.signal]) : controller.signal;
+      const linked = linkWriteSignal(controller.signal, lease?.signal);
+      const { signal } = linked;
       listsInFlightRef.current = signal;
       setSyncingStarLists(true);
+      const snapshot = opts.queued?.collections ?? stateRef.current.starCollections ?? [];
+      let plan: string | undefined;
+      let staleMutation = false;
+      const stillPlanned = () => plan === listWritePlan(stateRef.current.starCollections);
       const mayContinue = () => {
         const { config } = stateRef.current;
         return (
@@ -680,11 +685,15 @@ export function useStarManager(deps: StarManagerDeps) {
         request: async (req) => {
           if (!mayContinue()) controller.abort();
           signal.throwIfAborted();
+          if (lease && isGithubMutation(req) && !stillPlanned()) {
+            staleMutation = true;
+            throw new DOMException("The local Star Lists plan changed", "AbortError");
+          }
           return (lease?.http ?? http).request(req);
         },
       };
       try {
-        const snapshot = opts.queued?.collections ?? stateRef.current.starCollections ?? [];
+        if (lease) plan = listWritePlan(snapshot);
         if (lease && !opts.queued) onListsSyncStarted?.();
         const token = lease?.token ?? githubToken.trim();
         const result = await syncStarListsBidirectional(
@@ -706,13 +715,18 @@ export function useStarManager(deps: StarManagerDeps) {
             mergedCollections: stateRef.current.starCollections ?? [],
           };
         }
-        setState((prev) => mayContinue() ? applyListsSync(prev, snapshot, result.mergedCollections) : prev);
+        const shouldRetry = !staleMutation && stillPlanned();
+        const merged = applyListsSync(stateRef.current, snapshot, result.mergedCollections).starCollections ?? [];
         const failure = result.error?.code;
-        if (lease && !opts.queued && (failure === "network_error" || failure === "rate_limit")) {
-          onListsSyncDeferred?.(lease, snapshot);
+        const deferred = lease && shouldRetry && (failure === "network_error" || failure === "rate_limit");
+        if (deferred) opts.queued?.setRetryPlan(merged);
+        setState((prev) => mayContinue() ? applyListsSync(prev, snapshot, result.mergedCollections) : prev);
+        if (lease && deferred && !opts.queued) {
+          onListsSyncDeferred?.(lease, merged);
         }
-        return result;
+        return staleMutation ? { ...result, ok: false, cancelled: true } : result;
       } finally {
+        linked.detach();
         if (listsInFlightRef.current === signal) {
           listsInFlightRef.current = null;
           setSyncingStarLists(false);

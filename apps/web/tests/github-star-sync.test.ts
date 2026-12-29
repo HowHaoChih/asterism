@@ -293,14 +293,18 @@ describe("Keep in the store", () => {
     expect(hook.result.current.starSyncStatus).toEqual({});
   });
 
-  it("keeps the local decisions and disables star writes on a 403", async () => {
+  it("keeps the local decision, explains the missing permission, and pauses star writes on a 403", async () => {
     github.override.PUT = () => response(403, "Resource not accessible by personal access token");
     const hook = await hydratedHook();
     await run(() => hook.result.current.decide("owner/one", "keep"));
     expect(hook.result.current.syncKeepToGithub).toBe(false);
+    expect(hook.result.current.starSyncStatus["owner/one"]).toBe("missing_scope");
+    expect(hook.result.current.toast?.text).toContain("Starring (Read & write)");
+    expect(hook.result.current.toast?.text).toContain("重新開啟");
     await run(() => hook.result.current.decide("owner/two", "keep"));
     expect(Object.keys(hook.result.current.state.decisions)).toEqual(["owner/one", "owner/two"]);
     expect(writes()).toEqual([`PUT ${STAR}/owner/one`]);
+    expect(hook.result.current.toast?.text).not.toContain("Starring");
   });
 
   it("records a network failure and lets it be retried", async () => {

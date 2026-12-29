@@ -236,6 +236,7 @@ describe("measuring", () => {
     ["asterism:spaced-review", "queue"],
     ["asterism:reading-sessions", "queue"],
     ["asterism:github-write-account:11", "queue"],
+    ["asterism:github-write-intent:follow:fixture", "queue"],
     ["asterism:weekly-review:demo", "reviews"],
     ["asterism:contribution-blueprints", "reviews"],
     ["asterism:daily-brief:demo", "reviews"],

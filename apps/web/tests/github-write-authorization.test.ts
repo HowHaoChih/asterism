@@ -113,6 +113,18 @@ vi.mock("../src/adapters", () => ({
 vi.mock("../src/lib/download", () => ({
   downloadTextFile: ({ content }: { content: string }) => { downloaded = content; },
 }));
+vi.mock("../src/store/starterPacks", async (importOriginal) => {
+  const catalog = await importOriginal<typeof import("../src/store/starterPacks")>();
+  return {
+    ...catalog,
+    getStarterPack: (id: string) => {
+      const pack = catalog.getStarterPack(id);
+      return pack && {
+        ...pack, authors: [LOGIN], tastemakers: [LOGIN], members: [{ login: LOGIN, weight: 1, note: "" }],
+      };
+    },
+  };
+});
 
 const { useAsterism } = await import("../src/store/useAsterism");
 const open = async () => {
@@ -195,6 +207,23 @@ function holdRequest(match: (call: RecordCall) => boolean) {
   return finish;
 }
 
+function blockStorageWrite(keyToBlock: string) {
+  const storage = localStorage;
+  let blocked = true;
+  vi.stubGlobal("localStorage", {
+    get length() { return storage.length; },
+    getItem: storage.getItem.bind(storage),
+    removeItem: storage.removeItem.bind(storage),
+    clear: storage.clear.bind(storage),
+    key: storage.key.bind(storage),
+    setItem(key: string, value: string) {
+      if (blocked && key === keyToBlock) throw new Error("mock storage failure");
+      storage.setItem(key, value);
+    },
+  });
+  return () => { blocked = false; };
+}
+
 describe("GitHub write authorization", () => {
   it.each(["offline restart", "account switch", "backup", "Following import"] as const)(
     "keeps an earlier account's follow after a local reversal through %s", async (route) => {
@@ -254,7 +283,78 @@ describe("GitHub write authorization", () => {
     expect(pending(app)).toBe(0);
   });
 
-  it("does not adopt an earlier credential when bootstrap finishes after another tab signed out", async () => {
+  it("supersedes a queued unfollow when an explicitly synchronized starter pack adds the curator back", async () => {
+    disk.config.tastemakers = [{ login: LOGIN, weight: 1, note: "" }];
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    failWrites = true;
+    const path = `/user/following/${LOGIN}`;
+    following.add(`a:${path}`);
+    act(() => { app.result.current.removeTastemaker(LOGIN); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    failWrites = false;
+    calls.length = 0;
+    act(() => { expect(app.result.current.applyStarterPack("ai-infra", { syncToGithub: true })).toBe(true); });
+    await waitFor(() => expect(pending(app)).toBe(0));
+    await drain(app);
+    expect(signature()).toEqual([["a", "PUT", path]]);
+    expect(following.has(`a:${path}`)).toBe(true);
+  });
+
+  it("cancels a queued follow and explicit unstar after the opposite local actions during logout", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const path = `/user/starred/${REPO}`;
+    starred.add(`a:${path}`);
+    failWrites = true;
+    await act(async () => {
+      expect(app.result.current.addTastemaker(LOGIN)).toBe(true);
+      await app.result.current.unstarFromGithub(REPO);
+    });
+    await waitFor(() => expect(pending(app)).toBe(2));
+    await act(async () => { await app.result.current.githubDeviceLogin.disconnect(); });
+    act(() => {
+      app.result.current.removeTastemaker(LOGIN);
+      app.result.current.decide(REPO, "keep");
+    });
+    await signIn(app, A2);
+    calls.length = 0;
+    await drain(app);
+    expect(signature()).toEqual([]);
+    expect(starred.has(`a:${path}`)).toBe(true);
+    expect(pending(app)).toBe(0);
+  });
+
+  it("does not cancel another account's matching work or an unrelated target", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    failWrites = true;
+    act(() => {
+      app.result.current.addTastemaker(LOGIN);
+      app.result.current.decide(REPO, "keep");
+    });
+    await waitFor(() => expect(pending(app)).toBe(2));
+    await signIn(app, B);
+    enable(app);
+    await act(async () => { await app.result.current.syncAllFollowingToGithub(); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    await signIn(app, A2);
+    expect(pending(app)).toBe(2);
+    calls.length = 0;
+    await drain(app);
+    expect(signature()).toEqual(expect.arrayContaining(expectedWrites("a").slice(0, 2)));
+    expect(signature()).toHaveLength(2);
+    await signIn(app, B);
+    expect(pending(app)).toBe(1);
+    calls.length = 0;
+    await drain(app);
+    expect(signature()).toEqual(expectedWrites("b").slice(1, 2));
+  });
+
+  it.each([false, true])("does not adopt an earlier credential when bootstrap finishes after another tab changes it (replacement: %s)", async (replacement) => {
     const first = await open();
     await signIn(first, A);
     enable(first);
@@ -263,13 +363,137 @@ describe("GitHub write authorization", () => {
     bootstrapWait = new Promise<void>((resolve) => { release = resolve; });
     const stale = renderHook(useAsterism);
     await act(async () => {});
-    await act(async () => { await first.result.current.githubDeviceLogin.disconnect(); });
+    if (replacement) await signIn(first, B);
+    else await act(async () => { await first.result.current.githubDeviceLogin.disconnect(); });
     calls.length = 0;
     await act(async () => { release(); });
     await waitFor(() => expect(stale.result.current.hydrated).toBe(true));
     await drain(stale);
     expect(signature()).toEqual([]);
+    expect(stale.result.current.githubToken).toBe("");
     expect(stale.result.current.syncKeepToGithub).toBe(false);
+  });
+
+  it("does not replace the credential if it cannot fence other tabs", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    blockStorageWrite("asterism:github-write-credential-revision");
+    await act(async () => { await app.result.current.setGithubToken(B); });
+    expect(secret).toBe(A);
+    expect(app.result.current.syncKeepToGithub).toBe(false);
+    expect(app.result.current.toast?.text).toMatch(/暫停|paused/);
+  });
+
+  it("claims one waiting write across two tabs and rechecks after the membership probe", async () => {
+    const first = await open();
+    await signIn(first, A);
+    enable(first);
+    failWrites = true;
+    act(() => { first.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(pending(first)).toBe(1));
+    disk = structuredClone(first.result.current.state);
+    const other = await open();
+    await waitFor(() => expect(pending(other)).toBe(1));
+    failWrites = false;
+    calls.length = 0;
+    const path = `/user/starred/${REPO}`;
+    const release = holdRequest((call) => call.method === "GET" && call.path === path);
+    let pass: ReturnType<App["result"]["current"]["drainSyncQueueNow"]> | undefined;
+    let competing: typeof pass;
+    act(() => { pass = first.result.current.drainSyncQueueNow(); });
+    try {
+      await waitFor(() => expect(calls.filter((call) => call.path === path)).toHaveLength(1));
+      act(() => { competing = other.result.current.drainSyncQueueNow(); });
+      await waitFor(() => expect(other.result.current.drainingSyncQueue).toBe(false));
+      expect(calls.filter((call) => call.path === path)).toHaveLength(1);
+      act(() => { other.result.current.undoDecision(REPO); });
+    } finally {
+      await act(async () => { release(reply(404)); await Promise.all([pass, competing]); });
+    }
+    expect(signature()).toEqual([]);
+    expect(pending(first)).toBe(0);
+  });
+
+  it("pauses on a failed journal claim and does not blindly send when storage returns", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    failWrites = true;
+    act(() => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    const unblock = blockStorageWrite("asterism:github-write-account:1");
+    calls.length = 0;
+    await drain(app);
+    expect(signature()).toEqual([]);
+    expect(app.result.current.toast?.text).toMatch(/暫停|paused/);
+    unblock();
+    await drain(app);
+    expect(signature()).toEqual([]);
+  });
+
+  it("pauses when discarding fails and does not revive the contradicted job after reload", async () => {
+    let app = await open();
+    await signIn(app, A);
+    enable(app);
+    failWrites = true;
+    act(() => { app.result.current.addTastemaker(LOGIN); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    const unblock = blockStorageWrite("asterism:github-write-account:1");
+    failWrites = false;
+    calls.length = 0;
+    await act(async () => { app.result.current.removeTastemaker(LOGIN); });
+    expect(app.result.current.toast?.text).toMatch(/暫停|paused/);
+    expect(signature()).toEqual([]);
+    unblock();
+    disk = structuredClone(app.result.current.state);
+    app.unmount();
+    app = await open();
+    await signIn(app, A);
+    enable(app);
+    await drain(app);
+    expect(signature()).toEqual([]);
+    expect(pending(app)).toBe(0);
+  });
+
+  it("reports an unreadable journal and keeps it untouched", async () => {
+    const journal = "asterism:github-write-account:1";
+    localStorage.setItem(journal, "{bad JSON");
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    expect(app.result.current.toast?.text).toMatch(/暫停|paused/);
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await drain(app);
+    expect(signature()).toEqual([]);
+    expect(localStorage.getItem(journal)).toBe("{bad JSON");
+    expect(app.result.current.state.decisions[REPO]?.decision).toBe("keep");
+  });
+
+  it("leaves interrupted submissions available for a reconciled manual retry", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    failWrites = true;
+    act(() => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    const path = `/user/starred/${REPO}`;
+    const release = holdRequest((call) => call.method === "PUT" && call.path === path);
+    calls.length = 0;
+    failWrites = false;
+    let pass: ReturnType<App["result"]["current"]["drainSyncQueueNow"]> | undefined;
+    act(() => { pass = app.result.current.drainSyncQueueNow(); });
+    await waitFor(() => expect(signature()).toEqual(expectedWrites("a").slice(0, 1)));
+    starred.add(`a:${path}`);
+    await act(async () => { await app.result.current.githubDeviceLogin.disconnect(); });
+    await act(async () => { release(reply(204)); await pass; });
+    await signIn(app, A2);
+    expect(app.result.current.pendingSyncCount).toMatchObject({ pending: 0, deadLetter: 1 });
+    await drain(app);
+    expect(signature()).toEqual(expectedWrites("a").slice(0, 1));
+    await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+    expect(signature()).toEqual(expectedWrites("a").slice(0, 1));
+    expect(app.result.current.pendingSyncCount.total).toBe(0);
   });
 
   it.each(["device", "disconnect", "manual"] as const)(
@@ -600,6 +824,80 @@ describe("GitHub write authorization", () => {
     await drain(app);
     expect(pending(app)).toBe(0);
     expect(writeCalls()).toEqual([]);
+  });
+
+  it("does not create a deleted collection after the foreground Lists read resolves", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    let id: string | null = null;
+    act(() => { id = app.result.current.createStarCollection(LIST); });
+    const release = holdRequest((call) => call.operation === "readLists");
+    let sync: ReturnType<App["result"]["current"]["syncGithubStarLists"]> | undefined;
+    act(() => { sync = app.result.current.syncGithubStarLists(); });
+    await waitFor(() => expect(calls.some(({ operation }) => operation === "readLists")).toBe(true));
+    act(() => app.result.current.deleteStarCollection(id!));
+    await act(async () => { release(reply(200, { data: { viewer: { lists: page } } })); await sync; });
+    expect(signature()).toEqual([]);
+    expect(pending(app)).toBe(0);
+  });
+
+  it("queues the effective merged Lists plan after a temporary mutation failure", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const remote = { id: "remote-list", name: "Remote fixture", isPrivate: true, items: page };
+    intercept = ({ operation }) => operation === "readLists"
+      ? Promise.resolve(reply(200, { data: { viewer: { lists: { ...page, nodes: [remote], totalCount: 1 } } } }))
+      : undefined;
+    act(() => { app.result.current.createStarCollection(LIST); });
+    failWrites = true;
+    await act(async () => { expect((await app.result.current.syncGithubStarLists()).ok).toBe(false); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    expect(app.result.current.state.starCollections?.map(({ name }) => name)).toEqual([LIST, remote.name]);
+    calls.length = 0;
+    await drain(app);
+    expect(signature()).toEqual([["a", "POST", "/graphql createUserList"]]);
+    expect(pending(app)).toBe(0);
+  });
+
+  it("keeps a merged queued Lists plan through another temporary failure", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    act(() => { app.result.current.createStarCollection(LIST); });
+    failListQuery = true;
+    await act(async () => { expect((await app.result.current.syncGithubStarLists()).ok).toBe(false); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    const remote = { id: "remote-list", name: "Remote fixture", isPrivate: true, items: page };
+    intercept = ({ operation }) => operation === "readLists"
+      ? Promise.resolve(reply(200, { data: { viewer: { lists: { ...page, nodes: [remote], totalCount: 1 } } } }))
+      : undefined;
+    failWrites = true;
+    await act(async () => { expect((await app.result.current.drainSyncQueueNow())?.stoppedByRateLimit).toBe(true); });
+    expect(pending(app)).toBe(1);
+    expect(app.result.current.state.starCollections?.map(({ name }) => name)).toEqual([LIST, remote.name]);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+    calls.length = 0;
+    await drain(app);
+    expect(signature()).toEqual([["a", "POST", "/graphql createUserList"]]);
+    expect(pending(app)).toBe(0);
+  });
+
+  it("explains a rejected Lists permission rather than showing a successful or queued sync", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    act(() => { app.result.current.createStarCollection(LIST); });
+    intercept = ({ operation }) => operation === "readLists"
+      ? Promise.resolve(reply(200, { errors: [{ type: "INSUFFICIENT_SCOPES", message: "Fixture scope refusal" }] }))
+      : undefined;
+    await act(async () => { expect((await app.result.current.syncGithubStarLists()).ok).toBe(false); });
+    expect(app.result.current.state.config.syncListsToGithub).toBe(false);
+    expect(app.result.current.toast?.text).toContain("user");
+    expect(app.result.current.toast?.text).toContain("重新開啟");
+    expect(pending(app)).toBe(0);
+    expect(signature()).toEqual([]);
   });
 
   it("invalidates a second session's work when the shared credential changes", async () => {

@@ -88,3 +88,76 @@ test("GitHub write switches belong to the verified account and cannot be enabled
   await expect(page.getByTestId("github-sync-queue-status")).toHaveCount(0);
   expect((await requests()).filter(({ mutation }) => mutation)).toEqual([]);
 });
+
+test("two browser pages claim a pending GitHub write only once", async ({ context, page: first, baseURL }) => {
+  await context.route("**/*", (route) => new URL(route.request().url()).origin === baseURL
+    ? route.continue() : route.abort());
+  const target = "fixture-owner/fixture-repo";
+  const path = `/user/starred/${target}`;
+  const calls: Array<{ method: string; path: string }> = [];
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await context.exposeBinding("mockQueuedGithubRequest", async ({ page }, req: {
+    method: string; url: string; headers?: Record<string, string>;
+  }) => {
+    const url = new URL(req.url);
+    if (url.origin !== "https://api.github.com") throw new Error("Unexpected mock destination");
+    expect(req.headers?.Authorization).toBe("Bearer fixture-queued-token");
+    calls.push({ method: req.method, path: url.pathname });
+    if (url.pathname === "/user") {
+      return { status: 200, headers: {}, text: '{"id":41,"login":"fixture-account"}' };
+    }
+    if (req.method === "GET" && url.pathname === path) {
+      if (page === first) await held;
+      return { status: 404, headers: {}, text: "" };
+    }
+    return { status: 204, headers: {}, text: "" };
+  });
+  await context.addInitScript(({ target }) => {
+    const now = new Date().toISOString();
+    if (!localStorage.getItem("test:seeded-write-journal")) {
+      localStorage.setItem("test:seeded-write-journal", "1");
+      localStorage.setItem("asterism:github-write-permissions:41", JSON.stringify({ revision: 1, star: true }));
+      localStorage.setItem("asterism:github-write-account:41", JSON.stringify({ jobs: [
+        { id: "shared-fixture", kind: "star_repo", target, enqueuedAt: now, attempts: 0, status: "pending" },
+      ] }));
+    }
+    const state = {
+      __asterismEnvelope: 1, revision: 1, savedAt: Date.now(),
+      state: { version: 2, demoSeed: false, config: { mode: "live", me: "fixture-account", uiLanguage: "en" },
+        decisions: { [target]: { repo: target, decision: "keep", decidedAt: now } } },
+    };
+    Object.assign(window, {
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+      __TAURI_INTERNALS__: {
+        transformCallback: () => 0,
+        invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
+          if (cmd === "desktop_bootstrap") return { available: true, hasGithubToken: false };
+          if (cmd === "secret_get") return args.key === "github_token" ? "fixture-queued-token" : "";
+          if (cmd === "storage_load_state") return state;
+          if (cmd === "desktop_http_request") {
+            return (Reflect.get(window, "mockQueuedGithubRequest") as (req: unknown) => Promise<unknown>)(args.req);
+          }
+          return null;
+        },
+      },
+    });
+  }, { target });
+  const second = await context.newPage();
+  try {
+    await first.goto("/#settings-section-github");
+    await second.goto("/#settings-section-github");
+    const writes = () => calls.filter((call) => call.path === path);
+    await first.getByTestId("github-sync-queue-retry").click();
+    await expect.poll(writes).toEqual([{ method: "GET", path }]);
+    const alternate = second.getByTestId("github-sync-queue-retry");
+    await alternate.click();
+    await expect(alternate).toBeEnabled();
+    expect(writes()).toEqual([{ method: "GET", path }]);
+    release();
+    await expect.poll(writes).toEqual([{ method: "GET", path }, { method: "PUT", path }]);
+    await expect(first.getByTestId("github-sync-queue-status")).toHaveCount(0);
+  } finally {
+    release();
+  }
+});

@@ -296,6 +296,7 @@ export interface FollowSyncContext extends StarCredentials {
 
 export interface FollowSyncControllerOptions {
   http: HttpPort;
+  intentGuard?: (login: string, action: FollowSyncAction) => () => boolean;
   /** Read again before every write, so a switch to demo mode stops queued work. */
   getContext: () => FollowSyncContext;
   /** `null` clears the record. The key is `followSyncKey(login)`. */
@@ -367,6 +368,7 @@ export function createFollowSyncController(options: FollowSyncControllerOptions)
     const key = followSyncKey(login);
     const notSent = (code: FollowSyncCode) => ({ ok: false, login, code, status: 0 });
     if (!followEndpoint(login)) return notSent("invalid_login");
+    const current = options.intentGuard?.(login, action) ?? (() => true);
     const wish = Symbol(action);
     wanted.set(key, wish);
     if (!canWrite(getContext())) {
@@ -375,7 +377,7 @@ export function createFollowSyncController(options: FollowSyncControllerOptions)
     }
     record(login, action, "syncing");
     return enqueue(async () => {
-      if (wanted.get(key) !== wish) return notSent("aborted");
+      if (wanted.get(key) !== wish || !current()) return notSent("aborted");
       const ctx = getContext();
       if (!canWrite(ctx)) {
         onEntry(key, null);
@@ -383,14 +385,14 @@ export function createFollowSyncController(options: FollowSyncControllerOptions)
       }
       const res = await callFollowEndpoint(
         http, action, login, ctx,
-        reconcile ? () => wanted.get(key) === wish && canWrite(getContext()) : undefined,
+        reconcile ? () => current() && wanted.get(key) === wish && canWrite(getContext()) : undefined,
       );
       // Undone, repeated or reset while in flight: that newer work reports from here.
-      if (wanted.get(key) === wish) {
+      if (wanted.get(key) === wish && current()) {
         record(login, action, res.ok ? "synced" : "failed", res.code);
         settle(login, action, res.code);
       }
-      return res;
+      return current() ? res : notSent("aborted");
     });
   };
 
@@ -408,7 +410,11 @@ export function createFollowSyncController(options: FollowSyncControllerOptions)
     if (!canWrite(getContext())) return stop("not_authenticated");
     const { signal } = abort;
     const wish = Symbol("batch");
-    const isWanted = (login: string) => wanted.get(followSyncKey(login)) === wish;
+    const guards = new Map(logins.map((login) => [followSyncKey(login), options.intentGuard?.(login, "follow")]));
+    const isWanted = (login: string) => {
+      const key = followSyncKey(login);
+      return wanted.get(key) === wish && (guards.get(key)?.() ?? true);
+    };
     for (const login of logins) {
       wanted.set(followSyncKey(login), wish);
       record(login, "follow", "syncing");
