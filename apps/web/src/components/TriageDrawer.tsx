@@ -1512,6 +1512,7 @@ export function TriageDrawer({
                                       people={[{ login: s.login, avatarUrl: person?.avatarUrl }]}
                                       getPreview={getCuratorPreview}
                                       onFilterByCurator={onFilterByCurator}
+                                      requirePointerMovement
                                     >
                                       <span className={`${personClass} min-h-6`}>{label}</span>
                                     </CuratorPreviewTrigger>
