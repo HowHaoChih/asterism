@@ -71,6 +71,12 @@ async function openTool(page: Page, key: "recap" | "notes" | "capture"): Promise
 }
 
 const boxOf = async (locator: Locator) => (await locator.boundingBox())!;
+/** The size in the layout: a control springs back from a tap, and a dialog scales in. */
+const sizeOf = (locator: Locator) =>
+  locator.evaluate((el: HTMLElement) => ({ width: el.offsetWidth, height: el.offsetHeight }));
+/** The row with the previous and next button, right below the card. */
+const pagerOf = (page: Page) =>
+  page.getByTestId("retrospective-modal").locator('[role="tabpanel"] + div');
 
 /** Nothing of the dialog is wider than the dialog, and the page does not scroll sideways. */
 async function expectFits(page: Page, dialog: Locator, where: string): Promise<void> {
@@ -100,7 +106,7 @@ const reachable = (locator: Locator) =>
 async function checkRecap(page: Page, height: number): Promise<void> {
   await openTool(page, "recap");
   const dialog = page.getByTestId("retrospective-modal");
-  const pager = page.getByTestId("retrospective-pager");
+  const pager = pagerOf(page);
   const next = pager.getByRole("button").nth(1);
   await expect(pager).toBeVisible();
   for (let slide = 1; slide <= 4; slide++) {
@@ -112,8 +118,8 @@ async function checkRecap(page: Page, height: number): Promise<void> {
     const content = await boxOf(panel);
     expect(content.y + content.height, "the card ends where the bar begins").toBeLessThanOrEqual(bar.y + 0.5);
     for (const button of await pager.getByRole("button").all()) {
-      const { width, height: tall } = await boxOf(button);
-      expect(Math.min(width, tall)).toBeGreaterThanOrEqual(47.99);
+      const { width, height: tall } = await sizeOf(button);
+      expect(Math.min(width, tall)).toBeGreaterThanOrEqual(48);
       expect(await reachable(button)).toBe(true);
     }
     if (slide < 4) await next.tap();
@@ -209,20 +215,25 @@ for (const viewport of PHONES) {
       test.describe(`${viewport.width}px ${colorScheme} ${locale}`, () => {
         test.use({ viewport, colorScheme, locale: browser, isMobile: true, hasTouch: true });
 
-        test("the three dialogs work at the largest text", async ({ page }) => {
+        test.beforeEach(async ({ page }) => {
           await openApp(page, "large");
           await setInsets(page);
+        });
+
+        test("the recap has its buttons under the thumb", ({ page }) => checkRecap(page, viewport.height));
+
+        test("quick capture keeps a draft over back", ({ page }) => checkCapture(page));
+
+        test("the filters of the notes do not zoom", async ({ page }) => {
           const known = (await page.getByTestId("repo-row").nth(1).getAttribute("data-repo"))!;
-          await checkRecap(page, viewport.height);
-          await checkCapture(page);
+          await openTool(page, "capture");
           await addNote(page, known);
 
           await openTool(page, "notes");
           for (const select of filters(page)) {
             await expect(select).toBeVisible();
             expect(await fontSize(select)).toBe(20);
-            const { height } = await boxOf(select);
-            expect(height).toBeGreaterThanOrEqual(43.99);
+            expect((await sizeOf(select)).height).toBeGreaterThanOrEqual(44);
           }
           await expectFits(page, page.getByTestId("notes-journal-search-modal"), "notes");
         });
@@ -262,11 +273,11 @@ for (const [width, height] of [
 
         await run("recap");
         const dialog = page.getByTestId("retrospective-modal");
-        await settle(page);
-        expect((await boxOf(dialog)).width).toBe(520);
-        expect((await boxOf(dialog.getByRole("tabpanel"))).height).toBe(460);
-        for (const button of await page.getByTestId("retrospective-pager").getByRole("button").all()) {
-          expect((await boxOf(button)).height).toBe(36);
+        await expect(dialog).toBeVisible();
+        expect((await sizeOf(dialog)).width).toBe(520);
+        expect((await sizeOf(dialog.getByRole("tabpanel"))).height).toBe(460);
+        for (const button of await pagerOf(page).getByRole("button").all()) {
+          expect((await sizeOf(button)).height).toBe(36);
         }
         await page.keyboard.press("Escape");
 
@@ -280,7 +291,7 @@ for (const [width, height] of [
         await run("notes");
         for (const select of filters(page)) {
           expect(await fontSize(select)).toBe(12.5);
-          expect((await boxOf(select)).height).toBe(36);
+          expect((await sizeOf(select)).height).toBe(36);
         }
       });
     });

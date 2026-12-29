@@ -643,10 +643,7 @@ function RetrospectiveDialog({
                 </div>
               )}
             </div>
-            <div
-              data-testid="retrospective-pager"
-              className="thumb-dock flex shrink-0 items-center justify-between gap-3 border-0 border-t border-solid border-[var(--divider)] px-4 py-3 sm:px-6"
-            >
+            <div className="thumb-dock flex shrink-0 items-center justify-between gap-3 border-0 border-t border-solid border-[var(--divider)] px-4 py-3 sm:px-6">
               {/* aria-disabled keeps the focus where it is on the first and last card */}
               <button
                 type="button"
