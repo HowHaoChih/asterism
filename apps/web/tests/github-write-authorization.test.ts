@@ -438,6 +438,22 @@ describe("GitHub write authorization", () => {
     expect(signature()).toEqual(retry ? [["a", "DELETE", STAR]] : []);
     expect(starred.has(`a:${STAR}`)).toBe(!retry);
   });
+
+  it("lets Z remove this session's confirmed retry of an offline Keep", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    expect(calls.filter(({ path }) => path === STAR)).toEqual([]);
+    online.mockReturnValue(true);
+    await act(async () => { await app.result.current.retryStarSync(REPO); });
+    expect(calls.filter(({ path }) => path === STAR).map(({ owner, method }) => [owner, method])).toEqual([["a", "GET"], ["a", "PUT"]]);
+    await act(async () => { app.result.current.undoLastDecision(); });
+    expect(signature()).toEqual([["a", "PUT", STAR], ["a", "DELETE", STAR]]);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);
+  });
   it("pauses on an unreadable intent without deleting or automatically reviving the work", async () => {
     const app = await open();
     await signIn(app, A);
