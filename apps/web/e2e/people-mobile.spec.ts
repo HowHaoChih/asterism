@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { settle } from "./support/settle";
 
 /** Phone geometry of the People view: 64px rows, one taste group, a tappable star chart. */
 
@@ -54,6 +55,8 @@ for (const theme of ["light", "dark"] as const) {
         await point.tap({ force: true });
         await expect(page.getByTestId("taste-constellation")).toBeVisible();
         await expect(map.locator(".taste-map__node.is-active")).toHaveCount(1);
+        // While the panel slides in, the painted box of a 44px button can read 43.99998.
+        await settle(page);
         for (const button of await map.locator(".taste-map__controls button").all()) {
           const box = (await button.boundingBox())!;
           expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);

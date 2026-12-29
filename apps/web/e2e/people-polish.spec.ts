@@ -244,13 +244,14 @@ for (const device of [
           await expectNoSidewaysScroll(page, "taste / curators");
         }
 
-        // The folded deeper signals open below their line, and the panel still fits.
+        // The deeper signals open below their line, on a phone on arrival, and the panel still fits.
         const toggle = page.getByTestId("observatory-signals-toggle");
         await toggle.scrollIntoViewIfNeeded();
         expect((await boxOf(page, "[data-testid=observatory-signals-toggle]")).height).toBeGreaterThanOrEqual(
           device.touch ? 44 : 36,
         );
-        await toggle.click();
+        const phone = await page.evaluate(() => matchMedia("(hover: none) and (max-width: 639.98px)").matches);
+        if (!phone) await toggle.click();
         await expect(page.getByTestId("observatory-signals-lab")).toBeVisible();
         await expect(page.getByTestId("topic-galaxy-chart")).toBeVisible();
         await expectNoSidewaysScroll(page, "taste / deeper");

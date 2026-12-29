@@ -40,11 +40,16 @@ import {
   type ConstellationNode,
 } from "./constellationLayout";
 import { claimIntro, playIntro, useViewBox } from "./constellationMotion";
+import { chartScale, placeNames, useChartSize } from "./chartNames";
 import { ClosestStars, EdgeCard, PersonCard } from "./ConstellationPanel";
+import { useMediaQuery } from "./useMediaQuery";
 
 /** Above this many people, only the closest ones keep a permanent name label. */
 const LABEL_LIMIT = 12;
 const CLOSEST_LIMIT = 3;
+/** Font size of a name in chart units, and on a touch screen its least size in CSS pixels. */
+const NAME_SIZE = 13;
+const MIN_NAME_PX = 12;
 /** Width of the invisible line that takes the pointer, in screen pixels. */
 const HIT_WIDTH = 12;
 /** Arrow keys walk the people in their ranking order, and around its ends. */
@@ -252,6 +257,8 @@ function ConstellationGraphInner({
   const atRest = camera === null && zoomedLogin === null;
 
   const drawn = graph.nodes.length >= 2;
+  const touchScreen = useMediaQuery("(hover: none)");
+  const chartSize = useChartSize(svgRef, drawn && touchScreen);
   useLayoutEffect(() => {
     if (drawn && svgRef.current && claimIntro()) playIntro(svgRef.current);
   }, [drawn]);
@@ -555,6 +562,25 @@ function ConstellationGraphInner({
       (selected || pinnedLogin === null ? edge.backbone : touches(edge, pinnedLogin)));
   const counted = findEdge(hoveredEdge) ?? selected;
   const countAt = counted && curves.get(counted.id)!.mid;
+
+  const resting = active === null && !spotlit;
+  // Next to a locked star, the one under the pointer or the focus is named as well.
+  const named = nodes.filter(
+    (node, i) => node.login === hovered || (resting ? i < LABEL_LIMIT : isLit(node.login)),
+  );
+  /** A small chart cannot hold every name at a readable size: the closest people keep theirs. */
+  const nameSize =
+    touchScreen && chartSize
+      ? chartSize.fontScale * Math.max(NAME_SIZE, MIN_NAME_PX / chartScale(chartSize, view))
+      : null;
+  const places =
+    nameSize === null
+      ? null
+      : placeNames(
+          named.map((node) => ({ ...node, id: node.login, name: starName(node.login) })),
+          [...nodes, { ...center, radius: ME_RADIUS }],
+          { view, size: nameSize, always: active },
+        );
   const orbitOf = (p: { x: number; y: number }) => Math.hypot(p.x - center.x, p.y - center.y);
 
   const filterButton = (filter: Filter, label: string, swatch: string) => (
@@ -757,21 +783,22 @@ function ConstellationGraphInner({
 
             {/* Names go last so that no avatar covers them. */}
             <g aria-hidden="true" pointerEvents="none" textAnchor="middle">
-              {nodes.map((node, i) => {
-                const resting = active === null && !spotlit;
-                // Next to a locked star, the one under the pointer or the focus is named as well.
-                const isHovered = node.login === hovered;
-                if (!isHovered && (resting ? i >= LABEL_LIMIT : !isLit(node.login))) return null;
+              {named.map((node) => {
+                const place = places
+                  ? places.get(node.login)
+                  : { x: node.x, y: node.y + node.radius + 14 };
+                if (!place) return null;
                 const isActive = node.login === active;
                 return (
                   <text
                     key={node.login}
                     className="cg-label cg-fade"
-                    x={node.x}
-                    y={node.y + node.radius + 14}
+                    x={place.x}
+                    y={place.y}
+                    style={nameSize === null ? undefined : { fontSize: nameSize }}
                     fontWeight={isActive ? 600 : 500}
                     fill={isActive ? "var(--ink)" : "var(--ink-secondary)"}
-                    opacity={isHovered ? 1 : starOpacity(node.login)}
+                    opacity={node.login === hovered ? 1 : starOpacity(node.login)}
                   >
                     {starName(node.login)}
                   </text>
