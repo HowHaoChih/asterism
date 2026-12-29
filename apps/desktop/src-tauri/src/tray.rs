@@ -258,10 +258,9 @@ impl NoticeSlot {
     /// Takes the answer of the check after a closed dialog. It needs no dialog when it only
     /// repeats what the user has just read.
     pub(crate) fn offer_recheck(&mut self, order: u64, answer: Option<MacPermissionNotice>) -> bool {
-        if answer.is_some() && answer == self.closed {
-            return false;
-        }
-        self.offer(order, answer)
+        let repeats = self.shown.is_none() && answer.is_some() && answer == self.closed;
+        // A repeated answer still counts as the latest one, so that no older one follows it.
+        self.offer(order, answer.filter(|_| !repeats))
     }
 
     /// Frees the slot. True when another answer waited. It may be out of date by now, so the
