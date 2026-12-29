@@ -1497,7 +1497,7 @@ function AppShell() {
   const toastLive = toastLiveRegionProps(shownToast?.text ?? "", shownToast?.kind === "error");
   const toastIsError = shownToast?.kind === "error" || toastLive.role === "alert";
   const ToastIcon = toastIsError ? WarningCircle : CheckCircle;
-  const toastHasPageAction = Boolean(shownToast?.exportUnsaved || shownToast?.reload);
+  const toastHasPageAction = Boolean(shownToast?.exportUnsaved || shownToast?.reload || shownToast?.keepAgain);
   const { autoGistSync, gistSync } = app.state.config;
   const hasGistAuth = Boolean(app.githubToken.trim()) || (app.localBridge.available && app.localBridge.hasGithubToken);
   // Z is only handled by the Explore list, and not while the drawer covers it.
@@ -2028,6 +2028,12 @@ function AppShell() {
                 <ToastAction
                   label={t(locale, "app.reloadPage")}
                   onClick={() => window.location.reload()}
+                />
+              )}
+              {shownToast.keepAgain && (
+                <ToastAction
+                  label={t(locale, "settings.github.keepAgainAction")}
+                  onClick={() => { if (!shownToast.keepAgain?.()) handleDismissToast(); }}
                 />
               )}
               <button

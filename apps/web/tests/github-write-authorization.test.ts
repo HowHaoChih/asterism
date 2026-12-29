@@ -1169,6 +1169,58 @@ describe("GitHub write authorization", () => {
   const starRequests = () => calls.filter(({ path }) => path === STAR).map(({ owner, method }) => [owner, method]);
   const starJournal = () => JSON.parse(localStorage.getItem(JOURNAL)!);
 
+  it.each(["unknown DELETE", "restored 503 Keep"] as const)("explains a zero-request manual retry after reauthorization (%s)", async (scenario) => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const keep = async () => { await act(async () => { app.result.current.decide(REPO, "keep"); }); };
+    if (scenario === "unknown DELETE") {
+      starred.add(`a:${STAR}`);
+      intercept = ({ path, method }) => {
+        if (path !== STAR) return;
+        if (method === "DELETE") {
+          starred.delete(`a:${STAR}`);
+          return Promise.resolve(reply(502));
+        }
+        if (method === "GET") return Promise.resolve(reply(503));
+      };
+      await act(async () => { await app.result.current.unstarFromGithub(REPO); });
+      await keep();
+      await keep();
+      expect(starRequests()).toEqual([["a", "DELETE"], ["a", "GET"], ["a", "GET"]]);
+    } else {
+      failWrites = true;
+      await keep();
+      await act(async () => { app.result.current.decide(REPO, "skip"); });
+      await act(async () => { expect(await app.result.current.undoLastDecision()).toBe(REPO); });
+      expect(starRequests()).toEqual([["a", "GET"], ["a", "PUT"]]);
+      expect(starJournal().restAttempts).toEqual({});
+    }
+    intercept = () => undefined;
+    failWrites = false;
+    await signIn(app, A2);
+    enable(app);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
+    const decision = app.result.current.state.decisions[REPO];
+    const journal = starJournal();
+    expect(journal.jobs).toHaveLength(1);
+    calls.length = 0;
+    expect(app.result.current.toast?.keepAgain).toBeUndefined();
+    await act(async () => {
+      if (app.result.current.pendingSyncCount.deadLetter) await app.result.current.retryDeadLetterSyncOps();
+      else await app.result.current.drainSyncQueueNow();
+    });
+    expect(calls).toEqual([]);
+    expect(starJournal()).toEqual(journal);
+    expect(app.result.current.state.decisions[REPO]).toEqual(decision);
+    expect(app.result.current.toast?.text).toContain(REPO);
+    expect(app.result.current.toast?.text).toMatch(/重新收錄|Save .* again/);
+    expect(app.result.current.toast?.keepAgain).toBeTypeOf("function");
+    await act(async () => { app.result.current.toast?.keepAgain?.(); });
+    expect(starRequests()).toEqual([["a", "GET"], ["a", "PUT"]]);
+    expect(app.result.current.pendingSyncCount.total).toBe(0);
+  });
+
   async function restoreKeepAfterUnknownRemoval(
     app: App, from: App, probeStatus: number, removalStatus = 502,
   ) {
@@ -1207,6 +1259,55 @@ describe("GitHub write authorization", () => {
     return { actionId, id, receipt };
   }
 
+  it.each(["account", "same login with another ID", "permission", "revoked", "decision", "job"] as const)(
+    "ignores an earlier Keep again action after a changed %s", async (change) => {
+      const app = await open();
+      if (change === "same login with another ID") sharedLogin = true;
+      await signIn(app, A);
+      enable(app);
+      starred.add(`a:${STAR}`);
+      await restoreKeepAfterUnknownRemoval(app, app, 503);
+      await signIn(app, A2);
+      enable(app);
+      await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+      const keepAgain = app.result.current.toast?.keepAgain;
+      expect(keepAgain).toBeTypeOf("function");
+      expect(starRequests()).toEqual([]);
+
+      if (change === "account" || change === "same login with another ID") {
+        await signIn(app, B);
+        enable(app);
+        await act(async () => { await app.result.current.retryDeadLetterSyncOps(); });
+        expect(app.result.current.toast?.keepAgain).toBe(keepAgain);
+      } else if (change === "permission") {
+        act(() => app.result.current.setSyncKeepToGithub(false));
+      } else if (change === "revoked") {
+        intercept = ({ path }) => path === FOLLOW ? Promise.resolve(reply(401)) : undefined;
+        await act(async () => { expect(app.result.current.addTastemaker(LOGIN)).toBe(true); });
+        await waitFor(() => expect(app.result.current.state.config.syncKeepToGithub).toBe(false));
+      } else if (change === "decision") {
+        await act(async () => { app.result.current.decide(REPO, "skip"); });
+      } else {
+        const journal = starJournal();
+        const [{ id }] = journal.jobs;
+        const newer = "fixture-newer-keep";
+        journal.jobs[0].id = newer;
+        journal.intents[newer] = journal.intents[id];
+        journal.context[newer] = journal.context[id];
+        delete journal.intents[id];
+        delete journal.context[id];
+        localStorage.setItem(JOURNAL, JSON.stringify(journal));
+      }
+      const decision = app.result.current.state.decisions[REPO];
+      const journal = starJournal();
+      calls.length = 0;
+      await act(async () => { keepAgain?.(); });
+      expect(calls).toEqual([]);
+      expect(starJournal()).toEqual(journal);
+      expect(app.result.current.state.decisions[REPO]).toEqual(decision);
+    },
+  );
+
   it.each([503, 0, 429].flatMap((status) => [false, true].flatMap((restart) =>
     [false, true].map((otherPage) => [status, restart, otherPage] as const),
   )))("resumes a Keep after verifying an older uncertain removal (GET %s, reload %s, other page %s)",
@@ -1244,6 +1345,27 @@ describe("GitHub write authorization", () => {
       expect(starred.has(`a:${STAR}`)).toBe(true);
     },
   );
+
+  it("stops the manual batch at a rate-limited Keep review and preserves both jobs", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    starred.add(`a:${STAR}`);
+    await restoreKeepAfterUnknownRemoval(app, app, 503);
+    failWrites = true;
+    await act(async () => { expect(app.result.current.addTastemaker(LOGIN)).toBe(true); });
+    await waitFor(() => expect(starJournal().jobs).toHaveLength(2));
+    failWrites = false;
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
+    const journal = starJournal();
+    const decision = app.result.current.state.decisions[REPO];
+    calls.length = 0;
+    intercept = ({ path, method }) => path === STAR && method === "GET" ? Promise.resolve(reply(429)) : undefined;
+    await act(async () => { expect(await app.result.current.retryDeadLetterSyncOps()).toMatchObject({ stoppedByRateLimit: true }); });
+    expect(calls.map(({ owner, method, path }) => [owner, method, path])).toEqual([["a", "GET", STAR]]);
+    expect(starJournal()).toEqual(journal);
+    expect(app.result.current.state.decisions[REPO]).toEqual(decision);
+  });
 
   it.each(["rotate before review", "rotate after review", "other account", "permission off", "revoked"] as const)(
     "does not renew the restored Keep's write grant on removal review (%s)", async (change) => {

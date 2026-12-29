@@ -1318,7 +1318,8 @@ export function createGithubWriteAuthorization(
     const starKey = job.kind === "star_repo" ? restKey("star", job.target) : undefined;
     const starReceipt = starKey ? initialJournal?.restAttempts[starKey] : undefined;
     const reconcileRemoval = starReceipt?.method === "DELETE" && !wasUnconfirmed;
-    let reviewIntent: string | undefined;
+    let starIntentAtOpen: string | undefined;
+    let linkedKeep = false;
     let reviewKeep = false;
     if (job.kind === "star_repo") {
       try {
@@ -1328,15 +1329,17 @@ export function createGithubWriteAuthorization(
         // job. Any replaced foreground send has finished or lost its page.
         if (initialJournal && keepContinuation(initialJournal, job, latest)) {
           basis = latest.basis;
+          linkedKeep = true;
           reviewKeep = wasUnconfirmed || !!starReceipt;
         }
         if (initialJournal && exactKeepDecision(initialJournal, job, raw, latest)) {
+          linkedKeep = true;
           reviewKeep = wasUnconfirmed || !!starReceipt;
         }
         if (raw === (initialJournal?.intents[job.id] ?? "") && (wasUnconfirmed || starReceipt?.method === "PUT")) {
           reviewKeep = true;
         }
-        if (reviewKeep) reviewIntent = raw;
+        starIntentAtOpen = raw;
       } catch { failStorage(); }
     }
     let startingIntent: string | undefined;
@@ -1384,24 +1387,32 @@ export function createGithubWriteAuthorization(
       try { startingIntent ??= readIntent(job.kind, job.target); } catch { failStorage(); return false; }
       return true;
     }
-    function canReviewKeep(journal: AccountJournal | undefined) {
-      if (!starKey || reviewIntent === undefined || !journal || !lease.isCurrent() || !matchesLocal(basis)) return false;
+    function sameStarJob(journal: AccountJournal | undefined): journal is AccountJournal {
+      if (!starKey || starIntentAtOpen === undefined || !journal || !lease.isCurrent() || !matchesLocal(basis)) return false;
       if (!journal.jobs.some((row) => row.id === job.id && row.kind === "star_repo" && row.target === job.target)) return false;
       const receipt = journal.restAttempts[starKey];
-      if (receipt?.stamp !== starReceipt?.stamp || receipt?.method !== starReceipt?.method ||
-          (!receipt && !journal.submitted.includes(job.id))) return false;
+      if (receipt?.stamp !== starReceipt?.stamp || receipt?.method !== starReceipt?.method) return false;
       try {
-        if (readIntent(job.kind, job.target) !== reviewIntent || (journal.intents[job.id] ?? "") !== originalIntent) return false;
+        if (readIntent(job.kind, job.target) !== starIntentAtOpen || (journal.intents[job.id] ?? "") !== originalIntent) return false;
         const context = journal.context[job.id];
-        if (context?.grant !== originalContext?.grant || context?.session !== originalContext?.session ||
-            context?.basis !== originalContext?.basis || context?.fault !== originalContext?.fault) return false;
+        return context?.grant === originalContext?.grant && context?.session === originalContext?.session &&
+          context?.basis === originalContext?.basis && context?.fault === originalContext?.fault;
+      } catch {
+        failStorage();
+        return false;
+      }
+    }
+    function canReviewKeep(journal: AccountJournal | undefined) {
+      if (!sameStarJob(journal) || (!starReceipt && !journal.submitted.includes(job.id))) return false;
+      const context = journal.context[job.id];
+      try {
         // An absent star only resolves the earlier removal. The current Keep
         // still needs its own grant, and a submitted Keep can only be reviewed.
         if (reconcileRemoval && (!sameGrant(context, lease) || journal.submitted.includes(job.id))) return false;
         if (intentStatus(journal) === "current") return true;
         // The account lock selected this job from the current numeric account's
         // journal. A new grant may verify a recorded PUT without renewing it.
-        return manualKeepReview && !!basis && receipt?.method === "PUT" && !!context?.grant &&
+        return manualKeepReview && !!basis && starReceipt?.method === "PUT" && !!context?.grant &&
           context.basis === details(originalIntent).basis &&
           (context.fault ?? "") === revisionContext(lease.session).fault;
       } catch {
@@ -1414,6 +1425,15 @@ export function createGithubWriteAuthorization(
       basis,
       wasUnconfirmed,
       reviewKeep,
+      needsFreshKeep() {
+        // Only offer a fresh decision for the same, still-blocked Keep.
+        // Uncertain PUTs have their own read-only review path.
+        if (!linkedKeep || !basis || !originalContext?.grant || sameGrant(originalContext, lease) ||
+            wasUnconfirmed || starReceipt?.method === "PUT") return false;
+        const journal = readJournal(id);
+        if (!sameStarJob(journal) || journal.submitted.includes(job.id)) return false;
+        return reconcileRemoval || intentStatus(journal) === "unknown";
+      },
       async verifyKeep() {
         const url = starEndpoint(job.target);
         const allowed = () => canReviewKeep(readJournal(id));
@@ -1421,6 +1441,7 @@ export function createGithubWriteAuthorization(
         try {
           const response = await lease.http.request({ url, method: "GET", timeoutMs: 20_000 },
             allowed, undefined, undefined, { inspectOnly: true });
+          if (isRateLimited(response)) return "rate_limit";
           if (response.status === 204 || (response.status === 404 && reconcileRemoval)) {
             return await withStarIntent(job.target, () => editJournal(id, (journal) => {
               if (!canReviewKeep(journal)) return "stale" as const;
@@ -1435,7 +1456,7 @@ export function createGithubWriteAuthorization(
               delete journal.intents[job.id];
               delete journal.context[job.id];
               write(id, journal);
-              startingIntent = reviewIntent;
+              startingIntent = starIntentAtOpen;
               settled = true;
               return "confirmed" as const;
             })) ?? "stale";

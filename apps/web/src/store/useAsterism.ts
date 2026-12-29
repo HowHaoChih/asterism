@@ -208,6 +208,7 @@ export interface ToastMessage {
   reload?: boolean;
   /** Offer exporting the current in-memory (unsaved) state. */
   exportUnsaved?: boolean;
+  keepAgain?: () => boolean;
 }
 
 export interface ToastOptions {
@@ -217,6 +218,7 @@ export interface ToastOptions {
   persist?: boolean;
   reload?: boolean;
   exportUnsaved?: boolean;
+  keepAgain?: () => boolean;
 }
 
 interface DecisionUndoTarget {
@@ -783,6 +785,7 @@ export function useAsterism() {
       ...(opts.undoRunId ? { undoRunId: opts.undoRunId } : {}),
       ...(opts.reload ? { reload: true } : {}),
       ...(opts.exportUnsaved ? { exportUnsaved: true } : {}),
+      ...(opts.keepAgain ? { keepAgain: opts.keepAgain } : {}),
       kind,
       persist,
     });
@@ -1881,7 +1884,7 @@ export function useAsterism() {
             // A successful sync is a good moment to deliver what the network swallowed
             // earlier. Failures stay in the queue and are retried later.
             if (githubWrites.jobs().length || stateRef.current.syncQueue?.items.some(({ kind }) => kind === "push_gist")) {
-              void drainSyncQueueNow();
+              void runAuthorizedDrain();
             }
           }
         },
@@ -2158,9 +2161,14 @@ export function useAsterism() {
    * Resolves to null when another drain is still running, so the button and the automatic
    * drain after a star sync never fight over the same queue.
    */
-  const runAuthorizedDrain = useCallback(async (
-    retryFailed: boolean, ticket?: { lease: GithubWriteLease; job: GithubWriteJob }, reviewId?: string,
-  ): Promise<DrainQueueResult | null> => {
+  const runAuthorizedDrain = useCallback(async ({
+    retryFailed = false, ticket, reviewId, manual = false,
+  }: {
+    retryFailed?: boolean;
+    ticket?: { lease: GithubWriteLease; job: GithubWriteJob };
+    reviewId?: string;
+    manual?: boolean;
+  } = {}): Promise<DrainQueueResult | null> => {
     const signal = githubWrites.signal;
     if (drainInFlightRef.current === signal) return null;
     const decisions = ticket || reviewId ? undefined : githubWrites.waitForStarIntents();
@@ -2183,6 +2191,7 @@ export function useAsterism() {
       state: { items: [], updatedAt: "" },
       succeeded: [], deferred: [], deadLettered: [], stoppedByRateLimit: false,
     };
+    let blockedKeep: { repo: string; stillBlocked: () => boolean } | undefined;
     try {
       for (const { item, waitForTarget } of queue) {
         if (signal.aborted || !isOnline()) break;
@@ -2216,6 +2225,11 @@ export function useAsterism() {
             reauthorizeKeep: explicitRetry,
             manualKeepReview: explicitRetry && item.lastError === "write_unconfirmed",
           });
+          if (manual && attempt.needsFreshKeep()) {
+            const repo = repoDecision(stateRef.current, job.target)?.repo ?? job.target;
+            if (!blockedKeep?.stillBlocked()) blockedKeep = { repo, stillBlocked: attempt.needsFreshKeep };
+            return;
+          }
           if (job.kind === "sync_lists" && attempt.wasUnconfirmed) {
             const confirmed = await attempt.verifySubmission(async (http, collections) => {
               const review = await syncStarListsBidirectional(http, collections, { mode: "pull_only", token: lease.token, signal });
@@ -2232,6 +2246,10 @@ export function useAsterism() {
             if (!retryFailed) return;
             const locale = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
             const review = await attempt.verifyKeep();
+            if (review === "rate_limit") {
+              showToast(t(locale, "settings.github.queueRateLimited"));
+              return { state: { items: [], updatedAt: "" }, succeeded: [], deferred: [], deadLettered: [], stoppedByRateLimit: true };
+            }
             if (review !== "confirmed") {
               if (review === "pending") showToast(t(locale, "settings.github.starReview"));
               return;
@@ -2307,6 +2325,18 @@ export function useAsterism() {
         }
       }
       if (signal.aborted) return null;
+      if (!result.stoppedByRateLimit && blockedKeep?.stillBlocked()) {
+        const { repo, stillBlocked } = blockedKeep;
+        const locale = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
+        showToast(t(locale, "settings.github.keepAgain", { repo }), {
+          persist: true,
+          keepAgain: () => {
+            if (!stillBlocked()) return false;
+            decide(repo, "keep");
+            return true;
+          },
+        });
+      }
       result.state = { items: githubWrites.jobs(), updatedAt: new Date().toISOString() };
       result.deferred = result.state.items.filter((item) => item.status === "pending");
       return result;
@@ -2319,11 +2349,11 @@ export function useAsterism() {
         }
       }
     }
-  }, [getStarSync, githubWrites, noticeWriteQueue, showErrorToast, showToast, starManager]);
+  }, [decide, getStarSync, githubWrites, noticeWriteQueue, showErrorToast, showToast, starManager]);
 
-  const drainSyncQueueNow = useCallback(() => runAuthorizedDrain(false), [runAuthorizedDrain]);
-  const retryDeadLetterSyncOps = useCallback(() => runAuthorizedDrain(true), [runAuthorizedDrain]);
-  const reviewUncertainLists = useCallback(() => uncertainLists ? runAuthorizedDrain(true, undefined, uncertainLists.id) : Promise.resolve(null),
+  const drainSyncQueueNow = useCallback(() => runAuthorizedDrain({ manual: true }), [runAuthorizedDrain]);
+  const retryDeadLetterSyncOps = useCallback(() => runAuthorizedDrain({ retryFailed: true, manual: true }), [runAuthorizedDrain]);
+  const reviewUncertainLists = useCallback(() => uncertainLists ? runAuthorizedDrain({ retryFailed: true, reviewId: uncertainLists.id }) : Promise.resolve(null),
     [runAuthorizedDrain, uncertainLists]);
   const abandonUncertainLists = useCallback(async () => {
     if (!uncertainLists) return false;
@@ -2352,7 +2382,7 @@ export function useAsterism() {
     const ticket = singleRetries.current.get(key);
     const receipt = getStarSyncStatus(stateRef.current)[repo];
     if (!ticket || !receipt) return;
-    const pass = await runAuthorizedDrain(true, ticket);
+    const pass = await runAuthorizedDrain({ retryFailed: true, ticket });
     if (singleRetries.current.get(key) !== ticket || !pass) return;
     const succeeded = pass.succeeded.some(({ id }) => id === ticket.job.id);
     if (!succeeded && pass.state.items.some(({ id }) => id === ticket.job.id)) return;
@@ -2367,7 +2397,7 @@ export function useAsterism() {
     const ticket = singleRetries.current.get(ticketKey);
     const receipt = followSyncStatusRef.current[key];
     if (!ticket || receipt?.status !== "failed") return { ok: false, login, code: "not_authenticated", status: 0 };
-    const pass = await runAuthorizedDrain(true, ticket);
+    const pass = await runAuthorizedDrain({ retryFailed: true, ticket });
     const succeeded = pass?.succeeded.some(({ id }) => id === ticket.job.id) ?? false;
     if (pass && singleRetries.current.get(ticketKey) === ticket && (succeeded || !pass.state.items.some(({ id }) => id === ticket.job.id))) {
       singleRetries.current.delete(ticketKey);

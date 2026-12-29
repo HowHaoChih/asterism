@@ -3,7 +3,7 @@
  * The "GitHub account two-way sync" UI: the three switches, the Star Lists button,
  * the offline queue status, the follow-sync badge and the guarded unstar action.
  */
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AppConfig, AsterismState, GithubListsSyncResult, SupportedLocale } from "@asterism/core";
 import { createDemoState } from "@asterism/core/demo";
@@ -163,11 +163,54 @@ describe("GitHub account two-way sync switches", () => {
     expect(onDrain).toHaveBeenCalledTimes(1);
   });
 
+  it("announces queue changes and keeps focus through replacing and clearing the retry controls", async () => {
+    const onRetryFailed = vi.fn(async () => undefined);
+    const view = renderGitHub({
+      pendingSyncCount: { pending: 0, deadLetter: 1, total: 1 },
+      onRetryDeadLetterSyncOps: onRetryFailed,
+      onDrainSyncQueue: async () => undefined,
+    });
+    const status = within(view.getByTestId("github-sync-queue-status")).getByRole("status");
+    expect(status.getAttribute("aria-atomic")).toBe("true");
+    const failed = view.getByTestId("github-sync-queue-retry-failed");
+    failed.focus();
+    await click(failed);
+    view.rerender(<GitHubSection {...view.props} drainingSyncQueue />);
+    expect(document.activeElement).toBe(failed);
+    expect(failed.getAttribute("aria-disabled")).toBe("true");
+    await click(failed);
+    expect(onRetryFailed).toHaveBeenCalledTimes(1);
+
+    view.rerender(<GitHubSection {...view.props} pendingSyncCount={{ pending: 1, deadLetter: 0, total: 1 }} />);
+    expect(within(view.getByTestId("github-sync-queue-status")).getByRole("status")).toBe(status);
+    expect(status.textContent).toBe(t("en", "settings.github.queuePending", { pending: 1, failed: 0 }));
+    expect(document.activeElement).toBe(view.getByTestId("github-sync-queue-retry"));
+
+    view.rerender(<GitHubSection {...view.props} pendingSyncCount={{ pending: 0, deadLetter: 0, total: 0 }} />);
+    expect(document.activeElement).toBe(view.getByTestId("github-stars-sync-now"));
+    expect(status.textContent).toBe(t("en", "settings.github.queuePending", { pending: 0, failed: 0 }));
+  });
+
+  it("leaves focus where the user moved it during a retry", () => {
+    const view = renderGitHub({
+      pendingSyncCount: { pending: 0, deadLetter: 1, total: 1 },
+      onRetryDeadLetterSyncOps: async () => undefined,
+      onDrainSyncQueue: async () => undefined,
+    });
+    view.getByTestId("github-sync-queue-retry-failed").focus();
+    const switchControl = view.getByTestId("github-star-sync-switch");
+    switchControl.focus();
+    view.rerender(<GitHubSection {...view.props} pendingSyncCount={{ pending: 1, deadLetter: 0, total: 1 }} />);
+    expect(document.activeElement).toBe(switchControl);
+  });
+
   it.each(LOCALES)("translates the group copy (%s)", (locale) => {
     const view = renderGitHub({}, locale);
     expect(view.getByTestId("github-account-sync-group").textContent).toContain(
       t(locale, "settings.github.syncGroup.title"),
     );
+    expect(t(locale, "settings.github.keepAgain", { repo: "fixture/repo" })).toContain("fixture/repo");
+    expect(t(locale, "settings.github.keepAgainAction")).toBeTruthy();
   });
 });
 
