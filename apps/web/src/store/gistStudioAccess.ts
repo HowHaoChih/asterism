@@ -67,7 +67,7 @@ export function subscribeGistStudio(listener: () => void): () => void {
 listenForPreferenceChoices(() => {
   const state = access?.getState();
   // The content may be what it was before the merge, which does not look like an edit.
-  if (state && withPreferenceChoices(state) !== state) window.dispatchEvent(new Event(GIST_AUTO_QUEUE));
+  if (state && withPreferenceChoices(state, "gist") !== state) window.dispatchEvent(new Event(GIST_AUTO_QUEUE));
 });
 
 /** Called by the store. Returns a function that unregisters it. */

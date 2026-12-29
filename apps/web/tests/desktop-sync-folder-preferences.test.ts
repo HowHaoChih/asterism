@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** The sync folder and preferences the browser refused, could not read, or got from another tab. */
-import { buildGistSyncPayload, type AsterismState, type PreferenceSnapshot } from "@asterism/core";
-import { createDemoState } from "@asterism/core/demo";
+import { buildGistSyncPayload, GIST_SYNC_FILENAME, type AsterismState, type HttpRequest, type PreferenceSnapshot } from "@asterism/core";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LIST_DENSITY_STORAGE_KEY as DENSITY, readListDensity, writeListDensity } from "../src/components/ListDensityToggle";
 import {
@@ -11,16 +11,32 @@ import {
 import {
   CURATION_HABIT_GOALS_STORAGE_KEY as GOALS, readCurationHabitTargets, writeCurationHabitTargets,
 } from "../src/lib/curationHabitStorage";
+import { acknowledgePreferenceChoices, PREFERENCE_CHOICES_KEY, readPreferenceChoiceState, writeAsSync } from "../src/lib/preferenceWrites";
 import { configureSyncFolder, connectSyncFolder, readSyncFolderView, syncFolder } from "../src/lib/desktopSyncFolder";
-import { registerAutosave } from "../src/store/backupRestoreFlow";
-import { registerGistStudio } from "../src/store/gistStudioAccess";
+import { flushAutosave } from "../src/store/backupRestoreFlow";
+import { createGist, syncGistAutomatically } from "../src/store/gistStudio";
+import { getGistSyncMeta, withGistSyncMeta } from "../src/store/gistSyncMeta";
+import { migrateAndNormalizeState } from "../src/store/stateMigrations";
+import { useAsterism } from "../src/store/useAsterism";
 import { syncedPreferences } from "../src/views/settings/preferencesPackAccess";
 
-const native = vi.hoisted(() => ({ invoke: vi.fn() }));
+const native = vi.hoisted(() => ({ invoke: vi.fn(), request: vi.fn() }));
 vi.mock("../src/adapters/tauri", async (original) => ({
   ...(await original<typeof import("../src/adapters/tauri")>()),
   isTauriRuntime: () => true,
   loadTauriInvoke: async () => native.invoke,
+}));
+
+vi.mock("../src/adapters", () => ({
+  createRuntimeAdapters: () => ({
+    storage: {
+      loadState: async () => disk,
+      saveState: async (state: AsterismState) => { if (saveMain) disk = structuredClone(state); },
+    },
+    secrets: { getSecret: async () => "", setSecret: async () => {} },
+    http: { setBridgeState: () => {}, request: native.request },
+    bootstrap: async () => ({ available: true, detectedEnvVars: [], ollamaModels: [], hasGithubToken: true, followConfig: null }),
+  }),
 }));
 
 const now = "2026-01-01T00:00:00.000Z";
@@ -34,7 +50,9 @@ const OLD = {
 const NEW = { ...OLD, "lists.density": "compact", "goals.newStars": 17 } as PreferenceSnapshot;
 const payload = (preferences: PreferenceSnapshot) => ({ ...buildGistSyncPayload({}, { now }), preferences });
 
-let state: AsterismState;
+let disk: AsterismState;
+let saveMain: boolean;
+let unmount: () => void;
 /** What the page shows. */
 let density: "comfortable" | "compact";
 let appearance: AppearancePreferences;
@@ -42,7 +60,10 @@ let refused: Set<string>;
 let unreadable: Set<string>;
 let file: ReturnType<typeof payload>;
 let base: ReturnType<typeof payload>;
+let baseRevision: string;
 let written: number;
+let writeAttempts: number;
+let fileReplacements: number;
 let failWrite: boolean;
 let cleanups: Array<() => void>;
 
@@ -53,16 +74,35 @@ const pickAppearance = (next: AppearancePreferences) => {
   writeAppearancePreferences(next, undefined, previous);
 };
 const noop = () => {};
+const prefs = syncedPreferences(() => ({
+  locale: "en", appearance, onSetUiLanguage: noop, onAppearanceChange: pickAppearance,
+  display: { theme: "system", onThemeChange: noop, density, onDensityChange: pickDensity },
+}));
 const reload = () => { density = readListDensity(); appearance = readAppearancePreferences(); };
 const onDisk = () => ({ density: readListDensity(), newStars: readCurationHabitTargets().newStars });
+let app: ReturnType<typeof useAsterism>;
+async function openStore() {
+  const hook = renderHook(() => useAsterism());
+  unmount = hook.unmount;
+  await waitFor(() => {
+    expect(hook.result.current.hydrated).toBe(true);
+    expect(hook.result.current.localBridge.available).toBe(true);
+  });
+  app = hook.result.current;
+}
 
 beforeEach(async () => {
   localStorage.clear();
   [refused, unreadable, written, failWrite] = [new Set(), new Set(), 0, false];
+  writeAttempts = 0;
+  fileReplacements = 0;
+  saveMain = true;
   appearance = LOOK;
-  pickDensity("comfortable");
-  pickAppearance(LOOK);
-  writeCurationHabitTargets({ newStars: 5 });
+  writeAsSync(() => {
+    pickDensity("comfortable");
+    pickAppearance(LOOK);
+    writeCurationHabitTargets({ newStars: 5 });
+  });
   const real = localStorage;
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => {
@@ -76,44 +116,193 @@ beforeEach(async () => {
     removeItem: (key: string) => real.removeItem(key),
     clear: () => real.clear(),
   });
-  const demo = createDemoState();
-  state = {
-    ...demo, demoSeed: false, config: { ...demo.config, mode: "live", tastemakers: [] },
-    decisions: {}, decisionAnnotations: {}, repos: {},
-  };
+  disk = migrateAndNormalizeState({ version: 2, demoSeed: false } as AsterismState);
+  await openStore();
   [file, base] = [payload(OLD), payload(OLD)];
+  baseRevision = "0".repeat(64);
   native.invoke.mockReset();
-  native.invoke.mockImplementation(async (command: string, args: { content: string }) => {
-    if (command === "read_sync_folder") return { revision: "r", main: JSON.stringify(file), conflicts: [], base };
+  native.request.mockReset();
+  native.invoke.mockImplementation(async (command: string, args: { content: string; keepMain: boolean }) => {
+    if (command === "read_sync_folder") return { revision: "r", main: JSON.stringify(file), conflicts: [], base, baseRevision };
     if (command === "write_sync_folder") {
+      writeAttempts += 1;
       if (failWrite) throw new Error("sync_folder_io");
-      file = JSON.parse(args.content);
-      base = file;
+      base = JSON.parse(args.content);
+      if (!args.keepMain) {
+        file = base;
+        fileReplacements += 1;
+      }
       written += 1;
+      baseRevision = written.toString(16).padStart(64, "0");
     }
     return FOLDER;
   });
-  cleanups = [
-    registerAutosave({ flush: async () => true, stop: noop }),
-    connectSyncFolder(syncedPreferences(() => ({
-      locale: "en", appearance, onSetUiLanguage: noop, onAppearanceChange: pickAppearance,
-      display: { theme: "system", onThemeChange: noop, density, onDensityChange: pickDensity },
-    }))),
-    registerGistStudio({
-      hasAuth: false, token: "", http: { request: vi.fn() }, getState: () => state, getGeneration: () => 0,
-      setState: (next) => { state = typeof next === "function" ? next(state) : next; },
-      runExclusive: async (_direction, task) => task(0),
-    }),
-  ];
+  cleanups = [connectSyncFolder(prefs)];
   await configureSyncFolder({ action: "bind", path: FOLDER.path });
 });
 afterEach(() => {
+  unmount();
   cleanups.forEach((undo) => undo());
+  for (const sync of ["gist", "folder"] as const) {
+    acknowledgePreferenceChoices(sync, readPreferenceChoiceState(sync), () => true);
+  }
   vi.unstubAllGlobals();
   localStorage.clear();
 });
 
 const error = () => readSyncFolderView().error;
+
+async function linkGist() {
+  const gistId = "abc123def456";
+  let gist = payload(prefs.read());
+  const calls: string[] = [];
+  native.request.mockImplementation(async ({ url, method = "GET", body }: HttpRequest) => {
+    const reply = (value: unknown) => ({ status: 200, headers: {}, text: JSON.stringify(value) });
+    if (url.endsWith("/user")) return reply({ login: "me", id: 1 });
+    if (!url.includes("/gists")) throw new Error("Unexpected HTTP request");
+    calls.push(method);
+    if (method === "POST" || method === "PATCH") gist = JSON.parse(JSON.parse(body!).files[GIST_SYNC_FILENAME].content);
+    return reply({ id: gistId, owner: { id: 1 }, public: false, files: { [GIST_SYNC_FILENAME]: { content: JSON.stringify(gist) } } });
+  });
+  await act(async () => expect(await createGist(prefs)).toMatchObject({ ok: true }));
+  act(() => app.updateConfig((config) => ({ ...config, autoGistSync: true })));
+  calls.length = 0;
+  const auto = (push = true) => syncGistAutomatically({
+    gistId, push, trigger: "foreground", isCurrent: () => true, canPush: () => true,
+    onCheck: noop, onSync: noop, onApply: noop,
+  }, prefs);
+  return { auto, calls, remote: () => gist, change: (changes: PreferenceSnapshot) => {
+    gist = { ...gist, preferences: { ...gist.preferences, ...changes } };
+  } };
+}
+
+it.each([["gist", false], ["gist", true], ["folder", false], ["folder", true]] as const)(
+  "keeps a choice for %s after the other transport syncs (reopened: %s)", async (source, reopened) => {
+    const { auto, calls, remote, change } = await linkGist();
+    refused.add(DENSITY);
+    if (source === "gist") {
+      change({ "lists.density": "compact" });
+      expect(await auto()).toMatchObject({ code: "storage" });
+      expect(getGistSyncMeta(disk).folderPreferences).toBeUndefined();
+    } else {
+      file = { ...file, preferences: { ...file.preferences, "lists.density": "compact" } };
+      await syncFolder(true);
+      expect(error()).toBe("error");
+    }
+    expect([density, onDisk().density]).toEqual(["compact", "comfortable"]);
+    refused.clear();
+    pickDensity("comfortable");
+    if (source === "gist") await syncFolder(true);
+    else expect(await auto()).toMatchObject({ ok: true });
+    expect(readPreferenceChoiceState(source).keys).toContain("lists.density");
+    if (reopened) {
+      expect(await flushAutosave(true)).toBe(true);
+      unmount();
+      reload();
+      await openStore();
+    }
+    if (source === "gist") expect(await auto()).toMatchObject({ ok: true, pushed: true });
+    else await syncFolder(true);
+    expect([error(), onDisk().density, remote().preferences?.["lists.density"], file.preferences?.["lists.density"]])
+      .toEqual([undefined, "comfortable", "comfortable", "comfortable"]);
+    expect([calls, writeAttempts, fileReplacements]).toEqual(source === "gist"
+      ? [["GET", "GET", "GET", "PATCH"], 1, 1] : [["GET"], 1, 1]);
+  });
+
+it("keeps the Gist interruption protection when the folder syncs first", async () => {
+  const { auto, calls, remote, change } = await linkGist();
+  expect(await flushAutosave(true)).toBe(true);
+  saveMain = false;
+  change({ "goals.newStars": 17 });
+  expect(await auto(false)).toMatchObject({ ok: true });
+  expect(onDisk().newStars).toBe(17);
+  unmount();
+  reload();
+  await openStore();
+  saveMain = true;
+  writeCurationHabitTargets({ newStars: 5 });
+  await syncFolder(true);
+  expect(await auto()).toMatchObject({ code: "review" });
+  expect([onDisk().newStars, remote().preferences?.["goals.newStars"], file.preferences?.["goals.newStars"], calls, writeAttempts])
+    .toEqual([5, 17, 5, ["GET", "GET"], 1]);
+});
+
+it.each([[false, 5], [true, 5], [false, 9], [true, 9]] as const)(
+  "takes a later folder edit after a successful retry (clear saved: %s, edit: %s)", async (saved, chosen) => {
+    file = payload(NEW);
+    refused.add(DENSITY);
+    await syncFolder(true);
+    expect([onDisk().newStars, written, writeAttempts]).toEqual([17, 0, 0]);
+    refused.clear();
+    writeCurationHabitTargets({ newStars: chosen });
+    pickDensity("comfortable");
+    await syncFolder(true);
+    expect([onDisk().newStars, file.preferences?.["goals.newStars"], written, writeAttempts, fileReplacements])
+      .toEqual([chosen, chosen, 1, 1, 1]);
+    if (saved) expect(await flushAutosave(true)).toBe(true);
+    else saveMain = false;
+    expect(getGistSyncMeta(disk).folderPreferences?.seen?.["goals.newStars"]).toBe(saved ? undefined : 17);
+    unmount();
+    reload();
+    await openStore();
+    saveMain = true;
+    file = { ...base, preferences: { ...base.preferences, ...NEW } };
+    await syncFolder(true);
+    expect(error()).toBeUndefined();
+    expect([onDisk().newStars, file.preferences?.["goals.newStars"], written, writeAttempts, fileReplacements])
+      .toEqual([17, 17, 2, 2, 1]);
+  });
+
+it("uses the native base when reopening with an older unversioned seen record", async () => {
+  unmount();
+  disk = withGistSyncMeta(disk, { folderPreferences: { seen: NEW } });
+  await openStore();
+  file = payload(NEW);
+  await syncFolder(true);
+  expect([error(), onDisk().newStars, file.preferences?.["goals.newStars"], writeAttempts])
+    .toEqual([undefined, 17, 17, 1]);
+});
+
+it("keeps a newer choice made while committing the folder base", async () => {
+  file = payload(NEW);
+  const invoke = native.invoke.getMockImplementation()!;
+  native.invoke.mockImplementation(async (command, args) => {
+    if (command === "write_sync_folder") {
+      native.invoke.mockImplementation(invoke);
+      writeCurationHabitTargets({ newStars: 5 });
+    }
+    return invoke(command, args);
+  });
+  await syncFolder(true);
+  expect([error(), onDisk().newStars, file.preferences?.["goals.newStars"], writeAttempts])
+    .toEqual([undefined, 5, 17, 1]);
+  expect(localStorage.getItem(PREFERENCE_CHOICES_KEY)).toContain("goals.newStars");
+  expect(JSON.stringify(file)).not.toContain("baseRevision");
+  await syncFolder(true);
+  expect([error(), onDisk().newStars, file.preferences?.["goals.newStars"], writeAttempts])
+    .toEqual([undefined, 5, 5, 2]);
+});
+
+it("requires a comparison when a partial merge outlives its main-state record", async () => {
+  file = payload(NEW);
+  refused.add(DENSITY);
+  saveMain = false;
+  await syncFolder(true);
+  expect([error(), onDisk().newStars, writeAttempts]).toEqual(["error", 17, 0]);
+  unmount();
+  expect(getGistSyncMeta(disk).folderPreferences).toBeUndefined();
+  refused.clear();
+  reload();
+  await openStore();
+  saveMain = true;
+  refused.add(PREFERENCE_CHOICES_KEY);
+  writeCurationHabitTargets({ newStars: 5 });
+  for (const automatic of [true, false]) {
+    await syncFolder(automatic);
+    expect([error(), onDisk().newStars, file.preferences?.["goals.newStars"], writeAttempts])
+      .toEqual(["preferencesReview", 5, 17, 0]);
+  }
+});
 
 it.each([
   [DENSITY, "a reload", { density: "comfortable", newStars: 17 }],
@@ -136,7 +325,7 @@ it.each([
   expect([file.preferences, base.preferences]).toMatchObject([NEW, NEW]);
 });
 
-it.each([DENSITY, GOALS])("%s cannot be read: nothing is written anywhere", async (key) => {
+it.each([DENSITY, GOALS, PREFERENCE_CHOICES_KEY])("%s cannot be read: nothing is written anywhere", async (key) => {
   pickDensity("compact");
   writeCurationHabitTargets({ newStars: 9 });
   unreadable.add(key);

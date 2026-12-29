@@ -20,7 +20,7 @@ import {
   type PreferenceSnapshot,
   type StarCollection,
 } from "@asterism/core";
-import { readPreferenceChoices } from "../lib/preferenceWrites";
+import { readPreferenceChoices, type PreferenceSync } from "../lib/preferenceWrites";
 import { isDemoSeedState } from "./demoCleanup";
 
 export interface GistSyncMeta {
@@ -49,7 +49,7 @@ export interface GistSyncMeta {
   /** Preferences of the gist this device showed but could not store. */
   refusedPreferences?: PreferenceSnapshot;
   /** The same for the sync folder, and what this device has stored from it since its last base. */
-  folderPreferences?: { seen?: PreferenceSnapshot; refused?: PreferenceSnapshot };
+  folderPreferences?: { baseRevision?: string; seen?: PreferenceSnapshot; refused?: PreferenceSnapshot };
 }
 
 export type GistSyncMetaState = AsterismState & { gistSyncMeta?: GistSyncMeta };
@@ -77,7 +77,8 @@ export function withGistSyncMeta(state: AsterismState, patch: GistSyncMeta): Ast
  * value that could not be stored, the choice was made against that value: it becomes the common
  * base, so that also a return to the value from before counts as an edit.
  */
-export function withPreferenceChoices(state: AsterismState, keys = readPreferenceChoices()): AsterismState {
+export function withPreferenceChoices(state: AsterismState, sync: PreferenceSync): AsterismState {
+  const keys = readPreferenceChoices(sync);
   const { companions, refusedPreferences, folderPreferences } = getGistSyncMeta(state);
   const split = (refused: PreferenceSnapshot = {}) => {
     const rows = Object.entries(refused);
@@ -87,17 +88,18 @@ export function withPreferenceChoices(state: AsterismState, keys = readPreferenc
       waiting: Object.fromEntries(rows.filter((row) => !isChosen(row))) as PreferenceSnapshot,
     };
   };
-  const gist = split(refusedPreferences);
-  const folder = split(folderPreferences?.refused);
-  if (Object.keys({ ...gist.answered, ...folder.answered }).length === 0) return state;
+  const { answered, waiting } = split(sync === "gist" ? refusedPreferences : folderPreferences?.refused);
+  if (Object.keys(answered).length === 0) return state;
+  if (sync === "folder" && folderPreferences) {
+    return withGistSyncMeta(state, {
+      folderPreferences: { ...folderPreferences, seen: { ...folderPreferences.seen, ...answered }, refused: waiting },
+    });
+  }
   return withGistSyncMeta(state, {
     ...(companions && {
-      companions: { ...companions, preferences: { ...companions.preferences, ...gist.answered } },
+      companions: { ...companions, preferences: { ...companions.preferences, ...answered } },
     }),
-    refusedPreferences: gist.waiting,
-    ...(folderPreferences && {
-      folderPreferences: { seen: { ...folderPreferences.seen, ...folder.answered }, refused: folder.waiting },
-    }),
+    refusedPreferences: waiting,
   });
 }
 
@@ -587,9 +589,13 @@ export function normalizeGistSyncMeta(value: unknown): GistSyncMeta | undefined 
   const refusedPreferences = readPreferences(value.refusedPreferences);
   if (refusedPreferences) out.refusedPreferences = refusedPreferences;
   if (isRecord(value.folderPreferences)) {
-    const seen = readPreferences(value.folderPreferences.seen);
-    const refused = readPreferences(value.folderPreferences.refused);
-    if (seen || refused) out.folderPreferences = { ...(seen && { seen }), ...(refused && { refused }) };
+    const { baseRevision, seen: rawSeen, refused: rawRefused } = value.folderPreferences;
+    const seen = readPreferences(rawSeen);
+    const refused = readPreferences(rawRefused);
+    if (seen || refused) out.folderPreferences = {
+      ...(typeof baseRevision === "string" && /^[0-9a-f]{64}$/.test(baseRevision) && { baseRevision }),
+      ...(seen && { seen }), ...(refused && { refused }),
+    };
   }
   if (isRecord(value.noteEditedAt)) {
     const valid = Object.entries(value.noteEditedAt).filter(

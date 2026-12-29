@@ -37,6 +37,7 @@ const COPY = {
     tooLarge: "The folder contains too much snapshot data to merge safely.",
     changed: "The files or local data changed during sync. Try again.",
     review: "Some edits could be lost. Try a manual sync, or check the original copies and notes if manual sync also stops.",
+    preferencesReview: "Sync paused. Compare the preferences on both devices, then make them match and retry.",
     error: "The sync folder could not be accessed or saved. Check access and try again.",
   },
   "zh-TW": {
@@ -71,6 +72,7 @@ const COPY = {
     tooLarge: "快照資料過多，無法安全合併。",
     changed: "同步期間檔案或本機資料已變更，請再試一次。",
     review: "部分編輯可能遺失。請試著手動同步，若仍停止，請檢查原始副本與筆記。",
+    preferencesReview: "同步已暫停。請比對兩部裝置的偏好，調成一致後再試。",
     error: "無法存取或儲存同步資料夾。請確認存取權後重試。",
   },
   "zh-CN": {
@@ -105,6 +107,7 @@ const COPY = {
     tooLarge: "快照数据过多，无法安全合并。",
     changed: "同步期间文件或本地数据已更改，请重试。",
     review: "部分编辑可能丢失。请尝试手动同步，如果仍然停止，请检查原始副本和笔记。",
+    preferencesReview: "同步已暂停。请比对两台设备的偏好，调成一致后再试。",
     error: "无法访问或保存同步文件夹。请确认访问权限后重试。",
   },
   ja: {
@@ -139,6 +142,7 @@ const COPY = {
     tooLarge: "スナップショットのデータ量が多すぎて、安全にマージできません。",
     changed: "同期中にファイルまたはローカルデータが変わりました。もう一度お試しください。",
     review: "一部の編集が失われる可能性があります。手動同期を試し、それでも停止する場合は元のコピーとノートを確認してください。",
+    preferencesReview: "同期を一時停止しました。両方の端末の設定を比較し、そろえてから再試行してください。",
     error: "同期フォルダーにアクセスできないか、保存できませんでした。アクセス権を確認してからもう一度お試しください。",
   },
   ko: {
@@ -173,6 +177,7 @@ const COPY = {
     tooLarge: "스냅샷 데이터가 너무 많아 안전하게 병합할 수 없습니다.",
     changed: "동기화 중 파일 또는 로컬 데이터가 변경되었습니다. 다시 시도하세요.",
     review: "일부 편집 내용이 손실될 수 있습니다. 수동 동기화를 시도하고 계속 중지되면 원본 사본과 노트를 확인하세요.",
+    preferencesReview: "동기화가 일시 중지되었습니다. 두 기기의 설정을 비교해 일치시킨 후 다시 시도하세요.",
     error: "동기화 폴더에 접근하거나 저장할 수 없습니다. 접근 권한을 확인한 후 다시 시도하세요.",
   },
 } satisfies Record<SupportedLocale, Record<string, string>>;

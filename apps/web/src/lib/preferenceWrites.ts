@@ -22,32 +22,83 @@ interface Refusal {
 const refusals = new Map<PreferenceKey, Refusal>();
 
 /**
- * The preferences the reader has chosen and the storage took since the last sync, by name. Kept
- * apart from the main state: all tabs share it, and only the one that syncs has to save.
+ * The latest stored choice per preference, tracked by an opaque revision. Gist and folder sync
+ * acknowledge revisions independently. The two records share across tabs and contain no values.
  */
 export const PREFERENCE_CHOICES_KEY = "asterism:preference-choices";
-/** Those that did not fit into the storage. */
-const unsavedChoices = new Set<PreferenceKey>();
+export const PREFERENCE_CHOICE_ACKS_KEY = "asterism:preference-choice-acks";
+export type PreferenceSync = "gist" | "folder";
+type Revisions = Partial<Record<PreferenceKey, string>>;
+type ChoiceState = { keys: PreferenceKey[]; revisions: Revisions; unread: boolean };
+const unsavedChoices = new Map<PreferenceKey, { revision: string; previous?: string }>();
+const memoryAcks: Record<PreferenceSync, Revisions> = { gist: {}, folder: {} };
 let onChoice: () => void = () => {};
 let syncing = false;
 
-export function readPreferenceChoices(): PreferenceKey[] {
-  let stored: unknown;
-  try {
-    stored = JSON.parse(localStorage.getItem(PREFERENCE_CHOICES_KEY) ?? "[]");
-  } catch {
-    // Without the record a choice counts for this page only.
-  }
-  return PREFERENCE_KEYS.filter((key) => unsavedChoices.has(key) || (Array.isArray(stored) && stored.includes(key)));
+function choiceRevisions(value: unknown): Revisions {
+  if (Array.isArray(value)) return Object.fromEntries(PREFERENCE_KEYS.filter((key) => value.includes(key)).map((key) => [key, "legacy"]));
+  const record = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  return Object.fromEntries(PREFERENCE_KEYS.flatMap((key) => {
+    const revision = record[key];
+    return typeof revision === "string" && (revision === "legacy" || /^[a-f0-9]{32}$/.test(revision)) ? [[key, revision]] : [];
+  }));
 }
 
-/** A sync has taken them into account. */
-export function clearPreferenceChoices(): void {
-  unsavedChoices.clear();
+function readRecord(key: string): { value?: unknown; unread: boolean } {
   try {
-    localStorage.removeItem(PREFERENCE_CHOICES_KEY);
+    return { value: JSON.parse(localStorage.getItem(key) ?? "null"), unread: false };
   } catch {
-    // Blocked: nothing was stored there either.
+    return { unread: true };
+  }
+}
+
+function readRevisions() {
+  const record = readRecord(PREFERENCE_CHOICES_KEY);
+  const revisions = choiceRevisions(record.value);
+  for (const [key, { revision, previous }] of unsavedChoices) {
+    if (revisions[key] === previous) revisions[key] = revision;
+    else if (!record.unread) unsavedChoices.delete(key);
+  }
+  return { revisions, unread: record.unread };
+}
+
+function readAcks() {
+  const { value } = readRecord(PREFERENCE_CHOICE_ACKS_KEY);
+  const record = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  return { gist: choiceRevisions(record.gist), folder: choiceRevisions(record.folder) };
+}
+
+export function readPreferenceChoiceState(sync: PreferenceSync): ChoiceState {
+  const choices = readRevisions();
+  const acks = readAcks();
+  const keys = PREFERENCE_KEYS.filter((key) => {
+    const revision = choices.revisions[key];
+    return revision !== undefined && acks[sync][key] !== revision && memoryAcks[sync][key] !== revision;
+  });
+  return { keys, revisions: choices.revisions, unread: choices.unread };
+}
+
+export const readPreferenceChoices = (sync: PreferenceSync): PreferenceKey[] => readPreferenceChoiceState(sync).keys;
+
+/** Acknowledgments are separate writes. An old response cannot erase a newer choice from another tab. */
+export function acknowledgePreferenceChoices(sync: PreferenceSync, compared: ChoiceState, matches: (key: PreferenceKey) => boolean): void {
+  if (compared.unread) return;
+  const latest = readPreferenceChoiceState(sync);
+  if (latest.unread) return;
+  const acks = readAcks();
+  const confirmed = compared.keys.filter((key) => latest.revisions[key] === compared.revisions[key] && matches(key));
+  if (confirmed.length === 0) return;
+  for (const key of confirmed) acks[sync][key] = compared.revisions[key];
+  try {
+    localStorage.setItem(PREFERENCE_CHOICE_ACKS_KEY, JSON.stringify(acks));
+  } catch {
+    for (const key of confirmed) memoryAcks[sync][key] = compared.revisions[key];
+  }
+  for (const key of confirmed) {
+    const revision = unsavedChoices.get(key)?.revision;
+    if (revision && (["gist", "folder"] as const).every((side) => acks[side][key] === revision || memoryAcks[side][key] === revision)) {
+      unsavedChoices.delete(key);
+    }
   }
 }
 
@@ -58,13 +109,17 @@ export function listenForPreferenceChoices(listener: () => void): void {
 
 function notePreferenceChoices(keys: readonly PreferenceKey[]): void {
   if (syncing || keys.length === 0) return;
-  const known = readPreferenceChoices();
-  const all = PREFERENCE_KEYS.filter((key) => known.includes(key) || keys.includes(key));
-  if (all.length > known.length) {
-    try {
-      localStorage.setItem(PREFERENCE_CHOICES_KEY, JSON.stringify(all));
-    } catch {
-      keys.forEach((key) => unsavedChoices.add(key));
+  const { revisions } = readRevisions();
+  const revision = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const next = { ...revisions };
+  for (const key of keys) next[key] = revision;
+  try {
+    localStorage.setItem(PREFERENCE_CHOICES_KEY, JSON.stringify(next));
+    unsavedChoices.clear();
+  } catch {
+    for (const key of keys) {
+      const pending = unsavedChoices.get(key);
+      unsavedChoices.set(key, { revision, previous: pending ? pending.previous : revisions[key] });
     }
   }
   onChoice();
