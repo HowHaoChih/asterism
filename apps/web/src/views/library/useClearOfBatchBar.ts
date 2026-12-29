@@ -1,8 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";
 
-/** Room around a control for its focus ring and its touch target, in px. */
-const CONTROL_MARGIN = 12;
+/** Room left between the row and the bar after a scroll, in px. */
+const GAP = 12;
+/** How far a focus ring reaches out of its control, and a touch target out of a checkbox, in px. */
+const FOCUS_REACH = 4;
+const TOUCH_REACH = 11;
+const PINNED_SELECTOR = ":scope > :is(.library-bar, .library-filters)";
 const ROW_SELECTOR = ".library-row";
 
 interface ClearOfBatchBarOptions {
@@ -15,7 +19,8 @@ interface ClearOfBatchBarOptions {
 /**
  * Keeps the bar from covering what the user works on: the row just picked, and any control that
  * takes the focus while the bar is there. Measures the bar as it is, because its buttons wrap.
- * Scrolls only when the control is covered, and then no further than its row needs.
+ * Scrolls only when the control itself is covered, and then no further than its row needs: on a wide
+ * screen the bar is narrower than the list, and a checkbox beside it stays where it is.
  *
  * Returns a function to call with the control that is about to be picked.
  */
@@ -25,32 +30,40 @@ export function useClearOfBatchBar({ sectionRef, barRef, shown }: ClearOfBatchBa
   /** False once the user scrolled it away: a bar that grows must not fetch it back. */
   const inSightRef = useRef(false);
 
-  /** How far to scroll to uncover the control; positive is down. */
-  const covered = (control: HTMLElement): number => {
-    const bar = barRef.current;
-    if (!bar) return 0;
-    const barTop = bar.getBoundingClientRect().top;
+  /**
+   * How far to scroll to uncover the control; positive is down. With `fold` a control that lies
+   * below the visible part of the page counts as covered too.
+   */
+  const covered = (control: HTMLElement, fold = false): number => {
+    const bar = barRef.current?.getBoundingClientRect();
+    const view = control.closest("main")?.getBoundingClientRect();
+    if (!bar || !view) return 0;
+    const reach = window.matchMedia?.("(hover: none)").matches ? TOUCH_REACH : FOCUS_REACH;
     const box = control.getBoundingClientRect();
     const row = control.closest<HTMLElement>(ROW_SELECTOR);
     const rowBox = row?.getBoundingClientRect() ?? box;
     // The rows know how much is pinned above them; J and K rely on the same margin.
-    const margin = row ? parseFloat(getComputedStyle(row).scrollMarginTop) || 0 : 0;
-    const top = (control.closest("main")?.getBoundingClientRect().top ?? 0) + margin;
-    const least = box.bottom + CONTROL_MARGIN - barTop;
-    if (least > 0) {
-      const wanted = Math.max(rowBox.bottom + CONTROL_MARGIN - barTop, least);
+    const top = view.top + (row ? parseFloat(getComputedStyle(row).scrollMarginTop) || 0 : 0);
+
+    const crosses = box.right + reach > bar.left && box.left - reach < bar.right;
+    if ((crosses || fold) && box.bottom + (crosses ? reach : 0) > (crosses ? bar.top : view.bottom)) {
+      const least = box.bottom + GAP - bar.top;
+      const wanted = Math.max(rowBox.bottom + GAP - bar.top, least);
       // A row that does not fit in between keeps the control, not its own end, in sight.
       return Math.max(0, Math.min(wanted, rowBox.top - top), Math.min(least, box.top - top));
     }
-    return row && box.top < top ? rowBox.top - top : 0;
+    if (!row) return 0;
+    const pinned = Array.from(sectionRef.current?.querySelectorAll(PINNED_SELECTOR) ?? []);
+    const edge = Math.max(view.top, ...pinned.map((el) => el.getBoundingClientRect().bottom));
+    return box.top < edge ? rowBox.top - top : 0;
   };
 
-  const uncover = useStableCallback((control: HTMLElement) => {
-    const distance = covered(control);
+  const uncover = useStableCallback((control: HTMLElement, fold?: boolean) => {
+    const distance = covered(control, fold);
     if (Math.abs(distance) >= 1) {
       control.closest("main")?.scrollBy({ top: distance, behavior: "instant" });
     }
-    inSightRef.current = true;
+    inSightRef.current = Math.abs(covered(control, true)) < 1;
   });
 
   // The bar comes, or its text changes, in the same commit as the pick: before the next paint.
@@ -74,14 +87,14 @@ export function useClearOfBatchBar({ sectionRef, barRef, shown }: ClearOfBatchBa
     };
     const onScroll = () => {
       const anchor = anchorRef.current;
-      inSightRef.current = Boolean(anchor?.isConnected) && Math.abs(covered(anchor!)) < 1;
+      inSightRef.current = Boolean(anchor?.isConnected) && Math.abs(covered(anchor!, true)) < 1;
     };
     // Another width, font size or count: the bar may take one more line.
     const observer =
       typeof ResizeObserver === "undefined"
         ? null
         : new ResizeObserver(() => {
-            if (inSightRef.current && anchorRef.current?.isConnected) uncover(anchorRef.current);
+            if (inSightRef.current && anchorRef.current?.isConnected) uncover(anchorRef.current, true);
           });
     observer?.observe(bar);
     observer?.observe(scroller);
