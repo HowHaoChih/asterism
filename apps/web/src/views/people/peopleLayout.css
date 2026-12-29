@@ -849,9 +849,7 @@
     height: 44px;
   }
 
-  .people-panel [data-testid="constellation-toolbar"] > button,
-  /* The touch way to what a double click does, and the way back from a pair */
-  .people-panel :is([data-testid="constellation-focus"], [data-testid="constellation-back"]) {
+  .people-panel [data-testid="constellation-toolbar"] > button {
     min-width: 44px;
   }
 
