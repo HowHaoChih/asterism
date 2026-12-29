@@ -256,6 +256,7 @@ export function createGithubWriteAuthorization(
   changed: () => void,
   reportStorageFault: (issue: WriteStorageIssue | null) => void,
   reportRefusal: (kind: GithubWriteKind, reason: WriteRefusal, url: string) => void,
+  undoLimit: number,
 ) {
   let token = "";
   let accountId: number | undefined;
@@ -270,6 +271,7 @@ export function createGithubWriteAuthorization(
   let listPublication: { plan: string; pending: string; confirmed?: string; done: Promise<string | undefined> } | undefined;
   const pendingEdits = new Map<number, Promise<unknown>>();
   const restOperations = new Map<string, { method: RestAttempt["method"]; checked?: string }>();
+  const replacedSkips = new Map<string, { replacement: string; basis: string; stamp: string }>();
   let credentialRevision = readCredentialRevision();
   const ownsCredentialSession = () => credentialRevision !== undefined &&
     !/^(?:pending|storage):/.test(credentialRevision) && credentialRevision === readCredentialRevision();
@@ -277,6 +279,7 @@ export function createGithubWriteAuthorization(
   const invalidate = () => {
     access.abort();
     access = new AbortController();
+    replacedSkips.clear();
   };
   function failStorage(fence = true, issue: WriteStorageIssue = "storage") {
     if (storageFault) return;
@@ -752,9 +755,17 @@ export function createGithubWriteAuthorization(
       const shared = starDecisionBasis(prior);
       if (options.from !== undefined && shared !== undefined && shared !== options.from) return;
       let next = nextIntent(prior.intent, kind, basis, options.transition);
-      if (kind === "star_repo" && lease?.isCurrent() && prior.intent.startsWith("star_repo:")) {
+      if (kind === "star_repo" && lease?.isCurrent()) {
         const previous = details(prior.intent);
-        const journal = readJournal(lease.accountId);
+        if (shared && previous.suspended && previous.basis) {
+          // Keep the link through the intermediate Skip for the same undo
+          // history and grant, even if another Keep publishes a new intent.
+          const historyKey = `${key}\0${shared}`;
+          replacedSkips.delete(historyKey);
+          replacedSkips.set(historyKey, { replacement: basis, basis: previous.basis, stamp: previous.suspended });
+          if (replacedSkips.size > undoLimit) replacedSkips.delete(replacedSkips.keys().next().value!);
+        }
+        const journal = (prior.intent.startsWith("star_repo:") || previous.suspended) ? readJournal(lease.accountId) : undefined;
         const old = journal && restorableKeep(journal, lease, target, previous);
         if (journal && old) next = `star_repo:${JSON.stringify({ ...details(next), retained: jobStamp(journal, old) })}`;
       }
@@ -784,13 +795,13 @@ export function createGithubWriteAuthorization(
     return job.kind === "star_repo" && raw === journal.intents[job.id] && !!(intent.undo || intent.retained);
   }
 
-  function restorableKeep(journal: AccountJournal, lease: GithubWriteLease, target: string, intent: IntentDetails) {
+  function restorableKeep(journal: AccountJournal, lease: GithubWriteLease, target: string, intent: IntentDetails, includeSubmitted = false) {
     const key = target.trim().toLowerCase();
     return journal.jobs.find((job) => {
-      if (job.kind !== "star_repo" || job.target !== key || journal.submitted.includes(job.id) ||
+      if (job.kind !== "star_repo" || job.target !== key || (!includeSubmitted && journal.submitted.includes(job.id)) ||
           !sameGrant(journal.context[job.id], lease)) return false;
       const stamp = jobStamp(journal, job);
-      return !!stamp && (stamp === (intent.resumed ?? intent.stamp) || stamp === intent.retained);
+      return !!stamp && (stamp === (intent.resumed ?? intent.stamp) || stamp === intent.retained || stamp === intent.suspended);
     });
   }
 
@@ -811,6 +822,7 @@ export function createGithubWriteAuthorization(
   function undoStarDecision(
     target: string, from: string, to: string, kind: "star_repo" | "unstar_repo" | undefined,
     stillLocal: () => boolean, apply: (current?: () => boolean, suspended?: { queued: boolean }) => void, importedSkip: boolean,
+    restoreSkip: boolean,
   ) {
     const session = readCredentialRevision();
     const id = ownsCredentialSession() ? accountId : undefined;
@@ -829,41 +841,44 @@ export function createGithubWriteAuthorization(
         return;
       }
       let next = kind ? nextIntent(prior.intent, kind, to, kind === "star_repo" ? "resume" : "undo") : prior.intent;
-      if (kind === "star_repo" && prior.intent.startsWith("star_repo:") && previous.basis === from) {
-        const lease = capture("star");
-        const journal = lease && readJournal(lease.accountId);
-        const work = lease && journal && lease.isCurrent() ? restorableKeep(journal, lease, target, previous) : undefined;
-        if (journal && work) {
-          const stamp = jobStamp(journal, work);
-          const unresolved = journal.restAttempts[restKey("star", target)];
-          // A parked job remains the original job while its replacement settles.
-          // A lost receipt restricts it to read-only confirmation.
-          if (!unresolved || (previous.retained === stamp && journal.context[work.id]?.basis === to)) {
+      const returningToSkip = kind === "unstar_repo" && restoreSkip;
+      const lease = kind === "star_repo" || returningToSkip ? capture("star") : undefined;
+      const journal = lease && readJournal(lease.accountId);
+      if (lease?.isCurrent() && journal && prior.intent.startsWith("star_repo:") && previous.basis === from) {
+        const unresolved = journal.restAttempts[restKey("star", target)];
+        const work = restorableKeep(journal, lease, target, previous, unresolved?.method === "PUT");
+        if (kind === "star_repo" && work) {
+          if (!unresolved || unresolved.method === "PUT") {
+            const stamp = jobStamp(journal, work);
+            // The same target's unresolved PUT follows the authorized decision
+            // for read-only verification, even if the replacement owns the job.
             next = `star_repo:${JSON.stringify({ ...details(next), resumed: stamp, restoredKeep: previous.retained === stamp })}`;
+          }
+        } else if (returningToSkip) {
+          const skip = replacedSkips.get(`${key}\0${to}`);
+          if (skip?.replacement === from) {
+            const stamp = unresolved?.method === "PUT" && work ? jobStamp(journal, work) : skip.stamp;
+            next = `unstar_repo:${JSON.stringify({ ...details(next), suspended: stamp, basis: skip.basis })}`;
           }
         }
       }
       storeStarIntent(key, next, to);
       const current = intentGuard(kind ?? "unstar_repo", target);
       let suspended: { queued: boolean } | undefined;
-      if (kind === "star_repo" && previous.suspended && previous.basis === to) {
-        const lease = capture("star");
-        const journal = lease && readJournal(lease.accountId);
-        if (lease?.isCurrent() && journal) {
-          suspended = { queued: journal.jobs.some((job) =>
-            job.kind === "star_repo" && intentKey(job.kind, job.target) === key &&
-            jobStamp(journal, job) === previous.suspended && sameGrant(journal.context[job.id], lease)) };
-        }
+      if (kind === "star_repo" && previous.suspended && previous.basis === to && lease?.isCurrent() && journal) {
+        suspended = { queued: !!restorableKeep(journal, lease, target, details(next), true) };
       }
       apply(kind ? () => {
         try { return current() && starIntent(key).decision === to; }
         catch { failStorage(); return false; }
       } : undefined, suspended);
       if (kind === "unstar_repo" && id && next !== prior.intent) {
+        const parked = details(next).suspended;
         await editJournal(id, (journal) => {
           if (accountId !== id || session !== credentialRevision || !ownsCredentialSession()) return;
           const matching = journal.jobs.find((job) => {
             if (job.kind !== "star_repo" || intentKey(job.kind, job.target) !== key || journal.submitted.includes(job.id)) return false;
+            if (parked && parked === jobStamp(journal, job)) return false;
             const raw = journal.intents[job.id] ?? "";
             if (raw === prior.intent) return journal.context[job.id]?.basis === from;
             const source = details(raw);

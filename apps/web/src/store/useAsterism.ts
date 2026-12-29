@@ -614,6 +614,7 @@ export function useAsterism() {
         }
         setGithubWriteRefusal({ kind, reason });
       },
+      MAX_UNDO_STACK,
     );
     return authority;
   });
@@ -1542,7 +1543,7 @@ export function useAsterism() {
             if (current?.decision !== "skip" || suspended) sync.controller.restoreKeep(repo, from, to, authorized, suspended);
           } else void sync.controller.undoKeep(repo, false, from, authorized);
         }
-      }, importedSkip,
+      }, importedSkip, previous?.decision === "skip",
     );
     noticeWriteQueue();
     return committed;
