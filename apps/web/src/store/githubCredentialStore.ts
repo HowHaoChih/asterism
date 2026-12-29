@@ -31,6 +31,7 @@ export function createGithubCredentialStore(secrets: SecretPort) {
     source: GithubCredentialSource,
     checkCurrent: () => void,
     commit: () => void,
+    beforePersist?: () => void,
   ): Promise<void> => {
     const write = pendingWrite.then(async () => {
       checkCurrent();
@@ -46,6 +47,7 @@ export function createGithubCredentialStore(secrets: SecretPort) {
       checkCurrent();
       const previousMarker = !native && secure ? await secrets.getSecret(DEVICE_SESSION_KEY) : undefined;
       checkCurrent();
+      beforePersist?.();
       try {
         if (previousMarker !== undefined) {
           await secrets.setSecret(DEVICE_SESSION_KEY, DEVICE_SESSION_MARKER);

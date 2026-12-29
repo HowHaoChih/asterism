@@ -1788,6 +1788,7 @@ export const GIST_SYNC_ERROR_CODES = {
   secretDetected: "gist_sync.secret_detected",
   /** The gist is public, or GitHub did not say that it is private. Nothing was written to it. */
   publicGist: "gist_sync.public_gist",
+  wrongOwner: "gist_sync.wrong_owner",
 } as const;
 
 export type GistSyncErrorCode = (typeof GIST_SYNC_ERROR_CODES)[keyof typeof GIST_SYNC_ERROR_CODES];
@@ -1799,6 +1800,7 @@ export interface GistSyncError {
 }
 
 export interface GistSyncPushOptions {
+  ownerId?: number;
   /** Existing gist id; when omitted a new private gist is created. */
   gistId?: string;
   /** GitHub token with the `gist` scope. Never stored in the payload. */
@@ -1813,6 +1815,7 @@ export interface GistSyncPushOptions {
 }
 
 export interface GistSyncPushResult {
+  ownerId?: number;
   ok: boolean;
   gistId?: string;
   url?: string;
@@ -1822,6 +1825,7 @@ export interface GistSyncPushResult {
 }
 
 export interface GistSyncPullOptions {
+  ownerId?: number;
   gistId: string;
   token?: string;
   /** A validator from a successful pull of this private gist with the same credentials. */
@@ -1860,7 +1864,8 @@ export async function readGistAccount(
   try {
     options.signal?.throwIfAborted();
     response = await http.request({
-      url: "https://api.github.com/user", method: "GET", headers: authHeaders(options.token),
+      url: "https://api.github.com/user", method: "GET",
+      headers: { ...authHeaders(options.token), "if-none-match": '"asterism-fresh"' },
       timeoutMs: 15_000, signal: options.signal,
     });
     options.signal?.throwIfAborted();
@@ -1886,6 +1891,7 @@ function hasNextGistPage(link: string | undefined): boolean {
 
 /** Lists only private Gists containing Asterism's sync file using a bounded set of API pages. */
 export async function discoverPrivateSyncGists(options: {
+  ownerId?: number;
   token?: string;
   /** A trusted app port may inject local GitHub credentials when no token is passed. */
   http?: GistSyncHttpPort;
@@ -1935,6 +1941,7 @@ export async function discoverPrivateSyncGists(options: {
     }
     for (const row of rows) {
       if (!row || typeof row !== "object" || row.public !== false) continue;
+      if (options.ownerId !== undefined && row.owner?.id !== options.ownerId) continue;
       const id = asString(row.id);
       if (!/^[A-Za-z0-9-]{1,64}$/.test(id) || candidates.has(id)) continue;
       const file = row.files?.[GIST_SYNC_FILENAME];
@@ -2150,6 +2157,7 @@ async function readPrivateGist(
   url: string,
   token: string | undefined,
   etag?: string,
+  ownerId?: number,
 ): Promise<ReadGistResult> {
   const headers = authHeaders(token);
   const validator = isGistSyncETag(etag) ? etag : undefined;
@@ -2161,6 +2169,9 @@ async function readPrivateGist(
   if (received.text.length > MAX_RESPONSE_CHARS) return failure(invalidPayload, TOO_LARGE, status);
   const gist = parseObject(received.text);
   if (!gist) return failure(invalidPayload, "The gist response was not valid JSON.", status);
+  if (ownerId !== undefined && asRows([gist.owner])[0]?.id !== ownerId) {
+    return failure(GIST_SYNC_ERROR_CODES.wrongOwner, "GitHub did not confirm that this account owns the Gist.", status);
+  }
   if (gist.public !== false) {
     // Its id would be stored, and the next upload would publish the user's notes.
     return failure(
@@ -2218,7 +2229,7 @@ export async function pushToPrivateGist(
   }
 
   if (options.gistId && !options.knownPrivate) {
-    const target = await readPrivateGist(http, url, options.token);
+    const target = await readPrivateGist(http, url, options.token, undefined, options.ownerId);
     if (!target.ok) return target;
   }
 
@@ -2253,9 +2264,15 @@ export async function pushToPrivateGist(
       sent.status,
     );
   }
+  if (options.ownerId !== undefined && (
+    asRows([gist.owner])[0]?.id !== options.ownerId || gist.public !== false ||
+    asString(gist.id) !== gistId || (options.gistId !== undefined && gistId !== options.gistId)
+  )) {
+    return failure(GIST_SYNC_ERROR_CODES.wrongOwner, "GitHub did not confirm the owner of the written Gist.", sent.status);
+  }
   const htmlUrl = asString(gist.html_url);
   const previousVersion = gistRevision(gist, 1);
-  return { ok: true, gistId, url: htmlUrl || undefined, ...(previousVersion && { previousVersion }) };
+  return { ok: true, gistId, ownerId: options.ownerId, url: htmlUrl || undefined, ...(previousVersion && { previousVersion }) };
 }
 
 /** The download address of a file GitHub truncated, or null if it is not GitHub's. */
@@ -2280,10 +2297,13 @@ export async function pullFromPrivateGist(
 ): Promise<GistSyncPullResult> {
   const url = gistUrl(options.gistId);
   if (!url) return failure(GIST_SYNC_ERROR_CODES.notFound, MALFORMED_ID);
-  const received = await readPrivateGist(http, url, options.token, options.etag);
+  const received = await readPrivateGist(http, url, options.token, options.etag, options.ownerId);
   if (!received.ok) return received;
   if (received.notModified) return received;
   const { gist, status, etag } = received;
+  if (options.ownerId !== undefined && gist.id !== options.gistId) {
+    return failure(GIST_SYNC_ERROR_CODES.wrongOwner, "GitHub returned a different Gist.", status);
+  }
 
   const files = asRows([gist.files])[0] ?? {};
   const file = asRows([files[GIST_SYNC_FILENAME]])[0];

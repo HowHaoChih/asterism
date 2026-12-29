@@ -483,6 +483,7 @@ export const MESSAGES_EN: MessageDict = {
   "settings.gist.error.createUnknown": "GitHub may have created the Gist. Search for it first. Another one is created only after the same account finds nothing in a complete search and you confirm again.",
   "settings.gist.error.writeUnconfirmed": "The upload was sent, but the sign-in or the local data changed before its result was known. The Gist may already be updated, and nothing is retried. Sign in with the original account and compare the Gist first.",
   "settings.gist.error.accountUnknown": "GitHub does not say which account this is, so nothing was sent. Sign in to GitHub again, or use a token that can read the account, then create the Gist.",
+  "settings.gist.error.wrongOwner": "GitHub did not confirm this Gist belongs to the signed-in account. Find one owned by this account.",
   "settings.gist.error.discoveryFailed": "Could not complete the Gist search. Check your connection and try again.",
   "settings.gist.error.unknown": "Sync failed and nothing was changed. Try again; if it keeps failing, check your connection and that the token still has Gist permission.",
 

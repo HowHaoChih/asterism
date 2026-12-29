@@ -5,12 +5,15 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type Ref,
 } from "react";
 import { createPortal } from "react-dom";
 import { X } from "@phosphor-icons/react";
+import { useBackLayer } from "../hooks/useBackNavigation";
 import { useDialogFocus } from "../hooks/useDialogFocus";
+import { useTouchUi } from "../hooks/useTouchUi";
 import { t as translate } from "../i18n";
 import { formatStars, languageColor } from "../lib/format";
 
@@ -911,14 +914,27 @@ export function CuratorHoverCard({
   const hoveringRef = useRef(false);
   /** Set while focus goes back to the trigger, which must not open the card again. */
   const returningRef = useRef(false);
+  /** What pressed the trigger last. */
+  const pressRef = useRef("");
+  /** The card was asked for with a finger or a pen. */
+  const [tapped, setTapped] = useState(false);
 
   useEffect(() => {
     setOpen(machine.isOpen());
-    return machine.subscribe(() => setOpen(machine.isOpen()));
+    return machine.subscribe(() => {
+      setOpen(machine.isOpen());
+      if (!machine.isOpen()) setTapped(false);
+    });
   }, [machine]);
 
   // Every timer owned by this card dies with the component.
   useEffect(() => () => machine.destroy(), [machine]);
+
+  const returnToTrigger = () => {
+    returningRef.current = true;
+    triggerRef.current?.focus({ preventScroll: true });
+    returningRef.current = false;
+  };
 
   const triggerHandlers = useMemo(
     () => createCuratorTriggerHandlers(machine),
@@ -927,11 +943,7 @@ export function CuratorHoverCard({
   const cardHandlers = useMemo(
     () =>
       createCuratorCardHandlers(machine, {
-        onEscape: () => {
-          returningRef.current = true;
-          triggerRef.current?.focus();
-          returningRef.current = false;
-        },
+        onEscape: () => returnToTrigger(),
       }),
     [machine],
   );
@@ -946,9 +958,12 @@ export function CuratorHoverCard({
   };
 
   const preview = open ? (typeof curator === "function" ? curator() : curator) : null;
-  const openFromTrigger = () => {
+  const openFromTrigger = (event?: ReactMouseEvent) => {
     const mobile = window.matchMedia(PHONE).matches;
     setSheet(mobile);
+    // detail 0: the keyboard, whatever a press that became a scroll has left behind.
+    setTapped(Boolean(event?.detail) && (pressRef.current === "touch" || pressRef.current === "pen"));
+    pressRef.current = "";
     if (mobile) triggerRef.current?.focus({ preventScroll: true });
     machine.openNow();
   };
@@ -1000,6 +1015,17 @@ export function CuratorHoverCard({
     };
   }, [open, sheet, machine, cardHandlers]);
 
+  // A card that was tapped, or any card where there is only a finger, was opened on purpose: back
+  // closes it and leads to what opened it. The sheet is a dialog and has a layer of its own; a card
+  // that comes and goes with the mouse or the focus is no step in the history.
+  const touchOnly = useTouchUi();
+  useBackLayer(open && !sheet && (tapped || touchOnly), () => {
+    const lost = document.activeElement === document.body;
+    const inside = lost || Boolean(panelRef.current?.contains(document.activeElement));
+    machine.closeNow();
+    if (inside) returnToTrigger();
+  });
+
   const t = (key: CuratorCardMessageKey) => translateCuratorCard(locale, key);
 
   return (
@@ -1035,6 +1061,9 @@ export function CuratorHoverCard({
         }}
         onBlur={() => {
           if (!window.matchMedia(PHONE).matches) triggerHandlers.onBlur();
+        }}
+        onPointerDown={(event) => {
+          pressRef.current = event.pointerType;
         }}
         onClick={openFromTrigger}
         onKeyDown={(event) => {

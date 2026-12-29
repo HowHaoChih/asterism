@@ -1,4 +1,5 @@
-import { expect, test, type CDPSession, type Page } from "@playwright/test";
+import { expect, test, type CDPSession, type Locator, type Page } from "@playwright/test";
+import { MIXED_INPUT, openMixed, type MixedInput } from "./support/mixedInput";
 
 /**
  * The part of Explore above the list: the checklist, one row of tools and the panels they fold
@@ -539,4 +540,564 @@ for (const [width, height] of [
     }
     await page.screenshot({ path: info.outputPath("explore-wide.png") });
   });
+}
+
+/**
+ * What a finger gets, asked of the page itself and not of the browser's guess at the nearest
+ * control: a name answers 21px to every side of its middle, and no neighbour loses a corner to it.
+ */
+const FINGER = [[0, 0], [-21, 0], [21, 0], [0, -21], [0, 21]] as const;
+
+/** What reacts to a tap; the title and the summary of a row do the same thing. */
+const PRESSABLE = 'button, a[href], select, input, [role="button"], [data-row-summary]';
+
+/**
+ * Every control in `scope` is a real box of 44x44px that answers in its middle, 21px to each side
+ * and near its corners, and no two of the boxes overlap. The title of a row is only 22px high and
+ * is checked by itself; the summary is as high as its text, and only has to stay clear.
+ */
+async function targetFaults(page: Page, scope: string): Promise<string[]> {
+  return page.evaluate(
+    async ({ scope, pressable, finger }) => {
+      const faults: string[] = [];
+      const roots = [...document.querySelectorAll<HTMLElement>(scope)].slice(0, 8);
+      if (roots.length === 0) return [`nothing matches ${scope}`];
+      for (const root of roots) {
+        root.scrollIntoView({ block: "center", behavior: "instant" });
+        await new Promise((done) => requestAnimationFrame(done));
+        const found = [...root.querySelectorAll<HTMLElement>(pressable)]
+          .filter((el) => el.checkVisibility({ visibilityProperty: true }) && el.getBoundingClientRect().width > 0)
+          .map((el) => ({
+            el,
+            box: el.getBoundingClientRect(),
+            name: (el.getAttribute("aria-label") ?? el.title ?? "").slice(0, 40) || (el.textContent ?? "").slice(0, 30),
+          }));
+        for (const [at, { el, box, name }] of found.entries()) {
+          for (const other of found.slice(at + 1)) {
+            const x = Math.min(box.right, other.box.right) - Math.max(box.left, other.box.left);
+            const y = Math.min(box.bottom, other.box.bottom) - Math.max(box.top, other.box.top);
+            if (x > 0.5 && y > 0.5) faults.push(`${name} and ${other.name} overlap by ${x.toFixed(1)}x${y.toFixed(1)}`);
+          }
+          if (el.matches("[data-row-open], [data-row-summary]")) continue;
+          if (box.width < 43.99 || box.height < 43.99) faults.push(`${name} is ${box.width.toFixed(1)}x${box.height.toFixed(1)}`);
+          const cx = box.left + box.width / 2;
+          const cy = box.top + box.height / 2;
+          const points = [
+            ...finger.map(([dx, dy]) => [cx + dx, cy + dy] as const),
+            ...[box.left + 4, box.right - 4].flatMap((x) => [box.top + 3, box.bottom - 3].map((y) => [x, y] as const)),
+          ];
+          for (const [x, y] of points) {
+            // The strip of tabs scrolls: what is out of sight there is no target yet.
+            if (x < 0 || x > innerWidth) continue;
+            if (!el.contains(document.elementFromPoint(x, y))) faults.push(`${name} does not answer at ${(x - cx).toFixed(0)},${(y - cy).toFixed(0)}`);
+          }
+        }
+      }
+      return faults;
+    },
+    { scope, pressable: PRESSABLE, finger: FINGER },
+  );
+}
+
+for (const [width, height, colorScheme] of [
+  [390, 844, "light"],
+  [412, 915, "dark"],
+  [740, 390, "light"],
+  [844, 390, "dark"],
+] as const) {
+  for (const locale of LOCALES) {
+    test.describe(`${width}x${height} ${locale} fingers on the list`, () => {
+      test.use({ viewport: { width, height }, hasTouch: true, isMobile: true, colorScheme, locale });
+
+      test("every name is a whole target and takes nothing from its neighbours", async ({ page }) => {
+        await page.goto("/");
+        for (const density of ["comfortable", "compact"]) {
+          await page.evaluate((value) => localStorage.setItem("asterism:list-density", value), density);
+          await page.reload();
+          await expect(page.locator(`ul[data-density="${density}"] > [data-testid="repo-row"]`).first()).toBeVisible();
+          await page.evaluate(() => document.fonts.ready);
+          const { faults, narrow } = await page.evaluate(async (finger) => {
+            const faults: string[] = [];
+            let narrow = 0;
+            const owns = (el: Element, x: number, y: number) => el.contains(document.elementFromPoint(x, y));
+            const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="repo-row"]')].slice(0, 8);
+            for (const row of rows) {
+              row.scrollIntoView({ block: "center", behavior: "instant" });
+              await new Promise((done) => requestAnimationFrame(done));
+              const name = row.querySelector<HTMLElement>("[data-row-open]")!;
+              if (name.getBoundingClientRect().width < 44) narrow++;
+              // These stand alone or beside the name; each has a whole target of its own.
+              for (const el of [name, ...row.querySelectorAll<HTMLElement>('[data-testid="row-checkbox"]')]) {
+                const { left, top, width, height } = el.getBoundingClientRect();
+                for (const [dx, dy] of finger) {
+                  if (!owns(el, left + width / 2 + dx, top + height / 2 + dy)) {
+                    faults.push(`${row.dataset.repo}: ${el.getAttribute("aria-label") ?? "name"} at ${dx},${dy}`);
+                  }
+                }
+              }
+            }
+            return { faults, narrow };
+          }, FINGER);
+          expect.soft(faults, density).toEqual([]);
+          expect.soft(await targetFaults(page, '[data-testid="repo-row"]'), `${density} rows`).toEqual([]);
+          expect(narrow, "a name narrower than a finger is among them").toBeGreaterThan(0);
+        }
+      });
+    });
+  }
+
+  for (const locale of LOCALES) {
+    test.describe(`${width}x${height} ${locale} fingers around the list`, () => {
+      // Boxes are read right after taps, and a pressed key shrinks for a moment.
+      test.use({ viewport: { width, height }, hasTouch: true, isMobile: true, colorScheme, locale, reducedMotion: "reduce" });
+
+      test("filters, notice and curators are whole targets side by side", async ({ page }) => {
+        await page.goto("/");
+        await expect(page.getByTestId("repo-row").first()).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        expect.soft(await targetFaults(page, '[data-testid="explore-demo-banner"]'), "notice").toEqual([]);
+        await page.locator("main").evaluate((el) => el.scrollTo({ top: 0, behavior: "instant" }));
+        if (width >= 768) {
+          expect.soft(await targetFaults(page, ".explore-chrome"), "header").toEqual([]);
+          // Beside the rail the filters take two rows, not three.
+          const rows = await page.getByTestId("explore-toolbar").evaluate(
+            (el) => new Set([...el.querySelectorAll("button, select, input")].map((c) => Math.round(c.getBoundingClientRect().bottom))).size,
+          );
+          expect.soft(rows, "rows of filters").toBe(2);
+          await page.getByRole("button", { name: /門檻|阈值|Thresholds|しきい値|기준/ }).tap();
+          await expect(page.getByTestId("explore-toolbar").getByRole("spinbutton")).toHaveCount(3);
+          expect.soft(await targetFaults(page, '[data-testid="explore-toolbar"]'), "filters").toEqual([]);
+          await page.getByRole("tab").last().tap();
+          await expect(page.getByTestId("explore-toolbar").getByRole("spinbutton")).toHaveCount(0);
+          expect.soft(await targetFaults(page, '[data-testid="explore-toolbar"]'), "filters of trending").toEqual([]);
+          await page.getByRole("tab").first().tap();
+        }
+        await page.locator("[data-row-open]").first().tap();
+        await expect(page.getByTestId("drawer-starred-by")).toBeVisible();
+        expect.soft(await targetFaults(page, '[data-testid="drawer-starred-by"]'), "curators").toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), "sideways").toBeLessThanOrEqual(0);
+      });
+    });
+  }
+
+  test.describe(`${width}x${height} taps`, () => {
+    test.use({ viewport: { width, height }, hasTouch: true, isMobile: true, colorScheme, locale: "en" });
+
+    test("a finger near the edge of a control reaches that control", async ({ page }) => {
+      await page.goto("/");
+      const row = page.getByTestId("repo-row").first();
+      const card = page.getByTestId("curator-card");
+      const drawer = page.getByTestId("triage-drawer");
+      /** Taps 21px above and below the middle. */
+      const edges = async (target: Locator, check: () => Promise<void>) => {
+        for (const dy of [-21, 21]) {
+          // A row keeps clear of what sticks to the top; the middle of a low screen does not.
+          await target.evaluate((el) => (el.closest("li") ?? el).scrollIntoView({ block: "center", behavior: "instant" }));
+          const box = (await target.boundingBox())!;
+          await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 + dy);
+          await check();
+        }
+      };
+      const closeCard = async () => {
+        await expect(card).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(card).toHaveCount(0);
+      };
+      await expect(row).toBeVisible();
+      if (width >= 768) {
+        await edges(row.locator('[aria-haspopup="dialog"]'), closeCard);
+        await expect(drawer).toHaveCount(0);
+        // The count beside the name says the same as the pictures and is no control under a finger.
+        await row.getByText("2 starred").first().tap();
+        await expect(card).toHaveCount(0);
+        await expect(drawer).toHaveCount(0);
+
+        const [week, month] = ["7d", "30d"].map((name) => page.getByRole("button", { name, exact: true }));
+        for (const [preset, dy] of [[week!, -21], [month!, 21]] as const) {
+          const box = (await preset.boundingBox())!;
+          await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 + dy);
+          await expect(preset).toHaveAttribute("aria-pressed", "true");
+        }
+        await page.getByRole("button", { name: "90d", exact: true }).tap();
+        const compact = page.getByRole("radio", { name: "Compact" });
+        const at = (await compact.boundingBox())!;
+        await page.touchscreen.tap(at.x + 2, at.y + at.height / 2);
+        await expect(page.locator('ul[data-density="compact"]')).toBeVisible();
+      }
+      await row.locator("[data-row-open]").tap();
+      await expect(drawer).toBeVisible();
+      const people = drawer.getByTestId("drawer-starred-by").locator('[aria-haspopup="dialog"]');
+      await expect(people).toHaveCount(2);
+      for (const person of await people.all()) await edges(person, closeCard);
+      await expect(drawer).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(drawer).toHaveCount(0);
+
+      const connect = page.getByTestId("explore-demo-connect");
+      await edges(connect, async () => {
+        await expect(page.locator(".settings-view")).toBeVisible();
+        await page.getByTestId(width >= 768 ? "nav-explore" : "nav-explore-mobile").tap();
+        await expect(row).toBeVisible();
+      });
+    });
+
+    test("a finger beside a short name opens it, and only it", async ({ page }) => {
+      await page.goto("/");
+      const row = page.getByTestId("repo-row").first();
+      const repo = (await row.getAttribute("data-repo"))!;
+      await row.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      const name = (await row.locator("[data-row-open]").boundingBox())!;
+      expect(name.width).toBeLessThan(44);
+      const drawer = page.getByTestId("triage-drawer");
+      for (const [dx, dy] of FINGER) {
+        await page.touchscreen.tap(name.x + name.width / 2 + dx, name.y + name.height / 2 + dy);
+        await expect(drawer, `${dx},${dy}`).toHaveAttribute("data-repo", repo);
+        await page.keyboard.press("Escape");
+        await expect(drawer).toHaveCount(0);
+      }
+      await expect(page.locator('[data-testid="row-checkbox"][aria-checked="true"]')).toHaveCount(0);
+      await row.getByRole("button", { name: `Save: ${repo}` }).tap();
+      await expect(page.locator(`[data-testid="repo-row"][data-repo="${repo}"]`)).toHaveCount(0);
+      await expect(drawer).toHaveCount(0);
+    });
+  });
+}
+
+for (const width of [390, 412]) {
+  test.describe(`${width}px density`, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true });
+
+    test("both densities are 44px high in the sheet", async ({ page }) => {
+      await openApp(page);
+      const choices = page.getByTestId("explore-more-sheet").getByRole("radio");
+      await expect(choices).toHaveCount(2);
+      for (const choice of await choices.all()) {
+        expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+    });
+  });
+}
+
+const SELECT_SEVERAL = /選取多個|选择多个|Select several|複数選択|여러 개 선택/;
+
+/** Gives every row a name of this text, as short or as long as GitHub allows. */
+const renameRows = (page: Page, text: string) =>
+  page.evaluate((name) => {
+    for (const title of document.querySelectorAll<HTMLElement>("[data-row-open]")) {
+      const parts = title.querySelectorAll<HTMLElement>("span span");
+      if (parts.length === 2) {
+        parts[0]!.textContent = "a/";
+        parts[1]!.textContent = name;
+      } else (title.querySelector("span") ?? title).textContent = name;
+    }
+  }, text);
+
+for (const [width, height, locale] of [
+  [768, 1024, "ko"],
+  [844, 390, "en"],
+  [1023, 768, "ja"],
+  [1024, 768, "zh-TW"],
+  [1180, 820, "zh-CN"],
+] as const) {
+  test.describe(`${width}px names of any length`, () => {
+    test.use({ viewport: { width, height }, hasTouch: true, isMobile: true, locale, reducedMotion: "reduce" });
+
+    for (const density of ["comfortable", "compact"] as const) {
+      test(`one letter or a hundred: the name and its neighbours stay apart (${density})`, async ({ page }) => {
+        await page.addInitScript((value) => localStorage.setItem("asterism:list-density", value), density);
+        await page.goto("/");
+        await expect(page.locator(`ul[data-density="${density}"] > [data-testid="repo-row"]`).first()).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        for (const text of ["i", "W", "a-name-as-long-as-github-allows-".repeat(3)]) {
+          await renameRows(page, text);
+          const faults = await page.evaluate(async (finger) => {
+            const found: string[] = [];
+            for (const row of [...document.querySelectorAll<HTMLElement>('[data-testid="repo-row"]')].slice(0, 6)) {
+              row.scrollIntoView({ block: "center", behavior: "instant" });
+              await new Promise((done) => requestAnimationFrame(done));
+              const name = row.querySelector<HTMLElement>("[data-row-open]")!;
+              const box = name.getBoundingClientRect();
+              for (const [dx, dy] of finger) {
+                const hit = document.elementFromPoint(box.left + box.width / 2 + dx, box.top + box.height / 2 + dy);
+                if (!name.contains(hit)) {
+                  found.push(`${row.dataset.repo} ${dx},${dy}: ${hit?.closest("button")?.getAttribute("aria-label") ?? hit?.tagName}`);
+                }
+              }
+            }
+            return found;
+          }, FINGER);
+          expect.soft(faults, text.slice(0, 8)).toEqual([]);
+          expect.soft(await targetFaults(page, '[data-testid="repo-row"]'), text.slice(0, 8)).toEqual([]);
+        }
+
+        await renameRows(page, "i");
+        const drawer = page.getByTestId("triage-drawer");
+        const ticked = page.locator('[data-testid="row-checkbox"][aria-checked="true"]');
+        const rows = page.getByTestId("repo-row");
+        const count = await rows.count();
+        for (const row of [rows.first(), page.locator('[data-testid="repo-row"]:not([data-lead])').first()]) {
+          const repo = (await row.getAttribute("data-repo"))!;
+          for (const [dx, dy] of FINGER) {
+            await row.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+            const name = (await row.locator("[data-row-open]").boundingBox())!;
+            await page.touchscreen.tap(name.x + name.width / 2 + dx, name.y + name.height / 2 + dy);
+            await expect(drawer, `${dx},${dy}`).toHaveAttribute("data-repo", repo);
+            await page.keyboard.press("Escape");
+            await expect(drawer).toHaveCount(0);
+            await expect(ticked, `${dx},${dy}`).toHaveCount(0);
+          }
+          // The box beside it still ticks this row, up to the edge that faces the name.
+          const box = row.getByTestId("row-checkbox");
+          const at = (await box.boundingBox())!;
+          await page.touchscreen.tap(at.x + at.width - 2, at.y + at.height / 2);
+          await expect(box).toHaveAttribute("aria-checked", "true");
+          await expect(ticked).toHaveCount(1);
+          await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
+          await expect(ticked).toHaveCount(0);
+          await expect(drawer).toHaveCount(0);
+        }
+        await expect(rows).toHaveCount(count);
+      });
+    }
+  });
+}
+
+// Every size is measured in every language, and really tapped in one of them.
+for (const [width, height, tapped] of [
+  [390, 844, "en"],
+  [412, 915, "ja"],
+  [740, 390, "ko"],
+  [767, 1024, "zh-TW"],
+  [768, 1024, "zh-CN"],
+] as const) {
+  for (const locale of LOCALES) {
+    test.describe(`${width}px ${locale} selecting beside a name of one letter`, () => {
+      test.use({ viewport: { width, height }, hasTouch: true, isMobile: true, locale, reducedMotion: "reduce" });
+
+      for (const density of ["comfortable", "compact"] as const) {
+        test(`the name opens the project, the box selects it, and neither does the other's work (${density})`, async ({ page }) => {
+          const phone = width < 768;
+          const rows = page.getByTestId("repo-row");
+          const drawer = page.getByTestId("triage-drawer");
+          const ticked = page.locator('[data-testid="row-checkbox"][aria-checked="true"]');
+          const list = page.locator("ul[data-batch]").first();
+          const lead = rows.first();
+          const plain = page.locator('[data-testid="repo-row"]:not([data-lead])').first();
+          const center = (row: Locator) =>
+            row.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+
+          /** Both controls of the first rows: 44px of their own around the middle, and no more. */
+          const faults = () =>
+            page.evaluate(async (finger) => {
+              const found: string[] = [];
+              for (const row of [...document.querySelectorAll<HTMLElement>('[data-testid="repo-row"]')].slice(0, 6)) {
+                row.scrollIntoView({ block: "center", behavior: "instant" });
+                await new Promise((done) => requestAnimationFrame(done));
+                const name = row.querySelector<HTMLElement>("[data-row-open]")!;
+                const box = row.querySelector<HTMLElement>('[data-testid="row-checkbox"]');
+                for (const el of box ? [name, box] : [name]) {
+                  const { left, top, width, height } = el.getBoundingClientRect();
+                  for (const [dx, dy] of finger) {
+                    const hit = document.elementFromPoint(left + width / 2 + dx, top + height / 2 + dy);
+                    if (!el.contains(hit)) found.push(`${row.dataset.repo} ${el === box ? "box" : "name"} at ${dx},${dy}`);
+                  }
+                }
+                if (!box) continue;
+                const tick = box.getBoundingClientRect();
+                if (tick.width < 43.99 || tick.height < 43.99) found.push(`${row.dataset.repo} box ${tick.width}x${tick.height}`);
+                const title = name.getBoundingClientRect();
+                const reach = getComputedStyle(name, "::before");
+                const start = title.left + title.width / 2 - parseFloat(reach.width) / 2;
+                if (parseFloat(reach.width) < 44 || parseFloat(reach.height) < 44) found.push(`${row.dataset.repo} name is too small`);
+                if (start < tick.right - 0.01) found.push(`${row.dataset.repo} overlap ${(tick.right - start).toFixed(1)}px`);
+              }
+              return found;
+            }, FINGER);
+
+          /** Taps the name in the middle and to its four sides: always this project, never a tick. */
+          const opensOnly = async (row: Locator, count: number) => {
+            const repo = (await row.getAttribute("data-repo"))!;
+            for (const [dx, dy] of FINGER) {
+              await center(row);
+              const name = (await row.locator("[data-row-open]").boundingBox())!;
+              await page.touchscreen.tap(name.x + name.width / 2 + dx, name.y + name.height / 2 + dy);
+              await expect(drawer, `${dx},${dy}`).toHaveAttribute("data-repo", repo);
+              await page.keyboard.press("Escape");
+              await expect(drawer).toHaveCount(0);
+              await expect(ticked, `${dx},${dy}`).toHaveCount(count);
+            }
+          };
+          /** Taps the box in the middle and to its four sides: always a tick, never a project. */
+          const selectsOnly = async (row: Locator, count: number) => {
+            const box = row.getByTestId("row-checkbox");
+            let on = (await box.getAttribute("aria-checked")) === "true";
+            for (const [dx, dy] of [...FINGER, FINGER[0]]) {
+              await center(row);
+              const at = (await box.boundingBox())!;
+              await page.touchscreen.tap(at.x + at.width / 2 + dx, at.y + at.height / 2 + dy);
+              on = !on;
+              await expect(box, `${dx},${dy}`).toHaveAttribute("aria-checked", String(on));
+              await expect(ticked).toHaveCount(count + (on ? 1 : 0));
+              await expect(drawer).toHaveCount(0);
+            }
+          };
+
+          await page.addInitScript((value) => localStorage.setItem("asterism:list-density", value), density);
+          await page.goto("/");
+          await expect(page.locator(`ul[data-density="${density}"] > [data-testid="repo-row"]`).first()).toBeVisible();
+          await page.evaluate(() => document.fonts.ready);
+          await renameRows(page, "i");
+          await expect(list).toHaveAttribute("data-batch", "false");
+          expect.soft(await faults(), "not selecting").toEqual([]);
+          if (locale === tapped) await opensOnly(lead, 0);
+
+          // A phone asks for the selection in its sheet; a wide row always has its box.
+          if (phone) {
+            await page.getByTestId("explore-more-button").tap();
+            await page.getByRole("button", { name: SELECT_SEVERAL }).tap();
+            await expect(page.getByTestId("explore-more-sheet")).toHaveCount(0);
+          } else {
+            await center(rows.nth(1));
+            await rows.nth(1).getByTestId("row-checkbox").tap();
+          }
+          await expect(list).toHaveAttribute("data-batch", "true");
+          const picked = phone ? 0 : 1;
+          await expect(ticked).toHaveCount(picked);
+          expect.soft(await faults(), "selecting").toEqual([]);
+          for (const row of locale === tapped ? [lead, plain] : []) {
+            await opensOnly(row, picked);
+            await selectsOnly(row, picked);
+          }
+
+          // With one more selected the names still only open, and the list goes back to what it was.
+          await center(lead);
+          await lead.getByTestId("row-checkbox").tap();
+          await expect(ticked).toHaveCount(picked + 1);
+          if (locale === tapped) await opensOnly(lead, picked + 1);
+          await page.getByTestId("batch-action-bar").getByRole("button").last().tap();
+          await expect(list).toHaveAttribute("data-batch", "false");
+          expect.soft(await faults(), "after selecting").toEqual([]);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), "sideways").toBeLessThanOrEqual(0);
+        });
+      }
+    });
+  }
+}
+
+for (const device of Object.keys(MIXED_INPUT) as MixedInput[]) {
+  for (const width of [1024, 1100, 1199]) {
+    for (const density of ["comfortable", "compact"] as const) {
+      test(`${device} at ${width}px: a summary opens its project and nothing else (${density})`, async ({
+        playwright,
+        baseURL,
+      }) => {
+        const { browser, page, opened, tap } = await openMixed(playwright, device, { baseURL: baseURL!, width });
+        try {
+          await page.addInitScript((value) => localStorage.setItem("asterism:list-density", value), density);
+          await page.goto("/");
+          const rows = page.getByTestId("repo-row");
+          await expect(page.locator(`ul[data-density="${density}"] > [data-testid="repo-row"]`).first()).toBeVisible();
+          expect(
+            await page.evaluate(() =>
+              ["(hover: hover)", "(any-pointer: coarse)", "(any-pointer: fine)"].map((query) => matchMedia(query).matches),
+            ),
+          ).toEqual([true, true, true]);
+          const count = await rows.count();
+          const drawer = page.getByTestId("triage-drawer");
+          const center = (row: Locator) =>
+            row.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+          for (const at of [1, 4]) {
+            const row = rows.nth(at);
+            const repo = (await row.getAttribute("data-repo"))!;
+            const summary = row.locator("[data-row-summary]");
+            for (const share of [0.05, 0.5, 0.7, 0.8, 0.9, 0.97]) {
+              // The mouse selects another row and leaves: this one shows no actions of its own.
+              await center(rows.first());
+              const first = (await rows.first().boundingBox())!;
+              await page.mouse.move(first.x + 200, first.y + 20);
+              await page.mouse.move(first.x + 210, first.y + 22);
+              await page.mouse.move(5, 5);
+              await expect(row).toHaveAttribute("data-selected", "false");
+              await center(row);
+              const box = (await summary.boundingBox())!;
+              const [x, y] = [box.x + box.width * share, box.y + box.height - 8];
+              const hit = await summary.evaluate((el, [px, py]) => {
+                const target = document.elementFromPoint(px!, py!);
+                return el.contains(target) ? "summary" : target?.closest("a, button")?.getAttribute("aria-label");
+              }, [x, y]);
+              expect.soft(hit, `${repo} at ${share}`).toBe("summary");
+              await tap(x, y);
+              await expect(drawer, `${repo} at ${share}`).toHaveAttribute("data-repo", repo);
+              await page.keyboard.press("Escape");
+              await expect(drawer).toHaveCount(0);
+            }
+          }
+          if (device === "a laptop with a touch screen") {
+            // Actions that wait for the mouse: a tap on one that does not show only brings it up.
+            const row = rows.nth(3);
+            await center(row);
+            const actions = row.locator(".row-secondary-actions").locator("a, button");
+            expect(await actions.count()).toBeGreaterThan(2);
+            for (const action of await actions.all()) {
+              await rows.first().hover();
+              await page.mouse.move(5, 5);
+              await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+              await center(row);
+              await expect(row).toHaveAttribute("data-selected", "false");
+              await expect(action).toHaveCSS("opacity", "0");
+              const box = (await action.boundingBox())!;
+              await tap(box.x + box.width / 2, box.y + box.height / 2);
+              await expect(action).toHaveCSS("opacity", "1");
+              await expect(row.locator('.row-secondary-actions [aria-expanded="true"]')).toHaveCount(0);
+              await expect(drawer).toHaveCount(0);
+            }
+          }
+          // Time for a page that should not open to do so.
+          await page.waitForTimeout(500);
+          expect(opened).toEqual([]);
+          await expect(rows).toHaveCount(count);
+          await expect(page.locator('[data-testid="row-checkbox"][aria-checked="true"]')).toHaveCount(0);
+
+          // The key itself works with a finger (where it always shows), the mouse and the keyboard.
+          const row = rows.nth(4);
+          const repo = (await row.getAttribute("data-repo"))!;
+          const link = row.locator('a[href^="https://github.com/"]').first();
+          await center(row);
+          let expected = 0;
+          const opens = async () => {
+            expected += 1;
+            await expect.poll(() => opened).toEqual(Array(expected).fill(`https://github.com/${repo}`));
+            await page.bringToFront();
+            await expect(drawer).toHaveCount(0);
+          };
+          if (device === "a tablet with a mouse") {
+            await expect(link).toHaveCSS("opacity", "1");
+            const box = (await link.boundingBox())!;
+            await tap(box.x + box.width / 2, box.y + box.height / 2);
+            await opens();
+          }
+          if (device === "a laptop with a touch screen") {
+            // The first tap shows it, the second one opens the page.
+            const box = (await link.boundingBox())!;
+            await tap(box.x + box.width / 2, box.y + box.height / 2);
+            await expect(link).toHaveCSS("opacity", "1");
+            await tap(box.x + box.width / 2, box.y + box.height / 2);
+            await opens();
+          }
+          await row.hover();
+          await expect(link).toHaveCSS("opacity", "1");
+          await link.click();
+          await opens();
+          await link.press("Enter");
+          await opens();
+          // The mouse still finds the other actions on the row it is over.
+          await row.hover();
+          await row.getByRole("button", { name: `Skip: ${repo}` }).click();
+          await expect(page.locator(`[data-testid="repo-row"][data-repo="${repo}"]`)).toHaveCount(0);
+        } finally {
+          await browser.close();
+        }
+      });
+    }
+  }
 }

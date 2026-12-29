@@ -80,6 +80,30 @@ function account(...gists: FakeGist[]): NativeGithub {
   return github;
 }
 
+test("a same-name replacement cannot reuse a persisted Gist or preview it by ID", async ({ page }) => {
+  const github = account(gist(ONE, { ownerId: 11 }));
+  github.accountIds = { gho_reader: 11, gho_replacement: 22 };
+  github.accounts.gho_replacement = "reader";
+  const state = stateWith({ gistId: ONE, ownerId: 11, writeVerified: true });
+  Object.assign(state.config, { autoGistSync: true });
+  await openSettings(page, github, { state, token: "gho_replacement", locale: "en" });
+  await expect(linkedId(page)).toHaveCount(0);
+  expect(github.calls).toEqual([]);
+
+  await openSync(page);
+  await view(page, "none");
+  await sync(page, "advanced").locator("summary").click();
+  const reference = sync(page, "reference");
+  await expect(reference).toHaveAccessibleName(/gist/i);
+  await reference.fill(ONE);
+  await reference.press("Enter");
+  await expect(sync(page, "dialog")).toContainText("GitHub did not confirm this Gist");
+  await expect(sync(page, "preview")).toHaveCount(0);
+  await expect(sync(page, "dialog")).not.toContainText("Note of 1");
+  expect(github.calls).toEqual(["GET /gists", `GET /gists/${ONE}`]);
+  expect(github.uploads).toEqual([]);
+});
+
 /** One main action in reach, nothing cut off, and a full page on a phone. */
 async function expectLayout(page: Page, where: string) {
   await settle(page);
@@ -183,7 +207,7 @@ test.describe("a backup of a linked device", () => {
   for (const old of [true, false]) {
     test(old ? "with an old upload waits for a new review" : "without one keeps its automatic sync", async ({ page }) => {
       const github = account(gist(ONE));
-      const link = { gistId: ONE, writeVerified: true, lastDirection: "push", lastSyncedAt: T1 };
+      const link = { gistId: ONE, ownerId: 1, writeVerified: true, lastDirection: "push", lastSyncedAt: T1 };
       const state = stateWith(link);
       Object.assign(state.config, { autoGistSync: true });
       await openSettings(page, github, { token: "gho_reader", state });
@@ -232,7 +256,7 @@ test.describe("a backup from when automatic sync was allowed", () => {
     test(`sends nothing after ${change}`, async ({ page }) => {
       const github = account(gist(ONE));
       github.accounts.gho_other = "other";
-      const state = stateWith({ gistId: ONE, writeVerified: true, lastDirection: "push", lastSyncedAt: T1 });
+      const state = stateWith({ gistId: ONE, ownerId: 1, writeVerified: true, lastDirection: "push", lastSyncedAt: T1 });
       Object.assign(state.config, { autoGistSync: true });
       await openSettings(page, github, { token: "gho_reader", state });
       await expect.poll(() => github.calls.length).toBeGreaterThan(0);
@@ -266,10 +290,12 @@ test.describe("a backup from when automatic sync was allowed", () => {
       await expect(page.locator(".toast-pill")).toContainText("匯入");
       await page.waitForTimeout(10_000);
       expect(github.calls).toEqual([]);
-      await expect(linkedId(page)).toContainText(ONE);
+      if (change === "another account signed in") await expect(linkedId(page)).toHaveCount(0);
+      else await expect(linkedId(page)).toContainText(ONE);
       await page.reload();
       await page.getByTestId("nav-settings").click();
-      await expect(linkedId(page)).toContainText(ONE);
+      if (change === "another account signed in") await expect(linkedId(page)).toHaveCount(0);
+      else await expect(linkedId(page)).toContainText(ONE);
       await page.waitForTimeout(3_000);
       expect([github.calls, github.uploads.length]).toEqual([[], uploads]);
       if (await auto.count()) await expect(auto).not.toBeChecked();
@@ -283,7 +309,7 @@ test.describe("undoing an import", () => {
     test(`after ${change}`, async ({ page }) => {
       const github = account(gist(ONE));
       github.accounts.gho_other = "other";
-      const state = stateWith({ gistId: ONE, writeVerified: true, lastDirection: "push", lastSyncedAt: T1 });
+      const state = stateWith({ gistId: ONE, ownerId: 1, writeVerified: true, lastDirection: "push", lastSyncedAt: T1 });
       Object.assign(state.config, { autoGistSync: true });
       await openSettings(page, github, { token: "gho_reader", state });
       await expect.poll(() => github.calls.length).toBeGreaterThan(0);
@@ -341,7 +367,7 @@ test.describe("undoing an import", () => {
   }
 });
 
-test("a search from before an import was undone does not replace the candidate of the next one", async ({ page }) => {
+test("a search overtaken by import and undo requires a fresh search", async ({ page }) => {
   const github = account(gist(ONE));
   await openSettings(page, github, {}, "github");
   let release = () => {};
@@ -356,16 +382,15 @@ test("a search from before an import was undone does not replace the candidate o
     name: "asterism-backup.json", mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify({ version: 2, ...stateWith({ gistId: TWO, writeVerified: true }) })),
   });
-  await expect(linkedId(page)).toContainText(TWO);
+  await expect(linkedId(page)).toHaveCount(0);
   github.gate = null;
   await page.getByRole("button", { name: "還原上一次匯入前的資料" }).click();
   await page.getByRole("button", { name: "確認還原" }).click();
   await expect(linkedId(page)).toHaveCount(0);
-  await expect(next).toContainText("找到你的同步 Gist");
-
   release();
-  // The late answer goes out before this call, so the page has it once two frames have passed.
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(next).toContainText("結果已捨棄");
+  expect(github.calls).toEqual(["GET /gists"]);
+  await page.getByTestId("gist-next-step-action").click();
   await expect(next).toContainText("找到你的同步 Gist");
   await expect(next).toHaveAttribute("data-same-mount", "");
   expect(github.calls).toEqual(["GET /gists", "GET /gists"]);
@@ -430,7 +455,7 @@ test.describe("phone", () => {
     const github = account(gist(ONE));
     await openSettings(page, github, {
       token: "gho_expired",
-      state: stateWith({ gistId: ONE, lastSyncedAt: T1, lastDirection: "push" }),
+      state: stateWith({ gistId: ONE, ownerId: 1, lastSyncedAt: T1, lastDirection: "push" }),
     });
     await openSync(page);
     await view(page, "failed");
@@ -439,6 +464,8 @@ test.describe("phone", () => {
     await expect(sync(page, "create")).toHaveCount(0);
     await expectLayout(page, "expired");
     await sync(page, "fix-token").click();
+    await view(page, "one");
+    await sync(page, "preview-gist").click();
     await expect(sync(page, "preview")).toBeVisible();
     await expect(sync(page, "confirm")).toBeEnabled();
     expect(github.uploads).toEqual([]);
@@ -734,12 +761,14 @@ test.describe("phone", () => {
     await view(page, "none");
     for (const status of [403, 404, 200]) {
       github.refuseAccount = () => ({ status, headers: {}, text: '{"login":"reader"}' });
+      const before = [...github.calls];
       await sync(page, "create").tap();
-      await expect(sync(page, "problem")).toContainText("沒有送出任何資料");
-      await expect(sync(page, "fix-token")).toHaveText("重新登入 GitHub");
+      await view(page, "failed");
       await expect(sync(page, "create")).toHaveCount(0);
+      expect(github.calls).toEqual(before);
       await expectLayout(page, `unnamed ${status}`);
       await sync(page, "close").tap();
+      github.refuseAccount = null;
       await openSync(page);
       await view(page, "none");
     }
@@ -810,14 +839,12 @@ test.describe("phone", () => {
     github.accounts.gho_other = "other";
     await openSettings(page, github, {
       token: "gho_other",
-      state: stateWith({ gistId: ONE, writeVerified: false }, "other"),
+      state: stateWith({ gistId: ONE, ownerId: 1, writeVerified: false }, "other"),
     });
     await openSync(page);
-    await view(page, "foreign");
-    await expectLayout(page, "foreign");
-    expect(github.calls).toEqual(["GET /gists"]);
-    await sync(page, "relink").click();
     await view(page, "one");
+    await expectLayout(page, "replacement account");
+    expect(github.calls).toEqual(["GET /gists"]);
     await expect(sync(page, "candidate")).toContainText(TWO);
     await sync(page, "preview-gist").click();
     await sync(page, "confirm").click();
@@ -998,11 +1025,14 @@ for (const { name, viewport } of DEVICES.filter(({ touch }) => touch)) {
           await shot("legacy-yes");
           github.refuseAccount = () => ({ status: 403, headers: {}, text: "{}" });
           await sync(page, "create").click();
-          await view(page, "unsure");
+          await view(page, "failed");
           await shot("unnamed");
           await sync(page, "close").click();
           await page.evaluate(() => localStorage.removeItem("asterism:gist-create-pending"));
+          github.refuseAccount = null;
           await openSync(page);
+          await view(page, "none");
+          github.refuseAccount = () => ({ status: 403, headers: {}, text: "{}" });
           await sync(page, "create").click();
           await expect(sync(page, "problem")).toBeVisible();
           await sync(page, "problem").scrollIntoViewIfNeeded();
