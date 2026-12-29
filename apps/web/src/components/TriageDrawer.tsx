@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -538,13 +539,17 @@ function NoteEditor({
   /**
    * A press takes the focus, which ends the composition before the click: the field then holds
    * text that nobody chose, such as bare phonetic signs. That tap only ends the word.
+   *
+   * A press may also end without a click. The next tap starts with a press of its own, but a key
+   * or an assistive tool does not (`detail` is 0): what an earlier press left is not about them.
    */
-  const tapAddTag = () => {
+  const activateAddTag = (ev: ReactMouseEvent) => {
     const now = performance.now();
-    if (composingTag.current || pressCutWord.current) {
+    const tapped = ev.detail > 0;
+    if (composingTag.current || (tapped && pressCutWord.current)) {
       cutWordAt.current = now;
       setTagNotice("composing");
-    } else if (now - cutWordAt.current >= DOUBLE_TAP_MS) addTag();
+    } else if (!tapped || now - cutWordAt.current >= DOUBLE_TAP_MS) addTag();
     pressCutWord.current = false;
     tagRef.current?.focus();
   };
@@ -630,7 +635,7 @@ function NoteEditor({
           onPointerCancel={() => {
             pressCutWord.current = false;
           }}
-          onClick={tapAddTag}
+          onClick={activateAddTag}
           className="btn-secondary touch-only shrink-0"
         >
           <Plus size={14} aria-hidden="true" />
