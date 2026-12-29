@@ -589,10 +589,13 @@ function NoteEditor({
                 )
               }
               aria-label={t(locale, "drawer.tags.remove", { tag })}
-              className="btn-secondary px-2 py-0.5 text-[11.5px]"
+              className="btn-secondary max-w-full px-2 py-0.5 text-[11.5px]"
             >
-              #{tag}
-              <X size={10} />
+              {/* A long tag wraps. The margin keeps the height of a single line as it was. */}
+              <span className="-my-[0.15em] min-w-0 whitespace-normal text-left leading-[1.3] [overflow-wrap:anywhere]">
+                #{tag}
+              </span>
+              <X size={10} className="shrink-0" />
             </button>
           ))}
         </div>
