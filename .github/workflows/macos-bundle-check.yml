@@ -7,6 +7,8 @@ on:
       - apps/desktop/scripts/macos-bundle*.mjs
       - apps/desktop/scripts/verify-macos-bundle.mjs
       - apps/desktop/src-tauri/Info.plist
+      - apps/desktop/src-tauri/build.rs
+      - apps/desktop/src-tauri/src/macos_notifications.m
       - apps/desktop/src-tauri/tauri.conf.json
       - apps/desktop/src-tauri/tauri.macos.conf.json
       - .github/workflows/macos-bundle-check.yml

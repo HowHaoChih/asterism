@@ -73,16 +73,52 @@ fn mac_notification_status(result: std::ffi::c_int) -> MacNotificationStatus {
     }
 }
 
+/// What the menu entry tells the user after a click.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MacPermissionNotice {
+    Allowed,
+    Denied,
+    /// The system prompt of an earlier click still waits for an answer.
+    PromptPending,
+    Unavailable,
+}
+
+/// The click was overtaken by a newer one, which gives the answer.
+#[cfg(target_os = "macos")]
+const MAC_CLICK_SUPERSEDED: std::ffi::c_int = 7;
+
+/// `None` when the user just answered the system prompt, which needs no second dialog.
+#[cfg(any(target_os = "macos", test))]
+fn mac_permission_notice(result: std::ffi::c_int) -> Option<MacPermissionNotice> {
+    match result {
+        2 => Some(MacPermissionNotice::Denied),
+        4 => Some(MacPermissionNotice::Allowed),
+        5 => None,
+        6 => Some(MacPermissionNotice::PromptPending),
+        _ => Some(MacPermissionNotice::Unavailable),
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
     use super::{mac_notification_status, MacNotificationStatus};
     use std::ffi::{c_char, c_int, c_void, CString};
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::Duration;
     use tokio::sync::oneshot;
 
+    /// The order of the answers, counted from 1, and the status.
+    pub(super) type Answer = (u64, c_int);
+    static ANSWERS: AtomicU64 = AtomicU64::new(0);
+
     extern "C" {
         pub(super) fn asterism_macos_init_notifications();
-        pub(super) fn asterism_macos_request_notification_permission(
+        fn asterism_macos_request_notification_permission(
+            context: *mut c_void,
+            completion: extern "C" fn(*mut c_void, c_int),
+        );
+        fn asterism_macos_recheck_notification_permission(
             context: *mut c_void,
             completion: extern "C" fn(*mut c_void, c_int),
         );
@@ -94,17 +130,17 @@ mod macos {
         );
     }
 
-    extern "C" fn complete(context: *mut c_void, status: c_int) {
+    pub(super) extern "C" fn complete(context: *mut c_void, status: c_int) {
         // SAFETY: the bridge calls this exactly once with the boxed sender passed to it.
-        let sender = unsafe { Box::from_raw(context.cast::<oneshot::Sender<c_int>>()) };
-        let _ = sender.send(status);
+        let sender = unsafe { Box::from_raw(context.cast::<oneshot::Sender<Answer>>()) };
+        let _ = sender.send((ANSWERS.fetch_add(1, Ordering::SeqCst) + 1, status));
     }
 
     pub(super) async fn check_or_schedule(payload: Option<(CString, CString)>) -> MacNotificationStatus {
         let (title, body) = payload.as_ref().map_or((std::ptr::null(), std::ptr::null()), |(title, body)| {
             (title.as_ptr(), body.as_ptr())
         });
-        let (sender, done) = oneshot::channel::<c_int>();
+        let (sender, done) = oneshot::channel::<Answer>();
         // SAFETY: the bridge copies both strings synchronously and returns ownership of the
         // context through complete, regardless of whether the receiver is still waiting.
         unsafe {
@@ -116,22 +152,24 @@ mod macos {
             );
         }
         match tokio::time::timeout(Duration::from_secs(10), done).await {
-            Ok(Ok(status)) => mac_notification_status(status),
+            Ok(Ok((_, status))) => mac_notification_status(status),
             _ => MacNotificationStatus::OutcomeUnknown,
         }
     }
 
-    pub(super) async fn request_permission() {
-        let (sender, done) = oneshot::channel::<c_int>();
+    /// Answers a menu click, or rechecks after a dialog without asking for permission. Returns the
+    /// place of the answer in the order in which the main queue gave them, and the result.
+    pub(super) async fn menu_permission(recheck: bool) -> (u64, c_int) {
+        let start = if recheck {
+            asterism_macos_recheck_notification_permission
+        } else {
+            asterism_macos_request_notification_permission
+        };
+        let (sender, done) = oneshot::channel::<Answer>();
         // SAFETY: the bridge passes ownership of the sender back through complete.
-        unsafe {
-            asterism_macos_request_notification_permission(
-                Box::into_raw(Box::new(sender)).cast(),
-                complete,
-            )
-        }
+        unsafe { start(Box::into_raw(Box::new(sender)).cast(), complete) }
         // The user can leave the system prompt open. Wait for an answer before refreshing.
-        let _ = done.await;
+        done.await.unwrap_or((0, -1))
     }
 }
 
@@ -143,10 +181,25 @@ pub(crate) fn init_macos() {
 
 #[cfg(target_os = "macos")]
 pub(crate) fn request_macos_permission<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+    answer_permission_menu(app, false);
+}
+
+/// Reads the permission again, without asking for it, after a dialog closed.
+#[cfg(target_os = "macos")]
+pub(crate) fn recheck_macos_permission<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+    answer_permission_menu(app, true);
+}
+
+#[cfg(target_os = "macos")]
+fn answer_permission_menu<R: tauri::Runtime>(app: tauri::AppHandle<R>, recheck: bool) {
     use tauri::Emitter;
     tauri::async_runtime::spawn(async move {
-        macos::request_permission().await;
+        let (order, result) = macos::menu_permission(recheck).await;
+        if result == MAC_CLICK_SUPERSEDED {
+            return;
+        }
         let _ = app.emit("asterism:notification-permission-changed", ());
+        crate::tray::show_permission_notice(&app, recheck, order, mac_permission_notice(result));
     });
 }
 
@@ -251,6 +304,25 @@ fn show(app: &AppHandle, title: String, body: String) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_bridge_reports_each_permission_path_to_the_menu() {
+        use std::process::Command;
+
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("macos_notification_bridge");
+        let source = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/macos_notification_bridge.m");
+        let compiled = Command::new("xcrun")
+            .args(["--sdk", "macosx", "clang", "-fobjc-arc", "-fobjc-exceptions", "-fblocks"])
+            .args(["-framework", "Foundation", "-framework", "UserNotifications", source, "-o"])
+            .arg(&binary)
+            .output()
+            .unwrap();
+        assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
+        let run = Command::new(&binary).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    }
+
     #[test]
     fn mac_results_distinguish_scheduling_from_each_permission_outcome() {
         for (result, status) in [
@@ -266,6 +338,68 @@ mod tests {
                 serde_json::json!({ "status": status })
             );
         }
+    }
+
+    #[test]
+    fn every_menu_click_gets_a_notice_unless_the_prompt_was_just_answered() {
+        for (result, notice) in [
+            (2, Some(MacPermissionNotice::Denied)),
+            (3, Some(MacPermissionNotice::Unavailable)),
+            (4, Some(MacPermissionNotice::Allowed)),
+            (5, None),
+            (6, Some(MacPermissionNotice::PromptPending)),
+            (-1, Some(MacPermissionNotice::Unavailable)),
+        ] {
+            assert_eq!(mac_permission_notice(result), notice, "{result}");
+        }
+    }
+
+    /// The main queue gives the answers in one order, and the waiting tasks deliver them in
+    /// another. Uses the real completion callback, which numbers the answers.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn answers_delivered_out_of_order_do_not_bring_back_an_older_permission() {
+        use tokio::sync::oneshot;
+        use MacPermissionNotice::{Allowed, Denied};
+
+        let click = || {
+            let (sender, done) = oneshot::channel::<macos::Answer>();
+            (Box::into_raw(Box::new(sender)).cast::<std::ffi::c_void>(), done)
+        };
+        let deliver = |done: oneshot::Receiver<macos::Answer>| {
+            let (order, result) = tauri::async_runtime::block_on(done).unwrap();
+            (order, mac_permission_notice(result))
+        };
+        let mut slot = crate::tray::NoticeSlot::new();
+
+        // Refused, then allowed while that dialog is open.
+        let (first, first_done) = click();
+        macos::complete(first, 2);
+        let (order, answer) = deliver(first_done);
+        assert!(slot.offer(order, answer));
+        let (second, second_done) = click();
+        macos::complete(second, 4);
+        let (order, answer) = deliver(second_done);
+        assert!(!slot.offer(order, answer));
+        // Another click reads "allowed", but its task is held up. The dialog closes, and the
+        // check after it reads "refused" again and is delivered first.
+        let (late, late_done) = click();
+        macos::complete(late, 4);
+        assert!(slot.close());
+        let (check, check_done) = click();
+        macos::complete(check, 2);
+        let (order, answer) = deliver(check_done);
+        assert_eq!(answer, Some(Denied));
+        assert!(!slot.offer_recheck(order, answer), "the user has just read this");
+        let (order, answer) = deliver(late_done);
+        assert_eq!(answer, Some(Allowed));
+        assert!(!slot.offer(order, answer), "an older answer came back");
+        // The next click is answered, also when it repeats the closed dialog.
+        let (next, next_done) = click();
+        macos::complete(next, 2);
+        let (order, answer) = deliver(next_done);
+        assert!(slot.offer(order, answer));
+        assert!(!slot.close());
     }
 
     #[test]
