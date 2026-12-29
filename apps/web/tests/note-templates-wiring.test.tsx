@@ -306,7 +306,7 @@ describe("the short note form of a Library row", () => {
     expect(input.value).toBe(text);
     fireEvent.change(input, { target: { value: `${text}\nmore` } });
     fireEvent.click(screen.getByRole("button", { name: "Save note" }));
-    expect(onUpdateNote).toHaveBeenCalledWith(`${text}\nmore`, []);
+    expect(onUpdateNote).toHaveBeenCalledWith({ note: { from: text, to: `${text}\nmore` } });
   });
 
   it("stays a single line for a short note", () => {
