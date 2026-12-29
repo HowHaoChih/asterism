@@ -216,6 +216,8 @@ interface DecisionUndoTarget {
   onCommit?: () => false | string | void;
 }
 
+type BatchKeep = (rateLimited: boolean) => ReturnType<StarSyncController["keep"]>;
+
 export interface FollowingImportProgress {
   active: boolean;
   completed: number;
@@ -1440,7 +1442,7 @@ export function useAsterism() {
   const undoEpoch = useRef(0);
   const pendingUndo = useRef<Promise<string | undefined> | undefined>(undefined);
   const decide = useCallback(
-    (repo: string, decision: DecisionKind, reason?: string, reasonCode?: SkipReasonCode) => {
+    (repo: string, decision: DecisionKind, reason?: string, reasonCode?: SkipReasonCode, scheduleKeep?: (keep: BatchKeep) => void) => {
       undoEpoch.current++;
       const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
       const existingDecision = stateRef.current.decisions[repo];
@@ -1480,15 +1482,31 @@ export function useAsterism() {
       if (decision === "keep" || existingDecision?.decision === "keep" || githubWrites.hasSharedStarDecision(repo)) {
         const sync = decision === "keep" ? getStarSync() : undefined;
         const basis = decisionBasis(applied);
-        void githubWrites.recordStarDecision(repo, kind, basis, { transition: decision === "skip" ? "skip" : undefined, track: !!sync })
-          .then((current) => {
-            noticeWriteQueue();
-            if (sync?.lease.isCurrent() && current?.()) void sync.controller.keep(repo, false, basis, current);
-          });
+        const published = githubWrites.recordStarDecision(repo, kind, basis, { transition: decision === "skip" ? "skip" : undefined, track: !!sync });
+        const run: BatchKeep = async (rateLimited) => {
+          const current = await published;
+          noticeWriteQueue();
+          if (!sync?.lease.isCurrent() || !current?.()) return;
+          if (!rateLimited) return sync.controller.keep(repo, false, basis, current);
+          await enqueueSync(sync.lease, "star_repo", repo, current);
+          setState((prev) => sync.lease.isCurrent() && current() ? applyStarSyncStatus(prev, repo, "rate_limit") : prev);
+        };
+        if (scheduleKeep && sync) scheduleKeep(run);
+        else void run(false);
       }
     },
-    [getStarSync, githubWrites, noticeWriteQueue, showToast],
+    [enqueueSync, getStarSync, githubWrites, noticeWriteQueue, showToast],
   );
+
+  const decideBatch = useCallback(async (repos: readonly string[], decision: DecisionKind) => {
+    const keeps: BatchKeep[] = [];
+    for (const repo of repos) decide(repo, decision, undefined, undefined, (keep) => keeps.push(keep));
+    let rateLimited = false;
+    for (const keep of keeps) {
+      const result = await keep(rateLimited);
+      if (result === "rate_limit") rateLimited = true;
+    }
+  }, [decide]);
 
   const restoreDecision = useCallback(async (
     repo: string, current: Decision | undefined, previous: Decision | null, stillCurrent: () => boolean,
@@ -3147,6 +3165,7 @@ export function useAsterism() {
     applyStarterPack,
     updateConfig,
     decide,
+    decideBatch,
     undoDecision,
     syncKeepToGithub: isSyncKeepToGithubEnabled(state.config),
     setSyncKeepToGithub,

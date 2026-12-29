@@ -127,6 +127,7 @@ export function ExploreView({
   summarizing,
   refreshingTrending,
   onDecide,
+  onBatchDecide,
   onUpdateNote,
   density,
   onDensityChange,
@@ -410,7 +411,7 @@ export function ExploreView({
   }, [zenRequested, onZenOpened, openZen]);
 
   const handleBatchDecide = (kind: DecisionKind) => {
-    runBatchDecision(checkedRef.current, visibleNamesRef.current, kind, onDecideRef.current);
+    runBatchDecision(checkedRef.current, visibleNamesRef.current, kind, onDecideRef.current, onBatchDecide);
     clearChecked();
     // The bar unmounts with the selection; keep keyboard users in the list.
     listRef.current?.focus({ preventScroll: true });

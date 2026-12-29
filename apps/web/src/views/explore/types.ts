@@ -93,6 +93,7 @@ export interface ExploreViewProps {
   summarizing: { active: boolean; done: number; total: number };
   refreshingTrending: boolean;
   onDecide: (repo: string, decision: DecisionKind, reason?: string, reasonCode?: SkipReasonCode) => void;
+  onBatchDecide?: (repos: readonly string[], decision: DecisionKind) => void;
   /** Stores the note typed in focus triage next to the decision, keeping the given tags. */
   onUpdateNote?: (repo: string, note: string, tags: string[]) => void;
   /** Row spacing of the list; shared with the Library. */

@@ -219,7 +219,7 @@ export interface StarSyncControllerOptions {
 }
 
 export interface StarSyncController {
-  keep: (repo: string, reconcile?: boolean, version?: string, authorized?: () => boolean) => Promise<void>;
+  keep: (repo: string, reconcile?: boolean, version?: string, authorized?: () => boolean) => Promise<StarSyncCode | void>;
   /** Removes the star only when this session created it with the current credentials. */
   undoKeep: (repo: string, reconcile?: boolean, version?: string, authorized?: () => boolean) => Promise<void>;
   /** Restores an earlier local Keep without sending a new request. */
@@ -249,7 +249,7 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
   const ours = new Map<string, { identity: string; version?: string; claim?: string }>();
   // One queue for all repos: GitHub asks for serial mutations, and it keeps a fast
   // keep -> undo -> keep in order.
-  let queue: Promise<void> = Promise.resolve();
+  let queue: Promise<unknown> = Promise.resolve();
 
   const keyOf = (repo: string) => repo.trim().toLowerCase();
   const identityOf = (ctx: StarSyncContext) => (ctx.token?.trim() ? `pat:${ctx.token.trim()}` : "env");
@@ -260,11 +260,12 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     if (code !== "ok") onFailure?.(repo, action, code);
   };
 
-  const enqueue = (task: () => Promise<void>): Promise<void> => {
-    queue = queue.then(task, task);
-    return queue;
+  const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
+    const next = queue.then(task, task);
+    queue = next;
+    return next;
   };
-  const runTarget = (repo: string, method: "PUT" | "DELETE", task: (reconcile: boolean) => Promise<void>) =>
+  const runTarget = <T>(repo: string, method: "PUT" | "DELETE", task: (reconcile: boolean) => Promise<T>) =>
     http.sequence ? http.sequence(repo, method, task) : enqueue(() => task(false));
 
   const confirmAddedStar: StarSyncController["confirmAddedStar"] = async (repo, version, stillCurrent = () => true) => {
@@ -302,7 +303,10 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
       let ctx = getContext();
       if (!canWrite(ctx)) return onStatus(repo, null);
       const retireClaim = captureStarRemoval(repo);
-      const before = await isRepoStarredOnGithub(guardWriteIntent(http, current), repo, ctx);
+      let rateLimited = false;
+      const before = await isRepoStarredOnGithub(guardWriteIntent(http, current, (_req, response) => {
+        rateLimited = isRateLimited(response);
+      }), repo, ctx);
       if (before === false) await retireClaim();
 
       const identity = identityOf(ctx);
@@ -314,7 +318,7 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
       if (!original && wanted.get(key)?.adopted !== keepAction) return;
       const { code } = before === true ? { code: "ok" as const }
         : !original || (before === "unknown" && (reconcile || mustReconcile || http.sequence))
-          ? { code: "network_error" as const }
+          ? { code: rateLimited ? "rate_limit" as const : "network_error" as const }
         : await starRepoOnGithub(guardWriteIntent(http, () => wanted.get(key) === keepAction && current()), repo, ctx);
       if (before === false && code === "ok") {
         // A newer decision on this page may adopt our confirmed PUT. A decision
@@ -340,6 +344,7 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
       if (!stillCurrent()) return;
       onStatus(repo, result === "ok" ? "synced" : result);
       onKeepSettled?.(repo, result);
+      return result;
     });
   };
 

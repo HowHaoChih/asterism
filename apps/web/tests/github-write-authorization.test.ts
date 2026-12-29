@@ -802,6 +802,63 @@ describe("GitHub write authorization", () => {
     expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);
   });
 
+  it.each(["success", "rate limit", "revoked"] as const)("bounds Keep batch transport and preserves local decisions (%s)", async (route) => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const repos = Array.from({ length: route === "success" ? 40 : 8 }, (_, i) => `fixture-owner/batch-${i}`);
+    const prefix = "/user/starred/fixture-owner/batch-";
+    const batchCalls = () => calls.filter(({ path }) => path.startsWith(prefix));
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let flying = 0;
+    let peak = 0;
+    intercept = ({ method, path, owner }) => {
+      if (method !== "PUT" || !path.startsWith(prefix)) return;
+      flying++;
+      peak = Math.max(peak, flying);
+      return held.then(() => {
+        flying--;
+        if (route === "rate limit" && path === `/user/starred/${repos[0]}`) return reply(429);
+        starred.add(`${owner}:${path}`);
+        return reply(204);
+      });
+    };
+    calls.length = 0;
+    let batch: Promise<void> | undefined;
+    await act(async () => {
+      batch = app.result.current.decideBatch(repos, "keep");
+    });
+    try {
+      await waitFor(() => expect(flying).toBeGreaterThan(0));
+      expect(repos.every((repo) => app.result.current.state.decisions[repo]?.decision === "keep")).toBe(true);
+      if (route === "success") {
+        await act(async () => { app.result.current.decide(REPO, "keep"); });
+        await waitFor(() => expect(starred.has(`a:${STAR}`)).toBe(true));
+      }
+      if (route === "revoked") {
+        act(() => app.result.current.updateConfig((config) => ({ ...config, syncKeepToGithub: false })));
+      }
+    } finally {
+      await act(async () => { release(); await batch; });
+    }
+    expect(peak).toBe(1);
+    if (route === "success") {
+      expect(batchCalls().map(({ method }) => method)).toEqual(repos.flatMap(() => ["GET", "PUT"]));
+      expect(app.result.current.pendingSyncCount.total).toBe(0);
+    } else {
+      expect(batchCalls().map(({ method }) => method)).toEqual(["GET", "PUT"]);
+      expect(pending(app)).toBe(route === "rate limit" ? repos.length : 0);
+      if (route === "rate limit") {
+        intercept = () => undefined;
+        calls.length = 0;
+        await drain(app);
+        expect(batchCalls().map(({ method }) => method)).toEqual(repos.flatMap(() => ["GET", "PUT"]));
+        expect(app.result.current.pendingSyncCount.total).toBe(0);
+      }
+    }
+  });
+
   it.each(["direct", "batch"] as const)("sequences same-account follow and unfollow across pages (%s)", async (route) => {
     const old = await open();
     await signIn(old, A);

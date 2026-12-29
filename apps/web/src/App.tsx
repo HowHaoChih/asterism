@@ -1117,6 +1117,11 @@ function AppShell() {
     },
   );
 
+  const handleBatchDecide = useStableCallback((repos: readonly string[], kind: DecisionKind) => {
+    for (const repo of repos) decisionRunRef.current = extendDecisionRun(decisionRunRef.current, repo, kind);
+    void app.decideBatch(repos, kind);
+  });
+
   const handleToastUndo = () => {
     const repo = shownToast?.undoRepo;
     if (!repo) return;
@@ -1579,6 +1584,7 @@ function AppShell() {
                   llmEnabled={app.llmEnabled}
                   summarizing={app.summarizing}
                   onDecide={handleDecide}
+                  onBatchDecide={handleBatchDecide}
                   onUpdateNote={stableUpdateDecisionNote}
                   density={density}
                   onDensityChange={handleDensityChange}
