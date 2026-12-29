@@ -92,21 +92,26 @@ test("GitHub write switches belong to the verified account and cannot be enabled
 const claimScenarios = {
   star: "two browser pages claim a pending GitHub write only once",
   stale: "a stale page leaves another page's pending GitHub write available",
+  ordering: "two browser pages sequence a dispatched DELETE before draining a newer Keep",
   lists: "a foreground Lists sync cannot replay a queue retry claimed by another page",
   recoverLists: "a second page can verify and then abandon an unconfirmed Lists attempt by keyboard",
 } as const;
 
 for (const [scenario, title] of Object.entries(claimScenarios)) {
   const stale = scenario === "stale";
+  const ordering = scenario === "ordering";
   const recovering = scenario === "recoverLists";
   const lists = scenario === "lists" || recovering;
   test(title, async ({ context, page: first, baseURL }) => {
     await context.route("**/*", (route) => new URL(route.request().url()).origin === baseURL
       ? route.continue() : route.abort());
     const target = "fixture-owner/fixture-repo";
+    const unrelated = "fixture-owner/unrelated";
     const path = lists ? "/graphql" : `/user/starred/${target}`;
+    const unrelatedPath = `/user/starred/${unrelated}`;
     const calls: Array<{ method: string; path: string; operation?: string }> = [];
     let uncertain = recovering;
+    let starred = ordering;
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
     await context.exposeBinding("mockQueuedGithubRequest", async ({ page }, req: {
@@ -120,6 +125,15 @@ for (const [scenario, title] of Object.entries(claimScenarios)) {
       calls.push({ method: req.method, path: url.pathname, ...(operation ? { operation } : {}) });
       if (url.pathname === "/user") {
         return { status: 200, headers: {}, text: '{"id":41,"login":"fixture-account"}' };
+      }
+      if (ordering && url.pathname === path) {
+        if (req.method === "GET") return { status: starred ? 204 : 404, headers: {}, text: "" };
+        if (req.method === "DELETE") { await held; starred = false; }
+        if (req.method === "PUT") starred = true;
+        return { status: 204, headers: {}, text: "" };
+      }
+      if (ordering && url.pathname === unrelatedPath) {
+        return { status: req.method === "GET" ? 404 : 204, headers: {}, text: "" };
       }
       if (req.method === "GET" && url.pathname === path) {
         if (page === first) await held;
@@ -137,7 +151,7 @@ for (const [scenario, title] of Object.entries(claimScenarios)) {
       }
       return { status: req.method === "GET" ? 200 : 204, headers: {}, text: "[]" };
     });
-    await context.addInitScript(({ target, lists, stale }) => {
+    await context.addInitScript(({ target, unrelated, lists, stale, ordering }) => {
       const now = new Date().toISOString();
       const collections = [{ id: "fixture-local-list", name: "Fixture List", createdAt: now, repoFullNames: [] }];
       if (!localStorage.getItem("test:seeded-write-journal")) {
@@ -145,16 +159,20 @@ for (const [scenario, title] of Object.entries(claimScenarios)) {
         localStorage.setItem("asterism:github-write-permissions:41", JSON.stringify({ revision: 1, star: !lists, lists }));
         localStorage.setItem("asterism:github-write-account:41", JSON.stringify({
           collections: lists ? collections : undefined,
-          jobs: [{ id: "shared-fixture", kind: lists ? "sync_lists" : "star_repo", target: lists ? "global" : target,
+          ...(ordering ? { context: { "shared-fixture": { basis: "" } } } : {}),
+          jobs: [{ id: "shared-fixture", kind: lists ? "sync_lists" : ordering ? "unstar_repo" : "star_repo", target: lists ? "global" : target,
             enqueuedAt: now, attempts: 0, status: "pending" }],
         }));
       }
-      const isStalePage = location.search.includes("stale");
+      const isStalePage = location.search.includes("stale") || location.search.includes("older-delete");
       const state = {
-        __asterismEnvelope: 1, revision: stale && !isStalePage ? 1000 : 1, savedAt: Date.now(),
+        __asterismEnvelope: 1, revision: (stale && !isStalePage) || (ordering && isStalePage) ? 1000 : 1, savedAt: Date.now(),
         state: { version: 2, demoSeed: false, config: { mode: "live", me: "fixture-account", uiLanguage: "en" },
           starCollections: lists ? collections : [],
-          decisions: isStalePage ? {} : { [target]: { repo: target, decision: "keep", decidedAt: now } } },
+          decisions: isStalePage ? {} : {
+            [target]: { repo: target, decision: "keep", decidedAt: now },
+            ...(ordering ? { [unrelated]: { repo: unrelated, decision: "keep", decidedAt: now } } : {}),
+          } },
       };
       Object.assign(window, {
         __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
@@ -171,11 +189,43 @@ for (const [scenario, title] of Object.entries(claimScenarios)) {
           },
         },
       });
-    }, { target, lists, stale });
+    }, { target, unrelated, lists, stale, ordering });
     const second = await context.newPage();
     try {
       await second.goto(stale ? "/?stale=1#settings-section-github" : "/#settings-section-github");
       const writes = () => calls.filter((call) => call.path === path);
+      if (ordering) {
+        await first.goto("/?older-delete=1#settings-section-github");
+        await first.getByTestId("github-sync-queue-retry").click();
+        const deletion = [{ method: "GET", path }, { method: "DELETE", path }];
+        await expect.poll(writes).toEqual(deletion);
+        const journal = () => second.evaluate(() => JSON.parse(localStorage.getItem("asterism:github-write-account:41")!));
+        expect((await journal()).submitted).toEqual(["shared-fixture"]);
+        // Publish a newer local Keep while GitHub is still holding the previous DELETE.
+        await first.evaluate(({ target, unrelated }) => {
+          const journalKey = "asterism:github-write-account:41";
+          const stored = JSON.parse(localStorage.getItem(journalKey)!);
+          const intent = `star_repo:${JSON.stringify({ stamp: `${Date.now()}-fixture-newer` })}`;
+          stored.jobs.push({ id: "newer-keep", kind: "star_repo", target,
+            enqueuedAt: new Date().toISOString(), attempts: 0, status: "pending" });
+          stored.jobs.push({ id: "unrelated-keep", kind: "star_repo", target: unrelated,
+            enqueuedAt: new Date().toISOString(), attempts: 0, status: "pending" });
+          stored.intents = { ...stored.intents, "newer-keep": intent };
+          localStorage.setItem(`asterism:github-write-intent:star:${target}`, intent);
+          localStorage.setItem(journalKey, JSON.stringify(stored));
+        }, { target, unrelated });
+        const retry = second.getByTestId("github-sync-queue-retry");
+        await retry.click();
+        await expect.poll(() => calls.filter(({ path }) => path === unrelatedPath).map(({ method }) => method)).toEqual(["GET", "PUT"]);
+        expect(writes()).toEqual(deletion);
+        expect((await journal()).jobs).toEqual(expect.arrayContaining([expect.objectContaining({ id: "newer-keep" })]));
+        release();
+        await expect.poll(writes).toEqual([...deletion, { method: "GET", path }, { method: "PUT", path }]);
+        await expect(second.getByTestId("github-sync-queue-status")).toHaveCount(0);
+        expect(starred).toBe(true);
+        expect((await journal()).jobs).toEqual([]);
+        return;
+      }
       if (stale) {
         await expect(second.getByTestId("github-sync-queue-status")).toBeVisible();
         await second.getByTestId("github-stars-sync-now").click();

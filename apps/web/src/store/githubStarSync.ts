@@ -258,6 +258,8 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     queue = queue.then(task, task);
     return queue;
   };
+  const runTarget = (repo: string, method: "PUT" | "DELETE", task: (reconcile: boolean) => Promise<void>) =>
+    http.sequence ? http.sequence(repo, method, task) : enqueue(() => task(false));
 
   const confirmAddedStar: StarSyncController["confirmAddedStar"] = async (repo, version, stillCurrent = () => true) => {
     const context = getContext();
@@ -289,11 +291,13 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     wanted.set(key, keepAction);
     pendingUndo.delete(key);
     onStatus(repo, "pending");
-    return enqueue(async () => {
+    return runTarget(repo, "PUT", async (mustReconcile) => {
       if (wanted.get(key) !== keepAction || !current()) return;
       let ctx = getContext();
       if (!canWrite(ctx)) return onStatus(repo, null);
-      const before = await isRepoStarredOnGithub(http, repo, ctx);
+      const retireClaim = captureStarRemoval(repo);
+      const before = await isRepoStarredOnGithub(guardWriteIntent(http, current), repo, ctx);
+      if (before === false) await retireClaim();
 
       if (wanted.get(key) !== keepAction || !current()) return;
       const identity = identityOf(ctx);
@@ -302,7 +306,7 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
       if (!canWrite(ctx) || identityOf(ctx) !== identity) return onStatus(repo, null);
 
       const { code } = before === true ? { code: "ok" as const }
-        : before === "unknown" && reconcile ? { code: "network_error" as const }
+        : before === "unknown" && (reconcile || mustReconcile || http.sequence) ? { code: "network_error" as const }
         : await starRepoOnGithub(guardWriteIntent(http, () => wanted.get(key) === keepAction && current()), repo, ctx);
       if (before === false && code === "ok") {
         // A newer decision on this page may adopt our confirmed PUT. A decision
@@ -333,7 +337,7 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     if (!authorized) options.onIntent?.(repo, "unstar", true);
     const current = authorized ?? options.intentGuard?.(repo, "unstar") ?? (() => true);
     pendingUndo.set(key, { version, current });
-    return enqueue(async () => {
+    return runTarget(repo, "DELETE", async (mustReconcile) => {
       if (wanted.get(key) || !current()) return;
       const ctx = getContext();
       if (!canWrite(ctx)) return;
@@ -347,7 +351,7 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
         (!options.readStarClaim || options.readStarClaim(repo) === owned.claim);
       const { code } = await unstarRepoExplicitly(guardWriteIntent(http, stillOwned, (req, response) => {
         confirmed ||= isConfirmedStarRemoval(req, response);
-      }), repo, ctx, reconcile);
+      }), repo, ctx, reconcile || mustReconcile);
       if (confirmed || code === "ok") await removed();
       if (wanted.get(key) || !current()) return;
       if (code !== "ok") onStatus(repo, "unstar_failed");
@@ -379,15 +383,15 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
     wanted.delete(key);
     pendingUndo.delete(key);
     onStatus(repo, "pending");
-    let result: StarSyncResult = { code: "no_token", status: 0 };
-    await enqueue(async () => {
+    let result: StarSyncResult = { code: "aborted", status: 0 };
+    await runTarget(repo, "DELETE", async (mustReconcile) => {
       const ctx = getContext();
       if (!current()) { result = { code: "aborted", status: 0 }; return; }
       const removed = captureStarRemoval(repo);
       let confirmed = false;
       if (allowed(ctx)) result = await unstarRepoExplicitly(guardWriteIntent(http, current, (req, response) => {
         confirmed ||= isConfirmedStarRemoval(req, response);
-      }), repo, ctx, reconcile);
+      }), repo, ctx, reconcile || mustReconcile);
       if (confirmed || result.code === "ok") await removed();
       if (!current()) { result = { code: "aborted", status: 0 }; return; }
       // Kept again meanwhile: the queued keep reports from here.

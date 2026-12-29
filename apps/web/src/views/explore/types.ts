@@ -99,7 +99,7 @@ export interface ExploreViewProps {
   density?: ListDensity;
   onDensityChange?: (density: ListDensity) => void;
   /** Undo the most recent decision from the store's undo stack (multi-step). */
-  onUndoLast: () => boolean;
+  onUndoLast: () => false | Promise<string | undefined>;
   onOpenDrawer: (
     repoFullName: string,
     starredBy: Array<{ login: string; starredAt: string }>,

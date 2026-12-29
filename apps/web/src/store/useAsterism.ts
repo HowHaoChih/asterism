@@ -612,6 +612,7 @@ export function useAsterism() {
   const noticeWriteQueue = useCallback(() => refreshWriteQueue((version) => version + 1), []);
   const previousIntentState = useRef<AsterismState | undefined>(undefined);
   const publishedWriteIntents = useRef(new Map<string, GithubWriteOp>());
+  const importedSkips = useRef(new Map<string, string>());
   const importIntentTransition = useRef<"suspend" | "resume" | undefined>(undefined);
   useLayoutEffect(() => {
     if (!hydrated) return;
@@ -636,14 +637,19 @@ export function useAsterism() {
         const prior = before.get(repo);
         const next = after.get(repo);
         const basis = decisionBasis(next);
-        if (decisionBasis(prior) === basis) continue;
+        const from = decisionBasis(prior);
+        if (from === basis) continue;
         const keep = next?.decision === "keep";
-        if (!keep && prior?.decision !== "keep") continue;
-        const transition = importIntentTransition.current ?? (next?.decision === "skip" ? "skip" : undefined);
         const kind = keep ? "star_repo" : "unstar_repo";
         if (published.get(`star:${repo}`) === kind) continue;
-        void githubWrites.recordStarDecision(repo, kind, basis,
-          (keep && transition === "resume") || (!keep && prior?.decision === "keep" && transition !== "resume") ? transition : undefined)
+        if (next?.decision === "skip") importedSkips.current.set(repo, basis);
+        else importedSkips.current.delete(repo);
+        const transition = importIntentTransition.current;
+        void githubWrites.recordStarDecision(repo, kind, basis, {
+          from,
+          transition: keep ? (transition === "resume" ? transition : undefined)
+            : (transition === "suspend" && prior?.decision === "keep" ? transition : "skip"),
+        })
           .then(noticeWriteQueue);
       }
     }
@@ -1026,6 +1032,9 @@ export function useAsterism() {
         setGistCredential(session);
       }
       const withWriteSettings = applyWriteSettings(nextState, githubWrites.project(nextState.config));
+      importedSkips.current = new Map(Object.values(withWriteSettings.decisions)
+        .filter(({ decision }) => decision === "skip")
+        .map((decision) => [decision.repo.toLowerCase(), decisionBasis(decision)]));
       // Skip writing runtime defaults after hydration. Retiring Gist work still requires a save.
       hydratedStateRef.current = saved && !restored.retired ? withWriteSettings : null;
       storage.acknowledgeHydratedState?.(withWriteSettings);
@@ -1308,7 +1317,7 @@ export function useAsterism() {
     if (!lease) return;
     if (starSyncRef.current?.lease.signal === lease.signal) return starSyncRef.current;
     const controller = createStarSyncController({
-      http: githubWrites.foregroundHttp(lease, reportWriteQueueFull),
+      http: githubWrites.foregroundHttp(lease, "star", reportWriteQueueFull),
       intentGuard: (repo, action) => githubWrites.intentGuard(action === "star" ? "star_repo" : "unstar_repo", repo),
       onIntent: (repo, action, onlyObsoleteStar, current) => discardSync(action === "star" ? "star_repo" : "unstar_repo", repo, onlyObsoleteStar ? "star_repo" : undefined, current),
       rememberStarClaim: (repo, stillCurrent) => githubWrites.rememberStarClaim(lease, repo, stillCurrent),
@@ -1347,7 +1356,7 @@ export function useAsterism() {
     if (!lease) return;
     if (followSyncRef.current?.lease.signal === lease.signal) return followSyncRef.current.controller;
     const controller = createFollowSyncController({
-      http: githubWrites.foregroundHttp(lease, reportWriteQueueFull),
+      http: githubWrites.foregroundHttp(lease, "follow", reportWriteQueueFull),
       intentGuard: (login, action) => githubWrites.intentGuard(action === "follow" ? "follow_user" : "unfollow_user", login),
       onIntent: (login, action) => discardSync(action === "follow" ? "follow_user" : "unfollow_user", login),
       getContext: () => ({ live: lease.isCurrent(), syncEnabled: lease.isCurrent(), token: lease.token }),
@@ -1411,8 +1420,11 @@ export function useAsterism() {
       lease?.isCurrent() ? result : { ...result, ok: false, stopped: "aborted" });
   }, [getFollowSync, isMe, recordWriteIntent]);
 
+  const undoEpoch = useRef(0);
+  const pendingUndo = useRef<Promise<string | undefined> | undefined>(undefined);
   const decide = useCallback(
     (repo: string, decision: DecisionKind, reason?: string, reasonCode?: SkipReasonCode) => {
+      undoEpoch.current++;
       const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
       const existingDecision = stateRef.current.decisions[repo];
       const decidedAt = new Date().toISOString();
@@ -1438,6 +1450,9 @@ export function useAsterism() {
       const nextStack = appendUndoEntry(undoStackRef.current, entry, MAX_UNDO_STACK);
       undoStackRef.current = nextStack;
       setUndoStack(nextStack);
+      const kind = decision === "keep" ? "star_repo" : "unstar_repo";
+      publishedWriteIntents.current.set(`star:${repo.toLowerCase()}`, kind);
+      importedSkips.current.delete(repo.toLowerCase());
       setStateNow((prev) => applyDecision(prev, repo, decision, reason, decidedAt, actionId, reasonCode));
       showToast(
         decision === "keep"
@@ -1445,12 +1460,10 @@ export function useAsterism() {
           : t(lang, "toast.skippedRepo", { repo }),
         repo,
       );
-      const kind = decision === "keep" ? "star_repo" : "unstar_repo";
       if (decision === "keep" || existingDecision?.decision === "keep" || githubWrites.hasSharedStarDecision(repo)) {
-        publishedWriteIntents.current.set(`star:${repo.toLowerCase()}`, kind);
         const sync = decision === "keep" ? getStarSync() : undefined;
         const basis = decisionBasis(applied);
-        void githubWrites.recordStarDecision(repo, kind, basis, decision === "skip" ? "skip" : undefined, !!sync)
+        void githubWrites.recordStarDecision(repo, kind, basis, { transition: decision === "skip" ? "skip" : undefined, track: !!sync })
           .then((current) => {
             noticeWriteQueue();
             if (sync?.lease.isCurrent() && current?.()) void sync.controller.keep(repo, false, basis, current);
@@ -1460,50 +1473,79 @@ export function useAsterism() {
     [getStarSync, githubWrites, noticeWriteQueue, showToast],
   );
 
-  const restoreDecision = useCallback((repo: string, current: Decision | undefined, previous: Decision | null, remove = false) => {
+  const restoreDecision = useCallback(async (
+    repo: string, current: Decision | undefined, previous: Decision | null, stillCurrent: () => boolean,
+    commitStack: () => void, remove = false,
+  ) => {
     const from = decisionBasis(current);
     const to = decisionBasis(previous ?? undefined);
     const kind = previous?.decision === "keep" ? "star_repo" : current?.decision === "keep" ? "unstar_repo" : undefined;
     const sync = kind ? getStarSync() : undefined;
     const keptAnnotation = !remove && (!!current?.note?.trim() || current?.tags?.some((tag) => tag.trim()));
-    void githubWrites.undoStarDecision(repo, from, to, kind,
-      () => !unmountedRef.current && decisionBasis(repoDecision(stateRef.current, repo)) === from,
+    let committed = false;
+    const target = repo.toLowerCase();
+    const importedSkip = !kind && current?.decision === "skip" && importedSkips.current.get(target) === from;
+    await githubWrites.undoStarDecision(repo, from, to, kind,
+      () => stillCurrent() && decisionBasis(repoDecision(stateRef.current, repo)) === from,
       (authorized) => {
-        if (kind) publishedWriteIntents.current.set(`star:${repo.toLowerCase()}`, kind);
-        setStateNow((prev) => {
-          if (decisionBasis(repoDecision(prev, repo)) !== from) return prev;
-          return remove ? applyUndoDecision(prev, repo) : applyRestoreDecision(prev, repo, previous);
+        publishedWriteIntents.current.set(`star:${target}`, kind ?? "unstar_repo");
+        importedSkips.current.delete(target);
+        flushSync(() => {
+          setStateNow((prev) => remove ? applyUndoDecision(prev, repo) : applyRestoreDecision(prev, repo, previous));
+          commitStack();
         });
+        committed = true;
         const lang = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
         showToast(keptAnnotation ? t(lang, "toast.restoredRepoNoteKept", { repo }) : t(lang, "toast.restoredRepo", { repo }));
         if (sync?.lease.isCurrent() && authorized) {
           if (kind === "star_repo") sync.controller.restoreKeep(repo, from, to, authorized);
           else void sync.controller.undoKeep(repo, false, from, authorized);
         }
-      },
-    ).then(noticeWriteQueue);
+      }, importedSkip,
+    );
+    noticeWriteQueue();
+    return committed;
   }, [getStarSync, githubWrites, noticeWriteQueue, setStateNow, showToast]);
 
-  const undoDecision = useCallback(
-    (repo: string) => {
-      // Keep the undo stack in sync so a later Z cannot resurrect this decision.
-      const nextStack = removeRepoFromUndoStack(undoStackRef.current, repo);
-      undoStackRef.current = nextStack;
-      setUndoStack(nextStack);
-      restoreDecision(repo, repoDecision(stateRef.current, repo), null, true);
-    },
-    [restoreDecision],
-  );
+  const queueDecisionUndo = useCallback((repo?: string) => {
+    const epoch = undoEpoch.current;
+    const generation = generationRef.current;
+    const ownsSession = githubWrites.captureUndoSession();
+    const stillCurrent = () => !unmountedRef.current && undoEpoch.current === epoch &&
+      generationRef.current === generation && ownsSession();
+    const commitStack = (next: DecisionUndoEntry[]) => {
+      undoStackRef.current = next;
+      setUndoStack(next);
+    };
+    const run = async () => {
+      if (!stillCurrent()) return;
+      const stack = undoStackRef.current;
+      const selected = repo ? undefined : takeUndoEntry(stack, stateRef.current.decisions);
+      const target = repo ?? selected?.entry?.repo;
+      if (!target) {
+        if (selected && selected.stack.length !== stack.length) commitStack(selected.stack);
+        return;
+      }
+      const nextStack = selected?.stack ?? removeRepoFromUndoStack(stack, target);
+      const ok = await restoreDecision(target, repoDecision(stateRef.current, target), selected?.entry?.previous ?? null,
+        stillCurrent, () => commitStack(nextStack), repo !== undefined);
+      // A second keypress behind a failed commit must not advance the stack.
+      if (!ok && undoEpoch.current === epoch) undoEpoch.current++;
+      return ok ? target : undefined;
+    };
+    const operation = pendingUndo.current ? pendingUndo.current.then(run) : run();
+    pendingUndo.current = operation;
+    void operation.then(() => {
+      if (pendingUndo.current === operation) pendingUndo.current = undefined;
+    });
+    return operation;
+  }, [githubWrites, restoreDecision]);
+
+  const undoDecision = useCallback((repo: string) => { void queueDecisionUndo(repo); }, [queueDecisionUndo]);
 
   const undoLastDecision = useCallback(() => {
-    const result = takeUndoEntry(undoStackRef.current, stateRef.current.decisions);
-    undoStackRef.current = result.stack;
-    setUndoStack(result.stack);
-    const entry = result.entry;
-    if (!entry) return false;
-    restoreDecision(entry.repo, stateRef.current.decisions[entry.repo], entry.previous);
-    return true;
-  }, [restoreDecision]);
+    return undoStackRef.current.length > 0 ? queueDecisionUndo() : false;
+  }, [queueDecisionUndo]);
 
   const updateDecisionNote = useCallback((repo: string, note: string, tags: string[]) => {
     setStateNow((prev) => applyDecisionNote(prev, repo, note, tags));
@@ -1926,7 +1968,8 @@ export function useAsterism() {
       await decisions;
       if (signal.aborted || drainInFlightRef.current === signal) return null;
     }
-    const queue = ticket ? [ticket.job] : githubWrites.jobs().filter((job) => !reviewId || job.id === reviewId);
+    const selected = ticket ? [ticket.job] : githubWrites.jobs().filter((job) => !reviewId || job.id === reviewId);
+    const queue = selected.map((item) => ({ item, waitForTarget: !!ticket }));
     if (stateRef.current.syncQueue?.items.some(({ kind }) => kind === "push_gist")) {
       if (rememberUncertainGistCreate(stateRef.current)) {
         showToast(t(normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW"), "settings.gist.error.createUnknown"));
@@ -1941,7 +1984,7 @@ export function useAsterism() {
       succeeded: [], deferred: [], deadLettered: [], stoppedByRateLimit: false,
     };
     try {
-      for (const item of queue) {
+      for (const { item, waitForTarget } of queue) {
         if (signal.aborted || !isOnline()) break;
         if (item.status === "dead_letter" && !retryFailed) continue;
         const readOnly = item.kind === "sync_lists" && item.lastError === "write_unconfirmed";
@@ -1984,13 +2027,15 @@ export function useAsterism() {
             ? { ...job, status: "pending" as const, attempts: 0, nextRetryAt: undefined } : job;
           let absent = false;
           let added = false;
-          let unstarConfirmed = false;
-          const removed = job.kind === "unstar_repo" ? getStarSync()?.controller.captureStarRemoval(job.target) : undefined;
+          let confirmedAbsent = false;
+          const removed = job.kind === "unstar_repo" || job.kind === "star_repo"
+            ? (getStarSync()?.controller.captureStarRemoval(job.target) ?? githubWrites.captureStarRemoval(lease, job.target))
+            : undefined;
           const pass = await runSyncQueueDrain({ items: [revived], updatedAt: "" }, {
             http: {
               async request(req) {
                 const response = await attempt.lease.http.request(req, undefined, undefined, (raw) => {
-                  if (removed) unstarConfirmed ||= isConfirmedStarRemoval(req, raw);
+                  if (removed) confirmedAbsent ||= isConfirmedStarRemoval(req, raw);
                 });
                 if (job.kind === "star_repo") {
                   if (req.method === "GET") absent = response.status === 404;
@@ -2009,7 +2054,7 @@ export function useAsterism() {
               return { ok: lists.ok, rateLimited: lists.error?.code === "rate_limit", error: lists.error?.code };
             },
           }, { signal });
-          if (unstarConfirmed || pass.succeeded.length) await removed?.();
+          if (confirmedAbsent || (job.kind === "unstar_repo" && pass.succeeded.length)) await removed?.();
           await attempt.settle(pass.state.items[0]);
           if (pass.succeeded.length && attempt.isCurrent()) {
             if (added) await getStarSync()?.controller.confirmAddedStar(job.target, attempt.basis, attempt.isCurrent);
@@ -2022,6 +2067,8 @@ export function useAsterism() {
         }, {
           exactGrant: !!ticket,
           reauthorizeLists: readOnly || ticket ? undefined : () => stateRef.current.starCollections,
+          // Give the other targets a turn before waiting behind a foreground write.
+          onTargetBusy: waitForTarget ? undefined : () => queue.push({ item, waitForTarget: true }),
         });
         if (signal.aborted) break;
         if (!outcome) continue;

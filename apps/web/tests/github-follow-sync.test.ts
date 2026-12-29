@@ -43,7 +43,7 @@ const fakeHttp: HttpPort = {
       const users = [...github.following].slice((page - 1) * 100, page * 100);
       return response(200, JSON.stringify(users.map((login) => ({ login }))));
     }
-    const login = req.url.replace(`${FOLLOWING}/`, "");
+    const login = req.url.replace(`${FOLLOWING}/`, "").toLowerCase();
     if (req.method === "GET" && req.url.startsWith(`${FOLLOWING}/`)) {
       return response(github.following.has(login) ? 204 : 404);
     }

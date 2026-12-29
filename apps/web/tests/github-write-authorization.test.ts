@@ -630,6 +630,260 @@ describe("GitHub write authorization", () => {
     expect(starred.has(`a:${STAR}`)).toBe(false);
   });
 
+  it.each(["skip", "keep"] as const)("commits two undos in order while the latest %s is locked", async (decision) => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const earlier = "fixture-owner/earlier";
+    const earlierPath = `/user/starred/${earlier}`;
+    await act(async () => { app.result.current.decide(earlier, "keep"); });
+    await waitFor(() => expect(app.result.current.starSyncStatus[earlier]).toBe("synced"));
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(app.result.current.starSyncStatus[REPO]).toBe("synced"));
+    await act(async () => { app.result.current.decide(REPO, decision); });
+    let unlock!: () => void;
+    await new Promise<void>((held) => {
+      void navigator.locks.request(`asterism:github-write-intent:star:${REPO}`, () =>
+        new Promise<void>((resolve) => { unlock = resolve; held(); }));
+    });
+    calls.length = 0;
+    try {
+      await act(async () => { app.result.current.undoLastDecision(); app.result.current.undoLastDecision(); });
+    } finally {
+      await act(async () => { unlock(); });
+    }
+    expect(signature()).toEqual([["a", "DELETE", STAR]]);
+    expect(app.result.current.state.decisions[REPO]).toBeUndefined();
+    expect(app.result.current.state.decisions[earlier]?.decision).toBe("keep");
+    expect(starred.has(`a:${STAR}`)).toBe(false);
+    expect(starred.has(`a:${earlierPath}`)).toBe(true);
+    expect(app.result.current.pendingSyncCount.total).toBe(0);
+  });
+
+  it("rechecks a new Keep after the older page's already dispatched undo", async () => {
+    const old = await open();
+    await signIn(old, A);
+    enable(old);
+    const fresh = await open();
+    await act(async () => { old.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(old.result.current.starSyncStatus[REPO]).toBe("synced"));
+    const release = holdRequest(({ path, method }) => path === STAR && method === "DELETE");
+    calls.length = 0;
+    await act(async () => { old.result.current.undoLastDecision(); });
+    await waitFor(() => expect(signature()).toEqual([["a", "DELETE", STAR]]));
+    let whileHeld: string[];
+    try {
+      await act(async () => { fresh.result.current.decide(REPO, "keep"); });
+      expect(fresh.result.current.state.decisions[REPO]?.decision).toBe("keep");
+      whileHeld = calls.filter(({ path }) => path === STAR).map(({ method }) => method);
+    } finally {
+      await act(async () => { starred.delete(`a:${STAR}`); release(reply(204)); });
+    }
+    await waitFor(() => expect(fresh.result.current.starSyncStatus[REPO]).toBe("synced"));
+    await drain(old);
+    await drain(fresh);
+    expect(whileHeld!).toEqual(["DELETE"]);
+    expect(calls.filter(({ path }) => path === STAR).map(({ owner, method }) => [owner, method]))
+      .toEqual([["a", "DELETE"], ["a", "GET"], ["a", "PUT"]]);
+    expect(old.result.current.state.decisions[REPO]).toBeUndefined();
+    expect(starred.has(`a:${STAR}`)).toBe(true);
+    expect(fresh.result.current.pendingSyncCount.total).toBe(0);
+  });
+
+  it("keeps a failed undo on the stack so it can be retried", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(app.result.current.starSyncStatus[REPO]).toBe("synced"));
+    const original = app.result.current.state.decisions[REPO]?.actionId;
+    const unblock = blockStorageWrite(`asterism:github-write-intent:star:${REPO}`);
+    calls.length = 0;
+    await act(async () => { expect(await app.result.current.undoLastDecision()).toBeUndefined(); });
+    expect(app.result.current.state.decisions[REPO]?.actionId).toBe(original);
+    expect(signature()).toEqual([]);
+    unblock();
+    await act(async () => { expect(await app.result.current.undoLastDecision()).toBe(REPO); });
+    expect(app.result.current.state.decisions[REPO]).toBeUndefined();
+    expect(signature()).toEqual([]);
+  });
+
+  it.each(["new decision", "account switch"] as const)("does not commit an earlier undo after a %s while waiting", async (event) => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(app.result.current.starSyncStatus[REPO]).toBe("synced"));
+    let unlock!: () => void;
+    await new Promise<void>((held) => {
+      void navigator.locks.request(`asterism:github-write-intent:star:${REPO}`, () =>
+        new Promise<void>((resolve) => { unlock = resolve; held(); }));
+    });
+    let undo: ReturnType<App["result"]["current"]["undoLastDecision"]> | undefined;
+    try {
+      act(() => { undo = app.result.current.undoLastDecision(); });
+      if (event === "new decision") await act(async () => { app.result.current.decide(REPO, "skip"); });
+      else await signIn(app, B);
+      calls.length = 0;
+    } finally {
+      await act(async () => { unlock(); expect(await undo).toBeUndefined(); });
+    }
+    expect(signature()).toEqual([]);
+    expect(starred.has(`a:${STAR}`)).toBe(true);
+    expect(app.result.current.state.decisions[REPO]?.decision).toBe(event === "new decision" ? "skip" : "keep");
+  });
+
+  it("retains a newer Keep when the preceding DELETE loses its response", async () => {
+    const old = await open();
+    await signIn(old, A);
+    enable(old);
+    const fresh = await open();
+    await act(async () => { old.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(old.result.current.starSyncStatus[REPO]).toBe("synced"));
+    let reject!: (error: Error) => void;
+    const inFlight = new Promise<HttpResponse>((_resolve, fail) => { reject = fail; });
+    intercept = ({ path, method }) => path === STAR && method === "DELETE" ? inFlight : undefined;
+    calls.length = 0;
+    await act(async () => { old.result.current.undoLastDecision(); });
+    await waitFor(() => expect(signature()).toEqual([["a", "DELETE", STAR]]));
+    await act(async () => { fresh.result.current.decide(REPO, "keep"); });
+    const unrelated = "fixture-owner/unrelated";
+    await act(async () => { fresh.result.current.decide(unrelated, "keep"); });
+    await waitFor(() => expect(fresh.result.current.starSyncStatus[unrelated]).toBe("synced"));
+    expect(calls.filter(({ path }) => path === STAR).map(({ method }) => method)).toEqual(["DELETE"]);
+    await act(async () => { reject(new Error("synthetic lost response")); });
+    await waitFor(() => expect(pending(fresh)).toBe(1));
+    expect(fresh.result.current.starSyncStatus[REPO]).toBe("network_error");
+    expect(calls.filter(({ path }) => path === STAR).map(({ method }) => method)).toEqual(["DELETE", "GET"]);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toMatchObject([{ kind: "star_repo", target: REPO }]);
+    starred.delete(`a:${STAR}`);
+    intercept = () => undefined;
+    await drain(fresh);
+    expect(calls.filter(({ path }) => path === STAR).map(({ method }) => method)).toEqual(["DELETE", "GET", "GET", "PUT"]);
+    expect(starred.has(`a:${STAR}`)).toBe(true);
+    expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);
+  });
+
+  it.each(["direct", "batch"] as const)("sequences same-account follow and unfollow across pages (%s)", async (route) => {
+    const old = await open();
+    await signIn(old, A);
+    enable(old);
+    const direct = route === "direct" ? await open() : undefined;
+    await act(async () => { old.result.current.addTastemaker(LOGIN); });
+    await waitFor(() => expect(following.has(`a:${FOLLOW}`)).toBe(true));
+    disk = structuredClone(old.result.current.state);
+    const fresh = direct ?? await open();
+    const release = holdRequest(({ path, method }) => path === FOLLOW && method === "DELETE");
+    calls.length = 0;
+    await act(async () => { old.result.current.removeTastemaker(LOGIN); });
+    await waitFor(() => expect(signature()).toEqual([["a", "DELETE", FOLLOW]]));
+    let batch: ReturnType<App["result"]["current"]["syncAllFollowingToGithub"]> | undefined;
+    try {
+      await act(async () => {
+        if (route === "direct") fresh.result.current.addTastemaker(LOGIN);
+        else batch = fresh.result.current.syncAllFollowingToGithub();
+      });
+      expect(fresh.result.current.state.config.tastemakers.some(({ login }) => login === LOGIN)).toBe(true);
+      expect(calls.filter(({ path }) => path === FOLLOW).map(({ method }) => method)).toEqual(["DELETE"]);
+    } finally {
+      await act(async () => { following.delete(`a:${FOLLOW}`); release(reply(204)); await batch; });
+    }
+    if (batch) expect(await batch).toMatchObject({ ok: true, synced: [LOGIN], alreadyFollowing: [] });
+    await waitFor(() => expect(following.has(`a:${FOLLOW}`)).toBe(true));
+    expect(calls.filter(({ path }) => path === FOLLOW).map(({ method }) => method)).toEqual(["DELETE", "GET", "PUT"]);
+  });
+
+  it.each(["backup", "newer tab"] as const)("undoes an imported Skip locally without reviving writes (%s)", async (source) => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    const newer = source === "newer tab" ? await open() : undefined;
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(app.result.current.starSyncStatus[REPO]).toBe("synced"));
+    await act(async () => { app.result.current.decide(REPO, "skip"); });
+    if (newer) {
+      await act(async () => { newer.result.current.decide(REPO, "keep"); });
+      await waitFor(() => expect(newer.result.current.starSyncStatus[REPO]).toBe("synced"));
+    }
+    const key = `asterism:github-write-intent:star:${REPO}`;
+    const lastShared = localStorage.getItem(key);
+    const backup = structuredClone(app.result.current.state);
+    backup.decisions[REPO] = { ...backup.decisions[REPO], actionId: "fixture-imported-skip" };
+    calls.length = 0;
+    await act(async () => { expect((await app.result.current.importJsonConfig(JSON.stringify(backup))).ok).toBe(true); });
+    expect(app.result.current.state.decisions[REPO]?.actionId).toBe("fixture-imported-skip");
+    await act(async () => { app.result.current.undoDecision(REPO); });
+    expect(app.result.current.state.decisions[REPO]).toBeUndefined();
+    expect(calls.filter(({ path }) => path === STAR)).toEqual([]);
+    if (newer) {
+      expect(localStorage.getItem(key)).toBe(lastShared);
+      expect(newer.result.current.state.decisions[REPO]?.decision).toBe("keep");
+    }
+    expect(starred.has(`a:${STAR}`)).toBe(true);
+  });
+
+  it.each(["row", "restart", "external removal", "new account", "uncertain"] as const)(
+    "restores eligible Keep work when undoing a newer failed Keep (%s)", async (route) => {
+      let app = await open();
+      await signIn(app, A);
+      enable(app);
+      failWrites = route !== "external removal";
+      await act(async () => { app.result.current.decide(REPO, "keep"); });
+      const first = app.result.current.state.decisions[REPO]!.actionId;
+      if (route === "external removal") {
+        await waitFor(() => expect(app.result.current.starSyncStatus[REPO]).toBe("synced"));
+        starred.delete(`a:${STAR}`);
+      } else await waitFor(() => expect(pending(app)).toBe(1));
+      failWrites = true;
+      if (route === "uncertain") intercept = ({ path, method }) =>
+        path === STAR && method === "PUT" ? Promise.reject(new Error("synthetic lost response")) : undefined;
+      const olderId = JSON.parse(localStorage.getItem(JOURNAL)!).jobs[0]?.id;
+      await act(async () => { app.result.current.decide(REPO, "keep"); });
+      await waitFor(() => expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs[0]?.id).not.toBe(olderId));
+      await waitFor(() => expect(pending(app)).toBe(1));
+      const currentId = JSON.parse(localStorage.getItem(JOURNAL)!).jobs[0].id;
+      if (route === "new account") { await signIn(app, B); enable(app); }
+      await act(async () => { expect(await app.result.current.undoLastDecision()).toBe(REPO); });
+      expect(app.result.current.state.decisions[REPO]?.actionId).toBe(first);
+      if (route === "restart") { app.unmount(); app = await open(); }
+      if (route === "new account") await signIn(app, A2);
+      calls.length = 0;
+      failWrites = false;
+      intercept = () => undefined;
+      if (route === "row") {
+        expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs[0].id).toBe(currentId);
+        await act(async () => { await app.result.current.retryStarSync(REPO); });
+      } else await drain(app);
+      const expected = route === "new account" || route === "uncertain" ? [] : [["a", "PUT", STAR]];
+      expect(signature()).toEqual(expected);
+      expect(starred.has(`a:${STAR}`)).toBe(expected.length > 0);
+      if (route === "uncertain") {
+        expect(JSON.parse(localStorage.getItem(JOURNAL)!).restAttempts[`star:${REPO}`]).toMatchObject({ method: "PUT" });
+      }
+      if (expected.length) expect(JSON.parse(localStorage.getItem(JOURNAL)!).jobs).toEqual([]);
+    },
+  );
+
+  it("does not reuse a Keep claim after observing its star gone and a failed re-Keep", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(app.result.current.starSyncStatus[REPO]).toBe("synced"));
+    starred.delete(`a:${STAR}`);
+    failWrites = true;
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    starred.add(`a:${STAR}`);
+    failWrites = false;
+    calls.length = 0;
+    await act(async () => { app.result.current.undoLastDecision(); app.result.current.undoLastDecision(); });
+    expect(app.result.current.state.decisions[REPO]).toBeUndefined();
+    expect(signature()).toEqual([]);
+    expect(starred.has(`a:${STAR}`)).toBe(true);
+    expect(app.result.current.pendingSyncCount.total).toBe(0);
+  });
+
   it("keeps the new Keep claim when an earlier cross-page unstar settles late", async () => {
     const old = await open();
     await signIn(old, A);
@@ -651,16 +905,17 @@ describe("GitHub write authorization", () => {
     act(() => { older = old.result.current.drainSyncQueueNow(); });
     try {
       await waitFor(() => expect(signature()).toEqual([["a", "DELETE", STAR]]));
-      starred.delete(`a:${STAR}`);
       await act(async () => { fresh.result.current.decide(REPO, "keep"); });
-      await waitFor(() => expect(signature()).toEqual([["a", "DELETE", STAR], ["a", "PUT", STAR]]));
-      await waitFor(() => expect(fresh.result.current.starSyncStatus[REPO]).toBe("synced"));
-      newClaim = JSON.parse(localStorage.getItem(JOURNAL)!).starClaims[REPO];
-      expect(newClaim).toBeTruthy();
-      expect(newClaim).not.toBe(originalClaim);
+      expect(signature()).toEqual([["a", "DELETE", STAR]]);
+      expect(fresh.result.current.starSyncStatus[REPO]).toBe("pending");
     } finally {
-      await act(async () => { release(reply(204)); await older; });
+      await act(async () => { starred.delete(`a:${STAR}`); release(reply(204)); await older; });
     }
+    await waitFor(() => expect(signature()).toEqual([["a", "DELETE", STAR], ["a", "PUT", STAR]]));
+    await waitFor(() => expect(fresh.result.current.starSyncStatus[REPO]).toBe("synced"));
+    newClaim = JSON.parse(localStorage.getItem(JOURNAL)!).starClaims[REPO];
+    expect(newClaim).toBeTruthy();
+    expect(newClaim).not.toBe(originalClaim);
     expect(JSON.parse(localStorage.getItem(JOURNAL)!).starClaims[REPO]).toBe(newClaim);
     intercept = () => undefined;
     await act(async () => { fresh.result.current.undoDecision(REPO); });
@@ -1339,7 +1594,8 @@ describe("GitHub write authorization", () => {
     act(() => { app.result.current.decide(REPO, "keep"); });
     await waitFor(() => expect(pending(app)).toBe(1));
     await act(async () => { await app.result.current.githubDeviceLogin.disconnect(); });
-    act(() => { app.result.current.undoDecision(REPO); });
+    await act(async () => { app.result.current.undoDecision(REPO); });
+    expect(app.result.current.state.decisions[REPO]).toBeUndefined();
     await signIn(app, A2);
     calls.length = 0;
     await drain(app);
@@ -1742,16 +1998,25 @@ describe("GitHub write authorization", () => {
       app.result.current.addTastemaker(heldLogin);
     });
     await waitFor(() => expect(writeCalls()).toHaveLength(2));
-    act(() => {
-      app.result.current.decide(REPO, "keep");
-      app.result.current.addTastemaker(LOGIN);
-    });
-    await signIn(app, B);
-    enable(app);
-    // The new account's explicit Keep is independent of both waiting A jobs.
-    await act(async () => { app.result.current.decide(REPO, "keep"); });
-    await waitFor(() => expect(writeCalls()).toHaveLength(3));
-    await act(async () => { release(reply(204)); });
+    const unlocks: Array<() => void> = [];
+    await Promise.all([`star:${REPO}`, `follow:${LOGIN}`].map((key) =>
+      new Promise<void>((held) => {
+        void navigator.locks.request(`${JOURNAL}:${key}`, () =>
+          new Promise<void>((unlock) => { unlocks.push(unlock); held(); }));
+      })));
+    try {
+      await act(async () => {
+        app.result.current.decide(REPO, "keep");
+        app.result.current.addTastemaker(LOGIN);
+      });
+      await signIn(app, B);
+      enable(app);
+      // B's target lock is independent of both waiting A jobs.
+      await act(async () => { app.result.current.decide(REPO, "keep"); });
+      await waitFor(() => expect(writeCalls()).toHaveLength(3));
+    } finally {
+      await act(async () => { unlocks.forEach((unlock) => unlock()); release(reply(204)); });
+    }
     expect(signature().slice(2)).toEqual(expectedWrites("b").slice(0, 1));
     expect(app.result.current.starSyncStatus).toEqual({ [REPO]: "synced" });
     expect(app.result.current.followSyncStatus).toEqual({});
@@ -1778,8 +2043,9 @@ describe("GitHub write authorization", () => {
     stage = "new-intent";
     failWrites = true;
     await act(async () => { app.result.current.decide(REPO, "keep"); });
-    await waitFor(() => expect(pending(app)).toBe(3));
+    expect(writeCalls().map(({ stage }) => stage)).toEqual(["held-drain"]);
     await act(async () => { release(reply(204)); await run; });
+    await waitFor(() => expect(pending(app)).toBe(3));
     expect(writeCalls().map(({ stage }) => stage)).toEqual(["held-drain", "new-intent"]);
     expect(pending(app)).toBe(3);
     await drain(app);

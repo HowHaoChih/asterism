@@ -255,7 +255,7 @@ export interface ZenTriageModalProps {
   onDecide: (repo: string, decision: DecisionKind, reason?: string) => void;
   /** Stores the note as a note. Without it the note travels as the reason of the decision. */
   onUpdateNote?: (repo: string, note: string, tags: string[]) => void;
-  onUndoLast: () => boolean;
+  onUndoLast: () => false | Promise<string | undefined>;
   onClose: () => void;
 }
 
@@ -401,16 +401,18 @@ export function ZenTriageModal({
   };
 
   const undo = () => {
-    // A decision may already have been taken back from the toast.
-    const open = [...history];
-    while (open.length > 0 && !decisions[open[open.length - 1]]) open.pop();
-    const repo = open.pop();
-    if (!repo || !onUndoLast()) return;
-    setHistory(open);
-    goTo(
-      batch.findIndex((item) => item.repoFullName === repo),
-      -1,
-    );
+    if (!history.some((repo) => decisions[repo])) return;
+    const request = onUndoLast();
+    if (!request) return;
+    void request.then((repo) => {
+      if (!repo) return;
+      setHistory((current) => {
+        const index = current.lastIndexOf(repo);
+        return index < 0 ? current : current.slice(0, index);
+      });
+      const index = batch.findIndex((item) => item.repoFullName === repo);
+      if (index >= 0) goTo(index, -1);
+    });
   };
 
   const openGithub = () => {

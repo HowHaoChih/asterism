@@ -479,6 +479,28 @@ describe("undoing an import", () => {
     expect(outside()).toContain(`PUT ${API}/user/starred/acme/star`);
   });
 
+  it("undoes a Skip pulled from Gist without a GitHub star write", async () => {
+    await startAsA();
+    act(() => app.updateConfig((config) => ({ ...config, autoGistSync: false })));
+    await act(async () => { app.decide("acme/star", "keep"); });
+    await pass(0);
+    await act(async () => { app.undoDecision("acme/star"); });
+    await pass(0);
+    expect(app.state.decisions["acme/star"]).toBeUndefined();
+    content = JSON.stringify(buildGistSyncPayload(device("remote", {
+      decisions: { "acme/star": { repo: "acme/star", decision: "skip", decidedAt: "2026-03-02T00:00:00.000Z" } },
+    }), { now: "2026-03-02T00:00:00.000Z" }));
+    const preview = await previewGist(undefined);
+    if (!("gistId" in preview)) throw new Error(preview.code);
+    await act(async () => { expect(await syncGist({ preview, mode: "pull", acknowledged: true })).toMatchObject({ ok: true }); });
+    expect(app.state.decisions["acme/star"]?.decision).toBe("skip");
+    requests = [];
+    await act(async () => { app.undoDecision("acme/star"); });
+    await pass(0);
+    expect(app.state.decisions["acme/star"]).toBeUndefined();
+    expect(requests.filter((req) => req.url === `${API}/user/starred/acme/star`)).toEqual([]);
+  });
+
   it("uses the state at the import, not the one before a sign-in that came while it was read", async () => {
     await startAsA();
     let importing!: Promise<unknown>;
