@@ -10,6 +10,7 @@ import {
   type AsterismState, type HttpRequest, type HttpResponse,
 } from "@asterism/core";
 import { BrowserSecretPort } from "../src/adapters/browser";
+import gistRestore from "../../../shared/gist-restore-cases.json";
 import { TauriSecretPort, type TauriInvoke } from "../src/adapters/tauri";
 
 const GIST = "abc123def456";
@@ -652,6 +653,80 @@ describe("a backup without an old upload", () => {
     await act(async () => app.updateConfig((config) => ({ ...config, autoGistSync: true })));
     act(() => { expect(app.restorePreImportSnapshot()).toBe(true); });
     expect(app.state.config).toMatchObject({ autoGistSync: true, gistSync: { gistId: GIST, writeVerified: true } });
+  });
+});
+
+describe("a start from a restored desktop snapshot", () => {
+  const cases = gistRestore.cases.map(({ name, snapshot, restored }) =>
+    [name, snapshot as unknown as AsterismState, restored as unknown as AsterismState] as const);
+  const expectSilence = async () => {
+    await provoke();
+    await act(async () => { await app.drainSyncQueueNow(); });
+    expect(calls()).toEqual([]);
+  };
+
+  it.each(cases.flatMap(([name, , restored]) => [
+    [name, "the same account", TOKEN_A, restored] as const,
+    [name, "another account", TOKEN_B, restored] as const,
+    [name, "a sign-in GitHub refuses", TOKEN_A, restored] as const,
+    [name, "no sign-in", "", restored] as const,
+  ]))("sends nothing for a Gist by itself (%s, %s)", async (_name, who, token, restored) => {
+    savedToken = token;
+    bridgeToken = false;
+    if (who === "a sign-in GitHub refuses") answer = () => reply(401);
+    let view = await start(restored);
+    for (const round of [1, 2]) {
+      expect(app.state.decisions["acme/now"].note).toMatch(round === 1 ? /^from the snapshot$/ : /^edited/);
+      expect(app.state.config.autoGistSync).toBe(false);
+      expect(hasVerifiedGistWrite(app.state.config.gistSync)).toBe(false);
+      expect(app.state.syncQueue?.items.filter(({ kind }) => kind === "push_gist") ?? []).toEqual([]);
+      await expectSilence();
+      if (round === 2) break;
+      view.unmount();
+      view = await start();
+    }
+  });
+
+  it("goes on only after a new comparison was confirmed", async () => {
+    savedToken = TOKEN_A;
+    bridgeToken = false;
+    await start(cases[0][2]);
+    await act(async () => {
+      expect(await app.pushGistSync()).toMatchObject({ ok: false, code: "gist_sync.review_required" });
+    });
+    expect(calls()).toEqual([]);
+    let preview!: Awaited<ReturnType<typeof previewGist>>;
+    await act(async () => { preview = await previewGist(undefined); });
+    if (!("gistId" in preview)) throw new Error(preview.code);
+    const reviewed = preview;
+    expect(writes()).toEqual([]);
+    await act(async () => {
+      expect(await syncGist({ preview: reviewed, mode: "push", acknowledged: true })).toMatchObject({ ok: true });
+    });
+    expect(writes()).toEqual(["PATCH"]);
+  });
+
+  it("still guards against a second Gist when the old upload may have created one", async () => {
+    const [, snapshot, restored] = cases[3];
+    await start(restored);
+    const marker = localStorage.getItem(GIST_CREATE_PENDING_KEY);
+    expect(marker).toMatch(/^legacy:sq_a/);
+    await act(async () => { expect(await createGist()).toEqual({ ok: false, code: "gist_sync.create_unknown" }); });
+    expect(writes()).toEqual([]);
+    // The same record as without the restore, so that an account that has settled it is not asked again.
+    cleanup();
+    localStorage.clear();
+    await start(snapshot);
+    expect(localStorage.getItem(GIST_CREATE_PENDING_KEY)).toBe(marker);
+  });
+
+  it("differs from a normal start with the same state, which goes on by itself", async () => {
+    savedToken = TOKEN_A;
+    bridgeToken = false;
+    await start(cases[1][1]);
+    expect(app.state.config.autoGistSync).toBe(true);
+    await provoke();
+    expect(writes()).toEqual(["PATCH"]);
   });
 });
 

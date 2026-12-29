@@ -16,6 +16,7 @@ import {
 } from "@asterism/core";
 import { BrowserSecretPort, BrowserStoragePort, isNewer, unwrapStoredState } from "./browser";
 import type { LocalBridgeState, LocalFollowConfig } from "./bridge";
+import { revokeStoredGistPermission } from "../store/gistSyncMeta";
 import {
   applyJournal,
   DESKTOP_UNLOAD_JOURNAL_KEY,
@@ -371,22 +372,28 @@ export class TauriStoragePort implements StoragePort {
 
     // The webview copy may be newer than the native one (e.g. the native data directory was
     // wiped or the app crashed between the two writes); the newer copy always wins.
+    // Without a native copy nobody knows whether this one is the latest: a save it missed may have
+    // withdrawn the permission to write to a Gist, so it is taken over without that.
+    const rescued = !native;
+    if (rescued && webview) webview.state = revokeStoredGistPermission(webview.state);
     const selected = native && webview ? (isNewer(webview, native) ? webview : native) : (native ?? webview);
     this.loadedStoredState = selected !== null;
     if (selected && selected === webview) {
       await this.writeNative(selected, this.nativeBaseRevision);
     }
-    return this.replayJournal(selected?.state ?? null, native ?? webview);
+    return this.replayJournal(selected?.state ?? null, native ?? webview, rescued);
   }
 
   /** Applies what a reload or a closing window could not save in time. */
   private async replayJournal(
     stored: AsterismState | null,
     newest: StateCandidate | null,
+    rescued: boolean,
   ): Promise<AsterismState | null> {
     const journal = readUnloadJournal(DESKTOP_UNLOAD_JOURNAL_KEY);
     if (!journal) return stored;
-    const state = applyJournal(stored, journal);
+    const replayed = applyJournal(stored, journal);
+    const state = rescued ? revokeStoredGistPermission(replayed) : replayed;
     if (newest && (newest.revision > journal.revision || newest.savedAt > journal.savedAt)) {
       // Something was stored after the journal: keep it recoverable instead of merging it.
       await this.saveRecoveryBackup(

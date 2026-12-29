@@ -4,6 +4,7 @@
  */
 import {
   buildGistSyncPayload,
+  GIST_ID_RE,
   GIST_SYNC_MAX_TOMBSTONES,
   type AsterismState,
   type Decision,
@@ -412,6 +413,37 @@ export function requireGistReview(state: AsterismState): AsterismState {
       gistSync: { ...config.gistSync, etag: undefined, writeVerified: false, reviewRequired: true },
     },
   };
+}
+
+/**
+ * For a stored state that may be older than the one that was lost: a permission in it may have been
+ * withdrawn since. It is read before migration, so parts may be missing or malformed. Mirrors
+ * `revoke_gist_permission` in the desktop shell's `storage.rs`; both are tested with
+ * `shared/gist-restore-cases.json`.
+ */
+export function revokeStoredGistPermission(state: AsterismState): AsterismState {
+  const next = structuredClone(state);
+  const { config, syncQueue } = next as Partial<AsterismState>;
+  if (config?.autoGistSync) config.autoGistSync = false;
+  const link = config?.gistSync;
+  if (link && typeof link === "object") {
+    delete link.etag;
+    link.writeVerified = false;
+    link.reviewRequired = true;
+  }
+  if (!Array.isArray(syncQueue?.items)) return next;
+  if (typeof link?.gistId === "string" && GIST_ID_RE.test(link.gistId)) {
+    syncQueue.items = syncQueue.items.filter((item) => item?.kind !== "push_gist");
+    return next;
+  }
+  // It may have created a Gist, which hydration has to see to guard against a second one. A
+  // given-up operation is never sent.
+  for (const item of syncQueue.items) {
+    if (item?.kind !== "push_gist") continue;
+    item.status = "dead_letter";
+    delete item.nextRetryAt;
+  }
+  return next;
 }
 
 /** The state without its gist link. */
