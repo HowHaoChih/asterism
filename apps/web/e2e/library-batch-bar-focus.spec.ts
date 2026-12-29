@@ -242,30 +242,117 @@ for (const viewport of [
   test.describe(`${viewport.width}px desktop`, () => {
     test.use({ viewport });
 
-    test("a mouse and the keyboard keep the picked row above the bar", async ({ page }) => {
+    test.beforeEach(async ({ page }) => {
       await openLibrary(page, "en", "large");
       // Twenty rows may fit a tall window: enough room to scroll in either case.
       await page.setViewportSize({ width: viewport.width, height: 640 });
-      await putAt(page, 8, 300);
-      const before = await scrollTop(page);
-      await page.locator(ROW).nth(8).hover();
-      await checkbox(page, 8).click();
-      await expect(toolbar(page)).toBeVisible();
-      expect(await scrollTop(page)).toBe(before);
+    });
+
+    /** The checkbox, the bar and the scroll position, all in one frame. */
+    const measure = (page: Page, index: number) =>
+      checkbox(page, index).evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const bar = document.querySelector('[role="toolbar"]')?.getBoundingClientRect();
+        const at = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+        return {
+          at,
+          scrollTop: el.closest("main")!.scrollTop,
+          hit: document.elementFromPoint(at.x, at.y) === el,
+          focused: document.activeElement === el,
+          level: bar !== undefined && box.bottom > bar.top && box.top < bar.bottom,
+          beside: bar !== undefined && (box.right < bar.left || box.left > bar.right),
+        };
+      });
+
+    test("a checkbox beside the bar stays where it is, by mouse and by key", async ({ page }) => {
+      // Where the bar will be, just above it, and right below the pinned header.
+      await checkbox(page, 0).focus();
+      await page.keyboard.press("Space");
+      const bar = (await toolbar(page).boundingBox())!;
       await page.keyboard.press("Space");
       await expect(toolbar(page)).toHaveCount(0);
+      const pinned = await page.evaluate(() =>
+        Math.max(
+          ...[...document.querySelectorAll(".library-section > :is(.library-bar, .library-filters)")].map(
+            (el) => el.getBoundingClientRect().bottom,
+          ),
+        ),
+      );
+      for (const [where, y] of [
+        ["level with the bar", bar.y + bar.height / 2],
+        ["at the upper edge of the bar", bar.y],
+        ["above the bar", bar.y - 12],
+        ["below the pinned header", pinned + 9],
+      ] as const) {
+        await putAt(page, 8, y);
+        const before = await measure(page, 8);
+        expect(before.at.y, where).toBeCloseTo(y, 0);
+        const still = { at: before.at, scrollTop: before.scrollTop, hit: true, focused: true };
+        // On and off with the mouse: the second click needs the checkbox at the same place.
+        await page.mouse.click(before.at.x, before.at.y);
+        await expect(checkbox(page, 8)).toBeChecked();
+        await settle(page);
+        const picked = await measure(page, 8);
+        expect(picked, `${where}, click`).toMatchObject({ ...still, beside: true });
+        if (where === "level with the bar") expect(picked.level).toBe(true);
+        await page.mouse.click(before.at.x, before.at.y);
+        await expect(toolbar(page)).toHaveCount(0);
+        await page.keyboard.press("Space");
+        await expect(checkbox(page, 8)).toBeChecked();
+        await settle(page);
+        expect(await measure(page, 8), `${where}, Space`).toMatchObject({ ...still, beside: true });
+        await page.keyboard.press("Space");
+        await expect(toolbar(page)).toHaveCount(0);
+      }
+    });
 
-      const bottom = await page.locator("main").evaluate((el) => el.getBoundingClientRect().bottom);
-      await putAt(page, 8, bottom - 40);
+    test("a control under the bar still comes out, by Tab, Shift+Tab and J", async ({ page }) => {
+      await putAt(page, 8, 300);
       await checkbox(page, 8).focus();
       await page.keyboard.press("Space");
-      await expect(checkbox(page, 8)).toBeFocused();
-      await expectClear(page, 8, "Space");
-      for (let i = 0; i < 12; i += 1) {
-        await page.keyboard.press("Tab");
-        const stop = await focusedStop(page);
-        expect(stop?.clear, `Tab to ${stop?.name}`).toBe(true);
+      const bar = (await toolbar(page).boundingBox())!;
+      let uncovered = 0;
+      for (const key of ["Tab", "Shift+Tab"]) {
+        for (let i = 0; i < 24; i += 1) {
+          await page.keyboard.press(key);
+          const stop = await page.evaluate(() => {
+            const el = document.activeElement as HTMLElement;
+            const box = el.getBoundingClientRect();
+            const over = document.querySelector('[role="toolbar"]')!.getBoundingClientRect();
+            const crosses = box.right > over.left && box.left < over.right;
+            return { inRow: el.closest("li.library-row") !== null, crosses, bottom: box.bottom, top: over.top };
+          });
+          if (!stop.inRow) break;
+          expect((await focusedStop(page))?.clear, `${key} ${i}`).toBe(true);
+          if (stop.crosses) {
+            expect(stop.bottom, `${key} ${i}`).toBeLessThanOrEqual(stop.top);
+            uncovered += 1;
+          }
+        }
       }
+      expect(uncovered).toBeGreaterThan(0);
+
+      // One that certainly starts behind the bar.
+      const covered = await page.evaluate((y) => {
+        const over = document.querySelector('[role="toolbar"]')!.getBoundingClientRect();
+        const main = document.querySelector("main")!;
+        for (const el of document.querySelectorAll<HTMLElement>("li.library-row button")) {
+          const box = el.getBoundingClientRect();
+          if (box.width < 2 || box.right <= over.left + 8 || box.left >= over.right - 8) continue;
+          main.scrollBy({ top: box.top + box.height / 2 - y, behavior: "instant" });
+          const now = el.getBoundingClientRect();
+          if (now.top < over.top || now.bottom > over.bottom) continue;
+          const start = main.scrollTop;
+          el.focus({ preventScroll: true });
+          const end = el.getBoundingClientRect();
+          return { moved: main.scrollTop - start, bottom: end.bottom, top: over.top };
+        }
+        return null;
+      }, bar.y + bar.height / 2);
+      expect(covered, "a control that crosses the bar").not.toBeNull();
+      expect(covered!.moved).toBeGreaterThan(0);
+      expect(covered!.bottom).toBeLessThanOrEqual(covered!.top);
+
       // J moves the current row by its own rule; it has to know the same bar.
       for (let i = 0; i < 3; i += 1) await page.keyboard.press("j");
       const current = page.locator(`${ROW}[data-current="true"]`);
