@@ -327,3 +327,37 @@ it("discards a late preview and revokes a still-open window after a shared crede
   expect(app.state.config.gistSync).toBeUndefined();
   expect(gistCalls()).toEqual([["GET", "A"]]);
 });
+
+it("rejects a changed owner during confirmation without storing remote data or uploading", async () => {
+  await prepare();
+  const preview = await reviewPayload();
+  const original = app.state.decisions["acme/now"];
+  answer = (req) => req.url === `${API}/gists/${GIST}`
+    ? reply(200, { id: GIST, owner: { id: 22 }, public: false, files: {
+      [GIST_SYNC_FILENAME]: { content: JSON.stringify(buildGistSyncPayload(device("Foreign content"), { now: T1 })) },
+    } })
+    : resultFor(req);
+  requests = [];
+  await act(async () => {
+    expect(await syncGist({ preview, mode: "merge", acknowledged: true }))
+      .toMatchObject({ ok: false, code: "gist_sync.wrong_owner" });
+  });
+  expect(gistCalls()).toEqual([["GET", "A"]]);
+  expect(app.state.decisions["acme/now"]).toEqual(original);
+  expect(app.state.config.gistSync).toBeUndefined();
+});
+
+it("revokes the mounted preview when credential verification reports expiry", async () => {
+  const view = await prepare();
+  view.rerender(<Shell showDialog />);
+  await pass(1_000);
+  expect(screen.queryByTestId("gist-sync-preview")).not.toBeNull();
+  answer = (req) => req.url === `${API}/user` ? reply(401) : resultFor(req);
+  requests = [];
+  await act(async () => {
+    expect(await app.pullGistSync()).toMatchObject({ ok: false, code: "gist_sync.unauthorized" });
+  });
+  expect(screen.queryByTestId("gist-sync-preview")).toBeNull();
+  expect(app.state.config.gistSync?.reviewRequired).toBe(true);
+  expect(gistCalls()).toEqual([]);
+});

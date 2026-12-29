@@ -502,9 +502,11 @@ describe("cancelling a star sync", () => {
     return {
       a,
       signal: signal!,
-      settled: async () => {
+      settled: async (credentialChanged = false) => {
         await act(async () => void (await run));
-        expect(requests.length).toBe(count);
+        expect(requests.slice(count).map(({ method, url }) => [method, url])).toEqual(
+          credentialChanged ? [["GET", "https://api.github.com/user"]] : [],
+        );
       },
     };
   }
@@ -535,7 +537,7 @@ describe("cancelling a star sync", () => {
     const { a, signal, settled } = await hanging();
     await act(async () => void (await a.app().setGithubToken("new-token")));
     expect(signal.aborted).toBe(true);
-    await settled();
+    await settled(true);
   });
 
   it("aborts when the app unmounts", async () => {

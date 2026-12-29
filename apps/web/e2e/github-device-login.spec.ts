@@ -25,8 +25,9 @@ async function openGitHubSettings(page: Page, outcome: Outcome, theme = "light")
           if (command === "desktop_open_external_url") set("opened", String(args.url));
           if (command === "desktop_http_request") {
             const req = args.req as { url: string; body?: string; auth?: unknown; headers?: Record<string, string> };
+            const authorization = new Headers(req.headers).get("authorization");
             if (req.url.startsWith("https://github.com/login/")) {
-              if (req.auth || req.headers?.Authorization) throw new Error("OAuth request carried existing auth");
+              if (req.auth || authorization) throw new Error("OAuth request carried existing auth");
               const form = new URLSearchParams(req.body);
               if (form.has("client_secret")) throw new Error("OAuth request carried a client secret");
               set("client-id", form.get("client_id") ?? "");
@@ -49,7 +50,7 @@ async function openGitHubSettings(page: Page, outcome: Outcome, theme = "light")
               return response({ access_token: token, token_type: "bearer", scope: "read:user,gist" });
             }
             if (req.url === "https://api.github.com/user") {
-              if (req.headers?.Authorization !== `Bearer ${token}`) throw new Error("Expected the new token");
+              if (authorization !== `Bearer ${token}`) throw new Error("Expected the new token");
               return response({ login: "mock-octocat", id: 1 });
             }
             if (outcome === "success" && req.url === "https://api.github.com/gists?per_page=100") {

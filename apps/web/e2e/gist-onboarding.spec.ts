@@ -97,7 +97,6 @@ test("a same-name replacement cannot reuse a persisted Gist or preview it by ID"
   await expect(reference).toHaveAccessibleName(/gist/i);
   await reference.fill(ONE);
   await reference.press("Enter");
-  await view(page, "failed");
   await expect(sync(page, "dialog")).toContainText("GitHub did not confirm this Gist");
   await expect(sync(page, "preview")).toHaveCount(0);
   await expect(sync(page, "dialog")).not.toContainText("Note of 1");
