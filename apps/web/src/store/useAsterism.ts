@@ -2315,10 +2315,11 @@ export function useAsterism() {
           if (pass.succeeded.length && attempt.isCurrent()) {
             if (added) await getStarSync()?.controller.confirmAddedStar(job.target, attempt.basis, attempt.isCurrent);
             if (job.kind === "star_repo") {
-              getStarSync()?.controller.rememberKeepSuccess(job.target, attempt.basis);
+              // The claim above waits on a lock; a new session must not inherit this success.
+              if (lease.isCurrent()) getStarSync()?.controller.rememberKeepSuccess(job.target, attempt.basis);
               setState((prev) => attempt.isCurrent() ? applyStarSyncStatus(prev, job.target, "synced") : prev);
               const locale = normalizeLocale(stateRef.current.config.uiLanguage, "zh-TW");
-              setToast((previous) => previous?.unresolvedStar?.signal === lease.signal &&
+              setToast((previous) => attempt.isCurrent() && previous?.unresolvedStar?.signal === lease.signal &&
                 previous.unresolvedStar.repo === job.target.toLowerCase()
                 ? { ...previous, text: t(locale, "explore.starSync.synced"), unresolvedStar: undefined } : previous);
             }

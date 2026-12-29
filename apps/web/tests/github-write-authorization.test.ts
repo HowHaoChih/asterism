@@ -1374,6 +1374,73 @@ describe("GitHub write authorization", () => {
       expect(starRequests()).toEqual([["a", "GET"]]);
     });
 
+  /** Parks the retry between its confirmed PUT and the journal lock that records the star claim. */
+  function gateStarClaim() {
+    const request = navigator.locks.request.bind(navigator.locks) as (...args: unknown[]) => Promise<unknown>;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let reached = false;
+    let finished = false;
+    vi.spyOn(navigator.locks, "request").mockImplementation(((...args: unknown[]) => {
+      if (reached || !new Error().stack?.includes("rememberStarClaim")) return request(...args);
+      reached = true;
+      return gate.then(() => request(...args)).finally(() => { finished = true; });
+    }) as typeof navigator.locks.request);
+    return { release: () => release(), reached: () => reached, finished: () => finished };
+  }
+
+  it.each(["unchanged", "account B", "same login different ID", "A to B to A", "rotated credential",
+    "dismissed notice", "newer notice"] as const)(
+    "rechecks the session after waiting to record a confirmed star (%s)", async (event) => {
+      const { view, status, region, error, synced, retry } = await failSettingsRecovery(503);
+      const claim = gateStarClaim();
+      const switchTo = async (token: string) => {
+        const fold = view.getByTestId("settings-github-form-toggle");
+        if (fold.getAttribute("aria-expanded") === "false") await act(async () => { fireEvent.click(fold); });
+        const pat = document.querySelector<HTMLInputElement>("#settings-github-pat input, input#settings-github-pat")!;
+        const revision = localStorage.getItem(REVISION);
+        const seen = calls.length;
+        await act(async () => { fireEvent.change(pat, { target: { value: token } }); fireEvent.blur(pat); });
+        await waitFor(() => expect(calls.slice(seen)).toContainEqual(
+          expect.objectContaining({ owner: token === B ? "b" : "a", path: "/user" })));
+        await waitFor(() => expect(localStorage.getItem(REVISION)).not.toBe(revision));
+        await act(async () => {});
+      };
+      let shown = "";
+      try {
+        await retry();
+        await waitFor(() => expect(claim.reached()).toBe(true));
+        expect(starRequests()).toEqual([["a", "GET"], ["a", "PUT"]]);
+        expect(region.getByText(error)).toBeTruthy();
+        if (event === "same login different ID") sharedLogin = true;
+        if (event === "account B" || event === "same login different ID") await switchTo(B);
+        if (event === "A to B to A") { await switchTo(B); await switchTo(A2); }
+        if (event === "rotated credential") await switchTo(A);
+        if (event === "dismissed notice") {
+          await act(async () => { fireEvent.click(region.getByRole("button", { name: t("en", "app.dismissNotification") })); });
+        }
+        if (event === "newer notice") {
+          await act(async () => { fireEvent.click(view.getByTestId("github-stars-sync-now")); });
+          await waitFor(() => expect(status.textContent).not.toContain(error));
+          await waitFor(() => expect(view.getByTestId("github-stars-sync-now").hasAttribute("disabled")).toBe(false));
+        }
+        shown = status.textContent ?? "";
+      } finally {
+        await act(async () => { claim.release(); });
+      }
+      await waitFor(() => expect(claim.finished()).toBe(true));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      if (event === "unchanged") {
+        await region.findByText(synced);
+        expect(region.queryByText(error)).toBeNull();
+      } else {
+        expect(status.textContent).toBe(shown);
+        expect(status.textContent).not.toContain(synced);
+      }
+      expect(starRequests()).toEqual([["a", "GET"], ["a", "PUT"]]);
+      expect(calls.filter(({ owner, method }) => owner === "b" && method !== "GET" && method !== "POST")).toEqual([]);
+    });
+
   it("returns focus on dismiss and ignores recovery after Settings switches to another account", async () => {
     const app = await open();
     await signIn(app, A);
