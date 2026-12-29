@@ -637,7 +637,7 @@ ul[data-density="compact"] > [data-testid="repo-row"][data-lead="true"] [data-te
  * A finger gets 44px around the name, however short it is. The target lies over the free space
  * and the summary, which opens the same project, so nothing moves.
  */
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 63.98rem) and (any-pointer: coarse) {
   .explore-row-name {
     position: relative;
   }
@@ -650,21 +650,22 @@ ul[data-density="compact"] > [data-testid="repo-row"][data-lead="true"] [data-te
     height: 44px;
     transform: translate(-50%, -50%);
   }
-  /* A key right after the shortest name stays out of its reach. */
-  .explore-row-name + button {
+  /* A control or badge right after the shortest name stays out of its reach. */
+  .explore-row-name + * {
     margin-left: 14px;
   }
 }
 /* A name of one letter reaches about 20px to its left, so while selecting it starts that much
  * after the 44px of the box. */
-@media (max-width: 47.99rem) and (pointer: coarse) {
+@media (max-width: 47.99rem) and (any-pointer: coarse) {
   ul[data-batch="true"] > .explore-swipe-row > .explore-swipe-content {
     padding-left: 64px;
   }
 }
 /* The wide rows under a finger, as on a phone on its side: the box gets a column of its own,
  * 8px into the margin of the page, so that a name of one letter still has its 22px to the left. */
-@media (min-width: 48rem) and (pointer: coarse) {
+@media (min-width: 48rem) and (pointer: coarse),
+  (min-width: 48rem) and (max-width: 63.98rem) and (any-pointer: coarse) {
   .explore-swipe-row > .explore-swipe-content {
     padding-left: 56px;
   }
@@ -677,6 +678,8 @@ ul[data-density="compact"] > [data-testid="repo-row"][data-lead="true"] [data-te
   :root .explore-swipe-row [data-testid="row-checkbox"]::before {
     content: none;
   }
+}
+@media (min-width: 48rem) and (pointer: coarse) {
   /* The line of the actions is as high as they are, so none of them lies over the summary. Its free
    * space above and below the pictures replaces the row's own. */
   .explore-row-actions {
