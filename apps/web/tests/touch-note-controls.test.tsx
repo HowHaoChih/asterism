@@ -66,7 +66,9 @@ describe("tags in the drawer", () => {
         onRefresh={noop}
         onDecide={noop}
         onUndo={noop}
-        onUpdateNote={(repo, note, tags) => {
+        onUpdateNote={(repo, edit) => {
+          const note = edit.note?.to ?? decision.note ?? "";
+          const tags = [...(edit.tags?.to ?? decision.tags ?? [])];
           onSave(repo, note, tags);
           setDecision((prev) => ({ ...prev, note, tags }));
         }}
