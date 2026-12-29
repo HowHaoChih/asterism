@@ -428,7 +428,13 @@ for (const scenario of ["skip-undo", "keep-undo", "reload-get", "reload-put", "r
         expect(saved.jobs).toHaveLength(1);
         if (scenario === "reload-put") expect(saved.uncertain).toBe(true);
         phase = "retry";
-        await page.goto("/?restarted=1#settings-section-github");
+        if (scenario === "refused-put") {
+          await page.keyboard.press("Escape");
+          await expect(focus).toBeHidden();
+          await page.getByTestId("nav-settings").click();
+        } else {
+          await page.goto("/?restarted=1#settings-section-github");
+        }
         release();
         if (scenario === "reload-put") {
           const retry = page.getByTestId("github-sync-queue-retry-failed");
