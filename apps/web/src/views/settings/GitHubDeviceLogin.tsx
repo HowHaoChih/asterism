@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import { GithubLogo } from "@phosphor-icons/react";
 import {
   GITHUB_DEVICE_CODE_URL,
@@ -7,10 +7,11 @@ import {
   githubDeviceScopes,
   pollGitHubDeviceToken,
   requestGitHubDeviceCode,
+  type SupportedLocale,
 } from "@asterism/core";
 import type { GitHubDeviceLoginActions } from "../../adapters/githubDeviceLogin";
-import { getGistDiscoveryRevision, subscribeGistStudio } from "../../store/gistStudioAccess";
-import type { DiscoveredPrivateSyncGist } from "@asterism/core";
+import { openGistStudio, registerGistSignIn } from "../../components/gistOnboarding";
+import { GistNextStep } from "./GistNextStep";
 import { openExternalUrl } from "../../adapters/tauri";
 import type { Translator } from "./types";
 
@@ -52,10 +53,22 @@ function httpsOrigin(value: string): string | undefined {
   }
 }
 
-export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
+/** A finished sign-in whose sync goes on as soon as the app uses the new credential. */
+interface Continuation {
+  token: string;
+  forSync: boolean;
+  /** The credential in use when the sign-in finished. */
+  before: string;
+}
+
+export function GitHubDeviceLogin({ tr, locale, linkedGistId, actions, connectedLogin, credential }: {
   tr: Translator;
+  locale: SupportedLocale;
+  linkedGistId?: string;
   actions: GitHubDeviceLoginActions;
   connectedLogin: string | null;
+  /** The device sign-in the app uses now, empty without one. */
+  credential: string;
 }) {
   const [clientIdDraft, setClientIdDraft] = useState(() => readPreference(CLIENT_ID_KEY));
   const [proxyDraft, setProxyDraft] = useState(() => readPreference(PROXY_KEY));
@@ -64,13 +77,19 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [now, setNow] = useState(Date.now);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [discovered, setDiscovered] = useState<DiscoveredPrivateSyncGist[]>([]);
-  useSyncExternalStore(subscribeGistStudio, getGistDiscoveryRevision, () => 0);
-  const candidates = actions.canSelectSyncGist?.() === false ? [] : discovered;
-  const [discoveryNote, setDiscoveryNote] = useState("");
+  /** Signed in just now, with access to gists: the sync is the next step. */
+  const [syncNext, setSyncNext] = useState(false);
+  /** Holds the token only until the app has taken it over, or something else happened. */
+  const [continuation, setContinuation] = useState<Continuation | null>(null);
+  const [startedWith, setStartedWith] = useState(credential);
   const attempt = useRef<AbortController | null>(null);
+  const latestCredential = useRef(credential);
   const connected = connectedLogin !== null;
   const busy = step !== "idle";
+  const finishing = step === "connecting" || continuation !== null;
+  const working = step === "requesting" || (finishing && !(connected && credential !== startedWith));
+  /** One message at a time: the account in use is no news while a new sign-in runs. */
+  const announceAccount = !working && !notice && (finishing || step === "idle");
   const canCancel = step === "requesting" || step === "waiting";
   const proxy = httpsOrigin(proxyDraft.trim());
   const clientId = clientIdDraft.trim() || DEFAULT_GITHUB_OAUTH_CLIENT_ID;
@@ -78,24 +97,35 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
 
   useEffect(() => () => attempt.current?.abort(), []);
   useEffect(() => {
+    latestCredential.current = credential;
+    if (!continuation) return;
+    if (credential === continuation.token) {
+      setContinuation(null);
+      // Back to where an expired sign-in interrupted the sync.
+      if (!continuation.forSync || !openGistStudio()) setSyncNext(true);
+    } else if (credential !== continuation.before) setContinuation(null);
+  }, [continuation, credential]);
+  useEffect(() => {
     if (!challenge) return;
     const timer = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(timer);
   }, [challenge]);
 
-  const start = async () => {
+  const start = async (forSync = false) => {
     if (attempt.current || !ready) return;
     const controller = new AbortController();
     attempt.current = controller;
-    setDiscovered([]);
-    setDiscoveryNote("");
+    const withGist = forSync || includeGist;
     setNotice(null);
+    setSyncNext(false);
+    setContinuation(null);
+    setStartedWith(credential);
     setStep("requesting");
     const fetchImpl = actions.native ? actions.nativeFetch : globalThis.fetch;
     const endpoint = (url: string) => proxy && !actions.native ? proxy + "/github" + new URL(url).pathname : url;
     try {
       const code = await requestGitHubDeviceCode({
-        clientId, scopes: githubDeviceScopes(includeGist), fetchImpl, signal: controller.signal,
+        clientId, scopes: githubDeviceScopes(withGist), fetchImpl, signal: controller.signal,
         endpoint: endpoint(GITHUB_DEVICE_CODE_URL),
       });
       controller.signal.throwIfAborted();
@@ -113,25 +143,8 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
       setChallenge(null);
       setStep("connecting");
       await actions.connect(accessToken, controller.signal);
-      if (includeGist) {
-        try {
-          const found = await actions.discoverSyncGists?.(accessToken) ?? [];
-          if (!controller.signal.aborted) {
-            setDiscovered(found.length > 1 ? found : []);
-            if (found.length === 1) setDiscoveryNote(tr("settings.gist.discover.foundOne", {
-              time: found[0].updatedAt ? new Date(found[0].updatedAt).toLocaleString() : "—",
-            }));
-          }
-        } catch (error) {
-          if (!controller.signal.aborted) {
-            const code = (error as { code?: string } | null)?.code;
-            setDiscoveryNote(tr(code === "gist_sync.superseded" ? "settings.gist.error.reviewRequired"
-              : code === "gist_sync.unauthorized" ? "settings.gist.error.unauthorized"
-              : code === "gist_sync.missing_scope" ? "settings.gist.error.missingScope"
-              : "settings.gist.error.discoveryFailed"));
-          }
-        }
-      }
+      controller.signal.throwIfAborted();
+      if (withGist) setContinuation({ token: accessToken, forSync, before: latestCredential.current });
       setNotice(null);
     } catch (error) {
       const code = error instanceof GitHubDeviceFlowError ? error.code : null;
@@ -144,10 +157,16 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
     }
   };
 
+  const startRef = useRef(start);
+  useEffect(() => {
+    startRef.current = start;
+  });
+  useEffect(() => (ready ? registerGistSignIn(() => void startRef.current(true)) : undefined), [ready]);
+
   const disconnect = async () => {
-    setDiscovered([]);
-    setDiscoveryNote("");
     setNotice(null);
+    setSyncNext(false);
+    setContinuation(null);
     setStep("disconnecting");
     try {
       await actions.disconnect();
@@ -169,7 +188,7 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
       <div className="flex flex-wrap items-center gap-2">
         {connected ? (
           <>
-            <span role="status" className="min-w-0 break-all text-[13px] text-[var(--status-ok)]">
+            <span role={announceAccount ? "status" : undefined} className="min-w-0 break-all text-[13px] text-[var(--status-ok)]">
               {tr("settings.github.oauth.connected", { login: connectedLogin })}
             </span>
             <button type="button" className="btn-secondary" disabled={busy} onClick={() => void disconnect()}>
@@ -178,7 +197,7 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
           </>
         ) : (
           <button type="button" className="btn-primary inline-flex max-w-full items-center gap-2"
-            onClick={() => void start()} disabled={busy || !ready}>
+            onClick={() => void start()} disabled={busy || continuation !== null || !ready}>
             <GithubLogo size={16} className="shrink-0" />
             {tr("settings.github.oauth.start")}
           </button>
@@ -227,7 +246,7 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
           )}
         </div>
       )}
-      {(step === "requesting" || step === "connecting") && (
+      {working && (
         <p role="status" className="m-0 text-[13px]">{tr("settings.github.oauth.working")}</p>
       )}
       {notice && (
@@ -238,22 +257,7 @@ export function GitHubDeviceLogin({ tr, actions, connectedLogin }: {
       {!actions.native && !proxy && (
         <p className="m-0 text-[12px] text-[var(--ink-muted)]">{tr("settings.github.oauth.proxyRequired")}</p>
       )}
-      {discoveryNote && <p role="status" className="m-0 break-words text-[12.5px]">{discoveryNote}</p>}
-      {candidates.length > 1 && <div className="min-w-0 space-y-2" data-testid="gist-discovery-candidates">
-        <p className="m-0 text-[12.5px]">{tr("settings.gist.discover.foundMany", { count: candidates.length })}</p>
-        {candidates.map((gist) => <div key={gist.id} className="min-w-0 rounded-lg border border-[var(--divider)] p-3">
-          <p className="m-0 break-words text-[13px]">{gist.description || gist.filename}</p>
-          <p className="m-0 break-all font-mono-code text-[12px] text-[var(--ink-muted)]">{gist.id}</p>
-          <p className="m-0 text-[12px] text-[var(--ink-muted)]">{gist.updatedAt ? new Date(gist.updatedAt).toLocaleString() : "—"}</p>
-          <button type="button" className="btn-secondary mt-2 h-11 min-h-11 max-w-full whitespace-normal" onClick={() => {
-            if (actions.selectSyncGist?.(gist.id) === false) {
-              setDiscoveryNote(tr("settings.gist.error.reviewRequired"));
-            }
-            setDiscovered([]);
-            setDiscoveryNote(tr("settings.gist.discover.foundOne", { time: gist.updatedAt ? new Date(gist.updatedAt).toLocaleString() : "—" }));
-          }}>{tr("settings.gist.discover.choose")}</button>
-        </div>)}
-      </div>}
+      {syncNext && connected && <GistNextStep tr={tr} locale={locale} linkedGistId={linkedGistId} />}
       <details className="min-w-0 text-[12px] text-[var(--ink-muted)]">
         <summary className="min-h-11 cursor-pointer py-3">{tr("settings.github.oauth.advanced")}</summary>
         <label className="mt-2 block">

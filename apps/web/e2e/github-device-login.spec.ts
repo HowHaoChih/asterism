@@ -102,10 +102,13 @@ for (const width of [1440, 390]) {
       const signOut = login.getByRole("button", { name: "登出", exact: true });
       await expect.poll(() => read(page, "discovery-started")).toBe("yes");
       await expect(statuses.filter({ hasText: /^已連線為 @mock-octocat$/ })).toBeVisible();
-      await expect(statuses.filter({ hasText: /^正在連線至 GitHub…$/ })).toBeVisible();
-      await expect(signOut).toBeDisabled();
-      await page.evaluate(() => window.dispatchEvent(new Event("test:release-gist-discovery")));
+      // The search has a message of its own; the finished sign-in does not repeat itself.
+      await expect(statuses).toHaveCount(1);
+      await expect(login.getByTestId("gist-next-step")).toContainText("正在尋找你的同步資料");
+      // Signing in is over, so it can be undone without waiting for the search.
       await expect(signOut).toBeEnabled();
+      await page.evaluate(() => window.dispatchEvent(new Event("test:release-gist-discovery")));
+      await expect(login.getByTestId("gist-next-step-action")).toBeVisible();
       await expect(statuses).toHaveText(["已連線為 @mock-octocat"]);
       expect(await read(page, "polls")).toBe("2");
       expect(await read(page, "token")).toBe(token);
