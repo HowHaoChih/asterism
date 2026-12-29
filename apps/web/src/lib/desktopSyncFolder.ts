@@ -8,8 +8,8 @@ import type { SyncFolderCopy } from "../views/settings/SyncFolderSection";
 import { flushAutosave } from "../store/backupRestoreFlow";
 import { getGistStudioAccess } from "../store/gistStudioAccess";
 import type { GistPreferenceAccess } from "../store/gistStudio";
-import { getGistSyncMeta, withGistSyncMeta, withPreferenceChoices } from "../store/gistSyncMeta";
-import { clearPreferenceChoices } from "./preferenceWrites";
+import { getGistSyncMeta, withGistSyncMeta, withPreferenceChoices, type GistSyncMeta } from "../store/gistSyncMeta";
+import { clearPreferenceChoices, readPreferenceChoiceState } from "./preferenceWrites";
 
 export interface SyncFolderStatus {
   path: string | null;
@@ -26,6 +26,7 @@ type Change = { action: "bind"; path: string } | { action: "clear" } | { action:
 
 interface Snapshot {
   revision: string;
+  baseRevision?: string;
   main: string | null;
   conflicts: string[];
   base: unknown;
@@ -47,6 +48,7 @@ const ERROR_COPY = new Map<string, keyof SyncFolderCopy>([
   ["sync_folder_too_large", "tooLarge"],
   ["sync_folder_changed", "changed"],
   ["sync_folder_review", "review"],
+  ["sync_folder_preferences_review", "preferencesReview"],
 ]);
 
 export function syncFolderError(error: unknown, fallback: keyof SyncFolderCopy = "error"): keyof SyncFolderCopy {
@@ -88,11 +90,10 @@ function run(task: () => Promise<void>): Promise<void> {
 }
 
 /** Until the folder has its next base, only this device knows what it has stored of a merge. */
-function rememberFolderPreferences(folderPreferences: { seen: PreferenceSnapshot; refused: PreferenceSnapshot } | undefined): void {
+function rememberFolderPreferences(folderPreferences: GistSyncMeta["folderPreferences"]): void {
   const store = getGistStudioAccess();
   if (!store || (!folderPreferences && !getGistSyncMeta(store.getState()).folderPreferences)) return;
   flushSync(() => store.setState((prev) => withGistSyncMeta(withPreferenceChoices(prev), { folderPreferences })));
-  clearPreferenceChoices();
 }
 
 export function refreshSyncFolder(): Promise<void> {
@@ -133,15 +134,20 @@ export function syncFolder(automatic = false): Promise<void> {
     const main = snapshot.main === null ? undefined : validate(JSON.parse(snapshot.main));
     const copies = snapshot.conflicts.map((content) => validate(JSON.parse(content)));
     const common = snapshot.base == null ? undefined : validate(snapshot.base);
-    const { seen } = getGistSyncMeta(withPreferenceChoices(access.getState())).folderPreferences ?? {};
+    const history = getGistSyncMeta(withPreferenceChoices(access.getState())).folderPreferences;
+    const seen = snapshot.baseRevision && history?.baseRevision === snapshot.baseRevision ? history.seen : undefined;
     const base = common && seen ? { ...common, preferences: { ...common.preferences, ...seen } } : common;
     const files = main ? [main, ...copies] : copies;
     const state = access.getState();
     const { preferences: local, differ, unread } = readForSync(prefs, base?.preferences);
+    const choices = readPreferenceChoiceState();
     // Its defaults would look like edits.
-    if (unread) throw new Error("sync_folder_io");
+    if (unread || choices.unread) throw new Error("sync_folder_io");
     const plan = planSyncFolder(state, files, base, local ?? {}, automatic, new Date().toISOString());
     if (!plan) throw new Error("sync_folder_review");
+    if (choices.keys.some((key) => key in plan.preferences)) {
+      throw new Error("sync_folder_preferences_review");
+    }
     if (scanForSecrets(plan.upload).length > 0) throw new Error("sync_folder_sensitive");
     // Store the merge locally first, so a failed/stale file write cannot take away imported edits.
     if (plan.next !== state) {
@@ -158,13 +164,22 @@ export function syncFolder(automatic = false): Promise<void> {
       ({ failed, refused = {} } = prefs.apply(changes));
       stored = failed.length === 0 && stored;
     });
+    const comparedChoices = JSON.stringify([choices.keys, prefs.read()]);
+    const clearComparedChoices = () => {
+      const latest = readPreferenceChoiceState();
+      if (!latest.unread && comparedChoices === JSON.stringify([latest.keys, prefs.read()])) clearPreferenceChoices();
+    };
     // The file and its base stay as they are when something below fails, but these are stored already.
     const agreed = Object.entries(plan.upload.preferences ?? {}).filter(([name, value]) => {
       const key = name as PreferenceKey;
       return !failed.includes(key) && (key in plan.preferences || main?.preferences?.[key] === value);
     });
     const remember = () => {
-      if (current()) rememberFolderPreferences({ seen: { ...seen, ...Object.fromEntries(agreed) }, refused });
+      if (!current()) return;
+      rememberFolderPreferences({
+        baseRevision: snapshot.baseRevision, seen: { ...seen, ...Object.fromEntries(agreed) }, refused,
+      });
+      clearComparedChoices();
     };
     if (!stored) {
       remember();
@@ -183,7 +198,10 @@ export function syncFolder(automatic = false): Promise<void> {
       remember();
       throw error;
     });
-    rememberFolderPreferences(undefined);
+    if (current()) {
+      rememberFolderPreferences(undefined);
+      clearComparedChoices();
+    }
     publish({ status, synced: copies.length });
   });
 }

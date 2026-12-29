@@ -77,6 +77,7 @@ struct FileStatus {
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     revision: String,
+    base_revision: String,
     main: Option<String>,
     conflicts: Vec<String>,
     base: Option<Value>,
@@ -571,8 +572,14 @@ fn snapshot(root: &Path, include_conflicts: bool) -> Result<Snapshot> {
     {
         payload(text)?;
     }
+    // Unlike the file revision, this changes with this device's committed base, including when
+    // the shared file did not have to be replaced. It exposes neither the path nor the snapshot.
+    let base_revision = Sha256::digest(
+        serde_json::to_vec(&(&binding.id, binding.synced_at, &binding.base)).map_err(|_| IO)?,
+    );
     Ok(Snapshot {
         revision: revision(&binding.id, &files),
+        base_revision: format!("{base_revision:x}"),
         main: files.main,
         conflicts: if include_conflicts {
             files.pending
@@ -910,6 +917,25 @@ mod tests {
         let unbound = configure(&f.config, Change::Clear).unwrap();
         assert!(unbound.path.is_none());
         assert_eq!(fs::read_to_string(f.share.join(FILE)).unwrap(), COPY);
+    }
+
+    #[test]
+    fn base_revision_changes_only_when_this_binding_advances() {
+        let f = Fixture::new();
+        let empty = snapshot(&f.config, true).unwrap();
+        write(&f.config, &empty.revision, DATA, false, true).unwrap();
+        let first = snapshot(&f.config, true).unwrap();
+        assert_ne!(first.base_revision, empty.base_revision);
+
+        fs::write(f.share.join(FILE), COPY).unwrap();
+        let changed = snapshot(&f.config, true).unwrap();
+        assert_ne!(changed.revision, first.revision);
+        assert_eq!(changed.base_revision, first.base_revision);
+
+        write(&f.config, &changed.revision, COPY, true, true).unwrap();
+        let accepted = snapshot(&f.config, true).unwrap();
+        assert_eq!(accepted.revision, changed.revision);
+        assert_ne!(accepted.base_revision, changed.base_revision);
     }
 
     #[test]

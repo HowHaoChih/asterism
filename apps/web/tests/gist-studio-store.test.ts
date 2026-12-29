@@ -7,8 +7,11 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   GIST_SYNC_FILENAME,
+  buildGistSyncPayload,
+  gistConflictId,
   type AsterismState,
   type GistSyncPayload,
+  type GistConflictChoice,
   type HttpRequest,
   type HttpResponse,
   type PreferenceKey,
@@ -56,6 +59,9 @@ const { createGist, previewGist, syncGist, unlinkGist, withoutGist } = await imp
   "../src/store/gistStudio"
 );
 const { syncGistAutomatically } = await import("../src/store/gistStudio");
+const { flushAutosave } = await import("../src/store/backupRestoreFlow");
+const { readCurationHabitTargets, writeCurationHabitTargets } = await import("../src/lib/curationHabitStorage");
+const { writeAsSync } = await import("../src/lib/preferenceWrites");
 const {
   gistAutoNeedsHistoryReview, gistAutoPending, rememberGistAutoHistoryReview, rememberGistAutoPending,
 } = await import("../src/store/gistAutoStatus");
@@ -181,8 +187,8 @@ async function on<T>(device: Device, work: (tools: Tools) => Promise<T>): Promis
     });
     return result;
   };
-  const preview = async (gistId?: string) => {
-    const result = await during(() => previewGist(gistId, access));
+  const preview = async (gistId?: string, prefs: Parameters<typeof previewGist>[1] = access) => {
+    const result = await during(() => previewGist(gistId, prefs));
     if (!("gistId" in result)) throw new Error(`no preview: ${result.code}`);
     return result;
   };
@@ -191,12 +197,12 @@ async function on<T>(device: Device, work: (tools: Tools) => Promise<T>): Promis
     preview,
     tryPreview: (gistId) => during(() => previewGist(gistId, access)),
     create: () => during(() => createGist(access)),
-    confirm: (shown, mode, acknowledged = false) =>
-      during(() => syncGist({ preview: shown, mode, acknowledged }, access)),
+    confirm: (shown, mode, acknowledged = false, prefs = access, choices) =>
+      during(() => syncGist({ preview: shown, mode, acknowledged, choices }, prefs)),
     sync: async (mode, acknowledged = false) =>
       during(async () => syncGist({ preview: await preview(), mode, acknowledged }, access)),
     unlink: () => during(unlinkGist),
-    auto: (options) => during(() => syncGistAutomatically({
+    auto: (options, prefs = access) => during(() => syncGistAutomatically({
       gistId: GIST_ID,
       push: false,
       trigger: "foreground",
@@ -206,7 +212,7 @@ async function on<T>(device: Device, work: (tools: Tools) => Promise<T>): Promis
       onSync: () => {},
       onApply: () => {},
       ...options,
-    }, access)),
+    }, prefs)),
   };
   try {
     return await work(tools);
@@ -218,13 +224,17 @@ async function on<T>(device: Device, work: (tools: Tools) => Promise<T>): Promis
 }
 interface Tools {
   app: () => ReturnType<typeof useAsterism>;
-  preview: (gistId?: string) => Promise<Preview>;
+  preview: (gistId?: string, prefs?: Parameters<typeof previewGist>[1]) => Promise<Preview>;
   tryPreview: (gistId?: string) => ReturnType<typeof previewGist>;
   create: () => ReturnType<typeof createGist>;
-  confirm: (shown: Preview, mode: Mode, acknowledged?: boolean) => ReturnType<typeof syncGist>;
+  confirm: (shown: Preview, mode: Mode, acknowledged?: boolean, prefs?: Parameters<typeof syncGist>[1],
+    choices?: Record<string, GistConflictChoice>) => ReturnType<typeof syncGist>;
   sync: (mode: Mode, acknowledged?: boolean) => ReturnType<typeof syncGist>;
   unlink: () => ReturnType<typeof unlinkGist>;
-  auto: (options?: Partial<Parameters<typeof syncGistAutomatically>[0]>) => ReturnType<typeof syncGistAutomatically>;
+  auto: (
+    options?: Partial<Parameters<typeof syncGistAutomatically>[0]>,
+    prefs?: Parameters<typeof syncGistAutomatically>[1],
+  ) => ReturnType<typeof syncGistAutomatically>;
 }
 
 /** Two devices with the same content, both linked to the gist. */
@@ -597,6 +607,46 @@ describe("secrets and paths", () => {
 });
 
 describe("automatic Gist checks", () => {
+  it.each([[false, false], [false, true], [true, false]] as const)(
+    "keeps a choice after reopening (main state saved: %s, queued upload: %s)", async (saved, push) => {
+    const goal = () => readCurationHabitTargets().newStars;
+    const prefs = {
+      read: () => ({ "goals.newStars": goal() }),
+      apply: (changes: PreferenceSnapshot) => {
+        const kept = writeAsSync(() => writeCurationHabitTargets({ newStars: changes["goals.newStars"] }));
+        return { saved: kept ? keysOf(changes) : [], failed: kept ? [] : keysOf(changes) };
+      },
+    };
+    const { a } = await pair(live(), { preferences: { "goals.newStars": 5 } });
+    a.state = { ...a.state, config: { ...a.state.config, autoGistSync: true } };
+    let disk = a.state;
+    saveState = async (state) => { if (saved) disk = structuredClone(state); };
+    gist.content = JSON.stringify(buildGistSyncPayload({ preferences: { "goals.newStars": 17 } }, { now: T2 }));
+    await on(a, async (t) => {
+      expect(goal()).toBe(5);
+      expect(await t.auto({}, prefs)).toMatchObject({ ok: true });
+      expect(goal()).toBe(17);
+      if (saved) expect(await flushAutosave(true)).toBe(true);
+    });
+    a.state = disk;
+    expect(getGistSyncMeta(disk).companions?.preferences?.["goals.newStars"]).toBe(saved ? 17 : 5);
+    requests = [];
+    await on(a, async (t) => {
+      expect(goal()).toBe(17);
+      expect(writeCurationHabitTargets({ newStars: 5 })).toBe(true);
+      const result = await t.auto({ push }, prefs);
+      expect([goal(), remote().preferences?.["goals.newStars"], gistCalls()]).toEqual([5, 17, ["GET"]]);
+      expect(result).toMatchObject(saved ? { ok: true } : { ok: false, code: "review" });
+      if (saved) return;
+
+      const shown = await t.preview(undefined, prefs);
+      const conflict = { section: "preferences", key: "goals.newStars" } as const;
+      expect(shown.conflicts).toContainEqual(expect.objectContaining({ ...conflict, local: "5", remote: "17" }));
+      expect(await t.confirm(shown, "merge", false, prefs, { [gistConflictId(conflict)]: "local" })).toMatchObject({ ok: true });
+      expect([goal(), remote().preferences?.["goals.newStars"], gistCalls()])
+        .toEqual([5, 5, ["GET", "GET", "GET", "PATCH"]]);
+    });
+  });
   it.each(["final GET", "PATCH"] as const)("revokes auto-sync on a late 401 from its %s", async (stage) => {
     const { a } = await pair(live({ decisions: kept("a/a", "base note") }));
     await on(a, async (t) => {

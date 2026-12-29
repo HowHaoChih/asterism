@@ -53,7 +53,7 @@ import {
   type LocalLists,
   type StoredLists,
 } from "./gistCompanions";
-import { clearPreferenceChoices } from "../lib/preferenceWrites";
+import { clearPreferenceChoices, readPreferenceChoices, readPreferenceChoiceState } from "../lib/preferenceWrites";
 import { applyConflictChoices } from "./gistConflicts";
 import { createPrivateGist } from "./gistCreateRecovery";
 import { captureGistWriteAuthorization, getGistAuthorizationRevision, getGistStudioAccess, mayHaveWrittenGist, verifyGistAccount, type GistDiscoveryResult, type GistStudioAccess } from "./gistStudioAccess";
@@ -497,6 +497,7 @@ export function readGistAutoContent(
 }
 
 const total = ({ added, updated, removed }: GistSyncEffect) => added + updated + removed;
+
 /** Pauses that wait for the reader; every other failure is one of the request. */
 const ATTENTION_CODES: ReadonlySet<GistAutoFailureCode> = new Set([
   "review", "remote_changed", "concurrent_write", "storage",
@@ -552,8 +553,17 @@ export async function syncGistAutomatically(
     let side = sideOf(access, gistId, preferences);
     const planFor = () => planSync(side, remote, "merge", now, { base: previous });
     let plan = planFor();
-    let checkedVersion = version;
     const needsUpload = () => plan.upload !== null && !sameGistSyncContent(remote, plan.upload);
+    const preferenceBlocker = () => {
+      const { keys, unread } = readPreferenceChoiceState();
+      if (side.unread || unread) return "storage";
+      // A choice can equal the old base if the new preference outlived the main state.
+      if (keys.some((key) => key in plan.preferences)) return "review";
+      return null;
+    };
+    const beforeCheck = preferenceBlocker();
+    if (beforeCheck) return { ok: false, code: beforeCheck };
+    let checkedVersion = version;
     if (push && needsUpload()) {
       // The Gist PATCH endpoint doesn't offer a compare-and-swap. Check again as close to the
       // write as possible, including visibility, and refuse a version we didn't plan against.
@@ -570,6 +580,8 @@ export async function syncGistAutomatically(
       side = sideOf(access, gistId, preferences);
       plan = planFor();
       if (pulled.notModified && !push) return done(false, false);
+      const afterCheck = preferenceBlocker();
+      if (afterCheck) return { ok: false, code: afterCheck };
     }
 
     if (!plan.upload || !isSafeGistAutoMerge(
@@ -581,8 +593,6 @@ export async function syncGistAutomatically(
     )) return { ok: false, code: "review" };
 
     if (losesPrivateNotes(side.state, plan)) return { ok: false, code: "review" };
-    // Defaults in the place of what cannot be read are no edits.
-    if (side.unread) return { ok: false, code: "storage" };
     const applied = { ...pickPreferences(side.preferences, side.differ), ...plan.preferences };
 
     const upload = push && needsUpload() ? plan.upload : null;
@@ -660,13 +670,17 @@ function buildPreview(side: LocalSide, remote: GistSyncPayload, gistId: string, 
   const outcomes = {} as Record<GistStudioMode, GistStudioOutcome>;
   for (const mode of GIST_STUDIO_MODES) outcomes[mode] = planSync(side, remote, mode, now).outcome;
   const unchanged = sinceLastSync(side.state, local, remote);
-  const { after } = planSync(side, remote, "merge", now);
+  const { after, preferences } = planSync(side, remote, "merge", now);
+  const chosen = readPreferenceChoices();
+  const conflictBase: IsUnchangedSinceSync = (which, section, key) =>
+    section === "preferences" && key in preferences && chosen.includes(key as PreferenceKey)
+      ? false : unchanged(which, section, key);
   return {
     gistId,
     linked,
     remoteUpdatedAt: remote.updatedAt,
     comparison: compareGistSyncPayloads(local, remote, unchanged),
-    conflicts: listGistConflicts(local, remote, unchanged).map((conflict) => ({
+    conflicts: listGistConflicts(local, remote, conflictBase).map((conflict) => ({
       ...conflict,
       merged: describeGistRow(after, conflict),
     })),

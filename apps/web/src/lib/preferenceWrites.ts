@@ -31,15 +31,19 @@ const unsavedChoices = new Set<PreferenceKey>();
 let onChoice: () => void = () => {};
 let syncing = false;
 
-export function readPreferenceChoices(): PreferenceKey[] {
+export function readPreferenceChoiceState(): { keys: PreferenceKey[]; unread: boolean } {
   let stored: unknown;
+  let unread = false;
   try {
     stored = JSON.parse(localStorage.getItem(PREFERENCE_CHOICES_KEY) ?? "[]");
   } catch {
-    // Without the record a choice counts for this page only.
+    unread = true;
   }
-  return PREFERENCE_KEYS.filter((key) => unsavedChoices.has(key) || (Array.isArray(stored) && stored.includes(key)));
+  const keys = PREFERENCE_KEYS.filter((key) => unsavedChoices.has(key) || (Array.isArray(stored) && stored.includes(key)));
+  return { keys, unread };
 }
+
+export const readPreferenceChoices = (): PreferenceKey[] => readPreferenceChoiceState().keys;
 
 /** A sync has taken them into account. */
 export function clearPreferenceChoices(): void {
