@@ -210,7 +210,7 @@ export function CompareDialog({
           if (next === "scorecard") setScored(true);
         }}
         panelIdPrefix="compare"
-        className="mb-4 flex gap-4 border-0 border-b border-solid border-[var(--divider)]"
+        className="mb-4 flex flex-wrap gap-x-4 border-0 border-b border-solid border-[var(--divider)]"
         items={(["matrix", "scorecard"] as const).map((id) => ({ id, label: TAB_COPY[locale][id] }))}
       />
       <div {...tabPanelProps("compare", "matrix")} hidden={tab !== "matrix"}>
