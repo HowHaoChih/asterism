@@ -14,11 +14,16 @@ const B = "test-credential-B";
 const REPO = "fixture-owner/queue-fixture";
 const LOGIN = "fixture-curator";
 const LIST = "Fixture collection";
+const JOURNAL = "asterism:github-write-account:1";
+const REVISION = "asterism:github-write-credential-revision";
+const PAT_KEY = "asterism_secret_github_token";
 let disk: AsterismState;
 let pauseStaleSaves: boolean;
 let recovery: AsterismState | undefined;
 let downloaded: string;
 let secret: string;
+let saveSecret: ((value: string) => Promise<void>) | undefined;
+let browserSecrets: boolean;
 let injected: string;
 let failWrites: boolean;
 let failListQuery: boolean;
@@ -83,32 +88,44 @@ async function fakeRequest(req: HttpRequest): Promise<HttpResponse> {
 }
 
 vi.mock("../src/adapters", () => ({
-  createRuntimeAdapters: () => ({
-    mode: "desktop-native",
-    secrets: new TauriSecretPort((async (cmd: string, args?: Record<string, unknown>) => {
+  createRuntimeAdapters: () => {
+    const browser = new BrowserSecretPort();
+    const native = new TauriSecretPort((async (cmd: string, args?: Record<string, unknown>) => {
       if (cmd === "secret_get") return args?.key === "github_token" ? secret : "";
-      if (cmd === "secret_set" && args?.key === "github_token") secret = String(args.value);
-    }) as TauriInvoke, new BrowserSecretPort(), () => false),
-    http: new TauriHttpPort((async (cmd: string, args?: Record<string, unknown>) => {
-      if (cmd === "desktop_http_cancel") return true;
-      if (cmd !== "desktop_http_request") throw new Error("Unexpected mock HTTP command");
-      return fakeRequest(args?.req as HttpRequest);
-    }) as TauriInvoke, { request: async () => { throw new Error("No fallback transport"); } }),
-    storage: {
-      loadState: async () => { pauseStaleSaves = false; return structuredClone(disk); },
-      saveState: async (state: AsterismState) => { if (!pauseStaleSaves) disk = structuredClone(state); },
-      getCache: async () => null,
-      setCache: async () => undefined,
-      readRecoveryBackup: async () => recovery,
-    },
-    bootstrap: async () => {
-      await bootstrapWait;
-      return {
-      checked: true, available: Boolean(injected), hasGithubToken: Boolean(injected),
-      detectedEnvVars: [], ollamaModels: [], followConfig: null,
-      };
-    },
-  }),
+      if (cmd === "secret_set" && args?.key === "github_token") {
+        const value = String(args.value);
+        await saveSecret?.(value);
+        secret = value;
+      }
+    }) as TauriInvoke, browser, () => false);
+    const port = () => browserSecrets ? browser : native;
+    return {
+      mode: "desktop-native",
+      secrets: new Proxy(native, {
+        getPrototypeOf: () => Object.getPrototypeOf(port()),
+        get(_target, key) { return Reflect.get(port(), key).bind(port()); },
+      }),
+      http: new TauriHttpPort((async (cmd: string, args?: Record<string, unknown>) => {
+        if (cmd === "desktop_http_cancel") return true;
+        if (cmd !== "desktop_http_request") throw new Error("Unexpected mock HTTP command");
+        return fakeRequest(args?.req as HttpRequest);
+      }) as TauriInvoke, { request: async () => { throw new Error("No fallback transport"); } }),
+      storage: {
+        loadState: async () => { pauseStaleSaves = false; return structuredClone(disk); },
+        saveState: async (state: AsterismState) => { if (!pauseStaleSaves) disk = structuredClone(state); },
+        getCache: async () => null,
+        setCache: async () => undefined,
+        readRecoveryBackup: async () => recovery,
+      },
+      bootstrap: async () => {
+        await bootstrapWait;
+        return {
+        checked: true, available: Boolean(injected), hasGithubToken: Boolean(injected),
+        detectedEnvVars: [], ollamaModels: [], followConfig: null,
+        };
+      },
+    };
+  },
 }));
 vi.mock("../src/lib/download", () => ({
   downloadTextFile: ({ content }: { content: string }) => { downloaded = content; },
@@ -178,6 +195,8 @@ beforeEach(() => {
   } };
   pauseStaleSaves = false;
   secret = A;
+  saveSecret = undefined;
+  browserSecrets = false;
   injected = "";
   recovery = undefined;
   downloaded = "";
@@ -207,13 +226,16 @@ function holdRequest(match: (call: RecordCall) => boolean) {
   return finish;
 }
 
-function blockStorageWrite(keyToBlock: string) {
+function blockStorageWrite(keyToBlock: string, blockRemoval = false) {
   const storage = localStorage;
   let blocked = true;
   vi.stubGlobal("localStorage", {
     get length() { return storage.length; },
     getItem: storage.getItem.bind(storage),
-    removeItem: storage.removeItem.bind(storage),
+    removeItem(key: string) {
+      if (blocked && blockRemoval && key === keyToBlock) throw new Error("mock storage failure");
+      storage.removeItem(key);
+    },
     clear: storage.clear.bind(storage),
     key: storage.key.bind(storage),
     setItem(key: string, value: string) {
@@ -225,6 +247,75 @@ function blockStorageWrite(keyToBlock: string) {
 }
 
 describe("GitHub write authorization", () => {
+  it.each([B, ""])("rejects a manual browser PAT change the store did not persist (%s)", async (value) => {
+    browserSecrets = true;
+    localStorage.setItem(PAT_KEY, A);
+    let app = await open();
+    enable(app);
+    const prior = localStorage.getItem(REVISION);
+    const unblock = blockStorageWrite(PAT_KEY, true);
+    await act(async () => { await app.result.current.setGithubToken(value); });
+    const recoveredRevision = localStorage.getItem(REVISION);
+    expect(recoveredRevision).toBeTruthy();
+    expect(recoveredRevision).not.toBe(prior);
+    expect(recoveredRevision).not.toMatch(/^pending:/);
+    expect(app.result.current.githubToken).toBe(A);
+    expect(app.result.current.toast).toBeTruthy();
+    expect(localStorage.getItem(PAT_KEY)).toBe(A);
+    unblock();
+    app.unmount();
+    app = await open();
+    expect(app.result.current.githubToken).toBe(A);
+    expect(app.result.current.syncKeepToGithub).toBe(false);
+    await act(async () => { app.result.current.decide(REPO, "keep"); });
+    expect(signature()).toEqual([]);
+  });
+
+  it("ends a failed credential change while another page has a write awaiting a reply", async () => {
+    const first = await open();
+    await signIn(first, A);
+    enable(first);
+    disk = structuredClone(first.result.current.state);
+    const second = await open();
+    const star = `/user/starred/${REPO}`;
+    const finishProbe = holdRequest(({ method, path }) => method === "GET" && path === star);
+    act(() => { second.result.current.decide(REPO, "keep"); });
+    await waitFor(() => expect(calls.some(({ path }) => path === star)).toBe(true));
+    let finishSave!: () => void;
+    saveSecret = (value) => value === B ? new Promise<void>((_resolve, reject) => {
+      finishSave = () => reject(new Error("mock locked keychain"));
+    }) : Promise.resolve();
+    let change: Promise<void> | undefined;
+    act(() => { change = first.result.current.setGithubToken(B); });
+    try {
+      await waitFor(() => expect(finishSave).toBeDefined());
+      expect(localStorage.getItem(REVISION)).toMatch(/^pending:/);
+    } finally {
+      await act(async () => { finishSave(); await change; finishProbe(reply(404)); });
+    }
+    expect(localStorage.getItem(REVISION)).not.toMatch(/^pending:/);
+    expect(signature()).toEqual([]);
+    expect(secret).toBe(A);
+    const reopened = await open();
+    expect(reopened.result.current.githubToken).toBe(A);
+    expect(reopened.result.current.syncKeepToGithub).toBe(false);
+  });
+
+  it.each([A, ""])("recovers an interrupted durable credential without restoring a write grant (%s)", async (stored) => {
+    let app = await open();
+    await signIn(app, A);
+    enable(app);
+    app.unmount();
+    secret = stored;
+    localStorage.setItem(REVISION, "pending:interrupted");
+    calls.length = 0;
+    app = await open();
+    expect(localStorage.getItem(REVISION)).not.toMatch(/^pending:/);
+    expect(app.result.current.githubToken).toBe(stored);
+    expect(app.result.current.syncKeepToGithub).toBe(false);
+    expect(calls.filter(({ path }) => path === "/user").map(({ owner }) => owner)).toEqual(stored ? ["a"] : []);
+    expect(signature()).toEqual([]);
+  });
   it.each(["offline restart", "account switch", "backup", "Following import"] as const)(
     "keeps an earlier account's follow after a local reversal through %s", async (route) => {
       disk.config.tastemakers = [{ login: LOGIN, weight: 1, note: "" }];

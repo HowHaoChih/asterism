@@ -875,11 +875,10 @@ export function useAsterism() {
     let active = true;
     const epoch = generationRef.current;
     const credentialAttempt = credentialAttemptRef.current;
-    const writeCredentialRevision = githubWrites.credentialStamp();
     (async () => {
-      const [saved, ghTok, llmKey, bridge] = await Promise.all([
+      const [saved, { credential: ghTok, revision: writeCredentialRevision }, llmKey, bridge] = await Promise.all([
         storage.loadState(),
-        githubCredentials.load().catch(() => null),
+        githubWrites.loadCredential(githubCredentials.load),
         secrets.getSecret("llm_api_key").catch(() => ""),
         runtime.bootstrap(),
       ]);
@@ -1077,6 +1076,7 @@ export function useAsterism() {
 
   const commitGithubCredential = useCallback(
     (token: string, revision: string, login?: string, accountId?: number) => {
+      githubWrites.commitCredential(revision, token, accountId);
       const changed = token !== liveGithubTokenRef.current;
       const previousVerified = verifiedGithubLoginRef.current;
       const previousLogin = previousVerified ?? stateRef.current.config.me.trim();
@@ -1105,7 +1105,6 @@ export function useAsterism() {
         }
       }
       liveGithubTokenRef.current = token;
-      githubWrites.commitCredential(revision, token, accountId);
       void githubWrites.verify();
       setGithubTokenState(token);
       flushSync(() => setStateNow((prev) => {

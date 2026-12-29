@@ -36,6 +36,20 @@ function readCredentialRevision(): string | undefined {
   }
 }
 
+function newStamp(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function revisionContext(revision: string) {
+  const [, recovery = "", fault = ""] = revision.split("|");
+  return { recovery, fault };
+}
+
+function nextCredentialRevision(previous: string, interrupted = false): string {
+  const { recovery, fault } = revisionContext(previous);
+  return [newStamp(), interrupted ? newStamp() : recovery, previous.startsWith("storage:") ? newStamp() : fault].join("|");
+}
+
 export function githubWriteSwitches(config: AppConfig): Permissions {
   return {
     star: (config as StarSyncConfig).syncKeepToGithub === true,
@@ -76,7 +90,7 @@ function read(id: number): AccountJournal {
   };
 }
 
-type PermissionRevision = Permissions & { revision: number; stamp?: string };
+type PermissionRevision = Permissions & { revision: number; stamp?: string; recovery?: string };
 function readPermissions(id: number): PermissionRevision {
   try {
     const value = JSON.parse(localStorage.getItem(PERMISSIONS_PREFIX + id) ?? "null");
@@ -84,6 +98,7 @@ function readPermissions(id: number): PermissionRevision {
       return {
         star: value.star === true, follow: value.follow === true, lists: value.lists === true, revision: value.revision,
         stamp: typeof value.stamp === "string" ? value.stamp : undefined,
+        recovery: typeof value.recovery === "string" ? value.recovery : undefined,
       };
     }
   } catch {
@@ -96,7 +111,7 @@ function writePermissions(id: number, value: PermissionRevision): boolean {
   const key = PERMISSIONS_PREFIX + id;
   try {
     localStorage.setItem(key, JSON.stringify({
-      ...value, revision: value.revision + 1, stamp: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      ...value, revision: value.revision + 1, stamp: newStamp(),
     }));
     return true;
   } catch {
@@ -254,11 +269,42 @@ export function createGithubWriteAuthorization(
     return true;
   };
 
+  function finishInterruptedCredential(pending: string) {
+    if (readCredentialRevision() !== pending) return;
+    localStorage.setItem(CREDENTIAL_REVISION, nextCredentialRevision(pending, true));
+  }
+
+  async function loadCredential(load: () => Promise<string | null>) {
+    let revision = readCredentialRevision();
+    const read = async () => ({ credential: await load(), revision });
+    try {
+      if (revision === undefined) throw new Error("GitHub credential revision unavailable");
+      if (!revision.startsWith("pending:")) return await read();
+      if (!navigator.locks) throw new Error("GitHub credential recovery requires shared locks");
+      return await navigator.locks.request(CREDENTIAL_REVISION, async () => {
+        revision = readCredentialRevision();
+        if (revision === undefined) throw new Error("GitHub credential revision unavailable");
+        if (revision.startsWith("pending:")) finishInterruptedCredential(revision);
+        revision = readCredentialRevision();
+        return read();
+      });
+    } catch {
+      failStorage(false);
+      return { credential: null, revision: undefined };
+    }
+  }
+
   const withCredentialChange = async (save: (revision: string) => Promise<void>) => {
     const reserve = async () => {
-      const pending = `pending:${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const previous = readCredentialRevision();
+      if (previous === undefined) { failStorage(); throw new Error("GitHub credential revision unavailable"); }
+      const pending = `pending:${nextCredentialRevision(previous, previous.startsWith("pending:"))}`;
       try { localStorage.setItem(CREDENTIAL_REVISION, pending); } catch (error) { failStorage(); throw error; }
-      await save(pending);
+      try {
+        await save(pending);
+      } finally {
+        try { finishInterruptedCredential(pending); } catch { failStorage(false); }
+      }
     };
     if (navigator.locks) await navigator.locks.request(CREDENTIAL_REVISION, reserve);
     else await reserve();
@@ -266,16 +312,11 @@ export function createGithubWriteAuthorization(
 
   const commitCredential = (pending: string, credential: string, verifiedId?: number) => {
     const revision = pending.slice("pending:".length);
-    try {
-      if (readCredentialRevision() !== pending) throw new Error("GitHub credential changed");
-      localStorage.setItem(CREDENTIAL_REVISION, revision);
-      storageFault = false;
-      reportStorageFault(false);
-      replace(credential, verifiedId, revision);
-    } catch {
-      failStorage();
-      replace("");
-    }
+    if (readCredentialRevision() !== pending) throw new Error("GitHub credential changed");
+    try { localStorage.setItem(CREDENTIAL_REVISION, revision); } catch (error) { failStorage(false); throw error; }
+    storageFault = false;
+    reportStorageFault(false);
+    replace(credential, verifiedId, revision);
   };
 
   const verify = async (explicit = false): Promise<void> => {
@@ -309,6 +350,7 @@ export function createGithubWriteAuthorization(
   const permissions = (): Permissions => {
     if (storageFault || !accountId || !ownsCredentialSession()) return off;
     const saved = readPermissions(accountId);
+    if ((saved.recovery ?? "") !== revisionContext(credentialRevision ?? "").recovery) return off;
     return { star: saved.star && !blocked.star, follow: saved.follow && !blocked.follow, lists: saved.lists && !blocked.lists };
   };
 
@@ -318,6 +360,8 @@ export function createGithubWriteAuthorization(
     if (storageFault || !accountId || !ownsCredentialSession()) return false;
     invalidate();
     const settings = readPermissions(accountId);
+    const { recovery } = revisionContext(credentialRevision ?? "");
+    if ((settings.recovery ?? "") !== recovery) Object.assign(settings, off, { recovery });
     for (const kind of edited) {
       // A storage failure must not leave a newly disabled permission usable in this session.
       blocked[kind] = true;
@@ -340,7 +384,7 @@ export function createGithubWriteAuthorization(
       return;
     }
     const settings = readPermissions(id);
-    if (blocked[kind] || !settings[kind]) return;
+    if (blocked[kind] || !settings[kind] || (settings.recovery ?? "") !== revisionContext(credentialRevision ?? "").recovery) return;
     const isCurrent = () => {
       if (signal.aborted || !ownsCredentialSession() || !isLive() || blocked[kind]) return false;
       const active = readPermissions(id);
@@ -564,7 +608,7 @@ export function createGithubWriteAuthorization(
   }
 
   return {
-    replace, restoreCredential, credentialStamp: readCredentialRevision, withCredentialChange, commitCredential, verify, invalidate,
+    replace, restoreCredential, loadCredential, withCredentialChange, commitCredential, verify, invalidate,
     setPermissions, capture, recordIntent, intentGuard, discard, enqueue, jobs, runJob, openJob,
     observeStorage(key: string | null) {
       const changedCredential = (key === CREDENTIAL_REVISION || key === null) && !ownsCredentialSession();

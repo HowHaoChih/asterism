@@ -1,5 +1,6 @@
 import type { SecretPort } from "@asterism/core";
 import { isGitHubOAuthToken } from "../adapters/githubDeviceLogin";
+import { BrowserSecretPort } from "../adapters/browser";
 import { TauriSecretPort } from "../adapters/tauri";
 
 const KEY = "github_token";
@@ -12,17 +13,19 @@ export type GithubCredentialSource = "manual" | "device";
 export function createGithubCredentialStore(secrets: SecretPort) {
   const native = secrets instanceof TauriSecretPort ? secrets : undefined;
   let pendingWrite: Promise<void> = Promise.resolve();
+  const read = (key: string) => native ? native.getSecret(key, true)
+    : secrets instanceof BrowserSecretPort ? secrets.getDurableSecret(key) : secrets.getSecret(key);
 
   const load = async (): Promise<string | null> => {
-    if (native) return (await native.getSecret(KEY, true)).trim();
-    const token = (await secrets.getSecret(KEY)).trim();
+    if (native) return (await read(KEY)).trim();
+    const token = (await read(KEY)).trim();
     if (isGitHubOAuthToken(token)) {
       // Remove a plaintext OAuth credential left by an older browser install.
       await secrets.clearSecret(KEY);
       await secrets.setSecret(DEVICE_SESSION_KEY, DEVICE_SESSION_MARKER);
       return null;
     }
-    if (!token && await secrets.getSecret(DEVICE_SESSION_KEY) === DEVICE_SESSION_MARKER) return null;
+    if (!token && await read(DEVICE_SESSION_KEY) === DEVICE_SESSION_MARKER) return null;
     return token;
   };
 
@@ -35,7 +38,7 @@ export function createGithubCredentialStore(secrets: SecretPort) {
     const write = pendingWrite.then(async () => {
       checkCurrent();
       const secure = source === "device" || isGitHubOAuthToken(token);
-      const stored = () => native ? native.getSecret(KEY, true) : secrets.getSecret(KEY);
+      const stored = () => read(KEY);
       const previous = await stored();
       const persistedToken = native || !secure ? token : "";
       const persist = (value: string) => {
@@ -44,18 +47,18 @@ export function createGithubCredentialStore(secrets: SecretPort) {
         return secrets.setSecret(KEY, value);
       };
       checkCurrent();
-      const previousMarker = !native && secure ? await secrets.getSecret(DEVICE_SESSION_KEY) : undefined;
+      const previousMarker = !native && secure ? await read(DEVICE_SESSION_KEY) : undefined;
       checkCurrent();
       try {
         if (previousMarker !== undefined) {
           await secrets.setSecret(DEVICE_SESSION_KEY, DEVICE_SESSION_MARKER);
-          if (await secrets.getSecret(DEVICE_SESSION_KEY) !== DEVICE_SESSION_MARKER) {
+          if (await read(DEVICE_SESSION_KEY) !== DEVICE_SESSION_MARKER) {
             throw new Error("Credential storage failed.");
           }
           checkCurrent();
         }
         await persist(persistedToken);
-        if ((native || secure) && await stored() !== persistedToken) throw new Error("Credential storage failed.");
+        if (await stored() !== persistedToken) throw new Error("Credential storage failed.");
         checkCurrent();
       } catch {
         // Native writes cannot be cancelled in mid-flight. Restore the prior durable value
