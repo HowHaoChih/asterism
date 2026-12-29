@@ -290,7 +290,8 @@ for (const [width, height] of [
 
         await run("notes");
         for (const select of filters(page)) {
-          expect(await fontSize(select)).toBe(12.5);
+          // app.css sets all text a little larger on a very wide screen.
+          expect(await fontSize(select)).toBeCloseTo(12.5 * (width >= 2560 ? 1.0625 : 1), 2);
           expect((await sizeOf(select)).height).toBe(36);
         }
       });
