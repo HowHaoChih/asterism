@@ -685,11 +685,12 @@ export function useStarManager(deps: StarManagerDeps) {
         request: async (req) => {
           if (!mayContinue()) controller.abort();
           signal.throwIfAborted();
-          if (lease && isGithubMutation(req) && !stillPlanned()) {
-            staleMutation = true;
-            throw new DOMException("The local Star Lists plan changed", "AbortError");
-          }
-          return (lease?.http ?? http).request(req);
+          if (!lease) return http.request(req);
+          const stillWanted = () => {
+            staleMutation = isGithubMutation(req) && !stillPlanned();
+            return !staleMutation;
+          };
+          return lease.http.request(req, stillWanted);
         },
       };
       try {

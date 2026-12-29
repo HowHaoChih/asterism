@@ -7,6 +7,7 @@ import {
   type HttpResponse,
   type SupportedLocale,
 } from "@asterism/core";
+import type { GithubWriteHttp } from "./githubWriteAuthorization";
 
 /**
  * GitHub star sync: mirrors a local Keep to the user's GitHub stars.
@@ -195,7 +196,7 @@ export interface StarSyncContext extends StarCredentials {
 }
 
 export interface StarSyncControllerOptions {
-  http: HttpPort;
+  http: GithubWriteHttp;
   intentGuard?: (repo: string, action: "star" | "unstar") => () => boolean;
   /** Read again before every request, so a switch to demo mode stops queued writes. */
   getContext: () => StarSyncContext;
@@ -277,7 +278,7 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
 
       const { code } = before === true ? { code: "ok" as const }
         : before === "unknown" && reconcile ? { code: "network_error" as const }
-        : await starRepoOnGithub(http, repo, ctx);
+        : await starRepoOnGithub(guardWriteIntent(http, () => wanted.get(key) === true && current()), repo, ctx);
       // A timed out PUT may have arrived, and a failed one is sent again later. Either way the
       // star was not there before, so an undo may remove it.
       if (before === false && (code === "ok" || isTransient(code))) ours.set(key, identity);
@@ -349,11 +350,11 @@ export function createStarSyncController(options: StarSyncControllerOptions): St
   };
 }
 
-export function guardWriteIntent(http: HttpPort, current: () => boolean): HttpPort {
+export function guardWriteIntent(http: GithubWriteHttp, current: () => boolean): HttpPort {
   return {
     request: async (req) => {
       if (!current()) throw new DOMException("GitHub write intent changed", "AbortError");
-      return http.request(req);
+      return http.request(req, current);
     },
   };
 }

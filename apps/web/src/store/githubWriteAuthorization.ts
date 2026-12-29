@@ -155,12 +155,16 @@ function refusal(response: HttpResponse): WriteRefusal | undefined {
   } catch { /* Some responses have no JSON body. */ }
 }
 
+export interface GithubWriteHttp extends HttpPort {
+  request(req: HttpRequest, stillWanted?: () => boolean): Promise<HttpResponse>;
+}
+
 export interface GithubWriteLease {
   accountId: number;
   signal: AbortSignal;
   token: string;
   isCurrent: () => boolean;
-  http: HttpPort;
+  http: GithubWriteHttp;
 }
 
 /** Owns non-Gist authority. App state and backups never supply identity, consent or replayable jobs. */
@@ -345,10 +349,15 @@ export function createGithubWriteAuthorization(
     return {
       accountId: id, signal, token: credential, isCurrent,
       http: {
-        async request(req) {
-          const edit = pendingEdits.get(id);
-          if (edit) await edit;
-          if (!isCurrent()) throw new DOMException("GitHub write authorization changed", "AbortError");
+        async request(req, stillWanted) {
+          let edit = pendingEdits.get(id);
+          while (edit) {
+            await edit;
+            edit = pendingEdits.get(id);
+          }
+          if (!isCurrent() || stillWanted?.() === false) {
+            throw new DOMException("GitHub write authorization or intent changed", "AbortError");
+          }
           if (navigator.onLine === false) throw new Error("Offline");
           if (new URL(req.url).origin !== "https://api.github.com") throw new Error("Invalid GitHub API origin");
           const headers = Object.fromEntries(Object.entries(req.headers ?? {})
@@ -372,6 +381,7 @@ export function createGithubWriteAuthorization(
           if (denied) {
             invalidate();
             if (denied === "unauthorized") {
+              if (!writePermissions(id, { ...readPermissions(id), ...off })) failStorage();
               revokedToken = true;
               accountId = undefined;
             } else {
@@ -515,7 +525,7 @@ export function createGithubWriteAuthorization(
         ...lease,
         isCurrent,
         http: {
-          async request(req: HttpRequest) {
+          async request(req: HttpRequest, stillWanted?: () => boolean) {
             if (settled || !isCurrent()) throw new DOMException("GitHub write job changed", "AbortError");
             if (isGithubMutation(req) && !submitted && navigator.onLine !== false) {
               const claimed = await editJournal(id, (journal) => {
@@ -530,7 +540,7 @@ export function createGithubWriteAuthorization(
               submitted = true;
             }
             if (!isCurrent()) throw new DOMException("GitHub write job changed", "AbortError");
-            return lease.http.request(req);
+            return lease.http.request(req, () => !settled && isCurrent() && stillWanted?.() !== false);
           },
         },
       },

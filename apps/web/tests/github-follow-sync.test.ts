@@ -328,8 +328,10 @@ describe("follow sync queue", () => {
       ctx.syncEnabled = false;
       return undefined;
     };
-    expect(await sync.followAll(["a", "b", "c", "d"])).toMatchObject({ remaining: ["c", "d"], stopped: "aborted" });
-    expect(writes()).toHaveLength(2);
+    expect(await sync.followAll(["a", "b", "c", "d"])).toMatchObject({
+      remaining: ["c", "d"], stopped: "aborted", failed: [{ login: "b", code: "aborted" }],
+    });
+    expect(writes()).toEqual(["PUT https://api.github.com/user/following/a"]);
   });
 });
 

@@ -1,5 +1,6 @@
 import type { AppConfig, HttpPort, HttpRequest, HttpResponse } from "@asterism/core";
-import { hasCredentials, isRateLimited, type StarCredentials } from "./githubStarSync";
+import { guardWriteIntent, hasCredentials, isRateLimited, type StarCredentials } from "./githubStarSync";
+import type { GithubWriteHttp } from "./githubWriteAuthorization";
 
 /**
  * GitHub follow sync: mirrors the tracked people to the user's GitHub following.
@@ -155,8 +156,8 @@ async function callFollowEndpoint(
     const done =
       res.status === 204 || (action === "follow" ? res.status === 200 : res.status === 404);
     return result(done ? "ok" : classifyFailure(res), res.status);
-  } catch {
-    return result("network_error");
+  } catch (error) {
+    return result(error instanceof Error && error.name === "AbortError" ? "aborted" : "network_error");
   }
 }
 
@@ -232,7 +233,7 @@ function uniqueLogins(logins: readonly string[]): string[] {
  * for every other login (rate limit, bad token, no connection) and reports what is left.
  */
 export async function syncFollowBatchToGithub(
-  http: HttpPort,
+  http: GithubWriteHttp,
   logins: readonly string[],
   opts: FollowBatchSyncOptions,
 ): Promise<FollowBatchSyncResult> {
@@ -258,7 +259,10 @@ export async function syncFollowBatchToGithub(
       if (shouldSync?.(login) === false) dropped++;
       else wave.push(login);
     }
-    const results = await Promise.all(wave.map((login) => followUserOnGithub(http, login, opts)));
+    const results = await Promise.all(wave.map((login) => followUserOnGithub(
+      guardWriteIntent(http, () => !signal?.aborted && canContinue?.() !== false && shouldSync?.(login) !== false),
+      login, opts,
+    )));
     for (const res of results) {
       if (res.ok) synced.push(res.login);
       else failed.push(res);
@@ -295,7 +299,7 @@ export interface FollowSyncContext extends StarCredentials {
 }
 
 export interface FollowSyncControllerOptions {
-  http: HttpPort;
+  http: GithubWriteHttp;
   intentGuard?: (login: string, action: FollowSyncAction) => () => boolean;
   /** Read again before every write, so a switch to demo mode stops queued work. */
   getContext: () => FollowSyncContext;
@@ -383,10 +387,9 @@ export function createFollowSyncController(options: FollowSyncControllerOptions)
         onEntry(key, null);
         return notSent("not_authenticated");
       }
-      const res = await callFollowEndpoint(
-        http, action, login, ctx,
-        reconcile ? () => current() && wanted.get(key) === wish && canWrite(getContext()) : undefined,
-      );
+      const stillWanted = () => current() && wanted.get(key) === wish && canWrite(getContext());
+      const res = await callFollowEndpoint(guardWriteIntent(http, stillWanted), action, login, ctx,
+        reconcile ? stillWanted : undefined);
       // Undone, repeated or reset while in flight: that newer work reports from here.
       if (wanted.get(key) === wish && current()) {
         record(login, action, res.ok ? "synced" : "failed", res.code);

@@ -753,6 +753,9 @@ describe("GitHub write authorization", () => {
     await signIn(app, A);
     enable(app);
     await queueFromNormalActions(app);
+    disk = structuredClone(app.result.current.state);
+    const second = await open();
+    await waitFor(() => expect(second.result.current.syncKeepToGithub).toBe(true));
     calls.length = 0;
     intercept = (call) => call.method === "GET" && call.path === `/user/starred/${REPO}`
       ? Promise.resolve(reply(401)) : undefined;
@@ -760,6 +763,11 @@ describe("GitHub write authorization", () => {
     expect(writeCalls()).toEqual([]);
     expect(app.result.current.syncKeepToGithub).toBe(false);
     expect(app.result.current.state.config).toMatchObject({ syncFollowToGithub: false, syncListsToGithub: false });
+    intercept = () => undefined;
+    calls.length = 0;
+    await drain(second);
+    expect(signature()).toEqual([]);
+    expect(calls).toEqual([]);
   });
 
   it("keeps pending unstar and unfollow with the account that asked for them", async () => {
@@ -840,6 +848,41 @@ describe("GitHub write authorization", () => {
     await act(async () => { release(reply(200, { data: { viewer: { lists: page } } })); await sync; });
     expect(signature()).toEqual([]);
     expect(pending(app)).toBe(0);
+  });
+
+  it("rechecks a foreground Lists mutation after waiting on a journal edit", async () => {
+    const app = await open();
+    await signIn(app, A);
+    enable(app);
+    failWrites = true;
+    act(() => { app.result.current.addTastemaker(LOGIN); });
+    await waitFor(() => expect(pending(app)).toBe(1));
+    failWrites = false;
+    calls.length = 0;
+    let collection: string | null = null;
+    act(() => { collection = app.result.current.createStarCollection(LIST); });
+    expect(app.result.current.state.starCollections?.map(({ name }) => name)).toEqual([LIST]);
+    const releaseRead = holdRequest(({ operation }) => operation === "readLists");
+    let sync: ReturnType<App["result"]["current"]["syncGithubStarLists"]> | undefined;
+    act(() => { sync = app.result.current.syncGithubStarLists(); });
+    await waitFor(() => expect(calls.some(({ operation }) => operation === "readLists")).toBe(true));
+    let releaseJournal = () => {};
+    await new Promise<void>((locked) => {
+      void navigator.locks.request("asterism:github-write-account:1", () => new Promise<void>((release) => {
+        releaseJournal = release;
+        locked();
+      }));
+    });
+    try {
+      act(() => { app.result.current.removeTastemaker(LOGIN); });
+      await act(async () => { releaseRead(reply(200, { data: { viewer: { lists: page } } })); });
+      expect(writeCalls()).toEqual([]);
+      act(() => { app.result.current.deleteStarCollection(collection!); });
+    } finally {
+      await act(async () => { releaseJournal(); await sync; });
+    }
+    expect(writeCalls().filter(({ operation }) => operation)).toEqual([]);
+    expect(app.result.current.state.starCollections ?? []).toEqual([]);
   });
 
   it("queues the effective merged Lists plan after a temporary mutation failure", async () => {
