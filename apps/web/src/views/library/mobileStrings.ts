@@ -15,6 +15,12 @@ export interface LibraryMobileCopy {
   addTag: string;
   removeTag: (tag: string) => string;
   tagLimit: (count: number) => string;
+  /** A field of the note editor was changed elsewhere; the newer value follows. */
+  noteChanged: string;
+  tagsChanged: string;
+  emptyValue: string;
+  keepMine: string;
+  useNewer: string;
 }
 
 export const LIBRARY_MOBILE_COPY: Record<SupportedLocale, LibraryMobileCopy> = {
@@ -32,6 +38,11 @@ export const LIBRARY_MOBILE_COPY: Record<SupportedLocale, LibraryMobileCopy> = {
     addTag: "Add tag",
     removeTag: (tag) => `Remove tag ${tag}`,
     tagLimit: (count) => `Up to ${count} tags`,
+    noteChanged: "This note was changed elsewhere. Saved now:",
+    tagsChanged: "These tags were changed elsewhere. Saved now:",
+    emptyValue: "(empty)",
+    keepMine: "Keep mine",
+    useNewer: "Use the newer one",
   },
   "zh-TW": {
     filters: "篩選",
@@ -47,6 +58,11 @@ export const LIBRARY_MOBILE_COPY: Record<SupportedLocale, LibraryMobileCopy> = {
     addTag: "新增標籤",
     removeTag: (tag) => `移除標籤 ${tag}`,
     tagLimit: (count) => `最多 ${count} 個標籤`,
+    noteChanged: "這則筆記已在別處修改，目前儲存的是：",
+    tagsChanged: "標籤已在別處修改，目前儲存的是：",
+    emptyValue: "（空白）",
+    keepMine: "保留我的",
+    useNewer: "改用較新的",
   },
   "zh-CN": {
     filters: "筛选",
@@ -62,6 +78,11 @@ export const LIBRARY_MOBILE_COPY: Record<SupportedLocale, LibraryMobileCopy> = {
     addTag: "添加标签",
     removeTag: (tag) => `移除标签 ${tag}`,
     tagLimit: (count) => `最多 ${count} 个标签`,
+    noteChanged: "这则笔记已在别处修改，目前保存的是：",
+    tagsChanged: "标签已在别处修改，目前保存的是：",
+    emptyValue: "（空白）",
+    keepMine: "保留我的",
+    useNewer: "改用较新的",
   },
   ja: {
     filters: "絞り込み",
@@ -77,6 +98,11 @@ export const LIBRARY_MOBILE_COPY: Record<SupportedLocale, LibraryMobileCopy> = {
     addTag: "タグを追加",
     removeTag: (tag) => `タグ ${tag} を削除`,
     tagLimit: (count) => `タグは ${count} 個まで`,
+    noteChanged: "このメモは別の場所で変更されました。現在の保存内容：",
+    tagsChanged: "タグは別の場所で変更されました。現在の保存内容：",
+    emptyValue: "（空）",
+    keepMine: "自分の内容を残す",
+    useNewer: "新しい内容を使う",
   },
   ko: {
     filters: "필터",
@@ -92,5 +118,10 @@ export const LIBRARY_MOBILE_COPY: Record<SupportedLocale, LibraryMobileCopy> = {
     addTag: "태그 추가",
     removeTag: (tag) => `${tag} 태그 삭제`,
     tagLimit: (count) => `태그는 ${count}개까지`,
+    noteChanged: "이 메모는 다른 곳에서 변경되었습니다. 현재 저장된 내용:",
+    tagsChanged: "태그가 다른 곳에서 변경되었습니다. 현재 저장된 내용:",
+    emptyValue: "(비어 있음)",
+    keepMine: "내 내용 유지",
+    useNewer: "최신 내용 사용",
   },
 };
