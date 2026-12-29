@@ -22,6 +22,7 @@ interface NativeResponse {
 export interface FakeGist {
   id: string;
   owner: string;
+  ownerId?: number;
   updatedAt: string;
   content: string;
   /** False for a gist that has nothing to do with Asterism. */
@@ -53,6 +54,8 @@ const answer = (status: number, body: unknown, headers: Record<string, string> =
 export class NativeGithub {
   /** Token to login. A token that is not listed is refused with 401. */
   accounts: Record<string, string> = {};
+  accountIds: Record<string, number> = {};
+  accountChecks = 0;
   gists: FakeGist[] = [];
   /** What the next device sign-in hands out. */
   nextToken = "";
@@ -61,7 +64,7 @@ export class NativeGithub {
   /** Answers instead of the gist API; "offline" fails like a missing connection. */
   refuse: ((request: NativeRequest) => NativeResponse | "offline" | null) | null = null;
   /** Answers instead of the account check only. */
-  refuseAccount: (() => NativeResponse | "offline" | null) | null = null;
+  refuseAccount: ((token: string) => NativeResponse | "offline" | Promise<NativeResponse> | null) | null = null;
   /** Creates the gist but loses the answer. */
   loseCreateAnswer = false;
   /** Holds every gist answer until it resolves. */
@@ -72,10 +75,15 @@ export class NativeGithub {
   uploads: string[] = [];
   unexpected: string[] = [];
 
-  private describe({ id, owner, updatedAt, content, sync = true, isPublic = false }: FakeGist) {
+  private accountId(login: string): number {
+    return [...new Set(Object.values(this.accounts))].indexOf(login) + 1;
+  }
+
+  private describe({ id, owner, ownerId = this.accountId(owner), updatedAt, content, sync = true, isPublic = false }: FakeGist) {
     const name = sync ? SYNC_FILE : "notes.md";
     return {
       id,
+      owner: { id: ownerId },
       public: isPublic,
       description: sync ? "Asterism sync" : "Notes",
       created_at: T1,
@@ -101,13 +109,15 @@ export class NativeGithub {
       return answer(200, { access_token: this.nextToken, token_type: "bearer", scope: "read:user,gist" });
     }
     const header = Object.entries(request.headers ?? {}).find(([name]) => name.toLowerCase() === "authorization");
-    const login = this.accounts[(header?.[1] ?? "").replace(/^Bearer /, "")];
+    const token = (header?.[1] ?? "").replace(/^Bearer /, "");
+    const login = this.accounts[token];
+    const ownerId = this.accountIds[token] ?? this.accountId(login);
     if (url === "https://api.github.com/user") {
-      const refused = this.refuseAccount?.();
+      this.accountChecks++;
+      const refused = this.refuseAccount?.(token);
       if (refused) return refused;
       // Every sign-in of an account has its number.
-      const id = [...new Set(Object.values(this.accounts))].indexOf(login) + 1;
-      return login ? answer(200, { login, id }) : answer(401, {});
+      return login ? answer(200, { login, id: ownerId }) : answer(401, {});
     }
     const { origin, pathname, searchParams } = new URL(url);
     if (origin !== "https://api.github.com" || !/^\/gists(\/|$)/.test(pathname)) {
@@ -122,7 +132,7 @@ export class NativeGithub {
     if (pathname === "/gists" && method === "GET") {
       const page = Number(searchParams.get("page") ?? 1);
       this.pages.push(page);
-      const own = this.gists.filter((gist) => gist.owner === login);
+      const own = this.gists.filter((gist) => (gist.ownerId ?? this.accountId(gist.owner)) === ownerId);
       return answer(
         200,
         own.slice((page - 1) * 100, page * 100).map((gist) => this.describe(gist)),
@@ -132,13 +142,13 @@ export class NativeGithub {
     if (method === "POST") {
       const content = JSON.parse(body!).files[SYNC_FILE].content as string;
       this.uploads.push(body!);
-      const gist = { id: "c".repeat(32), owner: login, updatedAt: T1, content };
+      const gist = { id: "c".repeat(32), owner: login, ownerId, updatedAt: T1, content };
       this.gists.push(gist);
       return this.loseCreateAnswer ? "offline" : answer(201, this.describe(gist));
     }
     // Whoever knows the address of a secret gist can read it, as on GitHub.
     const gist = this.gists.find(({ id }) => pathname === `/gists/${id}`);
-    if (!gist || (method === "PATCH" && gist.owner !== login)) return answer(404, {});
+    if (!gist || (method === "PATCH" && (gist.ownerId ?? this.accountId(gist.owner)) !== ownerId)) return answer(404, {});
     if (method === "PATCH") {
       this.uploads.push(body!);
       gist.content = JSON.parse(body!).files[SYNC_FILE].content;

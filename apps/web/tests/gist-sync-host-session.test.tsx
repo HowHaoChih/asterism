@@ -13,7 +13,7 @@ const FIRST = "a".repeat(32);
 const SECOND = "b".repeat(32);
 const now = "2026-12-25T00:00:00.000Z";
 const gistOf = (id: string) => ({
-  id, public: false, description: "", created_at: now, updated_at: now,
+  id, owner: { id: id === FIRST ? 11 : 22 }, public: false, description: "", created_at: now, updated_at: now,
   files: { [GIST_SYNC_FILENAME]: { content: JSON.stringify(buildGistSyncPayload({}, { now })) } },
 });
 
@@ -33,6 +33,7 @@ function setup() {
       http: {
         request: async ({ url, method = "GET" }) => {
           const path = new URL(url).pathname;
+          if (path === "/user") return { status: 200, headers: {}, text: JSON.stringify({ id: own === FIRST ? 11 : 22 }) };
           calls.push(`${token} ${method} ${path}`);
           await gate;
           // A secret gist can be read by anyone who knows its address.
@@ -136,8 +137,8 @@ it("a preview of the first account cannot be confirmed as the second", async () 
   await screen.findByTestId("gist-sync-preview");
   const before = app.calls.length;
   app.switchAccount();
-  await click("confirm");
   await failed();
+  expect(screen.queryByTestId("gist-sync-confirm")).toBeNull();
   expect(app.calls).toHaveLength(before);
   expect(app.linked()).toBeUndefined();
 });
